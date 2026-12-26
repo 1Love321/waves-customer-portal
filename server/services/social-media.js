@@ -1112,10 +1112,8 @@ Rules:
 - Be specific: "Southern chinch bugs feed at the blade base" beats "chinch bugs damage lawns"
 - Reference SWFL naturally: Florida humidity, gulf coast weather, lanais, St. Augustine grass, local neighborhoods`;
 
-// Output contract for the social-post prompts below. Deliberately NOT part of
-// BRAND_PREAMBLE: tech-social-caption.js reuses BRAND_PREAMBLE as the system
-// prompt for a JSON-returning endpoint, and a "post text only" rule there
-// would tell the model to drop the JSON envelope.
+// Output contract for the social-post prompts below. Kept apart from
+// BRAND_PREAMBLE, which is the voice alone.
 const POST_PREAMBLE = `${BRAND_PREAMBLE}
 - Output ONLY the post text itself — no preamble ("Here's a post…"), no character or word counts, no --- separators, no markdown formatting like **bold** (platforms render the asterisks literally)`;
 
@@ -3357,12 +3355,12 @@ const SocialMediaService = {
   /**
    * Post to a single platform (from admin UI).
    */
-  async postToSingle(platform, { title, description, link, content, imageUrl, locationId, mediaFallback = true, complianceJudged = false }) {
+  async postToSingle(platform, { title, description, link, content, imageUrl, locationId, mediaFallback = true }) {
     if (!SOCIAL_FLAGS.automationEnabled) {
       return { platform, success: false, error: 'Automation is disabled' };
     }
     // Same web-only affiliate guard as publishToAll: the admin
-    // publish-single route and the tech-social flow call this directly, so
+    // publish-single route calls this directly, so
     // the strip must live at this lower level too.
     {
       const stripped = this.sanitizeShareContent({ title, description, customContent: content, link });
@@ -3385,16 +3383,9 @@ const SocialMediaService = {
     if (issues.length) {
       return { platform, success: false, error: `${VALIDATION_ERROR_PREFIX}${maskPhones(issues[0])}`, validationIssues: issues.map(maskPhones) };
     }
-    // Semantic second pass (owner ruling 2026-07-30) — postToSingle serves
-    // the tech no-admin-queue flow, which must not bypass the judge. A
+    // Semantic second pass (owner ruling 2026-07-30). A
     // rejection is skipped (content decision, not a platform failure).
-    // Callers that already judged this exact copy PRE-claim (tech-social
-    // /publish) pass complianceJudged:true — a second nondeterministic
-    // verdict after the claim/photo-upload would recreate the dead-end this
-    // preflight exists to prevent.
-    const singleVerdict = complianceJudged
-      ? { ok: true, compliant: true, violations: [] }
-      : await require('./social-compliance-judge').judgeSocialCopy(text);
+    const singleVerdict = await require('./social-compliance-judge').judgeSocialCopy(text);
     if (singleVerdict.ok && !singleVerdict.compliant) {
       logger.warn(`[social] Compliance judge rejected ${platform} copy: ${singleVerdict.violations.join('; ')}`);
       return { platform, success: false, skipped: true, error: `Compliance judge: ${singleVerdict.violations[0] || 'violation'}` };
@@ -3465,14 +3456,6 @@ const SocialMediaService = {
   toCleanSocialJpeg,
 };
 
-// True only when both S3 and the public CDN domain are configured — i.e. an
-// uploaded image will actually be fetchable. Lets callers avoid uploading a
-// customer photo that uploadImageToS3 would orphan (it PUTs before the CDN check).
-function isImageHostingConfigured() {
-  return !!process.env.SOCIAL_MEDIA_CDN_DOMAIN
-    && !!(config.s3 && config.s3.accessKeyId && config.s3.secretAccessKey && config.s3.bucket);
-}
-
 module.exports = SocialMediaService;
 module.exports.SOCIAL_FLAGS = SOCIAL_FLAGS;
 // Shared compliance stripper (defined above). Must be assigned AFTER the
@@ -3512,9 +3495,6 @@ module.exports.RSS_FEED_URL = RSS_FEED_URL;
 module.exports.platformEntryOutcome = platformEntryOutcome;
 module.exports.rssItemOutcome = rssItemOutcome;
 module.exports.buildSocialFailureAlert = buildSocialFailureAlert;
-// Reused by tech-social-caption.js so field-photo captions share one brand voice.
-module.exports.BRAND_PREAMBLE = BRAND_PREAMBLE;
-module.exports.isImageHostingConfigured = isImageHostingConfigured;
 module.exports.blogHeroSocialImageUrl = blogHeroSocialImageUrl;
 module.exports.BLOG_HERO_SOURCES = BLOG_HERO_SOURCES;
 module.exports.PUBLISH_PLATFORMS = PUBLISH_PLATFORMS;

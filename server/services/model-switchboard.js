@@ -469,7 +469,7 @@ const LANES = [
   L('sms_scheduling_decide', 'SMS scheduling decide (reply to an offer → slot accepted?)', 'sms-scheduling-decide.js', 'reason', R('smsSchedulingDecide'), null, { inbound: true, note: 'GATE_SMS_SCHEDULING_DECIDE: records what it would do (owner ruling 2026-10-02: one model, Sonnet 5.5); a would-move is carried out by code only when GATE_SMS_SCHEDULING_ACT_MOVE is on' }),
   L('auto_dispatch_proofreader', 'Auto-dispatch move proofreader (may a move break a time promise?)', 'auto-dispatch/proofreader/index.js', 'reason', R('autoDispatchProofreader'), null, { note: 'Owner 2026-10-09: allow / hold / unknown on one planned move, from the full customer record. Called by the 04:10 auto-dispatch run behind GATE_AUTO_DISPATCH_PROOFREADER (auto-dispatch/proofreader/nightly.js: only an allow moves the visit; an unknown raises an admin notice) and by the replay (scripts/auto-dispatch-proofreader-replay.js)' }),
   // Gemini-only scoring (owner ruling 2026-09-24: no more Claude+Gemini
-  // averaging) — a sequential ladder like treatment_zone/tech_caption_vision,
+  // averaging) — a sequential ladder like treatment_zone,
   // not a fan-out: Gemini live, then the prior Gemini model, then Claude
   // VISION only when both Gemini rungs miss.
   L('typed_decisions', 'Typed yes/no/choice decisions (shadow)', 'typed-decisions/jev.js', 'fastText', R('typedDecision'), null, { inbound: true, note: 'GATE_TYPED_DECISIONS dark' }),
@@ -491,9 +491,6 @@ const LANES = [
   // Sequential ladder like the caption read: Gemini, then the prior Gemini,
   // then Claude VISION only when both miss (treatment-zone-suggest.js attempts).
   L('treatment_zone', 'Treatment-zone suggestion (map)', 'treatment-zone-suggest.js', 'multimodal', E('GEMINI_VISION_MODEL', T('GEMINI_VISION_BEST')), T('GEMINI_VISION_FALLBACK'), { skipsEqualLeg: true, inbound: true, geminiFoldsSystem: true, retry: T('VISION'), note: SHARED_GEMINI_PIN }),
-  // Sequential ladder, not a fan-out: analyzePhoto tries Gemini, then the
-  // prior Gemini, and reaches Claude VISION only when both miss.
-  L('tech_caption_vision', 'Tech social caption · photo read', 'tech-social-caption.js', 'multimodal', E('GEMINI_VISION_MODEL', T('GEMINI_VISION_BEST')), T('GEMINI_VISION_FALLBACK'), { skipsEqualLeg: true, retry: T('VISION'), note: SHARED_GEMINI_PIN }),
   // Estimate imagery uses Gemini, then Sol only on a failed/invalid read.
   // Satellite confidence stays 'single_model'; V2 retains one source's
   // measurement provenance rather than claiming multi-provider agreement.
@@ -538,7 +535,6 @@ const LANES = [
   L('report_own_note', 'Service report · the technician\'s own note, tidied', 'service-report/report-own-note-writer.js', 'voice', P('customerCopy', 'primary'), P('customerCopy', 'fallback'), { inbound: true, note: 'no caller yet (the own-note report, owner 2026-11-19); an answer that fails a screen gets the fixed sentence' }),
   L('lawn_visit_narratives', 'Lawn + visit-summary narratives', 'service-report/visit-summary-narrative.js', 'voice', P('customerCopy', 'primary'), P('customerCopy', 'fallback')),
   L('social_copy', 'Social post copy', 'social-media.js', 'voice', P('customerCopy', 'primary'), P('customerCopy', 'fallback')),
-  L('tech_caption_copy', 'Tech social caption · copy', 'tech-social-caption.js', 'voice', P('customerCopy', 'primary'), P('customerCopy', 'fallback')),
   L('review_ask', 'Review-ask drafting', 'review-ask-drafter.js', 'voice', P('customerCopy', 'primary'), P('customerCopy', 'fallback')),
   L('review_ask_comms', 'Review-ask drafting (customer-comms Day 0 & follow-up)', 'review-ask-drafter.js', 'voice', P('reviewAskComms', 'primary'), P('reviewAskComms', 'fallback'), { note: 'GATE_REVIEW_ASK_DAY0_COMMS, dark; Sonnet 5.5 default' }),
   L('review_wrapup_ai', 'Wrap-up 5-option review note rewrite', 'review-wrapup-ai.js', 'fastText', P('visitFollowupAiRewrite', 'primary'), P('visitFollowupAiRewrite', 'fallback'), { note: 'GATE_VISIT_FOLLOWUP_AI_REWRITE, dark; Haiku 5.5 default, 50/day cap' }),
@@ -748,7 +744,6 @@ const LANE_AREA = {
   ts_watch_signals: 'photos',
   tree_shrub: 'photos',
   treatment_zone: 'photos',
-  tech_caption_vision: 'photos',
   satellite: 'photos',
   property_trio: 'photos',
   property_v2_vision: 'photos',
@@ -797,7 +792,6 @@ const LANE_AREA = {
   content_misc: 'content',
   social_copy: 'content',
   social_judge: 'content',
-  tech_caption_copy: 'content',
   review_ask: 'content',
   review_ask_comms: 'content',
   review_wrapup_ai: 'content',
@@ -924,7 +918,6 @@ const LANE_DESCRIBE = {
   ts_watch_signals: 'Flags which of this month\'s tree and shrub watch-list items a photo may show, for the technician (dark)',
   tree_shrub: 'Assesses trees and shrubs from a photo',
   treatment_zone: 'Suggests treatment zones on the property map',
-  tech_caption_vision: 'Reads a job photo for a caption',
   estimate_walkthrough_photos: 'Drafts plain-English photo observations and protocol notes for admin review on an estimate (dark: GATE_ESTIMATE_PHOTO_WALKTHROUGH_AI)',
   satellite: 'Measures the property from aerial imagery',
   property_trio: 'Looks up stories, roof and lot from imagery',
@@ -973,7 +966,6 @@ const LANE_DESCRIBE = {
   content_misc: 'Content ideas, scheduler copy, automation emails',
   social_copy: 'Writes social posts',
   social_judge: 'Checks social posts for compliance',
-  tech_caption_copy: 'Writes the caption for a tech photo',
   review_ask: 'Writes the review request',
   review_ask_comms: 'Writes personalized review texts from customer communications (GATE_REVIEW_ASK_DAY0_COMMS)',
   review_wrapup_ai: 'Generates 5 varied 1-segment middle-line review options from a Wrap-up note (GATE_VISIT_FOLLOWUP_AI_REWRITE)',

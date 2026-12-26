@@ -438,10 +438,6 @@ Allow-list buckets: session, own-visits, reports-read, estimates, own-time, own-
 | POST | `/api/tech/services/:id/treatment-zone/suggest` | tech-track |
 | GET | `/api/tech/snap-id` | tech-snap-id |
 | POST | `/api/tech/snap-id/analyze` | tech-snap-id |
-| POST | `/api/tech/social/generate` | tech-social |
-| GET | `/api/tech/social/locations` | tech-social |
-| POST | `/api/tech/social/publish` | tech-social |
-| POST | `/api/tech/social/validate` | tech-social |
 | POST | `/api/tech/sos/alert` | tech-sos |
 | POST | `/api/tech/sos/field-flag` | tech-sos |
 | POST | `/api/tech/spot-mix/evaluate` | tech-spot-mix |

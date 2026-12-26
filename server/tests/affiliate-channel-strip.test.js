@@ -86,7 +86,7 @@ describe('social sanitizeShareContent (publishToAll strip point)', () => {
     expect(check(`New guide! Read it at ${BLOG_URL}`, 'facebook').issues.some((i) => /AFFILIATE/.test(i))).toBe(false);
   });
 
-  test('postToSingle (admin publish-single + tech-social path) applies the same guard', async () => {
+  test('postToSingle (admin publish-single) applies the same guard', async () => {
     process.env.SOCIAL_AUTOMATION_ENABLED = 'true';
     try {
       const res = await social.postToSingle('facebook', { title: 'T', description: 'D', link: AFFILIATE_URL });
