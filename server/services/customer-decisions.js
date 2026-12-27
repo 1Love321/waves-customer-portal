@@ -126,4 +126,21 @@ async function listDecisions(conn, customerId, { asOf = null } = {}) {
   });
 }
 
-module.exports = { ACTIONS, TARGETS, MAX_WORDS, planDecision, saveDecision, endDecision, listDecisions, codeMasker };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const plainDay = (ymd) => `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`;
+/** One line a person or a model reads beside an alert. */
+const sayDecision = (d) => `${plainDay(d.decided_on)}, owner said about ${d.about.join('; ')}: "${d.words}" (${d.means.toLowerCase()}${d.ends_on ? ` through ${plainDay(d.ends_on)}` : ''})`;
+
+/** Map of customer id to the lines in force now. Customers with none are left out. */
+async function decisionLines(conn, customerIds) {
+  const ids = [...new Set(customerIds.filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const having = await conn('customer_decisions').whereIn('customer_id', ids).whereNull('ended_at')
+    .where((open) => open.whereNull('ends_on').orWhere('ends_on', '>=', etDateString())).distinct('customer_id').pluck('customer_id');
+  // One customer at a time: a long list must not take the whole connection pool. Few customers have a decision.
+  const lines = new Map();
+  for (const id of having) lines.set(String(id), (await listDecisions(conn, id)).map(sayDecision));
+  return lines;
+}
+
+module.exports = { ACTIONS, TARGETS, MAX_WORDS, planDecision, saveDecision, endDecision, listDecisions, decisionLines, codeMasker };

@@ -17,9 +17,11 @@ jest.mock('../services/visit-loops-facts', () => ({ loadCommitments: (...args) =
 
 const migration = require('../models/migrations/20261227020000_customer_decisions');
 const { loadCustomerStory } = require('../services/customer-story');
-const { planDecision, saveDecision, listDecisions } = require('../services/customer-decisions');
+const { planDecision, saveDecision, listDecisions, decisionLines } = require('../services/customer-decisions');
 const { executeCustomerDecisionTool, cardLines } = require('../services/intelligence-bar/customer-decision-tools');
 const { firstEligibleFireAt } = require('../services/invoice-followups');
+const { noteUntrustedRead } = require('../services/intelligence-bar/owner-direct');
+const { plainCard } = require('../services/intelligence-bar/plain-card');
 const { recordKeys } = require('../services/intelligence-bar/multi-card');
 const { etDateString, addETDays } = require('../utils/datetime-et');
 
@@ -52,6 +54,7 @@ jest.setTimeout(30000);
       `customer_properties (${owned}, active boolean DEFAULT true, is_primary boolean DEFAULT false, label text, address_line1 text, address_line2 text, city text, zip text, neighborhood_id uuid)`,
       `scheduled_services (${owned}, service_address_line1 text, service_address_line2 text, service_address_city text, service_address_zip text, property_id uuid, scheduled_date date, window_start time, service_type text, status text, estimated_price numeric, notes text, internal_notes text, arrived_at timestamptz, check_in_time timestamptz, customer_confirmed boolean, held_at timestamptz)`,
       `invoices (${owned}, invoice_number text, title text, total numeric, status text, service_date date, scheduled_service_id uuid, payer_id uuid, scheduled_send_error text, sent_at timestamptz, sms_sent_at timestamptz)`,
+      `estimates (${owned}, status text, sent_at timestamptz, expires_at timestamptz, accepted_at timestamptz, declined_at timestamptz, archived_at timestamptz)`,
       `invoice_followup_sequences (${owned}, invoice_id uuid, status text, next_touch_at timestamptz, step_index int DEFAULT 0, anchor_at timestamptz)`,
       `sms_log (${owned}, direction text, status text, message_type text, metadata jsonb, admin_user_id uuid, from_phone text)`,
       `call_log (${owned}, direction text, duration_seconds int)`,
@@ -127,6 +130,7 @@ jest.setTimeout(30000);
       await one('invoice_followup_sequences', { customer_id: jane, invoice_id: await bill(over), status: 'active', next_touch_at: addETDays(new Date(), 3) });
     }
     expect((await story()).bills.filter((b) => b.reminders_start).map((b) => b.number)).toEqual(['GOES']);
+    expect((await story()).bills.filter((b) => b.billed_to_someone_else)).toHaveLength(2);
     mockHold.mockResolvedValue({ held: true, reason: 'hold' });
     expect((await story()).bills.some((b) => b.reminders_start)).toBe(false);
     mockHold.mockResolvedValue({ held: true, reason: 'lookup_failed', error: new Error('down') });
@@ -155,8 +159,12 @@ jest.setTimeout(30000);
     expect(await confirm(input)).toMatchObject({ success: true });
     await one('customer_access_codes', { customer_id: jane, code: '55731' });
     const again = await decide({ ...input, words: 'Keep it' });
-    expect(again.replaces).toHaveLength(1);
+    expect(again.replaced_words).toHaveLength(1);
     expect(JSON.stringify(again)).not.toContain('55731');
+    // A card that reads saved words back keeps the next edits on cards too.
+    const taint = {};
+    noteUntrustedRead(taint, 'remember_customer_decision', again);
+    expect(taint.untrustedRead).toBe(true);
   });
 
   test('a decision about a visit or its home also covers its bill, whose reminder is shown on a day reminders go out', async () => {
@@ -179,15 +187,25 @@ jest.setTimeout(30000);
     expect(recordKeys('remember_customer_decision', { customer_id: jane, targets: [{ type: 'visit', id: seen }, { type: 'home', id: oak }] })).toEqual([`customer:${jane}`, `visit:${seen}`, `property:${oak}`]);
   });
 
-  test('"do not go" ends an earlier "keep it" on the same visit, and a reminder too late to send is not shown', async () => {
+  test('"do not go" ends an earlier "keep it" on the same visit, "keep this one" beats an earlier "stop them all", and a late reminder shows its next day', async () => {
     const id = await visit({});
     const targets = [{ type: 'visit', id }];
     await confirm({ action: 'keep_visit', words: 'Keep it', targets });
-    expect((await decide({ action: 'no_visit', words: 'Do not go', targets })).replaces).toEqual(['Keep it']);
+    expect((await decide({ action: 'no_visit', words: 'Do not go', targets })).replaced_words).toEqual(['Keep it']);
     expect(await confirm({ action: 'no_visit', words: 'Do not go', targets })).toMatchObject({ replaced: 1 });
     expect((await listDecisions(db, jane)).map((d) => d.words)).toEqual(['Do not go']);
-    await one('invoice_followup_sequences', { customer_id: jane, invoice_id: await bill({}), status: 'active', next_touch_at: addETDays(new Date(), -12) });
-    expect((await story()).bills[0].reminders_start).toBeUndefined();
+    const other = await visit({ service_type: 'Lawn' });
+    await confirm({ action: 'no_visit', words: 'Stop them all', targets: [...targets, { type: 'visit', id: other }] });
+    await confirm({ action: 'keep_visit', words: 'Keep this one', targets });
+    expect((await story()).conflicts).toEqual([expect.stringMatching(/^Lawn .*"Stop them all"/)]);
+    await one('invoice_followup_sequences', { customer_id: jane, invoice_id: await bill({ sent_at: addETDays(new Date(), -16) }), status: 'active', step_index: 1, next_touch_at: addETDays(new Date(), -9) });
+    expect((await story()).bills[0].reminders_start >= dayAt(0)).toBe(true); // the next step, not the day gone by
+  });
+
+  test('a quote says whether it is still open; an archived one is left out', async () => {
+    await one('estimates', { customer_id: jane, status: 'declined', sent_at: addETDays(new Date(), -9), declined_at: addETDays(new Date(), -2) });
+    await one('estimates', { customer_id: jane, status: 'sent', archived_at: new Date() });
+    expect((await story()).quotes).toEqual([{ id: expect.any(String), status: 'declined', sent: dayAt(-9), declined: dayAt(-2) }]);
   });
 
   test('nothing is saved when the customer or a named record changed after the plan', async () => {
@@ -263,6 +281,14 @@ jest.setTimeout(30000);
     expect(about.some((label) => label.includes(a.slice(0, 8)))).toBe(true);
   });
 
+  test('an alert about a customer gets one plain line for each decision in force, and nobody else\'s', async () => {
+    const held = await bill({ invoice_number: 'A-1' });
+    const plan = await planDecision(db, { customer_id: jane, action: 'no_charge', words: 'hold these for now', targets: [{ type: 'invoice', id: held }] });
+    await saveDecision(db, { ...plan, decidedOn: '2026-12-24' });
+    expect([...await decisionLines(db, [jane, bob, null, jane])]).toEqual([[jane, ['Dec 24, owner said about invoice A-1: "hold these for now" (do not charge)']]]);
+    expect((await decisionLines(db, [bob])).size).toBe(0);
+  });
+
   test('only the owner login saves one, and never on a record that is not this customer\'s, or a code', async () => {
     const theirs = await bill({ customer_id: bob });
     expect(await decide({ confirmed: true }, { isAdmin: true })).toMatchObject({ code: 'permission_denied' });
@@ -284,7 +310,13 @@ jest.setTimeout(30000);
     expect(now.map((d) => d.words).sort()).toEqual(['Hold these for now', 'Hold until May']);
     expect(await db('customer_decisions')).toHaveLength(3);
     const last = now.find((d) => d.words === 'Hold until May');
-    expect(await decide({ end_decision_id: last.id })).toMatchObject({ preview: true, ends: 'Hold until May' });
+    expect(await decide({ end_decision_id: last.id })).toMatchObject({ preview: true, prior_words: 'Hold until May', means: 'Do not charge' });
+    // The card as it is drawn says what the button does, in both directions.
+    const drawn = async (input) => { const preview = await decide(input); return plainCard({ toolName: 'remember_customer_decision', params: input, preview, contract: { effects: cardLines(preview).map(({ kind, text }) => ({ kind, label: text })) } }); };
+    expect(await drawn({ end_decision_id: last.id })).toMatchObject({ title: 'Forget this decision for Jane Doe?', button: 'Forget it', quote: 'Hold until May' });
+    const replacing = await drawn({ words: 'Hold until June' });
+    expect(replacing).toMatchObject({ title: 'Remember this for Jane Doe?', button: 'Remember it', quote: 'Hold until June' });
+    expect(JSON.stringify(replacing)).toContain('Hold until May');
     expect(await decide({ end_decision_id: last.id, confirmed: true })).toMatchObject({ success: true });
     expect((await listDecisions(db, jane)).map((d) => d.words)).toEqual(['Hold these for now']);
   });
