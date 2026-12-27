@@ -6950,10 +6950,14 @@ const fmtAmount = formatMeasuredAmount;
 const ORDER_WORDS = { idle: "Order", confirm: "Tap again", sending: "Adding…", done: "On the list" };
 
 // `corner`: in a card's top right corner, so the pack and price wait for the first tap.
-// A visit's low products (readiness.stock), by product: the same cart button as on the visit.
+// Every product on the card (card.orders), and the visit's low ones (readiness.stock), by product: the same cart button as on
+// the visit. The newer read of a product wins.
 const VisitStockContext = createContext(null);
-function VisitStock({ readiness, children }) {
-  const stock = useMemo(() => new Map((readiness?.stock || []).map((item) => [String(item.productId), { ...item, ordersReadAt: readiness.ordersReadAt }])), [readiness]);
+export function VisitStock({ readiness, orders, children }) {
+  const stock = useMemo(() => {
+    const reads = [{ at: orders?.ordersReadAt, items: orders?.items }, { at: readiness?.ordersReadAt, items: readiness?.stock }].sort((a, b) => ((a.at || "") < (b.at || "") ? -1 : 1));
+    return new Map(reads.flatMap(({ at, items = [] }) => items.filter((item) => item.order).map((item) => [String(item.productId), { ...item, ordersReadAt: at }])));
+  }, [readiness, orders]);
   return <VisitStockContext.Provider value={stock}>{children}</VisitStockContext.Provider>;
 }
 export function JobCardOrderButton(props) {
@@ -7422,7 +7426,7 @@ function JobCardWeatherSection({ card, products, D }) {
 function JobCardMixSection({ card, lawn, D }) {
   if (lawn?.pending) return <p role="status">Checking the amounts…</p>;
   const ticks = lawn?.ticks || "";
-  const primaryGallons = !card.serviceLine || card.serviceLine === "lawn" || card.serviceLine === "tree_shrub" ? 110 : 4;
+  const primaryGallons = !card.serviceLine || card.serviceLine === "lawn" ? 110 : 4;
   return (
     <>
       {!card.hideTank && (
@@ -8071,7 +8075,7 @@ export function ProtocolPanel({ service, onClose, onBrief, initialSection = null
           </div>
         )}
         {jobCardEnabled || jobCardLoading ? (
-          <VisitStock readiness={service.readiness}><JobCardTab
+          <VisitStock readiness={service.readiness} orders={jobCard?.orders}><JobCardTab
             card={jobCard} careful={visitNoteRows(service).filter((row) => row.warn)}
             loading={jobCardLoading} error={jobCardError}
             D={D} onInfoChanged={rereadCard} pestSize={pestSize}

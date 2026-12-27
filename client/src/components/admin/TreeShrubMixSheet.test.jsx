@@ -60,9 +60,9 @@ describe("the tree & shrub mix sheet", () => {
     expect(seen.getByText("Add 4 tsp in 4 gal")).toBeInTheDocument();
     fireEvent.change(seen.getByRole("slider"), { target: { value: "2" } });
     expect(seen.getByText("Add 8 tsp in 4 gal")).toBeInTheDocument();
-    fireEvent.click(seen.getByRole("button", { name: "110 gal" }));
-    expect(seen.getByText("Add 17.6 oz in 110 gal")).toBeInTheDocument();
-    expect(seen.queryByText(/tsp/)).toBeNull();
+    expect(within(seen.getByRole("group", { name: "Tank size" })).getAllByRole("button").map((el) => el.textContent)).toEqual(["1 gal", "4 gal"]);
+    fireEvent.click(seen.getByRole("button", { name: "1 gal" }));
+    expect(seen.getByText("Add 2 tsp in 1 gal")).toBeInTheDocument();
     expect(seen.getByText("9 scoops · 9 lb")).toBeInTheDocument();
     expect(seen.getAllByRole("alert").map((el) => el.textContent).join(" ")).toMatch(/never put in 110-gal Tank/);
   });

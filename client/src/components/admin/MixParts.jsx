@@ -80,7 +80,7 @@ export const neverLines = (text) => (text || "").split(/(?<=\.)\s+(?=[A-Z])/).fi
 
 const TANK = { flex: 1, minHeight: 48, borderRadius: 8, fontSize: 16, fontWeight: 500, cursor: "pointer", border: "1px solid var(--border-strong)", background: "var(--mix-card)", color: "var(--mix-text)" };
 const PICKED = { border: "2px solid var(--waves-ocean, var(--mix-text))", background: "var(--waves-ice, var(--surface-hover, transparent))", color: "var(--waves-ocean, var(--mix-text))" };
-export function TankPicker({ tanks = [1, 4, 110], gallons, onPick, label = "Tank size", unit = "gal" }) {
+export function TankPicker({ tanks, gallons, onPick, label = "Tank size", unit = "gal" }) {
   return (
     <div role="group" aria-label={label} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
       {tanks.map((tank) => (

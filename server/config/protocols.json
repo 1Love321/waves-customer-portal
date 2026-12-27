@@ -903,14 +903,13 @@
     ],
     "visit_types": [
       "Granular bed visit: spreader only for Snapshot and legal palm/ornamental fertilizer.",
-      "Foliar PHC visit: spray rig or FlowZone only for oil, IGR, micros, fungicide, insecticide.",
+      "Foliar PHC visit: B&G or FlowZone only for oil, IGR, micros, fungicide, insecticide.",
       "Soil treatment: FlowZone soil injector kit on the 4-gal backpack, only for a verified soil method and plant-based dose.",
       "Trunk injection is a separate add-on; no owned trunk injector is confirmed.",
       "Scout-only visit: photos, pest ID, palm health notes, and customer report."
     ],
     "production_rule": "Use at most two tools per visit. A sprayer may accompany a spreader when a documented finding needs treatment.",
     "calibration": {
-      "tank_110_gal_formula": "Label amount per 100 gal × 1.10",
       "flowzone_4_gal_formula": "Label amount per 100 gal × 0.04",
       "bg_1_gal_formula": "Label amount per 100 gal ÷ 100",
       "snapshot_rates": [

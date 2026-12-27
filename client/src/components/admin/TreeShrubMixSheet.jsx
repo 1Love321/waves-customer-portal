@@ -8,6 +8,9 @@ import { visitProductRates } from "../../lib/visit-product-rates";
 // A tree & shrub stop as orders, not rates (owner 2026-12-22: "a tech doesn't have to think. He just does"). The server
 // works out every amount (tree-shrub-dose-plan.js). A product's name opens its sheet; `children` are the cards of a stop with no plan.
 
+// The B&G and the backpack: tree & shrub is never sprayed from the 110 gallon tank (owner 2026-12-26).
+const TANKS = [1, 4];
+
 function PalmLines({ plan }) {
   return plan.palmSizes.filter((size) => !plan.palms || plan.palms[size.key]).map((size) => (
     <Line key={size.key} label={plan.palms ? `${plan.palms[size.key]} ${size.label.toLowerCase()}` : `${size.label}, ${size.hint}`} value={`${scoopText(size.lb)} each`} />
@@ -130,7 +133,7 @@ export default function TreeShrubMixSheet({ card, colors, request, onSaved, chil
         <Section title="Added services">{added.map(({ product }) => <IfSeenRow key={product.rowId || product.id} product={product} protocol={card.protocol} />)}</Section>
       )}
       {ifSeen.length > 0 && (
-        <Section title="Only if you see it" above={mixes && <TankPicker gallons={gallons} onPick={setGallons} />}>
+        <Section title="Only if you see it" above={mixes && <TankPicker tanks={TANKS} gallons={gallons} onPick={setGallons} />}>
           <SeenList rows={ifSeen} protocol={card.protocol} gallons={gallons} />
         </Section>
       )}

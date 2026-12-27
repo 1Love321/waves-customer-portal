@@ -1331,14 +1331,13 @@ function rigMatchesServiceLine(row, serviceLine, assignedSystemId = null, { allo
   if (row.system_type === 'mist_blower') return serviceLine === 'mosquito';
   if (allowCrossLineTanks) return true;
   if (serviceLine === 'lawn') return !(row.system_type === 'tank' && isTankTwo(row.name));
-  if (serviceLine === 'tree_shrub') return !(row.system_type === 'tank' && isTankOne(row.name));
   return row.system_type !== 'tank';
 }
 
 // The Tank section's rig list — every active rig with a tank capacity on
 // file, tanks before backpacks, scoped by service line when provided so
-// pest/mosquito/specialty stops never show 110-gal truck tanks and lawn /
-// tree & shrub stay on their own calibrated tank + backpacks.
+// pest, mosquito, specialty and tree & shrub stops never show 110-gal truck
+// tanks (tree & shrub: owner 2026-12-26) and lawn stays on its own tank.
 function rigOptions(systems, { serviceLine = null, assignedSystemId = null, allowCrossLineTanks = false } = {}) {
   return systems
     .filter((row) => Number(row.tank_capacity_gal) > 0 && rigMatchesServiceLine(row, serviceLine, assignedSystemId, { allowCrossLineTanks }))
@@ -1684,7 +1683,13 @@ function matchMixRateProduct(row, catalog) {
   const pool = epa
     ? catalog.filter((p) => normalizeEpa(p?.epa_reg_number) === epa)
     : catalog;
-  return resolveCatalogProductForName(name, pool) || fieldGuideLineProduct(name, pool) || null;
+  return resolveCatalogProductForName(name, pool) || fieldGuideLineProduct(name, pool) || (epa && soleBrandMatch(name, pool)) || null;
+}
+
+// The one product under the row's own EPA number, when it is the same brand: "Zylam Liquid" is the catalog's "Zylam Insecticide".
+function soleBrandMatch(name, pool) {
+  const brand = (text) => String(text || '').toLowerCase().split(/[^a-z0-9]+/)[0];
+  return pool.length === 1 && brand(pool[0].name) === brand(name) ? pool[0] : null;
 }
 
 const MASS_IN_G = { g: 1, gram: 1, grams: 1, oz: 28.349523125, ounce: 28.349523125, ounces: 28.349523125, dry_oz: 28.349523125, lb: 453.59237, lbs: 453.59237, pound: 453.59237, pounds: 453.59237 };
@@ -3504,12 +3509,14 @@ function requiredMixRateLines(entries, catalog) {
     const entryLineIds = new Set((entry.lines || []).map((l) => String(l.product.id)));
     for (const row of entryMixRateRows(entry)) {
       const id = row.productId ? String(row.productId) : null;
-      if (!id || entryLineIds.has(id) || isConditionalMixRow(row)) continue;
+      // The tree & shrub month guide's "If you find" products belong on the card too, as "if needed" lines.
+      const ifSeen = isConditionalMixRow(row);
+      if (!id || entryLineIds.has(id) || (ifSeen && !entry.procedure?.fieldGuide)) continue;
       const product = catalogById.get(id);
       if (!product) continue;
       entryLineIds.add(id);
       const detail = [row.product, row.where, row.sprayVolume, row.limit].filter(Boolean).join(' — ');
-      out.push({ product, role: 'base', selected: true, raw: detail || row.product || '', ...(entry.isAddon ? { source: entry.name } : {}) });
+      out.push({ product, role: ifSeen ? 'conditional' : 'base', selected: !ifSeen, raw: detail || row.product || '', ...(entry.isAddon ? { source: entry.name } : {}) });
     }
   }
   return out;

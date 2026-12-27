@@ -7,8 +7,8 @@ const guide = require('../config/tree-shrub-field-guide.json');
 const protocols = require('../config/protocols.json');
 const { treeShrubFieldGuide } = require('../services/tree-shrub-field-guide');
 
-// The card's own tanks (field-guide equipment ids): the table sizes each from the card's TANKS (rig 110 gal).
-const SPRAYERS = ['bg', 'flowzone', 'rig'];
+// The card's own tanks (field-guide equipment ids): the table sizes each from the card's TANKS.
+const SPRAYERS = ['bg', 'flowzone'];
 const products = Object.entries(guide.products);
 const rowsOf = (key) => guide.products[key].mixRates;
 const perGallon = (key, where) => rowsOf(key).find((row) => row.perGallon && (!where || row.where === where)).perGallon;

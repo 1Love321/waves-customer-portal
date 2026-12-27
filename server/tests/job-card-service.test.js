@@ -232,7 +232,7 @@ describe('the Tank section\'s rig list and rig pick', () => {
       { equipmentSystemId: 'sys-inv', name: 'Invatech Italia Mister Duster', tankCapacityGal: 3.7 },
     ]);
     expect(jobCard._test.rigOptions(systems, { serviceLine: 'lawn' }).map((r) => r.equipmentSystemId)).toEqual(['sys-1', 'sys-fz']);
-    expect(jobCard._test.rigOptions(systems, { serviceLine: 'tree_shrub' }).map((r) => r.equipmentSystemId)).toEqual(['sys-2', 'sys-fz']);
+    expect(jobCard._test.rigOptions(systems, { serviceLine: 'tree_shrub' }).map((r) => r.equipmentSystemId)).toEqual(['sys-fz']);
     expect(jobCard._test.rigOptions(systems, { serviceLine: 'pest' }).map((r) => r.equipmentSystemId)).toEqual(['sys-fz']);
     expect(jobCard._test.rigOptions(systems, { serviceLine: 'pest', assignedSystemId: 'sys-inv' }).map((r) => r.equipmentSystemId)).toEqual(['sys-fz', 'sys-inv']);
   });
@@ -1667,6 +1667,22 @@ describe('PR review r7 (Adam-authorized r8 for the small guards)', () => {
     expect(card.notes.instructions).toContain('do not treat the vegetable garden');
   });
 
+  test('December tree & shrub lists the guide’s Zylam as if needed with its rate, and no T-Zone', async () => {
+    const products = [
+      { id: 'zylam', name: 'Zylam Insecticide', epa_reg_number: '2217-937', active: true, inventory_unit: 'fl_oz' },
+      { id: 'tzone', name: 'T-Zone SE', active: true, inventory_unit: 'fl_oz' },
+      { id: 'sequestar', name: 'Sequestar 6% Fe EDDHA Soluble Micronutrient', active: true, inventory_unit: 'oz' },
+    ];
+    const base = factsDb({ 'scheduled_services as ss': { ...visit(false), service_type: 'Bi-Monthly Tree & Shrub Care Service', scheduled_date: '2026-12-26' }, products_catalog: products });
+    const dbh = Object.assign((table) => Object.assign(base(table), { update: () => ({ catch: async () => null }) }), { raw: base.raw });
+    const card = await jobCard.buildJobCard('svc1', { dbh, deps: { getRecentCalls: async () => [], getHourly: async () => null }, now: new Date('2026-12-26T15:00:00Z') });
+    expect(card.products.map((p) => p.id).sort()).toEqual(['sequestar', 'zylam']);
+    expect(card.products.find((p) => p.id === 'zylam').conditional).toBe(true);
+    const rows = card.protocol.procedure.fieldGuide.mixRates.filter((row) => row.productId === 'zylam');
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.flatMap((row) => row.sprayers || [])).not.toContain('rig');
+  });
+
   test('the card scopes rigs and default carrier by service line and keeps an explicitly assigned rig', async () => {
     const deps = { getRecentCalls: async () => [], getHourly: async () => null, protocols: { programs: [] } };
     const rigs = [
@@ -1701,10 +1717,10 @@ describe('PR review r7 (Adam-authorized r8 for the small guards)', () => {
     expect(assigned.tank).toMatchObject({ calibrated: true, source: 'rig', carrierGalPer1000: 4, tankCapacityGal: 110 });
     expect(assigned.tank.rigs.map((r) => r.equipmentSystemId)).toEqual(['sys-2', 'sys-3']);
 
-    // Tree & Shrub visit: defaults to Tank #2 (4.0 gal/1k), hides Tank #1 (never doubles concentration).
+    // Tree & Shrub visit: the carrier stays Tank #2's (4.0 gal/1k, never doubles concentration); no 110 gal tank is offered (owner 2026-12-26).
     const ts = await runCard({ service_type: 'Tree & Shrub Care' });
     expect(ts.tank).toMatchObject({ calibrated: true, source: 'rig', carrierGalPer1000: 4, tankCapacityGal: 110 });
-    expect(ts.tank.rigs.map((r) => r.equipmentSystemId)).toEqual(['sys-2', 'sys-3']);
+    expect(ts.tank.rigs.map((r) => r.equipmentSystemId)).toEqual(['sys-3']);
 
     // Tree & Shrub with Tank #2 offline must NEVER silently fall back to Tank #1 (2.0 gal/1k) or backpack.
     const tsNoTank2 = await runCard({ service_type: 'Tree & Shrub Care' }, rigs.filter((r) => r.id !== 'cal-2'));
