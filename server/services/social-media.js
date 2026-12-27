@@ -2712,7 +2712,9 @@ const SocialMediaService = {
   // videoUrl: a hosted MP4 (creative-engine Reel). FB posts it as a page video
   // and IG as a Reel; GBP has no video ingestion, so it keeps the image params
   // (imageUrl/gbpImageUrl are the still fallback alongside a video).
-  async publishToAll({ title, description, link, guid, source, imageUrl, gbpImageUrl, gbpImageBranded = false, videoUrl, customContent, channels, gbpLocationIds, noAiImage = false, postId = null, bypassAutoshareThrottle = false, onFirstPlatformSuccess = null, trackProgress = false }) {
+  // priorResults: sites this same row reached on an earlier try, saved again with
+  // this try's results so they stay in its history.
+  async publishToAll({ title, description, link, guid, source, imageUrl, gbpImageUrl, gbpImageBranded = false, videoUrl, customContent, channels, gbpLocationIds, noAiImage = false, postId = null, bypassAutoshareThrottle = false, onFirstPlatformSuccess = null, trackProgress = false, priorResults }) {
     if (!SOCIAL_FLAGS.automationEnabled) {
       return { success: false, platforms: [{ platform: 'all', skipped: 'Automation is disabled' }] };
     }
@@ -3011,7 +3013,7 @@ const SocialMediaService = {
         if (issues.length) {
           logger.warn(`[social] Content validation failed for ${p.key}: ${issuesForLog(issues)}`);
           platformResults.push({
-            platform: p.key, success: false, error: `${VALIDATION_ERROR_PREFIX}${maskPhones(issues[0])}`, validationIssues: issues.map(maskPhones),
+            platform: p.key, success: false, error: `${VALIDATION_ERROR_PREFIX}${maskPhones(issues[0])}`, validationIssues: issues.map(maskPhones), linkCard: linkedinCardIssues(p.key, link, title, description).length > 0,
           });
           continue;
         }
@@ -3029,7 +3031,7 @@ const SocialMediaService = {
         const linkedinMetaVerdict = linkedinMetaText ? await judgeCopyOnce(linkedinMetaText) : null;
         if (linkedinMetaVerdict && linkedinMetaVerdict.ok && !linkedinMetaVerdict.compliant) {
           logger.warn(`[social] Compliance judge rejected linkedin article metadata: ${linkedinMetaVerdict.violations.join('; ')}`);
-          platformResults.push({ platform: 'linkedin', success: false, skipped: true, error: `Compliance judge: ${linkedinMetaVerdict.violations[0] || 'violation'}` });
+          platformResults.push({ platform: 'linkedin', success: false, skipped: true, linkCard: true, error: `Compliance judge: ${linkedinMetaVerdict.violations[0] || 'violation'}` });
           continue;
         }
         if (verdict.ok && !verdict.compliant) {
@@ -3269,8 +3271,8 @@ const SocialMediaService = {
     }
 
     const normalizedLink = normalizeUrl(link);
-    const postStatus = SOCIAL_FLAGS.dryRun ? 'dry_run'
-      : platformResults.some(r => r.success) ? 'published' : 'failed';
+    const savedResults = [priorResults, platformResults].flat().filter(Boolean);
+    const postStatus = SOCIAL_FLAGS.dryRun ? 'dry_run' : savedResults.some(r => r.success) ? 'published' : 'failed';
 
     const postRow = {
       title,
@@ -3278,7 +3280,7 @@ const SocialMediaService = {
       source_url: normalizedLink,
       source_guid: guid,
       source_type: source || 'manual',
-      platforms_posted: JSON.stringify(platformResults),
+      platforms_posted: JSON.stringify(savedResults),
       image_url: typeof generatedImageUrl === 'string' ? generatedImageUrl : null,
       status: postStatus,
       ai_model: MODELS.VOICE,
