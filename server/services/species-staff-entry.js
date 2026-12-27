@@ -66,8 +66,9 @@ function byOrder(a, b) {
   return at < 0 ? a.common_name.localeCompare(b.common_name) : left[at] - right[at];
 }
 
-// A fire ant call gets its own yard card, so on the ant re-service its kinds come last.
-const ownCard = (entry, group) => Number(group === 'ants' && /fire[- ]ant/i.test(entry.slug));
+// On the ant re-service, fire ants come first when the customer named them and last when they did not.
+const FIRE_ANT = /fire[- ]?ant/i;
+const fireAntPlace = (entry, group, words) => (group === 'ants' && FIRE_ANT.test(entry.slug) ? (FIRE_ANT.test(words) ? -1 : 1) : 0);
 
 const peaksIn = (entry, month) => (entry.peak_months || []).includes(month);
 
@@ -77,21 +78,21 @@ const listedFor = (line, month) => (LINE_SECTIONS[line] || []).flatMap(({ key, s
   .filter(({ entry, months }) => entry && (!months || months.includes(month) || peaksIn(entry, month))));
 
 // The rest of the catalog that peaks this month. Every palm problem is on the owner's list, so what is left on a tree & shrub stop is a shrub's.
-function othersFor(line, month, group) {
+function othersFor(line, month, group, words) {
   const listed = new Set((LINE_SECTIONS[line] || []).flatMap(({ key }) => LOOK_FOR[key].map(({ slug }) => slug)));
   return catalog.listEntries()
     .filter((entry) => entry.service?.line === line && PROBLEM_KINDS.has(entry.kind) && RANGE.includes(entry.range)
       && (group ? entry.group === group : peaksIn(entry, month) && !listed.has(entry.slug)) && isApproved(entry))
-    .sort((a, b) => ownCard(a, group) - ownCard(b, group) || byOrder(a, b))
+    .sort((a, b) => fireAntPlace(a, group, words) - fireAntPlace(b, group, words) || byOrder(a, b))
     .map((entry) => ({ entry, section: LINE_SECTIONS[line]?.at(-1).section || null }));
 }
 
-/** The approved problems to look for on a stop in its month: the owner's list, then the others of its service that peak then. `section`: the heading it goes under, if its service has more than one. `group`: the pest the customer named, whose kinds are listed in any month instead. */
-function problemsForStop({ serviceLine, programKey, scheduledDate, group = null }) {
+/** The approved problems to look for on a stop in its month: the owner's list, then the others of its service that peak then. `section`: the heading it goes under, if its service has more than one. `group`: the pest the customer named, whose kinds are listed in any month instead; `words`: what they said. */
+function problemsForStop({ serviceLine, programKey, scheduledDate, group = null, words = '' }) {
   const line = serviceLine === 'lawn' ? 'lawn' : PROGRAM_LINES.has(programKey) && programKey;
   const month = Number(String(scheduledDate || '').slice(5, 7));
   if (!line || !month) return [];
-  return [...(group ? [] : listedFor(line, month)), ...othersFor(line, month, group)]
+  return [...(group ? [] : listedFor(line, month)), ...othersFor(line, month, group, words)]
     .map(({ entry, section }) => ({ id: entry.slug, name: entry.common_name, sign: entry.traits?.[0] || null, photo: photosForSpecies(entry.slug)[0]?.id || null, section }));
 }
 
