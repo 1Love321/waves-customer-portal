@@ -2262,11 +2262,15 @@ async function readOrders(ids, req) {
   return { ordersReadAt, orders };
 }
 
-// Every product on the visit's card with its place on the order list, low or not (owner 2026-12-26).
-async function cardOrders(card, req) {
-  const products = card.products || [];
-  const { ordersReadAt, orders } = await readOrders([...new Set(products.map((product) => String(product.id)))], req);
-  return { ordersReadAt, items: products.filter(({ id }) => orders.has(String(id))).map(({ id, name }) => ({ productId: id, name, order: orders.get(String(id)) })) };
+// Every product on the visit's card with its place on the order list (`order.cart`), low or not (owner 2026-12-26).
+async function withCart(products, req) {
+  const orderable = products.filter((product) => product.order);
+  if (!orderable.length) return products;
+  const { ordersReadAt, orders } = await readOrders([...new Set(orderable.map(({ id }) => String(id)))], req);
+  return products.map((product) => {
+    const order = product.order && orders.get(String(product.id));
+    return order ? { ...product, order: { ...product.order, cart: { productId: product.id, name: product.name, ordersReadAt, order } } } : product;
+  });
 }
 
 // Adds each low product's place on the order list. `ordersReadAt` lets the page keep a change it made after this read. A
@@ -2312,9 +2316,9 @@ router.get('/job-card/:serviceId', async (req, res, next) => {
     if (!(await techOwnsVisit(req, req.params.serviceId))) return res.status(404).json({ error: 'Service not found' });
     const card = await jobCard.buildJobCard(req.params.serviceId, { includePricing: viewerSeesPricing(req), selectedConditionalProductIds, stockOutlook: await currentStockOutlook() });
     if (!card) return res.status(404).json({ error: 'Service not found' });
-    const orders = await cardOrders(card, req);
+    const products = await withCart(card.products || [], req);
     if (!(await techOwnsVisit(req, req.params.serviceId))) return res.status(404).json({ error: 'Service not found' });
-    res.json({ ...card, orders });
+    res.json({ ...card, ...(card.products ? { products } : {}) });
   } catch (err) {
     // A safety-data outage (preferences, open requests, catalog) fails the
     // card instead of rendering it incomplete.

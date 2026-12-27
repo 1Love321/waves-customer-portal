@@ -6950,20 +6950,18 @@ const fmtAmount = formatMeasuredAmount;
 const ORDER_WORDS = { idle: "Order", confirm: "Tap again", sending: "Adding…", done: "On the list" };
 
 // `corner`: in a card's top right corner, so the pack and price wait for the first tap.
-// Every product on the card (card.orders), and the visit's low ones (readiness.stock), by product: the same cart button as on
-// the visit. The newer read of a product wins.
+// A visit's low products (readiness.stock), by product: the same cart button as on the visit.
 const VisitStockContext = createContext(null);
-export function VisitStock({ readiness, card, children }) {
-  const orders = card?.orders;
-  const stock = useMemo(() => {
-    const reads = [{ at: orders?.ordersReadAt, items: orders?.items }, { at: readiness?.ordersReadAt, items: readiness?.stock }].sort((a, b) => ((a.at || "") < (b.at || "") ? -1 : 1));
-    return new Map(reads.flatMap(({ at, items = [] }) => items.filter((item) => item.order).map((item) => [String(item.productId), { ...item, ordersReadAt: at }])));
-  }, [readiness, orders]);
+function VisitStock({ readiness, children }) {
+  const stock = useMemo(() => new Map((readiness?.stock || []).map((item) => [String(item.productId), { ...item, ordersReadAt: readiness.ordersReadAt }])), [readiness]);
   return <VisitStockContext.Provider value={stock}>{children}</VisitStockContext.Provider>;
 }
+// The newer of two reads of one product's place on the order list.
+const newerRead = (a, b) => (!a?.order || (b?.order && b.ordersReadAt > a.ordersReadAt) ? b : a);
 export function JobCardOrderButton(props) {
   const stockOrders = useStockOrders();
-  const item = useContext(VisitStockContext)?.get(String(props.productId));
+  // The card says it for every product, low or not (`order.cart`, owner 2026-12-26).
+  const item = newerRead(useContext(VisitStockContext)?.get(String(props.productId)), props.order?.cart);
   if (!stockOrders || !item?.order) return <RestockRequestButton {...props} />;
   const state = stockOrders.stateOf(item);
   return (
@@ -8076,7 +8074,7 @@ export function ProtocolPanel({ service, onClose, onBrief, initialSection = null
           </div>
         )}
         {jobCardEnabled || jobCardLoading ? (
-          <VisitStock readiness={service.readiness} card={jobCard}><JobCardTab
+          <VisitStock readiness={service.readiness}><JobCardTab
             card={jobCard} careful={visitNoteRows(service).filter((row) => row.warn)}
             loading={jobCardLoading} error={jobCardError}
             D={D} onInfoChanged={rereadCard} pestSize={pestSize}

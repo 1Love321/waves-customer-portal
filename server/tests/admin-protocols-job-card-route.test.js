@@ -110,15 +110,15 @@ describe('job-card routes', () => {
   test('the card gives every product its place on the order list, low or not, and still opens when that read fails', async () => {
     process.env.GATE_JOB_CARD = 'true';
     const queue = require('../services/inventory-restock-queue');
-    jobCard.buildJobCard.mockResolvedValue({ serviceId: SERVICE_ID, products: [{ id: 'dipel', name: 'DiPel PRO DF', lowStock: false }] });
+    jobCard.buildJobCard.mockResolvedValue({ serviceId: SERVICE_ID, products: [{ id: 'dipel', name: 'DiPel PRO DF', lowStock: false, order: { quantity: 1, unit: 'lb' } }] });
     const order = { orderSize: { key: 'pack' }, onList: null, request: null, cart: true };
     const read = jest.spyOn(queue, 'orderStateFor').mockResolvedValueOnce(new Map([['dipel', order]]));
     db.ownedRow = { id: SERVICE_ID };
     const query = { serviceId: SERVICE_ID, __tech: true };
-    expect((await run('/job-card/:serviceId', query)).body.orders).toEqual({ ordersReadAt: expect.any(String), items: [{ productId: 'dipel', name: 'DiPel PRO DF', order }] });
+    expect((await run('/job-card/:serviceId', query)).body.products[0].order).toEqual({ quantity: 1, unit: 'lb', cart: { productId: 'dipel', name: 'DiPel PRO DF', ordersReadAt: expect.any(String), order } });
     expect(read).toHaveBeenCalledWith(['dipel'], { isAdmin: false, actorId: 'tech-1' });
     read.mockRejectedValueOnce(new Error('down'));
-    expect((await run('/job-card/:serviceId', query)).body).toMatchObject({ serviceId: SERVICE_ID, orders: { items: [] } });
+    expect((await run('/job-card/:serviceId', query)).body).toMatchObject({ serviceId: SERVICE_ID, products: [{ id: 'dipel', order: { quantity: 1, unit: 'lb' } }] });
     read.mockRestore();
   });
 
