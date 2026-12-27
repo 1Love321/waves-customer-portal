@@ -51,7 +51,7 @@ describe("job card order button", () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ restockRequest: { id: "r1", status: "open", source: "tech_cart", requestedQuantity: 1, unit: "lb", createdAt: "2026-12-26T12:00:01Z" } }) }));
     vi.stubGlobal("fetch", fetchMock);
     const cartOrder = { orderSize: { key: "pack", label: "1 lb bag", unit: "lb", amountPerUnit: 1 }, onList: null, request: null, cart: true };
-    render(<StockOrdersProvider isAdmin={false}><VisitStock readiness={{ stock: [] }} orders={{ ordersReadAt: "2026-12-26T12:00:00Z", items: [{ productId: "p1", name: "DiPel PRO DF", order: cartOrder }] }}>
+    render(<StockOrdersProvider isAdmin={false}><VisitStock readiness={{ stock: [] }} card={{ orders: { ordersReadAt: "2026-12-26T12:00:00Z", items: [{ productId: "p1", name: "DiPel PRO DF", order: cartOrder }] } }}>
       <JobCardOrderButton productId="p1" name="DiPel PRO DF" order={order} serviceId="visit-123" D={D} />
     </VisitStock></StockOrdersProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Order DiPel PRO DF" }));

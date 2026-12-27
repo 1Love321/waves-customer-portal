@@ -6953,7 +6953,8 @@ const ORDER_WORDS = { idle: "Order", confirm: "Tap again", sending: "Adding…",
 // Every product on the card (card.orders), and the visit's low ones (readiness.stock), by product: the same cart button as on
 // the visit. The newer read of a product wins.
 const VisitStockContext = createContext(null);
-export function VisitStock({ readiness, orders, children }) {
+export function VisitStock({ readiness, card, children }) {
+  const orders = card?.orders;
   const stock = useMemo(() => {
     const reads = [{ at: orders?.ordersReadAt, items: orders?.items }, { at: readiness?.ordersReadAt, items: readiness?.stock }].sort((a, b) => ((a.at || "") < (b.at || "") ? -1 : 1));
     return new Map(reads.flatMap(({ at, items = [] }) => items.filter((item) => item.order).map((item) => [String(item.productId), { ...item, ordersReadAt: at }])));
@@ -8075,7 +8076,7 @@ export function ProtocolPanel({ service, onClose, onBrief, initialSection = null
           </div>
         )}
         {jobCardEnabled || jobCardLoading ? (
-          <VisitStock readiness={service.readiness} orders={jobCard?.orders}><JobCardTab
+          <VisitStock readiness={service.readiness} card={jobCard}><JobCardTab
             card={jobCard} careful={visitNoteRows(service).filter((row) => row.warn)}
             loading={jobCardLoading} error={jobCardError}
             D={D} onInfoChanged={rereadCard} pestSize={pestSize}
