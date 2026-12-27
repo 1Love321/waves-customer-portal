@@ -1320,10 +1320,18 @@ function viewerRows(rows, technicianId) {
   return rows.filter((row) => !row.technician_id || row.technician_id === technicianId);
 }
 
-const TANK_ONE_RE = /tank\s*#\s*1\b/i;
 const TANK_TWO_RE = /tank\s*#\s*2\b/i;
-const isTankOne = (name) => TANK_ONE_RE.test(String(name || ''));
 const isTankTwo = (name) => TANK_TWO_RE.test(String(name || ''));
+
+// Tree & Shrub never uses a 110 gal tank (owner 2026-12-26: "no tank"): its leaf sprays go in FlowZone #2 or #3. #1 is the weed killer's.
+// A palm visit is on the same protocol.
+const onShrubProtocol = (serviceLine) => serviceLine === 'tree_shrub' || serviceLine === 'palm';
+const isShrubBackpack = (type, name) => type === 'backpack' && !/#\s*1\b/.test(String(name || ''));
+// Leaves are sprayed to wet, 4 gal per 1,000 sq ft, whatever is on the tech's back. A backpack's estimate on file (2 gal) is for walking
+// a lawn: a product rated per 1,000 sq ft would be mixed twice as strong on it. A backpack with a real test keeps it.
+const SHRUB_SPRAY_GAL_PER_1000 = 4;
+const onShrubs = (row) => (row.system_type === 'backpack' && /estimate/.test(String(row.calibration_status || ''))
+  ? { ...row, carrier_gal_per_1000: SHRUB_SPRAY_GAL_PER_1000 } : row);
 
 function rigMatchesServiceLine(row, serviceLine, assignedSystemId = null, { allowCrossLineTanks = false } = {}) {
   if (!serviceLine) return true;
@@ -1331,14 +1339,14 @@ function rigMatchesServiceLine(row, serviceLine, assignedSystemId = null, { allo
   if (row.system_type === 'mist_blower') return serviceLine === 'mosquito';
   if (allowCrossLineTanks) return true;
   if (serviceLine === 'lawn') return !(row.system_type === 'tank' && isTankTwo(row.name));
-  if (serviceLine === 'tree_shrub') return !(row.system_type === 'tank' && isTankOne(row.name));
+  if (onShrubProtocol(serviceLine)) return isShrubBackpack(row.system_type, row.name);
   return row.system_type !== 'tank';
 }
 
 // The Tank section's rig list — every active rig with a tank capacity on
 // file, tanks before backpacks, scoped by service line when provided so
-// pest/mosquito/specialty stops never show 110-gal truck tanks and lawn /
-// tree & shrub stay on their own calibrated tank + backpacks.
+// only lawn stops show a 110-gal truck tank, and tree & shrub shows its
+// own backpacks (#2 and #3).
 function rigOptions(systems, { serviceLine = null, assignedSystemId = null, allowCrossLineTanks = false } = {}) {
   return systems
     .filter((row) => Number(row.tank_capacity_gal) > 0 && rigMatchesServiceLine(row, serviceLine, assignedSystemId, { allowCrossLineTanks }))
@@ -1351,12 +1359,9 @@ function scopeCalibrationsForServiceLine(rows, serviceLine) {
   if (serviceLine === 'lawn') {
     return rows.filter((row) => row.system_type !== 'mist_blower' && !(row.system_type === 'tank' && isTankTwo(row.system_name)));
   }
-  if (serviceLine === 'tree_shrub') {
-    // Tree & Shrub uses Tank #2 (4.0 gal/1,000), never Tank #1 (2.0) or a 2.0 backpack default,
-    // so an offline Tank #2 never silently doubles chemical concentration.
-    return rows.filter((row) => row.system_type === 'tank' && !isTankOne(row.system_name));
-  }
-  const nonTank = rows.filter((row) => row.system_type !== 'tank' && (serviceLine === 'mosquito' || row.system_type !== 'mist_blower'));
+  const nonTank = onShrubProtocol(serviceLine)
+    ? rows.filter((row) => isShrubBackpack(row.system_type, row.system_name)).sort((a, b) => String(a.system_name).localeCompare(String(b.system_name)))
+    : rows.filter((row) => row.system_type !== 'tank' && (serviceLine === 'mosquito' || row.system_type !== 'mist_blower'));
   if (nonTank.length <= 1) return nonTank;
   const carriers = new Set(nonTank.map((row) => Number(row.carrier_gal_per_1000 || 0)));
   if (carriers.size !== 1) return nonTank;
@@ -2757,7 +2762,7 @@ async function visitDryNeed(serviceId, { dbh = db, deps = {}, now = new Date() }
 
 /**
  * Mix helper for the Tank section's product search: amount of one catalog
- * product for 110 or 1 gallons of water on the visit's rig (the
+ * product for 110, 4 or 1 gallons of water on the visit's rig (the
  * appointment's assigned equipment, else the one active rig), or for a
  * full tank of the rig the section picked (`equipmentSystemId`), on that
  * rig's own volume and — when a calibration the viewer may use is on file
@@ -3092,7 +3097,8 @@ function planProtocolDefaultCarrier(plan) {
 }
 
 function procedureCalibrationTank(calibrations, rig, technicianId, fallbackCarrierGalPer1000 = null, serviceLine = null) {
-  const matched = rigRows(calibrations, rig);
+  const found = rigRows(calibrations, rig);
+  const matched = onShrubProtocol(serviceLine) ? found.map(onShrubs) : found;
   // Unless an explicit calibrationId is pinned, only shared calibrations or the assigned
   // technician's own calibration may dose the visit — never another technician's output.
   const viewerScoped = rig?.calibrationId
@@ -3129,10 +3135,12 @@ function resolveDilutionBands(product, { ratePer1000, plannedRate, protocolLine 
   return { dilutionLabel, lineOnlyBand, lineBand, perGallon: lineBand || dilutionLabel };
 }
 
-async function resolveMixTank(dbh, rigs, { pickedRig, equipmentSystemId, technicianId, svc, fallback }) {
+async function resolveMixTank(dbh, allRigs, { pickedRig, equipmentSystemId, technicianId, svc, fallback }) {
   const assigned = rigAssignment(svc);
+  const serviceLine = detectServiceLine(svc.service_type);
+  const rigs = onShrubProtocol(serviceLine) ? allRigs.map(onShrubs) : allRigs;
   if (!pickedRig) {
-    return procedureCalibrationTank(rigs, assigned, svc.technician_id || null, fallback, detectServiceLine(svc.service_type));
+    return procedureCalibrationTank(rigs, assigned, svc.technician_id || null, fallback, serviceLine);
   }
   const assignedSystem = assigned.equipmentSystemId
     || (assigned.calibrationId ? await loadCalibrationSystemId(dbh, assigned.calibrationId, rigs) : null);
