@@ -101,6 +101,19 @@ describe("SOP on the visit", () => {
     expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...flea.parts]);
   });
 
+  it("keeps the labels and safety sheets of a general pest SOP on its card, and lists the card's parts to report", async () => {
+    const pestCard = { parts: ["Bring", "Outside: band"], visitId: null, sizing: null, stations: null, finds: [], pictures: {}, steps: {}, mixRates: [] };
+    const products = [{ id: "p1", product: "Fixture spray", epa: "123-45", labelUrl: "https://example.test/label.pdf", sdsUrl: "https://example.test/sds.pdf" }];
+    open(async () => answer({ ...sop, pestCard, products }));
+    expect(await screen.findByRole("heading", { name: "Labels" })).toBeInTheDocument();
+    expect(screen.getByText("Fixture spray")).toBeInTheDocument();
+    expect(screen.getByText("SDS")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Check" }));
+    expect(screen.queryByRole("heading", { name: "Labels" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "This step is wrong" }));
+    expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...pestCard.parts]);
+  });
+
   it("reports one step with its revision, and keeps the words when the send fails", async () => {
     let fail = true;
     const fetchMock = open(async (url, init) => (init?.method !== "POST" ? answer(sop) : fail ? answer({ error: "Fixture refusal" }, false, 409) : answer({ id: "r1" }, true, 201)));

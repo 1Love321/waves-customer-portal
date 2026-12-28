@@ -45,13 +45,14 @@ export const mainSteps = ({ service, primaryLines }) => primaryLines.filter((lin
 // Section titles and the notice come from the server, which prints the same ones on the PDF.
 function SopContent({ sop, pdf, layer, onProduct }) {
   const [safety, steps, ifNeeded, notes] = sop.labels.sections;
+  const products = (title) => sop.products.length > 0 && <Section title={title}>{sop.products.map((product, i) => <ProductSlide key={i} product={product} onOpen={onProduct && (() => onProduct(product))} />)}</Section>;
   if (sop.pretreat) return <><PretreatCard card={sop.pretreat} layer={layer} />{pdf}</>;
-  if (sop.pestCard) return <><PestCard card={sop.pestCard} layer={layer} />{pdf}</>;
+  if (sop.pestCard) return <><PestCard card={sop.pestCard} layer={layer} labels={products("Labels")} />{pdf}</>;
   if (sop.treeShrub) return <><TreeShrubCard card={sop.treeShrub} layer={layer} />{pdf}</>;
   if (sop.flea) return <><FleaCard card={sop.flea} layer={layer} />{pdf}</>;
   return <>
     {pdf}
-    {sop.products.length > 0 && <Section title="Products">{sop.products.map((product, i) => <ProductSlide key={i} product={product} onOpen={onProduct && (() => onProduct(product))} />)}</Section>}
+    {products("Products")}
     {/* An SOP saved with a visit before 2026-12-25 names no equipment. */}
     <EquipmentSection gear={sop.gear} layer={layer} />
     {(sop.priceList || []).map(({ title, rows }) => <RowCard key={title} title={title}>{rows.map(({ label, price }) => <OpenRow key={label} name={label} value={price} />)}</RowCard>)}

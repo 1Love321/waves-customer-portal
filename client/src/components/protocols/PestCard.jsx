@@ -25,6 +25,11 @@ const Item = ({ url, name, ...row }) => <OpenRow name={name} {...row} picture={<
 const pictureKey = ({ product }) => (/taurus/i.test(product) ? "taurus" : /crosscheck/i.test(product) ? "crosscheck" : "surfactant");
 const once = (amounts) => (new Set(amounts).size > 1 ? amounts.join(", then ") : amounts[0] + (amounts.length > 1 ? " each fill" : ""));
 
+function waterText(gallons) {
+  const fills = tankFills(gallons).map(gallonsText);
+  return fills.length > 1 && new Set(fills).size === 1 ? `${fills.length} fills of ${fills[0]}` : fills.join(", then ");
+}
+
 // The two tanks for this home, at the strength slid to on the visit's mix sheet. In the library there is no home: the rates alone.
 function tanksOf({ visitId, sizing, mixRates }) {
   const rows = (tank) => mixRates.filter((row) => /antapex/i.test(row.product) === false && (pictureKey(row) === "taurus") === (tank === "Taurus"));
@@ -41,7 +46,7 @@ function tanksOf({ visitId, sizing, mixRates }) {
 const perGallon = ({ perGallon: { amount, unit } }) => `${amount} ${unit} a gal`;
 const totalOf = (row, gallons) => gallons && formatFlOzRange(flOzIn(row.perGallon.amount, gallons), null, row.perGallon.unit);
 
-function Bring({ card, plan, layer }) {
+function Bring({ card, plan, layer, labels }) {
   const { pictures } = card;
   const [opens, page] = useEquipmentSteps(card.steps, layer);
   const nameOf = ({ product, generic }) => (/taurus/i.test(product) ? `${product} or ${generic}` : SHORT[product]);
@@ -67,6 +72,7 @@ function Bring({ card, plan, layer }) {
       <Item url={pictures.gloves} name="Gloves" />
       <Item url={pictures.glasses} name="Safety glasses" />
     </RowCard>
+    {labels}
     {page}
   </>;
 }
@@ -86,7 +92,7 @@ function ThisHome({ card, plan }) {
 
 const Check = ({ card, plan }) => <>
   {card.sizing && <ThisHome card={card} plan={plan} />}
-  <SheetRows title="Walk the outside" lines={["Ant trails: follow them to the start", "Webs and nests on eaves, windows, doors and lanai", "Water, gaps and clutter that bring pests in", "Ponds, canals and drains near the home"]} />
+  <SheetRows title="Walk the outside" lines={["Ant trails: follow them to the start", "Webs and nests on eaves, windows, doors and lanai", "Water, gaps and clutter that bring pests in", "Lakes, ponds, canals and drains near the home"]} />
   <SheetRows title="If you cannot get in" lines={["Nobody home: do the outside and log it", "Locked gate or loose dog: treat what you can reach and log it"]} />
   <RowCard title="Photo and call the office">
     <OpenRow name="Honey bees" />
@@ -97,8 +103,8 @@ const Check = ({ card, plan }) => <>
 
 const Tank = ({ title, tank, pictures, where, pin }) => (
   <RowCard title={title}>
-    {tank.products.map((row) => <Item key={row.product} url={pictures[pictureKey(row)]} name={SHORT[row.product] || row.product} value={tank.gallons ? once(fillAmounts(row, tank.gallons)) : perGallon(row)} />)}
-    <OpenRow name="Water" note={!tank.gallons && tank.products[0].sprayVolume} value={tank.gallons && once(tankFills(tank.gallons).map(gallonsText))} />
+    {tank.products.map((row) => <Item key={row.product} url={pictures[pictureKey(row)]} name={SHORT[row.product] || row.product} note={!tank.gallons && pictureKey(row) === "taurus" && "4 times a year at most"} value={tank.gallons ? once(fillAmounts(row, tank.gallons)) : perGallon(row)} />)}
+    <OpenRow name="Water" note={!tank.gallons && tank.products[0].sprayVolume} value={tank.gallons && waterText(tank.gallons)} />
     <OpenRow name="Spray" note={`${pin}: ${PIN}`} value={where} />
   </RowCard>
 );
@@ -114,14 +120,14 @@ function Outside({ card, plan }) {
     <Tank title={`${taurus ? 4 : 2}. Band`} tank={crosscheck} pictures={card.pictures} where="6 ft out" pin="Doors, windows and eaves" />
     <RowCard title="Keep Crosscheck off">
       <OpenRow name="Termite bait stations" note={<span className="text-alert-fg">Never over or around them</span>} />
-      <OpenRow name="Ponds, canals and marsh" value="25 ft" />
+      <OpenRow name="Lakes, ponds, rivers, streams, canals and marsh" value="25 ft" />
       <OpenRow name="Driveways, walks and patios" note="Spots and cracks only" />
       <OpenRow name="Storm drains" note="No runoff" />
       <OpenRow name="Blooming plants with bees" />
       <OpenRow name="Homes sprayed with it in the last 7 days" />
     </RowCard>
     {taurus && <RowCard title="Keep Taurus off">
-      <OpenRow name="Ponds and canals" value="15 ft" />
+      <OpenRow name="Fresh water" value="15 ft" />
       <OpenRow name="Bays and salt marsh" value="60 ft" />
       <OpenRow name="Blooming plants with bees" />
       <OpenRow name="Anything inside" />
@@ -154,7 +160,8 @@ function useStrengths() {
   useEffect(() => watchVisitRates(() => redraw({})), []);
 }
 
-export default function PestCard({ card, layer }) {
+/** `labels`: the products' labels and safety sheets, where the screen has no other place for them. */
+export default function PestCard({ card, layer, labels = null }) {
   const [step, setStep] = useState("Bring");
   const [see, setSee] = useState(null);
   useStrengths();
@@ -164,7 +171,7 @@ export default function PestCard({ card, layer }) {
   const next = STEPS[STEPS.indexOf(step) + 1];
   return <>
     <Tabs value={step} onValueChange={go}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{STEPS.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
-    {find ? find.parts.map((part) => <Part key={part.title} {...part} />) : <Body card={card} plan={tanksOf(card)} layer={layer} onStep={go} onFind={setSee} />}
+    {find ? find.parts.map((part) => <Part key={part.title} {...part} />) : <Body card={card} plan={tanksOf(card)} layer={layer} labels={labels} onStep={go} onFind={setSee} />}
     {find && <Button variant="ghost" density="touch" className="w-full" onClick={() => setSee(null)}>Back</Button>}
     {next && !find && <Button variant="primary" density="touch" className="w-full" onClick={() => go(next)}>{next}</Button>}
   </>;

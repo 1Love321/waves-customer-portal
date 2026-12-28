@@ -3,6 +3,7 @@ import React from "react";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
+import protocols from "../../../../server/config/protocols.json";
 import { pickedFeetByStop } from "../../lib/pest-tanks";
 import { keepVisitRates } from "../../lib/visit-rates";
 import PestCard from "./PestCard";
@@ -58,6 +59,23 @@ it("splits a big home into fills, each with its own amount", () => {
   expect(part("4. Band").getByText("2.5 fl oz, then 0.78 fl oz")).toBeInTheDocument();
 });
 
+it("says how many full tanks a very big home takes", () => {
+  pickedFeetByStop.set("v1", 900);
+  show();
+  step("Outside");
+  expect(part("4. Band").getByText("2 fills of 4 gal")).toBeInTheDocument();
+  expect(part("4. Band").getByText("2.5 fl oz each fill")).toBeInTheDocument();
+});
+
+it("names every kind of water the protocol keeps Crosscheck from", () => {
+  show();
+  step("Outside");
+  const rule = protocols.pest.safety_rules.find((line) => /water setback/.test(line));
+  const row = part("Keep Crosscheck off").getByText(/^Lakes/).textContent.toLowerCase();
+  for (const water of ["lake", "pond", "river", "stream", "marsh", "canal"]) { expect(rule).toContain(water); expect(row).toContain(water); }
+  expect(part("Keep Taurus off").getByText("Fresh water")).toBeInTheDocument();
+});
+
 it.each([
   ["the year is used up", { count: 4, high: 0, eligible: false }, "4 of 4", "Skip Taurus: yearly label limit reached (4 this year)."],
   ["the count was not read", null, "Not read", "Skip Taurus: yearly count unavailable."],
@@ -79,6 +97,7 @@ it("shows the rates alone in the library, and opens a find and goes back", () =>
   expect(screen.queryByRole("region", { name: "This home" })).toBeNull();
   step("Outside");
   expect(part("2. Foundation").getByText("0.4 fl oz a gal")).toBeInTheDocument();
+  expect(part("2. Foundation").getByText("4 times a year at most")).toBeInTheDocument();
   expect(part("4. Band").getByText("about 1.5 gal per 1,000 sq ft")).toBeInTheDocument();
   step("Inside");
   fireEvent.click(screen.getByRole("button", { name: /Ants/ }));
