@@ -1,0 +1,44 @@
+'use strict';
+
+/**
+ * A command that had no signal and came later (GATE_GLASSES_LATE_COMMANDS, off). The iPhone keeps the words with the time
+ * and the visit of the moment he said them, and sends them once there is signal. They may run only when they still mean
+ * the same: the same day in Florida, and no word that points at the moment he said it ("next", "now", "in 20 minutes"),
+ * or at the place when no visit was open. Else nothing runs and he hears his own words again, to say them once more.
+ * Whatever does run still makes a card that is read back and needs its own two presses.
+ */
+const { etDateString, formatETDay, formatETTime } = require('../utils/datetime-et');
+
+const LONGEST_REPEATED = 200;
+
+const MOMENT_WORDS = [
+  /\b(?:now|later|soon|ago|currently|current|immediately|right away|asap|yet|remaining|left)\b/i,
+  // "next Tuesday" and "last month" mean the same all day; "next" and "last" alone move with the route.
+  /\b(?:next|last|previous|following|upcoming)\b(?! (?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|week|weekend|month|year)\b)/i,
+  /\b(?:in|within|for|another) (?:[\w-]+ ){1,4}?(?:min(?:ute)?s?|hours?)\b/i,
+  /\b(?:on my way|on the way|heading|leaving|running (?:late|behind|early)|almost|about to)\b/i,
+];
+const PLACE_WORDS = [
+  /\b(?:here|there|he|she|him|her|hers|his|they|them|their|theirs)\b/i,
+  /\b(?:this|that|the|my) (?:\w+ )?(?:visit|stop|job|service|appointment|customer|client|house|home|property|yard|lawn|place|address|one|photo|picture)\b/i,
+];
+
+/** True when the words mean now what they meant at `at`. */
+function stillMeansTheSame({ words, visitId, at }) {
+  if (etDateString(new Date(at)) !== etDateString()) return false;
+  return ![...MOMENT_WORDS, ...(visitId ? [] : PLACE_WORDS)].some((pattern) => pattern.test(words));
+}
+
+const since = (at) => `${etDateString(new Date(at)) === etDateString() ? '' : `${formatETDay(new Date(at))}, `}${formatETTime(new Date(at))}`;
+
+/** Said before the answer of a late command, so he knows which one it is. */
+const fromEarlier = (at, say) => `From ${since(at)}, with no signal. ${say}`;
+
+/** Said when it did not run. Long words are not read back, and never cut. */
+function sayAgain({ words, at }) {
+  const what = words.length > LONGEST_REPEATED ? `From ${since(at)}, with no signal. Nothing was done with that command.`
+    : `From ${since(at)}, with no signal. You said: ${words.replace(/[.!?\s]*$/, '.')} Nothing was done.`;
+  return `${what} Say it again if you still want it.`;
+}
+
+module.exports = { stillMeansTheSame, fromEarlier, sayAgain };

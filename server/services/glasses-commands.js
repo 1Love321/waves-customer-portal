@@ -7,7 +7,7 @@
  * to either, they both get the updates". So no list of abilities here, and nothing that takes a tool away.
  *
  * What is this file's own: which sentence is said aloud, how a card may be confirmed, the money of a long answer, and
- * the log. It never logs or returns the words.
+ * the log. It never logs the words, and returns them only to the iPhone that sent them late (glasses-late-words.js).
  */
 const db = require('../models/db');
 const logger = require('./logger');
@@ -16,6 +16,7 @@ const Wallet = require('./intelligence-bar/spoken-wallet');
 const { UUID_RE } = require('./intelligence-bar/task-context');
 const { etDateString } = require('../utils/datetime-et');
 const { barAuthorization } = require('./glasses-pass');
+const Late = require('./glasses-late-words');
 const { glassesPressFinishLive } = require('../config/feature-gates');
 
 const FULL_LANE = 'glasses_full_bar';
@@ -127,10 +128,11 @@ function asHeard({ conversationHistory: turns = [], ...saved }) {
   return [...turns.slice(0, -1), { ...last, content: last.content.replace(saved.response, () => shortQuestion(saved).say) }];
 }
 
-/** The part of a request the bar reads. `spokenBudget` is asked before the long, dearer path may start. */
-function barRequest(holder, body, spokenBudget) {
+/** The part of a request the bar reads. `spokenBudget` is asked before the long, dearer path may start; `spokenEarlier`
+ * keeps the stop he is at now out of it. */
+function barRequest(holder, body, spokenBudget, spokenEarlier = false) {
   return { body, headers: { authorization: barAuthorization(holder) }, params: {}, query: {}, get: () => undefined,
-    technician: holder.tech, technicianId: holder.tech.id, techRole: holder.tech.role, spokenBudget };
+    technician: holder.tech, technicianId: holder.tech.id, techRole: holder.tech.role, spokenBudget, spokenEarlier };
 }
 
 /** Runs one of the bar's handlers and returns what it answered: { status, body }. */
@@ -153,10 +155,10 @@ async function tellLimitReached() {
 }
 
 /** The words through the bar. A long answer pays for each step before it (voice-spend.js) and ends where the money does. */
-async function askBar(holder, body, wallet) {
+async function askBar(holder, body, wallet, spokenEarlier) {
   const { queryHandler } = require('../routes/admin-intelligence-bar');
   try {
-    const answered = await Wallet.within(wallet, () => answerOf(queryHandler, barRequest(holder, body, (taskId) => Spend.openWallet(wallet, taskId))));
+    const answered = await Wallet.within(wallet, () => answerOf(queryHandler, barRequest(holder, body, (taskId) => Spend.openWallet(wallet, taskId), spokenEarlier)));
     if (!wallet.refused) return answered;
   } catch (err) {
     if (!wallet.refused) throw err;
@@ -167,25 +169,31 @@ async function askBar(holder, body, wallet) {
   return { status: 200, body: { spokenLimit: true, taskId: wallet.taskId } };
 }
 
-/** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. */
-async function run(holder, { id, words, visitId }) {
+/** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. `lateFrom` = when he said it, for one that had
+ * no signal: it answers no question asked since, and runs only when its words still mean the same. */
+async function run(holder, { id, words, visitId, lateFrom }) {
   const startedAt = Date.now();
   const [row] = await db('glasses_commands').insert({ pass_id: holder.passId, request_id: id }).onConflict(['pass_id', 'request_id']).ignore().returning('seq');
-  if (!row) return { answer: { say: SAY.repeat, ends: 'phone' } };
+  const told = (say) => (lateFrom ? Late.fromEarlier(lateFrom, say) : say);
+  if (!row) return { answer: { say: told(SAY.repeat), ends: 'phone' } };
+  if (lateFrom && !Late.stillMeansTheSame({ words, visitId, at: lateFrom })) {
+    await db('glasses_commands').where({ seq: row.seq }).update({ outcome: 'say_again', total_ms: Date.now() - startedAt });
+    return { answer: { say: Late.sayAgain({ words, at: lateFrom }), ends: null, again: true } };
+  }
   let answered = { status: 500, body: null };
   const wallet = { lane: FULL_LANE, keepUsd: KEPT_FOR_SHORT_PATH_USD };
   try {
     answered = await askBar(holder, { prompt: words, context: 'schedule', session_id: holder.passId, request_key: id,
       // Always, whatever the phone sends: this mark puts a card on every change (owner-direct.js, DICTATED WORDS).
       dictation_used: true,
-      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...await conversation(holder.passId, row.seq) }, wallet);
+      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...(lateFrom ? {} : await conversation(holder.passId, row.seq)) }, wallet, Boolean(lateFrom));
   } catch (err) {
     logger.error(`[glasses-commands] command failed (${err.code || err.name || 'error'})`);
   }
   const answer = spokenAnswer(answered.body, answered.status);
   await db('glasses_commands').where({ seq: row.seq }).update({ ...logged(answer), task_id: answered.body?.taskId || wallet.taskId || null, total_ms: Date.now() - startedAt });
   return { seq: row.seq, asksAloud: answer.asksAloud === true,
-    answer: { say: answer.say, ends: answer.ends, ...(answer.cardId ? { cardId: answer.cardId, cardHash: answer.cardHash } : {}) } };
+    answer: { say: told(answer.say), ends: answer.ends, ...(answer.cardId ? { cardId: answer.cardId, cardHash: answer.cardHash } : {}) } };
 }
 
 /** This answer goes to a phone that still waits. Only a question he hears may be answered by the next command. */

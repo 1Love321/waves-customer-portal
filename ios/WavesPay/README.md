@@ -229,7 +229,18 @@ say and how it ends. `press`: a double press within 15 seconds after the last wo
 that card, sent once. `phone`, or an answer he did not hear to its end: one silent notification that
 opens it. A new hold, a photo press, a call, driving, a hand-off and a sign-out end a waiting yes. No
 alert starts between the hold and the end of the answer. Neither his words nor the answer go to
-the log, a file or a notification.
+the log or a notification, and only words with no signal go to a file (below).
+
+Commands with no signal (1.17 and later, `KeptCommands`). Only after an answer said `keep: true` (`GATE_GLASSES_LATE_COMMANDS`),
+a command is kept before it is sent, at most five, in one protected file that is not backed up, and it is gone when Waves
+answers. One that had no signal or no answer goes again every 30 seconds, oldest first, with its own id, time and visit and
+`late: true`, while nothing else is going on and he can hear the answer (not while driving or in a call). The server decides
+what may still run. A press is never kept. A sign-out erases all. iOS stops a locked app that does nothing: then they go
+with the next press or when the app is opened.
+
+A call for help (`SpokenSos`, the phrases of `readSos` in `server/services/glasses-sos.js`: change both) is never kept or sent
+again, and neither is "cancel SOS". When it had no signal, no answer or a refusal, the app says that the office was not
+alerted, or that it cannot tell, and to call 911 himself; not heard, it is a notification with a sound.
 
 Photos with the phone locked (1.17 and later). With a pass, and only while the page is not open, `sendPhotos` sends the
 `service_photo` items of the queue one by one after a photo press and with each command. A photo Waves took leaves the

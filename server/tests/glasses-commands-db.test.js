@@ -203,6 +203,73 @@ suite('commands from the glasses', () => {
       expect(mockModel).not.toHaveBeenCalled();
     });
 
+    describe('said with no signal and sent later', () => {
+      const LATER = 5000; // said just before, so a run after midnight still has the same day
+      const late = (text, over = {}) => say(text, { late: true, at: Date.now() - LATER, ...over });
+      beforeEach(() => { process.env.GATE_GLASSES_LATE_COMMANDS = 'true'; });
+      afterEach(() => { delete process.env.GATE_GLASSES_LATE_COMMANDS; });
+
+      test('it makes a card, says from when it is, and the same id runs once', async () => {
+        const id = uuid();
+        await visitFor('Ida');
+        mockModel.mockResolvedValueOnce(moveOf('Ida'));
+        const { body } = await late(`Move Ida ${name} to tomorrow at three`, { id });
+        expect(body).toMatchObject({ cardId: expect.any(String), ends: 'phone', keep: true, say: expect.stringMatching(/^From \d+:\d\d [AP]M, with no signal\. Move .* It waits on your phone\.$/) });
+        expect((await late(`Move Ida ${name} to tomorrow at three`, { id })).body.say).toMatch(/I have that one already\. Look at your phone\.$/);
+        expect(mockModel).toHaveBeenCalledTimes(1);
+      }, 30000);
+
+      test.each([
+        ['words that point at the moment', 'What is my next stop?', {}],
+        ['words from another day', 'Move Ida to Friday', { at: Date.now() - 26 * 60 * 60 * 1000 }],
+        ['words that point at a place, with no visit open', 'Finish this visit', {}],
+      ])('%s run nothing: he hears them again', async (_label, text, over) => {
+        const { status, body } = await late(text, over);
+        expect(status).toBe(200);
+        expect(body).toMatchObject({ again: true, ends: null, say: expect.stringContaining(`You said: ${text.replace(/\?$/, '')}. Nothing was done.`) });
+        expect(body).not.toHaveProperty('cardId');
+        expect(mockModel).not.toHaveBeenCalled();
+        expect((await rows())[0]).toMatchObject({ outcome: 'say_again', task_id: null });
+      });
+
+      test('it never answers a question asked since', async () => {
+        mockModel.mockResolvedValueOnce(unknown()).mockResolvedValueOnce(words('Which product do you mean?'));
+        expect((await say('How much is there?')).body.say).toBe('Which product do you mean?');
+        mockModel.mockResolvedValueOnce(unknown()).mockResolvedValueOnce(words('Which one?'));
+        await late('Order five gallons of Fixol');
+        expect(JSON.stringify(longCalls().at(-1).messages)).not.toContain('Which product do you mean?');
+      }, 30000);
+
+      test('the stop he is at now is not told to the bar, only the visit of the moment he spoke', async () => {
+        const { visitId } = await visitFor('Jan', 0);
+        await db('scheduled_services').where({ id: visitId }).update({ technician_id: owner, status: 'on_site' });
+        const told = async (ask, over) => {
+          mockModel.mockReset();
+          mockModel.mockResolvedValueOnce(unknown()).mockResolvedValueOnce(words('Which one?'));
+          await ask('Add a note about the gate', over);
+          return JSON.stringify(longCalls().at(-1).messages);
+        };
+        expect(await told(say)).toContain('current_stop_hint');
+        expect(await told(late)).not.toMatch(new RegExp(`current_stop_hint|${visitId}`));
+        expect(await told(late, { visitId })).toContain(visitId);
+      }, 30000);
+
+      test.each([['the switch off', () => { delete process.env.GATE_GLASSES_LATE_COMMANDS; }, {}], ['no `late` mark', () => {}, { late: undefined }], ['a time in the future', () => {}, { at: Date.now() + 600000 }],
+        ['a time before any pass', () => {}, { at: Date.now() - 8 * 24 * 60 * 60 * 1000 }]])('%s: old words are refused as before', async (_label, change, over) => {
+        change();
+        const { status, body } = await late('Move Ida to Friday', { at: Date.now() - 200000, ...over });
+        expect([status, body.say]).toEqual([409, 'That came too late. Say it again.']);
+        expect(mockModel).not.toHaveBeenCalled();
+      });
+
+      test('the iPhone is told it may keep words only while the switch is on', async () => {
+        const answer = async () => { mockModel.mockResolvedValueOnce(unknown()).mockResolvedValueOnce(words('Which one?')); return (await say('Order it')).body; };
+        expect(await answer()).toMatchObject({ keep: true });
+        delete process.env.GATE_GLASSES_LATE_COMMANDS;
+        expect(await answer()).not.toHaveProperty('keep');
+      }, 30000);
+    });
+
     test('every body is read as JSON of at most 16kb, whatever type it says', async () => {
       const raw = (type, body) => fetch(`${origin}/api/glasses/command`, { method: 'POST', headers: { Authorization: `Bearer ${pass}`, 'Content-Type': type }, body }).then((response) => response.status);
       expect(await raw('application/json', '{"id":')).toBe(400);

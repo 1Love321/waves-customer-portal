@@ -4313,7 +4313,7 @@ Write tools (creating/updating customers, scheduling, sending SMS, etc.) do NOT 
       ...conversationHistory.slice(-10).map(stripInternalHistoryMarkers),
       { role: 'user', content: buildUserMessageContent(`Current Eastern date: ${etDateString()}\n\n${prompt}`,
         images, taskContext ? { ...pageData, validated_task_context: ModelContext.modelContext(taskContext),
-          ...(await currentStopHint({ technicianId: req.technicianId, taskContext })) } : pageData) },
+          ...(await currentStopHint({ technicianId: req.technicianId, taskContext, spokenEarlier: req.spokenEarlier })) } : pageData) },
     ];
 
     let currentMessages = req.ibResumedTask?.checkpoint?.length ? [...IbTasks.stripLegacySearchBlocks(req.ibResumedTask.checkpoint)] : messages;
