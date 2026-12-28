@@ -26,6 +26,10 @@ const STEP_CARDS = {
     attach: ({ procedures }) => require('./bee-wasp-card').attachBeeWaspCards(procedures),
     withCard: (sop) => require('./bee-wasp-card').withBeeWaspCard(sop),
   },
+  mosquito: {
+    attach: ({ procedures }) => require('./mosquito-card').attachMosquitoCards(procedures),
+    withCard: (sop, conn, visitId) => require('./mosquito-card').withMosquitoCard(sop, conn, visitId),
+  },
 };
 
 /** Puts each service's card on its procedure of a stop. */

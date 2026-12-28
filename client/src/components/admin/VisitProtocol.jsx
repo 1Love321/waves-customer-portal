@@ -55,7 +55,7 @@ function Part({ title, count = null, open = false, first = false, D, children })
 // What to do on this stop, in place: the notes for the visit and the steps stand open; the "if needed" work and the protocol's notes
 // open with a tap. Amounts are above, with their product. Only a product with none there keeps its amount and warnings here (`mixRates`).
 function Steps({ procedure, products, onJobTab, D }) {
-  if (stepCardKey(procedure)) return <UiSurface density="comfortable" className="space-y-5"><StepCard of={procedure} layer={OVER_VISIT} /></UiSurface>;
+  if (stepCardKey(procedure)) return <UiSurface density="comfortable" className="space-y-5"><StepCard of={procedure} note={procedure.rotationNote} layer={OVER_VISIT} /></UiSurface>;
   const guide = procedure.fieldGuide;
   const mixRates = guide ? [] : (procedure.mixRates || []).filter((row) => !onJobTab(row));
   return <div style={cardStyle(D)}>
@@ -75,7 +75,7 @@ function Steps({ procedure, products, onJobTab, D }) {
 }
 
 // With product warnings off, a procedure without its note of what went down here too recently.
-const withoutRotation = (procedure) => (procedure?.rotationNote ? { ...procedure, safety: procedure.safety.filter((rule) => rule !== procedure.rotationNote) } : procedure);
+const withoutRotation = (procedure) => (procedure?.rotationNote ? { ...procedure, rotationNote: null, safety: procedure.safety.filter((rule) => rule !== procedure.rotationNote) } : procedure);
 
 const FERTILIZER = 'Fertilizer safety: ';
 // Every service's safety lines, each once. A step card has its own, on the step they belong to.

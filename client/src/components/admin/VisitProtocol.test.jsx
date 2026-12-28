@@ -158,6 +158,18 @@ it('shows a bee and wasp visit as its card, which has the safety rules on the st
   expect(screen.queryByText('Fixture safety rule.')).toBeNull();
 });
 
+it('shows a mosquito visit as its card, with what went down there too recently on its Check step', () => {
+  const piece = { name: 'Fixture piece', photo: null };
+  const mosquito = { parts: ['Bring', 'Check', 'Finish'], visit: 6, kind: 'spray', waits: [], products: [], pictures: {}, gear: { gloves: piece, safety_glasses: piece, particle_mask: piece } };
+  const note = 'PolyZone went down here on Mar 4, so none before Mar 25.';
+  const procedure = { programKey: 'mosquito', name: 'Mosquito', visitNotes: [], safety: [note, 'Fixture safety rule.'], rotationNote: note, steps: ['Fixture written step'], conditional: [], notes: [], mosquito };
+  render(<VisitProtocol card={{ protocol: { procedure, addons: [] } }} D={{}} />);
+  expect(screen.queryByText('Fixture safety rule.')).toBeNull();
+  expect(screen.queryByText('Fixture written step')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Check' }));
+  expect(screen.getByText(note)).toBeTruthy();
+});
+
 it('a procedure without safety rules renders no Safety section', () => {
   render(<VisitProtocol card={card} D={D} />);
   expect(screen.queryByText('Safety')).not.toBeInTheDocument();

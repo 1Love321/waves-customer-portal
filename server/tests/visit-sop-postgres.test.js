@@ -242,6 +242,22 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.boraCare).toBeUndefined();
   });
 
+  test('a mosquito plan visit gets the SOP of the spray whose turn it is, as on the stop, with what went down there too recently', async () => {
+    const id = await visit('mosquito_monthly');
+    expect((await loadVisitSop(id)).mosquito).toMatchObject({ visit: 1, note: null });
+    const { customer_id: customerId } = await mockPg('scheduled_services').where({ id }).first('customer_id');
+    const [{ id: productId }] = await mockPg('products_catalog').insert({ name: 'Fixture PolyZone', category: 'insecticide', active: true }).returning('id');
+    const [{ id: recordId }] = await mockPg('service_records').insert({ customer_id: customerId, service_date: '2026-05-25', service_type: 'Mosquito Barrier Treatment' }).returning('id');
+    await mockPg('property_application_history').insert({ customer_id: customerId, product_id: productId, service_record_id: recordId, application_date: '2026-05-25' });
+    const sop = await loadVisitSop(id);
+    expect(sop).toMatchObject({ service: { visitNumber: 6 }, mosquito: { visit: 6, note: expect.stringMatching(/^PolyZone went down here on May 25/) } });
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[mosquito'));
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.primaryLines).toEqual(sop.primaryLines);
+    expect(content.mosquito).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });

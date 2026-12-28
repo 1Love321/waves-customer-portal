@@ -3,6 +3,7 @@ import React from "react";
 import BeeWaspCard from "./BeeWaspCard";
 import BoraCareCard from "./BoraCareCard";
 import FleaCard from "./FleaCard";
+import MosquitoCard from "./MosquitoCard";
 import PretreatCard from "./PretreatCard";
 import TreeShrubCard from "./TreeShrubCard";
 
@@ -11,6 +12,7 @@ const CARDS = {
   pretreat: PretreatCard,
   treeShrub: TreeShrubCard,
   flea: FleaCard,
+  mosquito: MosquitoCard,
   beeWasp: BeeWaspCard,
   boraCare: BoraCareCard,
 };

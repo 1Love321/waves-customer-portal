@@ -42,7 +42,8 @@ export const mainSteps = ({ service, primaryLines }) => primaryLines.filter((lin
 // Section titles and the notice come from the server, which prints the same ones on the PDF.
 function SopContent({ sop, pdf, layer, onProduct }) {
   const [safety, steps, ifNeeded, notes] = sop.labels.sections;
-  if (stepCardKey(sop)) return <><StepCard of={sop} layer={layer} />{pdf}</>;
+  const card = sop[stepCardKey(sop)];
+  if (card) return <><StepCard of={sop} note={card.note} layer={layer} />{pdf}</>;
   return <>
     {pdf}
     {sop.products.length > 0 && <Section title="Products">{sop.products.map((product, i) => <ProductSlide key={i} product={product} onOpen={onProduct && (() => onProduct(product))} />)}</Section>}
