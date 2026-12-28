@@ -121,8 +121,8 @@ describeDb('SOP on the job (PostgreSQL)', () => {
         await mockPg('termite_station_checks').insert({ station_id: row.id, service_record_id: record.id, status });
       }
     };
-    const property = async (customerId, name) => (await mockPg('customer_properties').insert({
-      customer_id: customerId, address_line1: name, city: 'Bradenton', zip: '34205', address_key: `fixture-${randomUUID()}`, active: true, is_primary: false,
+    const property = async (customerId, name, primary = false) => (await mockPg('customer_properties').insert({
+      customer_id: customerId, address_line1: name, city: 'Bradenton', zip: '34205', address_key: `fixture-${randomUUID()}`, active: true, is_primary: primary,
     }).returning('id'))[0].id;
 
     test('a home with nothing on file: no station, no bond, no quote, and none of the card is saved', async () => {
@@ -162,6 +162,24 @@ describeDb('SOP on the job (PostgreSQL)', () => {
       expect((await card()).coverage).toMatchObject({ kind: 'bond', ends: '2026-06-10' });
       await mockPg('termite_bonds').where({ id: bond.id }).update({ renews_at: '2026-06-09' });
       expect((await card()).coverage).toBeNull();
+    });
+
+    test('a bond, an agreement or a visit with no home on it is the customer\'s own home, never another one', async () => {
+      const { id, customerId, card } = await bait();
+      const [own, other] = [await property(customerId, '1 Fixture Way', true), await property(customerId, '2 Fixture Way')];
+      const at = (table, row, home) => mockPg(table).where({ id: row }).update({ property_id: home });
+      const covered = async (home) => { await at('scheduled_services', id, home); return (await card()).coverage?.kind || null; };
+      const [estimate] = await mockPg('estimates').insert({ customer_id: customerId, property_id: other, status: 'accepted' }).returning('id');
+      const [term] = await mockPg('annual_prepay_terms').insert({ customer_id: customerId, source_estimate_id: estimate.id, term_start: '2026-01-01', term_end: '2026-12-31', status: 'active', annual_plan_version: 'v3' }).returning('id');
+      expect([await covered(null), await covered(own), await covered(other)]).toEqual([null, null, 'agreement']);
+      await at('estimates', estimate.id, null);
+      expect([await covered(null), await covered(own), await covered(other)]).toEqual(['agreement', 'agreement', null]);
+      await mockPg('annual_prepay_terms').where({ id: term.id }).del();
+      const [anchor] = await mockPg('scheduled_services').insert({ customer_id: customerId, property_id: other, scheduled_date: '2024-03-03', service_type: 'Termite Bond', status: 'completed' }).returning('id');
+      await mockPg('termite_bonds').insert({ customer_id: customerId, scheduled_service_id: anchor.id, service_type: 'Termite Bond Service (5-Year Term)', term_years: 5, started_at: '2024-03-03', renews_at: '2029-03-03' });
+      expect([await covered(null), await covered(own), await covered(other)]).toEqual([null, null, 'bond']);
+      await at('scheduled_services', anchor.id, null);
+      expect([await covered(null), await covered(own), await covered(other)]).toEqual(['bond', 'bond', null]);
     });
 
     test('a yearly agreement covers its own home while it is paid, and the quote is counted', async () => {

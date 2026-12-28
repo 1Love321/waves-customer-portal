@@ -41,13 +41,13 @@ async function stationFacts(conn, customerId) {
 }
 
 // The signed yearly agreement that covers this home on the day, a renewal's too (annual-prepay-renewals.js), or null.
-async function yearlyAgreement(conn, visit, day) {
+async function yearlyAgreement(conn, visit, day, { home, primary }) {
   const { coveredTermsAsOf, termiteRenewalScope } = require('./annual-prepay-renewals');
   const terms = await coveredTermsAsOf(conn, day).where('t.customer_id', visit.customer_id).whereNotNull('t.annual_plan_version')
     .select('t.id', 't.customer_id', 't.source_estimate_id', 't.renewed_from_term_id', conn.raw("to_char(t.term_end, 'YYYY-MM-DD') as ends"));
   for (const term of terms) {
     const plan = await termiteRenewalScope(term, visit.customer_id, conn);
-    if (plan && (!plan.propertyId || !visit.property_id || plan.propertyId === visit.property_id)) return { kind: 'agreement', ends: term.ends };
+    if (plan && (plan.propertyId || primary) === home) return { kind: 'agreement', ends: term.ends };
   }
   return null;
 }
@@ -55,12 +55,15 @@ async function yearlyAgreement(conn, visit, day) {
 // What pays for a treatment when termites are back: the home's bond, or the signed yearly agreement, which promises the same. Null: neither.
 async function coverageOf(conn, visit) {
   const day = dateOnlyString(visit.scheduled_date);
-  // A bond or a visit with no home on it is the customer's own home.
+  // A bond, an agreement or a visit with no home on it is the customer's own home, never every home they have.
+  const own = await conn('customer_properties').where({ customer_id: visit.customer_id, is_primary: true, active: true }).first('id');
+  const primary = own?.id || null;
+  const home = visit.property_id || primary;
   const bond = await require('./termite-bond-ask').openBonds(conn).where('b.customer_id', visit.customer_id)
-    .where((q) => (visit.property_id ? q.whereNull('anchor.property_id').orWhere('anchor.property_id', visit.property_id) : q))
+    .whereRaw('coalesce(anchor.property_id, ?::uuid) is not distinct from ?::uuid', [primary, home])
     .orderBy('b.renews_at', 'desc').first('b.term_years', conn.raw("to_char(b.renews_at, 'YYYY-MM-DD') as ends"));
   if (bond?.ends >= day) return { kind: 'bond', years: bond.term_years, ends: bond.ends };
-  return yearlyAgreement(conn, visit, day);
+  return yearlyAgreement(conn, visit, day, { home, primary });
 }
 
 async function homeFacts(conn, visitId) {
