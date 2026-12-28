@@ -52,9 +52,10 @@ describe('a request written by a phone model or the assistant', () => {
     expect(withNewTermiteBaitOffer(undefined)).toBeUndefined();
   });
 
-  test('a plan the office named by name is kept only where the caller says so', () => {
+  test('quarterly is kept only for a draft already sold on it, never for a new quote that names it', () => {
     const named = { termiteBait: { plan: 'quarterly' } };
-    expect(withNewTermiteBaitOffer(named, { keepPlan: true })).toEqual(named);
+    expect(withNewTermiteBaitOffer(named, { keepPlan: true, plan: 'quarterly' })).toEqual(named);
+    expect(withNewTermiteBaitOffer(named, { keepPlan: true }).termiteBait).toEqual(OFFER);
     expect(withNewTermiteBaitOffer(named).termiteBait).toEqual(OFFER);
     // The engine prices a plan name it does not sell as quarterly, so such a name is not a choice.
     for (const plan of ['annual', 'yearly', 'annual_protection']) {

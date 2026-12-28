@@ -337,7 +337,7 @@ describe('automated draft service prefill (null inputs)', () => {
     expect(screen.getByRole('button', { name: 'Fertilizer' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it.each(['quarterly', 'annual_monitoring'])('a termite bait draft with no saved form opens on the plan it was priced on: %s', async (termitePlan) => {
+  it.each([['quarterly', ['quarterly']], ['annual_monitoring', []]])('a termite bait draft with no saved form shows its plan only when that is the old one: %s', async (termitePlan, shown) => {
     currentSource = {
       ...structuredClone(source), inputs: null, result: null, engineRequest: null,
       serviceInterest: 'Termite Bait Stations', draftRequestedServices: { svcTermiteBait: true, termitePlan },
@@ -345,7 +345,8 @@ describe('automated draft service prefill (null inputs)', () => {
     renderEditor({ editEstimateId: source.id });
     await screen.findByDisplayValue('QA Contact');
     const plans = screen.getAllByRole('combobox').filter((el) => [...el.options].some((o) => o.value === 'annual_monitoring'));
-    expect(plans.map((el) => el.value)).toEqual([termitePlan]);
+    expect(plans.map((el) => el.value)).toEqual(shown);
+    expect(Boolean(document.querySelector('#estimate-termiteBondTerm'))).toBe(termitePlan === 'quarterly');
   });
 
   it('reopens a dead rodent removal with its light sanitation still ticked', async () => {

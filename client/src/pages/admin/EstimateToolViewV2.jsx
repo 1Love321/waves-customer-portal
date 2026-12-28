@@ -2358,15 +2358,17 @@ function TermiteResidentialControls({ form, termiteRentalAvailable, isAdmin }) {
   const showQuarterlyRiders = form.termitePlan !== "annual_monitoring";
   return (
     <>
-      <Field label="Plan" id="estimate-termitePlan" className="mb-4">
-        <SelectV2
-          k="termitePlan"
-          options={[
-            { value: "annual_monitoring", label: "Annual Protection (recommended)" },
-            { value: "quarterly", label: "Quarterly Checks (legacy)" },
-          ]}
-        />
-      </Field>
+      {showQuarterlyRiders && (
+        <Field label="Plan" id="estimate-termitePlan" className="mb-4">
+          <SelectV2
+            k="termitePlan"
+            options={[
+              { value: "annual_monitoring", label: "Annual Protection" },
+              { value: "quarterly", label: "Quarterly Checks (no longer sold)" },
+            ]}
+          />
+        </Field>
+      )}
       {isAdmin && !showQuarterlyRiders && <TermiteStationSetupControls form={form} />}
       {showQuarterlyRiders && (
         <Field label="Bond (warranty)" id="estimate-termiteBondTerm" className="mb-4">

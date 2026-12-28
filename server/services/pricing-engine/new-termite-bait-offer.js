@@ -19,8 +19,9 @@ const NEW_TERMITE_BAIT_CADENCE = Object.freeze({ visitsPerYear: 1, frequency: 'a
 const REQUEST_KEYS = ['termite', 'termiteBait', 'termite_bait'];
 
 // The engine prices a plan name it does not sell as quarterly, so only a program it sells by that name is a choice.
-const soldByName = (plan) => plan === 'quarterly'
-  || (plan === 'annual_protection' && require('../../config/feature-gates').termiteAnnualPlanSelectionEnabled?.() === true);
+// Quarterly is not one for a new customer (owner 2026-12-28): only a draft already sold on it stays there.
+const soldByName = (name, soldOn) => (name === 'quarterly' && soldOn === 'quarterly')
+  || (name === 'annual_protection' && require('../../config/feature-gates').termiteAnnualPlanSelectionEnabled?.() === true);
 
 // A new request someone else wrote (a phone model, the assistant). Measurements
 // stay; the plan is ours, never the model's. `keepPlan` leaves a plan the office
@@ -31,7 +32,7 @@ function withNewTermiteBaitOffer(services, { keepPlan = false, isCommercial = fa
   const out = { ...services };
   for (const key of asked) {
     if (plan) out[key] = { ...Object(out[key]), plan };
-    if (keepPlan && soldByName(out[key].plan)) continue;
+    if (keepPlan && soldByName(out[key].plan, plan)) continue;
     const { ownership: _ownership, bondTerm: _bondTerm, ...rest } = Object(out[key]);
     out[key] = { ...rest, ...NEW_TERMITE_BAIT_OFFER };
   }

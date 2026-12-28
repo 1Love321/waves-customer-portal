@@ -1455,11 +1455,11 @@ function duplicateCurrentServices(services = {}, activeServices = [], quoteAddre
 // guard on the next revision round-trip.
 // A home is sold one cockroach treatment for any roach (owner 2026-12-27). Asked for by German type, the stand-alone line would
 // price as the one-visit fee of a pest plan. A draft already quoted that fee ('german') or the old cleanout ('cleanout') stays
-// on it, whichever of the two names the request uses. null: settled before.
+// on it, whichever of the two names the request uses.
 const asksForGermanRoach = (services) => normalizeRoachType(services?.pestInitialRoach?.roachType).roachType === 'german';
 function withRoachTreatment(services, soldRoach) {
   const { germanRoach, pestInitialRoach, ...rest } = services || {};
-  if (soldRoach === null || !(germanRoach || pestInitialRoach)) return services;
+  if (!(germanRoach || pestInitialRoach)) return services;
   if (soldRoach === 'cleanout') return { ...rest, germanRoach: germanRoach || {} };
   if (soldRoach === 'german') return { ...rest, pestInitialRoach: { ...pestInitialRoach, roachType: 'german' } };
   return asksForGermanRoach(services) ? { ...services, pestInitialRoach: { roachType: 'regular' } } : services;
@@ -1468,7 +1468,7 @@ function withRoachTreatment(services, soldRoach) {
 // compute_estimate builds engine_input from a fixed field list that never carries livingAreaSqFt, so a draft that carries one
 // holds an area nothing verified. Both entry points drop it through this one function (pricing and the persisted inputs),
 // so the two cannot price the same measurements differently. Home termite bait with no plan named gets today's plan in
-// the same place; a plan the office asked for by name stays, and `termitePlan` holds a revised draft to the one it sold.
+// the same place; `termitePlan` holds a revised draft to the one it sold.
 function normalizeAgentEngineInputs(engineInputs, { termitePlan = null, quotedRules, soldRoach } = {}) {
   if (!engineInputs || typeof engineInputs !== 'object' || Array.isArray(engineInputs)) return engineInputs;
   const { livingAreaSqFt: _unverified, ...rest } = engineInputs;
@@ -1509,9 +1509,9 @@ async function resolveAgentActivePlanMembership(accountPricing) {
   } catch { /* fail-closed to false */ }
 }
 
-function buildAgentPricingInput(rawEngineInput, accountPricing) {
-  // The roach treatment was settled when these inputs were first normalized.
-  const engineInput = { ...normalizeAgentEngineInputs(rawEngineInput, { soldRoach: null }) };
+// Takes inputs normalizeAgentEngineInputs already settled. A second pass would not know which plan or treatment a draft was sold on.
+function buildAgentPricingInput(settledInput, accountPricing) {
+  const engineInput = { ...settledInput };
   const priorQualifyingServices = accountPricing.priorQualifyingServices || [];
   if (priorQualifyingServices.length) engineInput.priorQualifyingServices = priorQualifyingServices;
   const isMember = priorQualifyingServices.length > 0

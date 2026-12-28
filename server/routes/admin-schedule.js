@@ -30435,7 +30435,6 @@ router.get('/services-dropdown', async (req, res, next) => {
           S('Mud Dauber Nest Removal Service'),
           S('Yellow Jacket Control Service'),
           S('Wasp Control Service'),
-          S('Wildlife Trapping Service', 60, 'wildlife_trapping'),
           // Recurring
           S('Semiannual Pest Control Service', 60, 'pest_general_semiannual'),
           S('Quarterly Pest Control Service', 60, 'pest_general_quarterly'),
@@ -30457,7 +30456,6 @@ router.get('/services-dropdown', async (req, res, next) => {
           { name: 'Termite Bond (Billed Quarterly | 1-Year Term)', duration: 60, priceMin: 60, priceMax: 60, serviceKey: 'termite_bond_1yr', excludedFromPercentDiscount: true },
           // Recurring - Active bait
           { name: 'Annual Termite Active Bait Station Service', duration: 60, priceMin: 199, priceMax: 199, serviceKey: 'termite_active_annual', excludedFromPercentDiscount: false },
-          S('Quarterly Termite Active Bait Station Service', 60, 'termite_active_bait_quarterly'),
           S('Termite Installation Setup', 60, 'termite_installation_setup'),
           // One-Time
           S('Termite Spot Treatment Service', 60, 'termite_spot_treatment'),

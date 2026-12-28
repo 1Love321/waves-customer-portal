@@ -1596,7 +1596,7 @@ describe('Agent Estimate compute input boundary', () => {
     }));
   });
 
-  test('home termite bait is priced on the yearly plan unless the office names another; a business is left alone (owner 2026-12-23)', async () => {
+  test('home termite bait is priced on the yearly plan, even when quarterly is asked for; a business is left alone (owner 2026-12-23)', async () => {
     const asked = async (input) => {
       mockGenerateEstimate.mockClear();
       const result = await executeEstimateTool('compute_estimate', { homeSqFt: 2000, lotSqFt: 8000, propertyType: 'Single Family', ...input });
@@ -1604,7 +1604,7 @@ describe('Agent Estimate compute input boundary', () => {
       return mockGenerateEstimate.mock.calls[0][0].services.termiteBait;
     };
     expect(await asked({ services: { termiteBait: {} } })).toEqual({ system: 'trelona', monitoringTier: 'basic', plan: 'annual_monitoring' });
-    expect(await asked({ services: { termiteBait: { plan: 'quarterly' } } })).toEqual({ plan: 'quarterly' });
+    expect(await asked({ services: { termiteBait: { plan: 'quarterly' } } })).toEqual({ system: 'trelona', monitoringTier: 'basic', plan: 'annual_monitoring' });
     expect((await asked({ propertyType: 'Commercial', isCommercial: true, buildingSqFt: 4000, buildingSizeMeasured: true, services: { termiteBait: {} } })).plan).toBeUndefined();
   });
 
@@ -1871,11 +1871,6 @@ describe('Agent Estimate compute input boundary', () => {
     mockDb.mockImplementation(database);
     mockTransactionDb = database;
 
-    const preview = await _private.computeAgentDraftPreview({ ...INPUT, engineInputs: draftInput });
-    expect(preview.error).toBeUndefined();
-    expect(mockGenerateEstimate.mock.calls.at(-1)[0]).toMatchObject({ buildingSqFt: 1500, stories: 2 });
-    expect(mockGenerateEstimate.mock.calls.at(-1)[0]).not.toHaveProperty('livingAreaSqFt');
-
     // compute_estimate never emits livingAreaSqFt, so both entry points hand the engine the same measurements.
     await executeEstimateTool('compute_estimate', { buildingSqFt: 1500, stories: 2, livingAreaSqFt: 3000, services: { pest: { frequency: 'quarterly' } }, propertyType: 'Single Family' });
     expect(mockGenerateEstimate.mock.calls.at(-1)[0]).not.toHaveProperty('livingAreaSqFt');
@@ -1883,6 +1878,7 @@ describe('Agent Estimate compute input boundary', () => {
     // The persisted inputs are the normalized ones.
     const result = await executeEstimateTool('create_agent_estimate_draft', { ...INPUT, engineInputs: draftInput });
     expect(result.error).toBeUndefined();
+    expect(mockGenerateEstimate.mock.calls.at(-1)[0]).toMatchObject({ buildingSqFt: 1500, stories: 2 });
     expect(mockGenerateEstimate.mock.calls.at(-1)[0]).not.toHaveProperty('livingAreaSqFt');
   });
 

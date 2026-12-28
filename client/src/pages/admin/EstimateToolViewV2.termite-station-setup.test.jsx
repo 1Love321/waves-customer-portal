@@ -54,7 +54,7 @@ async function openTermite() {
     return el;
   });
   fireEvent.click(box);
-  await waitFor(() => expect(control(container, "estimate-termitePlan")).toBeTruthy());
+  await waitFor(() => expect(box).toBeChecked());
   return container;
 }
 
@@ -68,10 +68,10 @@ describe("Station setup on a yearly termite quote", () => {
     expect(await screen.findByText("Homes accepted: 3 of 5")).toBeInTheDocument();
   });
 
-  it("is not offered on the quarterly plan", async () => {
+  it("sells one plan: a new quote has no plan to pick", async () => {
     const container = await openTermite();
-    fireEvent.change(control(container, "estimate-termitePlan"), { target: { value: "quarterly" } });
-    expect(control(container, SETUP)).toBeNull();
+    expect(control(container, "estimate-termitePlan")).toBeNull();
+    expect(control(container, "estimate-termiteBondTerm")).toBeNull();
   });
 
   it("prices and saves the choice, shows $0 beside the regular price, and sends nothing on Standard", async () => {
