@@ -22,7 +22,11 @@ const ATTIC_SPRAYER = { name: "Bora-Care attic sprayer", gallons: 34 };
 const BG = { name: "B&G", picture: "bg", gallons: 1 };
 
 const number = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
-const sizeOf = (text) => Number(String(text || "").replace(/,/g, "")) || 0;
+// A size no job has (below zero, or a slip of the thumb) counts as none.
+const sizeOf = (text) => {
+  const size = Number(String(text || "").replace(/,/g, ""));
+  return size > 0 && size <= 100000 ? size : 0;
+};
 const tenth = (n) => Math.round(n * 10) / 10;
 
 // Whole gallons, then ounces: "2 gal 48 fl oz".
@@ -202,6 +206,7 @@ export default function BoraCareCard({ card, layer }) {
   const Body = BODY[step];
   const next = STEPS[STEPS.indexOf(step) + 1];
   return <>
+    {card.noticeWarning && <p role="alert" className="m-0 text-16 font-medium text-alert-fg">{card.noticeWarning}</p>}
     <Tabs value={place} onValueChange={setPlace} variant="section"><TabList aria-label="Place">{PLACES.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
     <Tabs value={step} onValueChange={setStep}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{STEPS.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
     <Body {...{ card, place, typed, onChange, layer }} mix={boraCareMix(card, place, typed)} />

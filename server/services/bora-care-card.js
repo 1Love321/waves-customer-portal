@@ -7,6 +7,8 @@ const logger = require('./logger');
 const { productThumb } = require('./product-thumbs');
 const { documentLink } = require('./protocol-product-documents');
 const { loadCloseoutDosageHints } = require('./closeout-dosage-hints');
+const { findConsumerNotice } = require('./consumer-notices');
+const { etDateString } = require('../utils/datetime-et');
 const { BORA_CARE_EPA_REG, buildBoraCareDosageHints } = require('./boracare-closeout');
 const { EQUIPMENT_STEPS } = require('../config/equipment-steps');
 
@@ -45,6 +47,19 @@ async function boraCareCard(conn, hints = null) {
   };
 }
 
+// Rule 5E-14.105(1): the customer signs Florida's notice (FDACS-13692) before the treatment. The appointment's banner only knows the agreement,
+// so the card says when this one is missing, and says nothing when it is on file (owner 2026-12-28: not a line on every card).
+async function noticeWarning(conn, visitId) {
+  try {
+    const { customer_id: customerId } = await conn('scheduled_services').where({ id: visitId }).first();
+    if (await findConsumerNotice(conn, customerId, { onOrBefore: etDateString() })) return null;
+    return 'No signed Florida consumer notice on file. Get it signed before you start.';
+  } catch (err) {
+    logger.warn(`[bora-care-card] notice for visit ${visitId} not read: ${err.message}`);
+    return 'Could not check for the signed Florida consumer notice. Ask the office before you start.';
+  }
+}
+
 async function visitHints(conn, visitId) {
   try {
     const visit = await conn('scheduled_services').where({ id: visitId }).first();
@@ -55,18 +70,20 @@ async function visitHints(conn, visitId) {
   }
 }
 
+const visitCard = async (conn, visitId) => ({ ...await boraCareCard(conn, await visitHints(conn, visitId)), noticeWarning: await noticeWarning(conn, visitId) });
+
 /** Puts the card on each Bora-Care procedure of a stop. */
 async function attachBoraCareCards(procedures, visitId, conn) {
   const mine = procedures.filter((procedure) => procedure && isBoraCare(procedure));
   if (!mine.length) return;
-  const card = await boraCareCard(conn, await visitHints(conn, visitId));
+  const card = await visitCard(conn, visitId);
   mine.forEach((procedure) => { procedure.boraCare = card; });
 }
 
 /** An SOP with the card in place of its steps: the visit's own, or the library's. */
 async function withBoraCareCard(sop, conn, visitId = null) {
   if (!sop?.available || !isBoraCare(sop.service)) return sop;
-  return { ...sop, boraCare: await boraCareCard(conn, visitId && await visitHints(conn, visitId)) };
+  return { ...sop, boraCare: await (visitId ? visitCard(conn, visitId) : boraCareCard(conn)) };
 }
 
 module.exports = { attachBoraCareCards, withBoraCareCard };

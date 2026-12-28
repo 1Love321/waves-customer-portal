@@ -3,6 +3,8 @@
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 const mockHints = jest.fn();
 jest.mock('../services/closeout-dosage-hints', () => ({ loadCloseoutDosageHints: (...args) => mockHints(...args) }));
+const mockNotice = jest.fn();
+jest.mock('../services/consumer-notices', () => ({ findConsumerNotice: (...args) => mockNotice(...args) }));
 const logger = require('../services/logger');
 const { attachBoraCareCards, withBoraCareCard } = require('../services/bora-care-card');
 
@@ -13,7 +15,7 @@ const visit = async (boraCare, using = conn) => {
   await attachBoraCareCards([procedure, null], 'v1', using);
   return procedure.boraCare;
 };
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); mockNotice.mockResolvedValue({ source: 'esign' }); });
 
 test('a visit has the attic, the gallons and the strength its estimate sold', async () => {
   const card = await visit({ atticFloorSqFt: 1600, mixGalPerAtticSqFt: 0.01, estimatedFinishedGal: 16, dilutionLabel: '5:1 mix' });
@@ -30,6 +32,15 @@ test('with nothing known it plans a standard attic at 1:1, and a failed read say
     expect(card.hints.mixGalPerAtticSqFt * 1600).toBeCloseTo(14);
   }
   expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('[bora-care-card]'));
+});
+
+test('a visit warns when the Florida notice is missing or cannot be read, and says nothing when it is signed', async () => {
+  expect((await visit(null)).noticeWarning).toBeNull();
+  expect(mockNotice).toHaveBeenCalledWith(conn, 'c1', { onOrBefore: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
+  mockNotice.mockResolvedValue(null);
+  expect((await visit(null)).noticeWarning).toMatch(/^No signed Florida consumer notice on file/);
+  mockNotice.mockRejectedValue(new Error('down'));
+  expect((await visit(null)).noticeWarning).toMatch(/^Could not check/);
 });
 
 test('every picture is there, and the B&G opens its steps', async () => {

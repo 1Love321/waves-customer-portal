@@ -36,6 +36,10 @@ describe("the mix", () => {
     }
   });
 
+  it("counts a size no job has as none", () => {
+    for (const size of ["-400", "1e309", "1e12", "abc", ""]) expect(mixOf("Crawlspace", { size, second: size })).toMatchObject({ gallons: 0, fills: [] });
+  });
+
   it("uses the B&G for 1 gallon or less", () => {
     expect(mixOf("Crawlspace", { size: "400" }).sprayer.name).toBe("B&G");
     expect(mixOf("Crawlspace", { size: "480" }).sprayer.name).toBe("Bora-Care attic sprayer");
@@ -48,6 +52,14 @@ describe("the card", () => {
     expect(card("Spray").getByText("7 gal")).toBeInTheDocument();
     expect(card("Wear").getByText("Respirator")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Bora-Care label" })).toHaveAttribute("href", CARD.labelUrl);
+  });
+
+  it("says when the Florida notice is missing, on every step, and nothing when it is on file", () => {
+    show({ noticeWarning: "Fixture notice warning" });
+    for (const step of ["Bring", "Spray"]) { tab(step); expect(screen.getByRole("alert")).toHaveTextContent("Fixture notice warning"); }
+    cleanup();
+    show({ noticeWarning: null });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("walks through the steps with one button, and has none on the last", () => {
