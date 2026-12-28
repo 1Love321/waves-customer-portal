@@ -76,7 +76,7 @@ const FollowUpCheck = ({ later, go }) => <>
   <Names title="Tell the office: third treatment" names={later ? ["Any bug caught since the last visit"] : ["A live adult or large nymph", "More than 10 bugs in the cups"]} />
   {later ? <RowCard title="What did you find?">
     <OpenRow name="Nothing" note="No spray" onOpen={() => go("Finish")} />
-    <OpenRow name="Live bugs or fresh eggs" onOpen={() => go("Mix")} />
+    <OpenRow name="Live bugs or fresh eggs" note="Already 2 treatments, or 3 on a heavy job: call the office before you spray" onOpen={() => go("Mix")} />
   </RowCard> : <BeforeYouSpray />}
 </>;
 
@@ -96,7 +96,7 @@ const Mix = ({ mix }) => <>
   <SheetRows title="After" lines={["Shake again each time you stop", "Use it within 24 hours"]} />
 </>;
 
-const Never = () => <Names title="Never" names={["Spray or dust in or near outlets and electrical boxes", "Spray sheets, blankets or clothes", "Spray until it drips", "Fog the room", "Dust a mattress, or where people sleep"]} />;
+const Never = () => <Names title="Never" names={["Spray or dust in or near outlets and electrical boxes", "Spray sheets, blankets or clothes", "Spray until it drips", "Fog the room", "Dust a mattress, where people sleep, or what people touch"]} />;
 const SPRAY = "Spray, damp not wet";
 const DUST = "Spray is dry: dust, a light film";
 const Steps = ({ steps }) => <RowCard title="Treat" ordered>{steps.map(([url, name, where], i) => <Item key={name} url={url} name={`${i + 1}. ${name}`} note={where} />)}</RowCard>;
@@ -118,7 +118,7 @@ const FollowUpTreat = ({ gear, mix, later }) => <>
   <Steps steps={[
     ...(later ? [[gear.flashlight.photo, "Find what was missed", "Furniture, box spring, untreated rooms, neighbor units, new items, store sprays, mix strength"]] : []),
     [mix.picture, SPRAY, later ? "Only where you found bugs or eggs" : "The bed, the frame, every spot that had bugs last time, and anything new"],
-    [gear.bulb_duster.photo, DUST, "Only where it was cleaned away"],
+    [gear.bulb_duster.photo, DUST, "Only where it was cleaned away, in cracks you did not spray"],
   ]} />
   <Never />
 </>;

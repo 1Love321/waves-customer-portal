@@ -59,10 +59,12 @@ it("after day 14 sprays nothing unless something is found: what the technician f
   selected("Finish");
   expect(card("Next visit").getByText("Not after the third clear check")).toBeInTheDocument();
   tab("Check");
-  fireEvent.click(screen.getByRole("button", { name: "Live bugs or fresh eggs" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Live bugs or fresh eggs.*call the office before you spray/ }));
   selected("Mix");
   tab("Treat");
   expect(card("Treat").getByText("Only where you found bugs or eggs")).toBeInTheDocument();
+  expect(card("Treat").getByText("Only where it was cleaned away, in cracks you did not spray")).toBeInTheDocument();
+  expect(card("Never").getByText("Dust a mattress, where people sleep, or what people touch")).toBeInTheDocument();
 });
 
 it("grades an inspection, with nothing to mix or treat", () => {
