@@ -72,6 +72,7 @@ const GEAR = {
   bags: { name: 'Contractor bags', machine: 'contractor-bags' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
+  palm_test_kit: { name: 'Drill, 5/16 in bit and palm test kit', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
   bulb_duster: { name: 'Bulb duster', machine: 'B&G Bulb Dust-R hand duster' },
   soil_injector: { name: 'Soil injector', machine: 'FlowZone soil injector kit' },
@@ -102,6 +103,11 @@ const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
 
+// What the palm injection card's Bring step lists (palm-injection-card.js), by its visit. Tree-Age G-4's gloves are its own on visit 2.
+const PALM_TEST = ['palm_test_kit', 'gloves', 'safety_glasses'];
+const PALM_INJECT = ['drill', 'injector', 'gloves', 'safety_glasses'];
+const PALM_CARD_GEAR = { 1: PALM_TEST, 2: [...PALM_INJECT, 'nitrile_gloves_14'], 3: PALM_TEST, 4: PALM_INJECT };
+
 // Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
@@ -114,7 +120,7 @@ const VISIT_GEAR = {
   'mosquito/1': { keys: ['eye_ear_protection'] }, 'mosquito/3': { keys: ['eye_ear_protection'] },
   'mosquito/6': { keys: ['eye_ear_protection'] }, 'mosquito/7': { keys: ['eye_ear_protection'] },
   'mosquito/5': only([]), 'mosquito/8': only([]),
-  'palm_injection/2': { keys: ['drill', 'injector'] }, 'palm_injection/4': { keys: ['drill', 'injector'] },
+  'palm_injection/1': { keys: PALM_TEST }, 'palm_injection/2': { keys: PALM_INJECT }, 'palm_injection/3': { keys: PALM_TEST }, 'palm_injection/4': { keys: PALM_INJECT },
   'rodent/1': { keys: LIGHT_AND_GLOVES }, 'rodent/2': { keys: TRAPS }, 'rodent/3': { keys: [...EXCLUDE, 'peanut_butter'] }, 'rodent/4': { keys: TRAPS },
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
@@ -227,14 +233,14 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea visit's own is on its card (flea-card.js). */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea or palm injection visit's own is on its card. */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = { flea: FLEA_CARD_GEAR, palm_injection: PALM_CARD_GEAR }[procedure?.programKey]?.[procedure.visitNumber] || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 

@@ -173,6 +173,15 @@ describe('visit gear', () => {
     expect((await brief(1, [own, use({ name: 'Trinity', epa_reg_number: '7969-295' })])).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
   });
 
+  test('a palm injection Brief leaves its own equipment to its card, and Truck lists it on all four visits', async () => {
+    const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
+    const brief = (visitNumber) => gearForCard({ facts: { serviceId: 'v', serviceType: 'Palm Injection' }, procedure: { programKey: 'palm_injection', visitNumber }, products: [use({ name: 'Arborjet Tree-Age G-4 Injectable Insecticide', epa_reg_number: '74578-10' })], conn });
+    expect(await brief(2)).toEqual([]);
+    expect((await brief(3)).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
+    expect(VISIT_GEAR['palm_injection/1'].keys).toEqual(['palm_test_kit', 'gloves', 'safety_glasses']);
+    expect(VISIT_GEAR['palm_injection/4'].keys).toEqual(['drill', 'injector', 'gloves', 'safety_glasses']);
+  });
+
   test('the pump leads the equipment of a lawn it sprays, and Truck never lists it', () => {
     const tank = [use({ name: 'Sample liquid' }, { tank: true })];
     const lawn = (products) => gearFor({ services: [{ name: 'Lawn Care' }], required: [[]], products, isLawn: true });
