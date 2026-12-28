@@ -3,8 +3,9 @@
 /**
  * A command that had no signal and came later (GATE_GLASSES_LATE_COMMANDS, off). The iPhone keeps the words with the time
  * and the visit of the moment he said them, and sends them once there is signal. They may run only when they still mean
- * the same: the same day in Florida, no call for help or its end, no message to somebody, and no word that points at the
- * moment he said it ("next", "now", "20 minutes"), or at the place when no visit was open. Else nothing runs and he hears his own words again, to say them once more.
+ * the same: the same day in Florida, no call for help or its end, no "undo", no message to somebody, and no word that points
+ * at the moment he said it ("next", "now", "20 minutes"), or at the place when no visit was open. Else nothing runs and he
+ * hears his own words again, to say them once more.
  * Whatever does run still makes a card that is read back and needs its own two presses.
  */
 const { etDateString, formatETDay, formatETTime } = require('../utils/datetime-et');
@@ -18,6 +19,8 @@ const MOMENT_WORDS = [
   /\b(?:next|last|previous|following|upcoming)\b(?! (?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|week|weekend|month|year)\b)/i,
   // Any length of time, whatever stands before it: "in 30 seconds", "ten minutes away", "in a bit".
   /\b(?:sec(?:ond)?s?|min(?:ute)?s?|h(?:ou)?rs?|moments?|momentarily|shortly|a (?:bit|while|sec)|eta)\b/i,
+  // Taking something back means the last thing he did then.
+  /\bundo\b|\btake (?:it|that) back\b|\b(?:don['’]?t|do not) send\b/i,
   // A message to somebody is for the moment he said it: he says it again.
   /\b(?:text|tell|message|notify|inform|let (?:[\w'-]+ ){1,4}know)\b/i,
   /\b(?:on my way|on the way|heading|leaving|arriv(?:e|es|ing)|running (?:late|behind|early)|almost|about to)\b/i,

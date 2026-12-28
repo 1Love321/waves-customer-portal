@@ -193,6 +193,8 @@
  *   GATE_IB_COMPLETE_TRAP_MOSQUITO=true (needs GATE_IB_COMPLETE_VISIT; complete_visit also takes rodent trapping visits (traps set or checked, and caught) and mosquito visits (the gallons of the visit's own mix, or a product and its amount), owner "Yes, build the glasses plan in that order" 2026-12-28. Same card, same completion, same refusals. It has a gate because it messages the customer and can bill or charge a saved card. With GATE_GLASSES_PRESS_FINISH on, these cards take the double press too. Read at call time via ibCompleteTrapMosquitoLive(), strict 'true', dark by default; off = these visits are refused like any other kind. Kill: unset.)
  *   GATE_IB_COMPLETE_TERMITE=true (needs GATE_IB_COMPLETE_VISIT; complete_visit also takes termite treatments: trench, rod, drill, foam, spot and wood. The gallons come from the feet and depth at the label rate the phone form uses, and a trench or rod job waits for the posted notice. Owner "Yes, build the glasses plan in that order" 2026-12-28. It has a gate because it messages the customer and can bill or charge a saved card. With GATE_GLASSES_PRESS_FINISH on, these cards take the double press too. Read at call time via ibCompleteTermiteLive(), strict 'true', dark by default; off = these visits are refused like any other kind. Kill: unset.)
  *   GATE_IB_COMPLETE_LAWN=true (needs GATE_IB_COMPLETE_VISIT, GATE_LAWN_FAST_COMPLETE and GATE_LAWN_VISIT_ASSESSMENT; complete_visit also takes regular lawn visits, owner "Yes" 2026-12-28 to the short readback. "As planned" records the plan's products and amounts. The first glasses photo on the visit is read as the front yard when it arrives: one paid model call a visit. It messages customers and can bill. Off, no photo is read and these visits are refused)
+ *   GATE_IB_COMPLETE_OUTCOMES=true (needs GATE_IB_COMPLETE_VISIT; complete_visit also saves how a visit ended when it did not go as normal: not finished, customer declined, inspection only, follow-up needed or customer concern, owner "Yes, add 3 through 8" 2026-12-28. Same completion as the Complete sheet; the card says what the customer gets and what bills, and an outcome whose text or bill can't be told beforehand stays on the sheet. It messages customers, can bill, and alerts the office. Read at call time via ibCompleteOutcomesLive(), strict 'true'; unset = kill)
+ *   GATE_IB_UNDO_VISIT=true (needs GATE_IB_COMPLETE_VISIT and, for the wait, GATE_FAST_COMPLETE_UNDO_SEND; a visit finished by complete_visit waits 60 seconds in the Fast Complete hold before anything is sent or billed, and "undo" said into the glasses stops it, owner "Yes, add 3 through 8" 2026-12-28. Once it has started nothing is taken back, and he is told so. No money is given back and no text recalled. Read at call time via ibUndoVisitLive(), strict 'true'; unset = kill)
  *   GATE_IB_PLACE_CALL=true (the Intelligence Bar's place_call write tool, owner ruling 2026-12-24: an admin can call ONE customer or lead at a number saved on their record by running the Call button's handler (POST /admin/communications/call) in process on a confirm card (never owner-direct). Waves rings the staff phone first; the customer is dialed only on press 1. Needs GATE_IB_PLATFORM. Read at call time — ibPlaceCallLive())
  *   GATE_IB_SEND_CONTRACT=true (the Intelligence Bar's send_contract write tool, owner ruling 2026-12-24: an admin can send ONE document that already exists for ONE customer, or remind them about it, with the delivery behind the Contracts page's Email, SMS and Remind buttons, on a confirm card (never owner-direct). Only to the customer's own email or phone on file; it never makes or changes a document. Needs GATE_IB_PLATFORM. Read at call time — ibSendContractLive())
  *   GATE_IB_NEW_CONTRACT=true (the Intelligence Bar's new_contract write tool, owner ruling 2026-12-24: an admin can fill in ONE new document for ONE customer and send it, with the Contracts page's own create handler (POST /admin/document-templates/:key/contracts) and delivery, on a confirm card (never owner-direct) that shows every blank and the whole document. Only blanks the operator filled in; only to the customer's own email or phone on file. Needs GATE_IB_PLATFORM. Read at call time — ibNewContractLive())
@@ -316,6 +318,7 @@
  *   GATE_GLASSES_COMMANDS=true (needs GATE_IB_PLATFORM; commands spoken into the glasses while the iPhone is locked, owner "yes" 2026-12-21, and "Yes." 2026-12-24 to the pass. It has a gate because it adds a way in without a staff sign-in and because a long answer is a paid model call: POST /api/glasses/command runs the words through the Intelligence Bar as spoken words, so every change is a confirm card, and the owner's iPhone holds a pass (services/glasses-pass.js) that opens the two glasses doors only and ends at sign-out, a password change, or a week without opening the app. Long answers share the $25 a month limit of voice-spend.js, with the last $2 kept for the short path. Read at call time via glassesCommandsLive(), strict 'true', dark by default; off = the doors answer 404 and no pass is given out. Kill: unset.)
  *   GATE_GLASSES_PRESS_FINISH=true (needs GATE_GLASSES_COMMANDS and GATE_IB_COMPLETE_VISIT; owner "Yes." 2026-12-28 to a double press that finishes a visit and sends the report and the bill: Waves reads the whole completion card aloud in the glasses and pressing twice within 15 seconds confirms it, with the iPhone locked. It has a gate because it messages the customer and can bill or charge a saved card. So does a photo label (GATE_IB_LABEL_PHOTO). Every other card, a card too long to read aloud and a product over its visit limit still wait on the phone. Read at call time via glassesPressFinishLive(), strict 'true', dark by default; off = no card takes a press. Kill: unset.)
  *   GATE_GLASSES_LATE_COMMANDS=true (needs GATE_GLASSES_COMMANDS and app 1.17; a command spoken with no signal is kept on the iPhone and sent when there is signal, owner "Yes, add 3 through 8." 2026-12-28. It has a gate because words run later than he said them: only on the same day and only when no word in them points at the moment or place he said them, else nothing runs and he hears them again (services/glasses-late-words.js). Every change is still a card with its own readback and its own two presses; a press is never kept. The app keeps words only after an answer said `keep`. Read at call time via glassesLateCommandsLive(), strict 'true', dark by default; off = words older than two minutes are refused and nothing new is kept, as before. Kill: unset.)
+ *   GATE_GLASSES_ANSWERS=true (needs GATE_GLASSES_COMMANDS; owner "Yes, add 3 through 8." 2026-12-28: his next stop, one customer's stop and the last visit are answered aloud in the glasses, in sentences made by code (services/glasses-answers.js). It has a gate because people nearby can hear a customer's name and visit. Codes, balances, prices, phone numbers and staff notes are never said. No new model call, inside the $25 monthly limit. Read at call time via glassesAnswersLive(), strict 'true', dark by default; off = those answers wait on the phone. Kill: unset.)
  *   GATE_GLASSES_PHOTOS=true (needs GATE_GLASSES_COMMANDS and app 1.17; owner "Yes." 2026-12-28 to the locked iPhone sending glasses photos to his own open visits: POST /api/glasses/photo takes one JPEG with the glasses pass and puts it on the visit as the open page does, never on a finished visit or on another technician's. It has a gate because it adds something the pass can do. No model, no message, no charge. Read at call time via glassesPhotosLive(), strict 'true', dark by default; off = that door answers 404 and photos wait on the iPhone for the open page, as before. Kill: unset.)
  *   GATE_GLASSES_SOS=true (needs GATE_GLASSES_COMMANDS; owner "Yes, add 3 through 8." 2026-12-28: "SOS", "emergency" or "call 911" said into the glasses raises the same office bell alert as the SOS button on the phone (services/tech-sos-alert.js), and "cancel SOS" or "false alarm" closes the ones he raised by voice. Heard by code before any model, so no paid call and no monthly limit. It has a gate because a misheard word rings the office. It calls, texts and emails nobody, never 911, and says so. Read at call time via glassesSosLive(), strict 'true', dark by default; off = the words go to the Intelligence Bar like any other. Kill: unset.)
  *   GATE_IB_ACCEPT_ESTIMATE=true (the Intelligence Bar's accept_estimate marks one sent or viewed estimate accepted from the bar, exactly as the estimate page's Mark accepted does (same handler, same conversion), always behind a confirm card that shows the service lines, the monthly bill before and after, the billing lane and tier, and every customer message; owner ruling 2026-10-07 Q5. Read at call time via ibAcceptEstimateLive(), strict 'true', dark by default; off = the tool is not offered and a forced call refuses, changing nothing.)
@@ -4777,6 +4780,8 @@ const gates = {
   glassesCommands: process.env.GATE_GLASSES_COMMANDS === 'true',
   // A double press on the glasses finishes a visit. For logGateStatus only; the call-time reader is glassesPressFinishLive() below.
   glassesPressFinish: process.env.GATE_GLASSES_PRESS_FINISH === 'true',
+  // Stop answers said aloud. For logGateStatus only; the call-time reader is glassesAnswersLive() below.
+  glassesAnswers: process.env.GATE_GLASSES_ANSWERS === 'true',
   // A spoken SOS from the glasses. For logGateStatus only; the call-time reader is glassesSosLive() below.
   glassesSos: process.env.GATE_GLASSES_SOS === 'true',
   // Intelligence Bar move of a recurring-plan visit together with its later visits (gap #22): the card lists every
@@ -5315,6 +5320,16 @@ function ibCompleteLawnLive() {
   return process.env.GATE_IB_COMPLETE_LAWN === 'true' && ibCompleteVisitLive() && lawnFastCompleteLive() && gateEnvValue('GATE_LAWN_VISIT_ASSESSMENT');
 }
 
+// GATE_IB_UNDO_VISIT read at CALL time: strict `=== 'true'`, dark. It holds a finished visit's messages and bill for 60 seconds. Kill: unset (a visit already waiting still finishes).
+function ibUndoVisitLive() {
+  return process.env.GATE_IB_UNDO_VISIT === 'true' && ibCompleteVisitLive();
+}
+
+// GATE_IB_COMPLETE_OUTCOMES read at CALL time: strict `=== 'true'`, dark. It messages customers and can bill. Kill: unset.
+function ibCompleteOutcomesLive() {
+  return process.env.GATE_IB_COMPLETE_OUTCOMES === 'true' && ibCompleteVisitLive();
+}
+
 // GATE_IB_ENTER_EXPENSE read at CALL time: strict `=== 'true'`, dark, and it needs GATE_IB_PLATFORM. The Intelligence
 // Bar's enter_expense tool (services/intelligence-bar/enter-expense-tools.js). It writes the books. Kill: unset.
 function ibEnterExpenseLive() {
@@ -5510,6 +5525,11 @@ function glassesPressFinishLive() {
 // GATE_GLASSES_LATE_COMMANDS read at CALL time: strict `=== 'true'`, dark. Words said with no signal come later. Kill: unset.
 function glassesLateCommandsLive() {
   return process.env.GATE_GLASSES_LATE_COMMANDS === 'true' && glassesCommandsLive();
+}
+
+// GATE_GLASSES_ANSWERS read at CALL time: strict `=== 'true'`, dark. People nearby can hear what is said. Kill: unset.
+function glassesAnswersLive() {
+  return process.env.GATE_GLASSES_ANSWERS === 'true' && glassesCommandsLive();
 }
 
 // GATE_GLASSES_PHOTOS read at CALL time: strict `=== 'true'`, dark. The locked iPhone puts a photo on an open visit. Kill: unset.
@@ -8172,6 +8192,7 @@ module.exports.ibVoiceFastLive = ibVoiceFastLive;
 module.exports.glassesCommandsLive = glassesCommandsLive;
 // GATE_GLASSES_PRESS_FINISH reader, on its own line.
 module.exports.glassesPressFinishLive = glassesPressFinishLive;
+module.exports.glassesAnswersLive = glassesAnswersLive;
 module.exports.glassesPhotosLive = glassesPhotosLive;
 module.exports.glassesLateCommandsLive = glassesLateCommandsLive;
 module.exports.glassesSosLive = glassesSosLive;
@@ -8297,6 +8318,8 @@ module.exports.ibCompleteTreeLawnLive = ibCompleteTreeLawnLive;
 module.exports.ibCompleteTrapMosquitoLive = ibCompleteTrapMosquitoLive;
 module.exports.ibCompleteTermiteLive = ibCompleteTermiteLive;
 module.exports.ibCompleteLawnLive = ibCompleteLawnLive;
+module.exports.ibCompleteOutcomesLive = ibCompleteOutcomesLive;
+module.exports.ibUndoVisitLive = ibUndoVisitLive;
 module.exports.ibPlaceCallLive = ibPlaceCallLive;
 module.exports.ibSendContractLive = ibSendContractLive;
 module.exports.ibNewContractLive = ibNewContractLive;

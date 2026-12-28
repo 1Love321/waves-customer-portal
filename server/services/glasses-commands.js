@@ -6,8 +6,9 @@
  * Owner 2026-12-24: "the glasses should have all the functionality of the intelligence bar, and when we add capability
  * to either, they both get the updates". So no list of abilities here, and nothing that takes a tool away.
  *
- * What is this file's own: which sentence is said aloud, how a card may be confirmed, the money of a long answer, and
- * the log. It never logs the words, and returns them only to the iPhone that sent them late (glasses-late-words.js).
+ * What is this file's own: a bare "undo" (glasses-undo.js), which sentence is said aloud, how a card may be confirmed, the
+ * money of a long answer, and the log. It never logs the words, and returns them only to the iPhone that sent them late
+ * (glasses-late-words.js).
  */
 const db = require('../models/db');
 const logger = require('./logger');
@@ -19,6 +20,7 @@ const { barAuthorization } = require('./glasses-pass');
 const Late = require('./glasses-late-words');
 const { readSos, answerSos } = require('./glasses-sos');
 const { glassesPressFinishLive, glassesSosLive } = require('../config/feature-gates');
+const Undo = require('./glasses-undo');
 
 const FULL_LANE = 'glasses_full_bar';
 const KEPT_FOR_SHORT_PATH_USD = 2;
@@ -113,8 +115,9 @@ function answerFor(payload, status) {
 
 // ── The run ─────────────────────────────────────────────────────────
 
-/** The conversation, when he answers a question he just heard. Every other command starts a new one. */
-async function conversation(passId, seq) {
+/** The conversation, when he answers a question he just heard. Every other command starts a new one, a late one always. */
+async function conversation(passId, seq, lateFrom) {
+  if (lateFrom) return {};
   const last = await db('glasses_commands').where({ pass_id: passId }).where('seq', '<', seq).orderBy('seq', 'desc')
     .first('task_id', 'asked_aloud', db.raw(`created_at > now() - interval '${ANSWERS_WITHIN}' AS recent`));
   if (!last?.asked_aloud || !last.recent) return {};
@@ -185,18 +188,24 @@ async function run(holder, { id, words, visitId, photoAt, lateFrom }) {
     await db('glasses_commands').where({ seq: row.seq }).update({ outcome: 'say_again', total_ms: Date.now() - startedAt });
     return { answer: { say: Late.sayAgain({ words, at: lateFrom }), ends: null, again: true } };
   }
+  if (Undo.asked(words)) {
+    const undone = await Undo.answer(holder);
+    await db('glasses_commands').where({ seq: row.seq }).update({ ...logged(undone), total_ms: Date.now() - startedAt });
+    return { seq: row.seq, asksAloud: false, answer: { say: undone.say, ends: undone.ends } };
+  }
   let answered = { status: 500, body: null };
   const wallet = { lane: FULL_LANE, keepUsd: KEPT_FOR_SHORT_PATH_USD };
   try {
     answered = await askBar(holder, { prompt: words, context: 'schedule', session_id: holder.passId, request_key: id,
       // Always, whatever the phone sends: this mark puts a card on every change (owner-direct.js, DICTATED WORDS).
       dictation_used: true,
-      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...(lateFrom ? {} : await conversation(holder.passId, row.seq)) }, wallet, { spokenEarlier: Boolean(lateFrom), spokenPhotoAt: photoAt });
+      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...await conversation(holder.passId, row.seq, lateFrom) }, wallet, { spokenEarlier: Boolean(lateFrom), spokenPhotoAt: photoAt });
   } catch (err) {
     logger.error(`[glasses-commands] command failed (${err.code || err.name || 'error'})`);
   }
-  const answer = spokenAnswer(answered.body, answered.status);
-  await db('glasses_commands').where({ seq: row.seq }).update({ ...logged(answer), task_id: answered.body?.taskId || wallet.taskId || null, total_ms: Date.now() - startedAt });
+  const answer = await require('./glasses-answers').answerAloud(holder, answered)
+    .catch((err) => logger.warn(`[glasses-commands] no sentence made (${err.code || err.name || 'error'})`)) || spokenAnswer(answered.body, answered.status);
+  await db('glasses_commands').where({ seq: row.seq }).update({ ...logged(answer), task_id: answered.body?.taskId || wallet.taskId, total_ms: Date.now() - startedAt });
   return { seq: row.seq, asksAloud: answer.asksAloud === true,
     answer: { say: told(answer.say), ends: answer.ends, ...(answer.cardId ? { cardId: answer.cardId, cardHash: answer.cardHash } : {}) } };
 }
@@ -241,8 +250,8 @@ async function confirm(holder, seq, { cardId, cardHash }) {
   const outcome = result?.body?.outcome || (result ? 'refused' : 'outcome_unknown');
   await db('glasses_commands').where({ seq }).update({ press_outcome: outcome })
     .catch((err) => logger.warn(`[glasses-commands] outcome not saved (${err.code || err.name || 'error'})`));
-  const trouble = result?.body?.result?.aloud; // it went through, but he has to look
-  const say = { completed: trouble || SAY.done, outcome_unknown: SAY.notSure }[outcome] || SAY.notDone;
+  const { aloud: trouble, said } = { said: SAY.done, ...result?.body?.result }; // `aloud`: it went through, but he has to look
+  const say = { completed: trouble || said, outcome_unknown: SAY.notSure }[outcome] || SAY.notDone;
   return { done: outcome === 'completed' && !trouble, say };
 }
 
