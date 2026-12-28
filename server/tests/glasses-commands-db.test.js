@@ -262,6 +262,13 @@ suite('commands from the glasses', () => {
         expect(mockModel).not.toHaveBeenCalled();
       });
 
+      test('the switch off: a kept command is refused also when it is only seconds old, never taken for one said now', async () => {
+        delete process.env.GATE_GLASSES_LATE_COMMANDS;
+        const { status, body } = await late('Text the customer I am on my way');
+        expect([status, body.say]).toEqual([409, 'That came too late. Say it again.']);
+        expect(mockModel).not.toHaveBeenCalled();
+      });
+
       test('the iPhone is told it may keep words only while the switch is on', async () => {
         const answer = async () => { mockModel.mockResolvedValueOnce(unknown()).mockResolvedValueOnce(words('Which one?')); return (await say('Order it')).body; };
         expect(await answer()).toMatchObject({ keep: true });

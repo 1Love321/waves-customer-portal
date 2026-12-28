@@ -58,8 +58,9 @@ const saidInTime = (at, lateFrom) => Number.isFinite(at) && at - Date.now() <= H
 function readCommand({ id, words, at, visitId, photoAt, late } = {}) {
   if (!isId(id) || (visitId != null && !isId(visitId))) return { refused: [400, { error: 'id and visitId must be UUIDs' }] };
   if (typeof words !== 'string' || !words.trim() || words.length > WORDS_MAX) return { refused: [400, { error: `words must be 1 to ${WORDS_MAX} characters` }] };
-  const lateFrom = late === true && glassesLateCommandsLive() ? at : null;
-  if (!saidInTime(at, lateFrom)) return { refused: [409, { error: 'too late', say: Commands.SAY.late }] };
+  const lateFrom = late === true ? at : null;
+  // Switched off, a kept one is refused, also a young one: it is never taken for one said now.
+  if ((late === true && !glassesLateCommandsLive()) || !saidInTime(at, lateFrom)) return { refused: [409, { error: 'too late', say: Commands.SAY.late }] };
   // Of no use = as if the phone had not said it.
   return { id: id.toLowerCase(), words: words.trim(), visitId: visitId?.toLowerCase(), lateFrom, photoAt: isTime(photoAt) ? photoAt : null };
 }
