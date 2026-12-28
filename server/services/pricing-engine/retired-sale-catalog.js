@@ -63,8 +63,32 @@ function isRetiredLawnStandard() {
   return LAWN_TIERS?.standard?.hidden !== false;
 }
 
+// Taken off the list by the owner (2026-12-27): nobody new is sold one, and whoever has one on the books keeps it. Each goes by its
+// whole name, with or without "Service", so work that only mentions one is not taken for it.
+const REMOVED_SERVICES = {
+  lawn_care_one_time: 'One-Time Lawn Care',
+  area_addon_bed_pre_emergent: 'Bed Pre-Emergent Weed Control',
+  area_addon_lawn_insect_spot: 'Lawn Insect Spot Treatment',
+  area_addon_lawn_insect_preventive: 'Yearly Lawn Insect Preventive',
+  area_addon_hardscape_weed: 'Shell, Rock & Paver Weed Control',
+  area_addon_fire_ant_yard: 'Fire Ant Yard Treatment',
+  fire_ant: 'Fire Ant Treatment',
+  tick_control: 'Tick Control',
+  honey_bee_removal: 'Honey Bee Removal',
+  termite_monitoring: 'Termite Monitoring',
+  vehicle_roach_addon: 'Vehicle Roach Add-On',
+  new_customer_inspection: 'New Customer Property Inspection',
+  pest_inspection: 'Pest Inspection',
+  pest_initial_cleanout: 'Initial Pest Cleanout',
+  rodent_general_one_time: 'Rodent Pest Control',
+};
+const removedServiceKey = (text) => {
+  const name = text.trim().toLowerCase().replace(/\s+service$/, '');
+  return Object.keys(REMOVED_SERVICES).find((key) => REMOVED_SERVICES[key].toLowerCase() === name) || null;
+};
+
 function retiredSaleServiceKeys() {
-  const keys = new Set(['tree_shrub_quarterly', 'tree_shrub_6week', 'lawn_care_quarterly', 'german_roach_initial', 'german_roach', 'top_dressing', 'dethatching']);
+  const keys = new Set(['tree_shrub_quarterly', 'tree_shrub_6week', 'lawn_care_quarterly', 'german_roach_initial', 'german_roach', 'top_dressing', 'dethatching', ...Object.keys(REMOVED_SERVICES)]);
   if (isRetiredLawnStandard()) keys.add('lawn_care_recurring');
   return keys;
 }
@@ -157,6 +181,7 @@ const TOP_DRESSING_RE = /\btop[\s_-]*dress/i;
 const DETHATCHING_RE = /\bde-?thatch|\bdehatch|\bthatch[\s-]+remov|\bpower[\s-]?rak/i;
 const namesRetiredLawnWork = (text) => TOP_DRESSING_RE.test(text || '') || DETHATCHING_RE.test(text || '');
 const RETIRED_SALE_LABEL_MATCHERS = {
+  ...Object.fromEntries(Object.keys(REMOVED_SERVICES).map((key) => [key, (text) => removedServiceKey(text) === key])),
   tree_shrub_quarterly: (text) => TREE_SHRUB_LABEL_RE.test(text) && (QUARTERLY_CADENCE_RE.test(text) || LIGHT_TIER_RE.test(text)),
   tree_shrub_6week: (text) => TREE_SHRUB_LABEL_RE.test(text) && NINE_VISIT_CADENCE_RE.test(text),
   lawn_care_quarterly: (text) => LAWN_CARE_LABEL_RE.test(text) && QUARTERLY_CADENCE_RE.test(text),
