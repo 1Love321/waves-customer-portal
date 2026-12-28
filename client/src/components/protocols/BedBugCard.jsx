@@ -56,7 +56,11 @@ function Bring({ gear, mix, dust, first, later, layer }) {
   </>;
 }
 
-const BeforeYouSpray = () => <SheetRows title="Before you spray" lines={["People, pets and birds out", "Fish tanks covered, air pumps off", "Food and dishes covered", "Test a hidden spot of fabric for stains"]} />;
+// Before every treatment, the first one and any after it.
+const BeforeYouSpray = () => <>
+  <SheetRows title="Prep is done" lines={["Bedding and clothes bagged for a hot dryer", "Clutter cleared from the bed"]} />
+  <SheetRows title="Before you spray" lines={["People, pets and birds out", "Fish tanks covered, air pumps off", "Food and dishes covered", "Test a hidden spot of fabric for stains"]} />
+</>;
 
 const InspectionCheck = () => <>
   <SheetRows title="Look" lines={["Mattress seams, box spring, frame, headboard", "Sofas and chairs, along the seams", "Baseboards and outlets", "Luggage", "The next rooms"]} />
@@ -65,7 +69,6 @@ const InspectionCheck = () => <>
 </>;
 
 const FirstCheck = () => <>
-  <SheetRows title="Prep is done" lines={["Bedding and clothes bagged for a hot dryer", "Clutter cleared from the bed"]} />
   <BeforeYouSpray />
   <Names title="Heavy job, 3 treatments, if any" names={HEAVY} />
 </>;

@@ -45,6 +45,7 @@ it("always treats on day 14", () => {
   show(FOLLOW_UP);
   selected("Day 14");
   tab("Check");
+  expect(card("Prep is done").getByText("Clutter cleared from the bed")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Mix" }));
   tab("Treat");
   expect(card("Treat").getByText("The bed, the frame, every spot that had bugs last time, and anything new")).toBeInTheDocument();
@@ -62,6 +63,7 @@ it("after day 14 sprays nothing unless something is found: what the technician f
   fireEvent.click(screen.getByRole("button", { name: /^Live bugs or fresh eggs.*call the office before you spray/ }));
   selected("Mix");
   tab("Treat");
+  expect(card("Prep is done").getByText("Clutter cleared from the bed")).toBeInTheDocument();
   expect(card("Treat").getByText("Only where you found bugs or eggs")).toBeInTheDocument();
   expect(card("Treat").getByText("Only where it was cleaned away, in cracks you did not spray")).toBeInTheDocument();
   expect(card("Never").getByText("Dust a mattress, where people sleep, or what people touch")).toBeInTheDocument();
