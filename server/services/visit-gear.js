@@ -80,6 +80,9 @@ const GEAR = {
   bee_suit: { name: 'Bee suit, veil and gloves', machine: 'LONGADS professional bee suit' },
   boot_tape: { name: 'Tape for boots', machine: 'duct-tape-gray' },
   bags: { name: 'Contractor bags', machine: 'contractor-bags' },
+  screwdriver: { name: '6-in-1 screwdriver', machine: 'hdx-6-in-1-screwdriver-orange-handle' },
+  interceptor_cups: { name: 'Interceptor cups', machine: 'zulu-supply-bed-bug-interceptors' },
+  encasement: { name: 'Encasements', machine: 'utopia-mattress-encasement-queen' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
@@ -107,11 +110,13 @@ const INDOOR_ROACH = [...new Set(['bg_sprayer', 'handheld_sprayer', ...ROACH_MIX
 // Bed bug treatments spray and dust, flea treatments spray inside; what to wear is each program's own safety rule (owner 2026-12-28).
 // A follow-up card seeds no product, so it names its sprayer: day 14 always sprays a bed bug job, and a flea job where fleas are found.
 const PROTECTION = ['gloves', 'respirator', 'safety_glasses'];
-const BED_BUG = ['vacuum', 'flashlight', 'bulb_duster', ...PROTECTION];
 const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
 // What the bee and wasp card's Bring step lists (bee-wasp-card.js): what the program's safety rules say to wear, what sprays, and the site.
 const NEST = ['bee_suit', 'boot_tape', ...PROTECTION, 'bg_sprayer', 'backpack_sprayer', 'antapex_cup', 'ladder', 'scraper', 'bags'];
 const BEE_WASP_CARD_GEAR = { 1: NEST, 2: NEST };
+// What the bed bug card's Bring step lists (bed-bug-card.js), by its visit: the inspection, treatment 1 and every later visit.
+const BED_BUG = ['bg_sprayer', 'bulb_duster', 'flashlight', 'screwdriver', 'vacuum', 'bags', ...PROTECTION];
+const BED_BUG_CARD_GEAR = { 1: ['flashlight', 'interceptor_cups', 'gloves'], 2: [...BED_BUG, 'interceptor_cups', 'encasement'], 3: BED_BUG };
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
 
@@ -129,7 +134,7 @@ const only = (keys) => ({ keys, only: true });
 const indoorRoach = { ...only(INDOOR_ROACH), notes: ROACH_NOTES };
 const VISIT_GEAR = {
   'cockroach/1': indoorRoach, 'cockroach/2': { keys: ['handheld_sprayer', ...ROACH_MIXING], notes: ROACH_NOTES }, 'cockroach/3': indoorRoach, 'cockroach/4': indoorRoach, 'cockroach/5': indoorRoach,
-  'bed_bug/1': { keys: ['flashlight'] }, 'bed_bug/2': { keys: BED_BUG }, 'bed_bug/3': { keys: ['bg_sprayer', ...BED_BUG] },
+  'bed_bug/1': { keys: BED_BUG_CARD_GEAR[1] }, 'bed_bug/2': { keys: BED_BUG_CARD_GEAR[2], notes: { encasement: 'If bought' } }, 'bed_bug/3': { keys: BED_BUG },
   'flea/1': { keys: ['antapex_cup', ...SPRAY_INSIDE] }, 'flea/2': { keys: FLEA_CARD_GEAR[2] },
   'bee_wasp/1': { keys: NEST }, 'bee_wasp/2': { keys: NEST },
   'mosquito/1': { keys: BARRIER }, 'mosquito/3': { keys: BARRIER }, 'mosquito/6': { keys: BARRIER }, 'mosquito/7': { keys: BARRIER },
@@ -256,6 +261,7 @@ const CARD_GEAR = {
   flea: FLEA_CARD_GEAR,
   bee_wasp: BEE_WASP_CARD_GEAR,
   mosquito: MOSQUITO_CARD_GEAR,
+  bed_bug: BED_BUG_CARD_GEAR,
   termite: { 4: ['foam_drill_kit'], 5: ['bg_sprayer', 'nitrile_gloves_14'] },
 };
 
@@ -270,4 +276,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, MOSQUITO_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR };

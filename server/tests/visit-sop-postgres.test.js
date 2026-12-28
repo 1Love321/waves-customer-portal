@@ -272,6 +272,18 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.foam).toBeUndefined();
   });
 
+  test('a bed bug visit still to do has its card with the day of its follow-up; the card is never saved with the words', async () => {
+    const id = await visit('bed_bug_treatment');
+    const { customer_id: customerId, service_id: serviceId } = await mockPg('scheduled_services').where({ id }).first();
+    await mockPg('scheduled_services').insert({ customer_id: customerId, service_id: serviceId, service_type: 'Bed Bug Follow-Up', scheduled_date: '2026-06-24', status: 'pending', followup_source_service_id: id });
+    const sop = await loadVisitSop(id);
+    expect(sop.bedBug).toMatchObject({ visit: 2, nextDay: '2026-06-24' });
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.primaryLines).toEqual(sop.primaryLines);
+    expect(content.bedBug).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });

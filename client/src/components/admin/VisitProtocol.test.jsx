@@ -179,6 +179,16 @@ it('shows a termite foam visit as its card, without the trench and liquid safety
   expect(screen.queryByText('Fixture written step')).toBeNull();
 });
 
+it('shows a bed bug visit as its card, in place of the written steps and the safety list', () => {
+  const piece = { name: 'Fixture piece', photo: null };
+  const bedBug = { visit: 1, parts: ['Bring', 'Check', 'Grade', 'Finish'], nextDay: null, mix: null, dust: null, gear: { flashlight: piece, interceptor_cups: piece, gloves: piece } };
+  const procedure = { programKey: 'bed_bug', name: 'Bed Bug Inspection', visitNotes: [], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: [], bedBug };
+  render(<VisitProtocol card={{ protocol: { procedure, addons: [] } }} D={{}} />);
+  expect(screen.getByRole('tab', { name: 'Grade' })).toBeTruthy();
+  expect(screen.queryByText('Fixture safety rule.')).toBeNull();
+  expect(screen.queryByText('Fixture written step')).toBeNull();
+});
+
 it('a procedure without safety rules renders no Safety section', () => {
   render(<VisitProtocol card={card} D={D} />);
   expect(screen.queryByText('Safety')).not.toBeInTheDocument();
