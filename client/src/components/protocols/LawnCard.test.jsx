@@ -136,3 +136,70 @@ it("goes by the strength this visit mixed, at once, and by the stop's own rate b
   expect(card("This lawn").getByText("15 fl oz")).toBeInTheDocument();
   expect(card("This lawn").getByText("5 gal")).toBeInTheDocument();
 });
+
+const VELISTA_USES = { ...JAN, seen: {}, spots: [
+  { see: "Large patch", look: "Brown patches", uses: [use("Velista", { rate: { low: 0.5, high: 0.7, unit: "oz", gal: 2 } })] },
+  { see: "Dollar spot", look: "Dollar spot", uses: [use("Velista", { rate: { low: 0.3, high: 0.5, unit: "oz", gal: 2 } })] }] };
+const openSpot = (name, card, products, rates) => {
+  cleanup();
+  localStorage.clear();
+  keepVisitRates("v1", rates, true);
+  render(<VisitRatesContext.Provider value="v1"><LawnCard card={card} products={products} /></VisitRatesContext.Provider>);
+  tab("Spots");
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+
+it("gives a spot the strength this visit mixed only inside that spot's own range, else its own rate and a mix of its own", () => {
+  const products = [{ id: "p1", name: "Velista", lawnDose: { rate: { ratePer1000: 0.5, unit: "oz", galPer1000: 2 } } }];
+  const high = { p1: { label: "High", amount: 0.7, unit: "oz", per: "1000", carrier: 2 } };
+  openSpot(/^Large patch/, VELISTA_USES, products, high);
+  expect(card("1 gal, 500 sq ft").getByText("9.9 g")).toBeInTheDocument();
+  expect(screen.queryByText(/Needs its own mix/)).not.toBeInTheDocument();
+  openSpot(/^Dollar spot/, VELISTA_USES, products, high);
+  expect(screen.queryByText("9.9 g")).not.toBeInTheDocument();
+  expect(card("1 gal, 500 sq ft").getByText("4.3 to 7.1 g")).toBeInTheDocument();
+  expect(screen.getByText("Needs its own mix")).toBeInTheDocument();
+  // The calculator keeps grams: 8.5 g is the label's 0.3 oz, so it fits here and not large patch.
+  const grams = { p1: { site: "dollar_spot", amount: 8.5, unit: "g", per: "1000", carrier: 2 } };
+  openSpot(/^Dollar spot/, VELISTA_USES, products, grams);
+  expect(card("1 gal, 500 sq ft").getByText("4.3 g")).toBeInTheDocument();
+  openSpot(/^Large patch/, VELISTA_USES, products, grams);
+  expect(card("1 gal, 500 sq ft").getByText("7.1 to 9.9 g")).toBeInTheDocument();
+});
+
+it("reads a strength kept by the gallon through the spot's own water, and one it cannot compare is not used", () => {
+  const products = [{ id: "p1", name: "Velista" }];
+  // 0.35 oz a gallon in 2 gal is 0.7 oz per 1,000 sq ft; 0.2 oz a gallon is 0.4.
+  openSpot(/^Dollar spot/, VELISTA_USES, products, { p1: { amount: 0.35, unit: "oz", per: "gallon" } });
+  expect(card("1 gal, 500 sq ft").getByText("4.3 to 7.1 g")).toBeInTheDocument();
+  openSpot(/^Dollar spot/, VELISTA_USES, products, { p1: { amount: 0.2, unit: "oz", per: "gallon" } });
+  expect(card("1 gal, 500 sq ft").getByText("5.7 g")).toBeInTheDocument();
+  openSpot(/^Dollar spot/, VELISTA_USES, products, { p1: { amount: 0.4, unit: "fl oz", per: "1000", carrier: 2 } });
+  expect(card("1 gal, 500 sq ft").getByText("4.3 to 7.1 g")).toBeInTheDocument();
+  expect(screen.getByText("Needs its own mix")).toBeInTheDocument();
+});
+
+it("keeps High on weeds, and one strength for two spots that share one rate", () => {
+  const alone = { ...JAN, weeds: { ...WEEDS, alone: true, blindside: null, mix: [WEEDS.mix[0]] } };
+  openSpot(/^Weeds/, alone, [{ id: "p1", name: "Celsius WG" }], { p1: { label: "High", site: "weed_spots_celsius_alone", amount: 0.113, unit: "oz", per: "1000", carrier: 1 } });
+  expect(card("FlowZone #1, 4 gal, 4,000 sq ft").getByText("0.452 oz")).toBeInTheDocument();
+  const artavia = { rate: { low: 0.77, unit: "fl oz", gal: 2 } };
+  const shared = { ...JAN, seen: {}, spots: ["Gray leaf spot", "Root rot"].map((see) => ({ see, look: see, uses: [use("Artavia 2 SC (Azoxy)", artavia)] })) };
+  openSpot(/^Root rot/, shared, [{ id: "p2", name: "Artavia 2 SC (Azoxy)" }], { p2: { label: "Low", amount: 0.38, unit: "fl oz", per: "1000", carrier: 2 } });
+  expect(card("1 gal, 500 sq ft").getByText("0.19 fl oz")).toBeInTheDocument();
+});
+
+it("never gives one use's rate to another when they differ or the program names none", () => {
+  const products = [{ id: "p1", name: "Fixture spray", lawnDose: { rate: { ratePer1000: 1, unit: "fl oz", galPer1000: 2 } } }];
+  const two = (first, second) => ({ ...JAN, seen: {}, spots: [{ see: "Chinch bugs", look: "Edges", uses: [use("Fixture spray", { rate: first })] }, { see: "Caterpillars", look: "Chewed grass", uses: [use("Fixture spray", { rate: second })] }] });
+  const rate = (low) => ({ low, unit: "fl oz", gal: 2 });
+  const kept = { p1: { amount: 1, unit: "fl oz", per: "1000", carrier: 2, site: "chinch_bugs_lawn" } };
+  openSpot(/^Caterpillars/, two(rate(1), rate(0.2)), products, kept);
+  expect(card("1 gal, 500 sq ft").getByText("0.1 fl oz")).toBeInTheDocument();
+  expect(screen.getByText("Needs its own mix")).toBeInTheDocument();
+  openSpot(/^Caterpillars/, two(null, null), products, kept);
+  expect(card("Use").getByText("Check the label rate for this pest")).toBeInTheDocument();
+  expect(screen.queryByText(/\d fl oz/)).not.toBeInTheDocument();
+  openSpot(/^Chinch bugs/, two(null, null), products, kept);
+  expect(card("1 gal, 500 sq ft").getByText("0.5 fl oz")).toBeInTheDocument();
+});

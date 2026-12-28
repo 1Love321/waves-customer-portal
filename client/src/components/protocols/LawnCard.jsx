@@ -9,7 +9,7 @@ import { amountText, spotText } from "../../lib/lawn-doses";
 import { measureWith } from "../../lib/measure-with";
 import { formatFlOzRange } from "../../lib/mix-amount";
 import { formatETDateOnly } from "../../lib/timezone";
-import { atVisitRate, visitRate, watchVisitRates } from "../../lib/visit-rates";
+import { atVisitRate, inUnit, visitRate, watchVisitRates } from "../../lib/visit-rates";
 import { VisitRatesContext } from "../admin/useVisitRate";
 import ProductPhoto from "../ProductPhoto";
 import { useEquipmentSteps } from "../schedule/EquipmentSection";
@@ -46,15 +46,48 @@ function atMixedRate({ id, planned, lawnDose }, visitId) {
   return { planned: mixed, water: carrier && lawnDose.sqft ? (carrier * lawnDose.sqft) / 1000 : lawnDose?.waterGal };
 }
 
-// A spot's rate: the one this visit mixed, which the finish records, else the stop's own, else the program's.
-function spotRate(name, program, products, visitId) {
+const OWN_MIX = "Needs its own mix";
+const NO_RATE = "Check the label rate for this pest";
+
+// The rates one product has on this card, one per use. Every use the same: the product has one strength here.
+function hasOneRate(name, { spots, whole }) {
+  const rates = [...spots.flatMap(({ uses }) => uses).filter(({ product, held }) => product === name && !held), ...whole.filter((row) => row.name === name)].map(({ rate }) => rate);
+  const known = new Set(rates.map((rate) => rate && [rate.low, rate.high, rate.unit].join()));
+  return rates.length < 2 || (known.size === 1 && !known.has(null));
+}
+
+// "chinch_bugs_lawn" is the calculator's name for "Chinch bugs".
+const isSite = (site, see) => see.toLowerCase().match(/[a-z]{4,}/g).map((word) => word.replace(/s$/, "")).filter((word) => word !== "spot").every((word) => site.includes(word));
+
+// Whether what this visit mixed is a rate for this use: inside its range, else a strength of the same treatment. The rate per 1,000 sq ft,
+// in its own unit, or null. The label's ounces are kept in grams to one decimal, so a hair past an end is the end.
+function fitting(mixed, program, { see, oneRate }) {
+  const perGallon = mixed.per === "gallon";
+  const amount = perGallon ? mixed.amount * (program?.gal || NaN) : Number(mixed.amount);
+  const same = program ? inUnit(amount, mixed.unit, program.unit) : amount;
+  if (!(same > 0)) return null;
+  const { low, high } = program || {};
+  const fits = high ? same >= low * 0.995 && same <= high * 1.005 : mixed.site && mixed.site !== "lawn_program" ? isSite(mixed.site, see) : oneRate;
+  return fits ? { low: amount, unit: mixed.unit.replace("_", " "), gal: (!perGallon && mixed.carrier) || program?.gal } : null;
+}
+
+// The stop's own rate, for a product with one strength here, else the program's.
+function stopRate({ lawnDose }, { program, oneRate }) {
+  const { ratePer1000, unit, galPer1000 } = { ...lawnDose?.rate };
+  return ratePer1000 > 0 && !program?.high && oneRate ? { low: ratePer1000, unit, gal: galPer1000 || program?.gal } : program;
+}
+
+// A spot's rate: the one this visit mixed, which the finish records, where it is a rate for this use, else the stop's or the program's.
+// `note` says when that is another mix, or that no rate is known.
+function spotRate(use, { products, visitId }) {
+  const { name, program } = use;
   const product = products?.find((each) => each.name === name);
   if (!product || program?.percent) return program;
-  const water = (gal) => gal || program?.gal;
   const mixed = visitRate(visitId, product.id);
-  if (mixed) return { low: mixed.amount, unit: mixed.unit.replace("_", " "), gal: mixed.per === "gallon" ? 1 : water(mixed.carrier) };
-  const { ratePer1000, unit, galPer1000 } = { ...product.lawnDose?.rate };
-  return ratePer1000 > 0 && !program?.high ? { low: ratePer1000, unit, gal: water(galPer1000) } : program;
+  const found = mixed && fitting(mixed, program, use);
+  if (found) return found;
+  const stop = stopRate(product, use);
+  return stop ? { ...stop, note: mixed && OWN_MIX } : { note: use.oneRate ? null : NO_RATE };
 }
 
 // The month's whole-lawn products as the stop's own plan has them, or the program's with no stop. One the plan leaves off is not here.
@@ -164,10 +197,11 @@ const Spread = ({ rows, gear, onStop }) => <>
 
 function Weeds({ weeds, rateFor }) {
   const row = ({ name, picture, rate }, note) => {
-    const value = inTank(rateFor(name, rate), PACK_GAL, { cup: name === "Celsius WG" });
-    return <Item key={name} url={picture} name={fieldName(name)} note={note || measureWith(name, value)} value={value} />;
+    const own = rateFor(name, rate, "Weeds");
+    const value = inTank(own, PACK_GAL, { cup: name === "Celsius WG" });
+    return <Item key={name} url={picture} name={fieldName(name)} note={[note || measureWith(name, value), own.note].filter(Boolean).join(". ") || null} value={value} />;
   };
-  const { gal } = rateFor(weeds.mix[0].name, weeds.mix[0].rate);
+  const { gal } = rateFor(weeds.mix[0].name, weeds.mix[0].rate, "Weeds");
   return <>
     <RowCard title={`FlowZone #1, ${PACK_GAL} gal, ${sqftText((PACK_GAL / gal) * 1000)}`}>{weeds.mix.map((each) => row(each))}</RowCard>
     <SheetRows title="How" lines={weeds.how} />
@@ -177,15 +211,15 @@ function Weeds({ weeds, rateFor }) {
 }
 
 // A granule goes by the area it is spread on, a spray by one fill of the B&G and what that covers.
-function useAmount({ rate, held, product }, rateFor) {
-  const own = !held && rateFor(product, rate);
-  if (!own) return { title: "Use" };
-  if (/^lb/.test(own.unit)) return { title: "Spread", value: `${pounds(own.low)} per 1,000 sq ft`, note: `${pounds(own.low / 2)} for 500 sq ft` };
-  return own.gal > 0 ? { title: `1 gal, ${sqftText(1000 / own.gal)}`, value: inTank(own, 1) } : { title: "Use" };
+function useAmount({ rate, held, product }, see, rateFor) {
+  const own = !held && rateFor(product, rate, see);
+  if (!own?.low) return { title: "Use", note: own?.note };
+  if (/^lb/.test(own.unit)) return { title: "Spread", value: `${pounds(own.low)} per 1,000 sq ft`, note: [`${pounds(own.low / 2)} for 500 sq ft`, own.note].filter(Boolean).join(". ") };
+  return own.gal > 0 ? { title: `1 gal, ${sqftText(1000 / own.gal)}`, value: inTank(own, 1), note: own.note } : { title: "Use", note: own.note };
 }
 
-const SpotUse = ({ use, rateFor }) => {
-  const { title, value, note } = useAmount(use, rateFor);
+const SpotUse = ({ use, see, rateFor }) => {
+  const { title, value, note } = useAmount(use, see, rateFor);
   return <>
     <RowCard title={use.when || title}>
       <Item url={use.picture} name={fieldName(use.product)} note={[use.when && title !== "Use" && title, note].filter(Boolean).join(". ") || null} value={value} />
@@ -201,7 +235,7 @@ function Spots({ weeds, spots, seen, open, go, onOpen, rateFor }) {
     const spot = spots.find(({ see }) => see === open);
     return <>
       <h2 className="m-0 text-18 font-medium text-zinc-900">{open}</h2>
-      {spot ? spot.uses.map((use) => <SpotUse key={use.product} use={use} rateFor={rateFor} />) : <Weeds weeds={weeds} rateFor={rateFor} />}
+      {spot ? spot.uses.map((use) => <SpotUse key={use.product} use={use} see={open} rateFor={rateFor} />) : <Weeds weeds={weeds} rateFor={rateFor} />}
       <Button variant="ghost" density="touch" className="w-full" onClick={() => onOpen(null)}>Back</Button>
     </>;
   }
@@ -238,7 +272,7 @@ export default function LawnCard({ card, products = null, grass, lawnSqft, layer
   const visitId = useContext(VisitRatesContext);
   const [, redraw] = useReducer((count) => count + 1, 0);
   useEffect(() => watchVisitRates(redraw), []);
-  const rateFor = (name, program) => spotRate(name, program, products, visitId);
+  const rateFor = (name, program, see) => spotRate({ name, program, see, oneRate: hasOneRate(name, card) }, { products, visitId });
   const steps = ["Bring", "Check", ...card.ways, "Spots", "Finish"];
   const go = (to) => { setOpen(null); setStep(to); };
   const Body = BODY[step];
