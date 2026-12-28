@@ -1,4 +1,4 @@
-// Migrations 20261228003000 and 20261228004000 on real Postgres. Each test runs inside a transaction that is always rolled back.
+// Migrations 20261228003000, 20261228004000 and 20261228005000 on real Postgres. Each test runs inside a transaction that is always rolled back.
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('uniform pants, belt and shirt (real PG)', () => {
@@ -63,5 +63,18 @@ const SKIP = !process.env.DATABASE_URL;
       expect(Number(shirt.inventory_on_hand)).toBe(5);
       expect(await moves(shirt.id)).toEqual([]);
     });
+  });
+
+  test('the logo patches are added once, uncounted, whatever lawn product says "patch"', async () => {
+    const patches = require('../models/migrations/20261228005000_waves_logo_patches');
+    const listed = () => trx('products_catalog').whereRaw("name ~* 'logo.*patch'");
+    await listed().update({ name: trx.raw("'Renamed ' || id") });
+    await trx('products_catalog').insert({ name: 'Large Patch Fungicide', category: 'fungicide' });
+    await patches.up(trx);
+    await patches.up(trx);
+    const rows = await listed();
+    expect(rows.map((row) => [row.name, row.category, row.inventory_on_hand, row.customer_visibility])).toEqual([
+      ['Waves logo patches for uniform shirts', 'supplies', null, 'internal_only'],
+    ]);
   });
 });
