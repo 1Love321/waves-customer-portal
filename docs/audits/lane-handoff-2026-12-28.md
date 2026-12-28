@@ -17,6 +17,69 @@ lane has work not on GitHub. The flag is a warning, not proof. A lane whose
 machine shows as disconnected may or may not get its files back when woken;
 that was not confirmed.
 
+## 0. Update, 12:00 UTC: what the save check found
+
+The 13 "Save first" lanes in section 2 were each asked to push everything and
+report back. Eleven lanes have answered (ten of the 13, plus Abandoned PRs).
+**Almost nothing was actually missing from GitHub**: the side branches the
+records showed were early drafts of work that has since merged. Read this
+section before section 2.
+
+| Lane | Result |
+|---|---|
+| Abandoned PRs and outstanding work | Saved. Issue reports in `docs/audits/open-issues-2026-12-28/` on `claude/busy-gauss-lw1bcp`. |
+| Portal lookup rate limiting | Already on GitHub. PR #11759 (the Claude key opens about 420 admin screens). Codex clean, full tests running; merge when `ready to merge` is green, then check live. |
+| Bi-monthly order protocol and equipment | Already on GitHub: `claude/vigilant-goodall-0zmg5m`, three commits, no PR. Known leftover: some background tree and shrub amounts still use truck tank #2's rate (4 gal per 1,000 sq ft) in `scopeCalibrationsForServiceLine`, `server/services/job-card.js`; left alone because it changes mix strength. PR `tests` run has not happened. |
+| McKinsey chart rule | Nothing to save; PRs #11523, #11531, #11612, #11626, #11652, #11667, #11703 all merged. |
+| Rain go-live | Nothing to save; #11598, #11609, #11628, #11639 merged. |
+| Trilona sealant inventory | Already on GitHub: PR #11758, open with Adam's yes to merge once Codex and full tests pass. Decisions in `docs/design/decisions/2026-12-28-*.md`. |
+| Social section configuration audit | Nothing to save; #11535, #11536, #11734 merged. |
+| Portal key location | Nothing to save; #11641, #11656, #11677, #11706, #11710 merged. |
+| Customer preferred days availability | Already on GitHub: `claude/laughing-johnson-r8n5bi` holds one unmerged piece (even buttons and shorter words in the estimate page's "Not ready yet?" pop-up). No PR. Waits on Adam's yes to the words. When opening the PR, name the `COMPLEXITY_ACCEPTED` exception `client/src/pages/EstimateViewPage.jsx:SoftExitSheet`. Decision note: `docs/design/decisions/2026-12-26-estimate-not-ready-even-buttons.md`. |
+| Pest control services catalog | Already on GitHub: `claude/wizardly-edison-djf19k`, PR #11444; remaining steps and the two owner questions are in the PR description. Side branches were merged work (#11386, #11403, #11412, #11421). |
+| Recurring vs one-time pest add-on | One branch pushed: `claude/busy-cannon-termite-yearly` (termite stations on the yearly plan only). ON HOLD until the bonds question is settled; rebase first, only its last commit is unmerged. Everything else merged: #11653, #11679, #11683, #11689, #11697, #11702, #11714, #11722, #11730, #11749. |
+
+Not yet answered at 12:00 UTC: Field social post rendering, Admin portal UI
+audit, UI slop audit: the app.
+
+One lane (Bi-monthly) had been disconnected since Dec 27 and still woke with
+its files intact.
+
+### Time-sensitive items that live only in the old lanes
+
+Scheduled checks on the old account will not run if it is out of usage.
+
+| When (Eastern) | What | How |
+|---|---|---|
+| Today, 7:35 AM | #11749 (mud dauber add-on) is merged but was not yet live. Once deployed, set `GATE_MUD_DAUBER_ADDON=true` on the portal service. Adam approved putting it live. | Railway variables, after the release carries #11749. |
+| Today, 8:15 AM | Model switch check. At 10:41 UTC these Railway variables changed: `MODEL_FLAGSHIP`, `MODEL_DEEP`, `MODEL_VISION`, `MODEL_LAWN_CHALLENGE` from `claude-opus-5-5` to `claude-opus-5-6`; `MODEL_WORKHORSE`, `MODEL_FAST`, `MODEL_SMS_SONNET` from `claude-sonnet-5-5` to `claude-sonnet-5-6`; `MODEL_EXTREME` from `claude-fable-5-1` to `claude-fable-5-2`; `MODEL_OPENAI_REPORT_WRITER` from `gpt-5.6-sol` to `gpt-6.2-sol`. | Read production logs since 10:43 UTC for model errors; confirm the ads-route-fill job at 11:05 and 13:05 UTC reported no ZIP or stale-spend problem; read the one number note from the 10:30 UTC dashboard check in the morning operations email. Undo is setting the old value back. |
+| Today, 9:30 AM | Road lines on the Board. Live with `GATE_BOARD_ROADS=true`, but nobody has seen Google answer yet. | Open Schedule > Board on a day with stops; Railway http logs should show 200 for `POST /api/admin/dispatch/roads` and app logs no "[roads] no road from Google". |
+| Today | Two document cards (technician offer letter, handbook with the new score wording) went into Ask Waves > Waiting for you at 4:41 AM and clear after about a day. | Tap both, issue them from Staff documents, then enter the tech's signed date in Staff > Pay > Rewards. |
+| Wed Dec 30, 12:05 PM | The Venice chimney cap social post is still scheduled and Adam wants it stopped. The stop card depended on #11734 being live. | Social media > Posts > Next > Unschedule. |
+| Before Feb 26, 2027 | A new call transcription model is needed before OpenAI shuts off the current one. Not started, no approval yet. | — |
+
+### More open items the lanes reported
+
+- **Portal key:** it is saved on the old account's environment and does not
+  carry over. In the new account, make a key in Settings > Account > Access and
+  save it for `portal.wavespestcontrol.com` (`docs/claude-portal-access.md`).
+  Renew stops the current key.
+- **Trilona:** which Gentrol was used (mixed at 1.5 oz per gallon; regular is
+  1); first stock counts of Advion Evolution and of wire mesh in 6 × 9 pieces;
+  whether to switch off the two older Advion gels in Inventory.
+- **Services / nest add-on:** termite bonds; whether texts and chat should say
+  we do not handle honey bees; whole-home and business cockroach prices after
+  talking to the second tech (stays $350 until then). Old service rows are not
+  deleted until Adam or Virginia confirms no customer still has them.
+- **Truck and van:** second truck choice (F-150 with a 100-gallon rig was
+  leading; lawns per busy day and overnight parking unanswered); van warranty
+  start date; trap purchase dates; spill kits; van maintenance records (an oil
+  change and tire rotation were planned for Dec 28).
+- **Optional, needs Adam's yes:** remove `HERMES_SERVICE_TOKEN`,
+  `LINK_WORKER_SECRET_HERMES`, `LINK_WORKER_SECRET_HERMES_VENDOR`,
+  `LINK_WORKER_SECRET_HERMES_COMMITMENTS` and `GATE_HERMES_COMMITMENTS` from
+  Railway; the code that used them is gone.
+
 ## 1. How to pick up in the other account
 
 1. A lane cannot be moved between accounts. Only what is on GitHub carries over.
