@@ -7367,9 +7367,14 @@ quote on request (cached pages). `/api/public/pricing-ranges` no longer carries
 the key from its snapshot first; no blog price card names it). On `/api/estimates/:token/data` a
 one-price cockroach row carries `pricingModel: "cockroach_flat"` and the `cockroach_treatment` page copy; a vehicle row (`vehicle_german_roach`) carries `vehicle_cockroach_treatment`;
 rows of quotes sent before are unchanged. Online booking of `cockroach_control` still needs no advance notice.
+Trenching price row retired (2026-12-28, owner): `/api/public/pricing-ranges` no longer carries `termite_trenching`, and no blog
+price card names it. The site dropped the key first (astro #1143). The engine still prices a sent quote.
 Rodent price rows retired (2026-12-28, owner): `/api/public/pricing-ranges` no longer carries `rodent_wire_mesh`,
 `rodent_bird_boxes` or `trap_only_retainer`: none is sold on its own. The paired astro PR drops the keys from its
 snapshot first, because the site refuses a feed that is missing a snapshot key. The engine still prices them for quotes already sent.
+Termite Liquid Treatment retired (2026-12-28, owner): `/api/public/services/menu` no longer lists `termite_liquid`.
+`/api/public/quote/calculate` still accepts the key from a page saved before then, as a request the office answers.
+The `termite_trenching` row in `/api/public/pricing-ranges` stays until the site drops that key from its snapshot.
 Turf Specialties Pricing V2 (`GATE_TURF_PRICING_V2`, dark, owner 2026-12-02):
 off = `/api/public/pricing-ranges`, `/api/public/services/menu`, and
 `/api/public/quote/calculate` stay byte-identical; on = `lawn_plugging` sweeps
@@ -11894,7 +11899,7 @@ A command that had no signal (`GATE_GLASSES_LATE_COMMANDS`, owner "Yes, add 3 th
 
 Photo labels from the glasses (`GATE_IB_LABEL_PHOTO`, owner "Yes, add 3 through 8." 2026-12-28, ships DARK; `POST /api/glasses/command`): `photoAt` (ISO time, app 1.17) is when he took his last photo at that visit; "that photo is ..." labels that photo or none, on a card that `POST /api/glasses/press` also takes when `GATE_GLASSES_PRESS_FINISH` is on. Code: `server/services/intelligence-bar/photo-label-tools.js`.
 
-A spoken SOS (`GATE_GLASSES_SOS`, owner "Yes, add 3 through 8." 2026-12-28, ships DARK; `POST /api/glasses/command`): a sentence that starts with "SOS", or is only a call for help ("emergency", "call 911", "mayday"), never reaches a model: it raises the Emergency SOS alert of `POST /api/tech/sos/alert` in the office bell, once per id, with the visit when `visitId` is sent and no GPS position; "cancel SOS", "stand down" or "false alarm" closes the open ones this technician raised by voice. `say` tells whether the alert is in the bell and to call 911 himself, within 4 seconds; `ends` is `null`. Nobody is called, texted or emailed. Code: `server/services/glasses-sos.js`.
+A spoken SOS (`GATE_GLASSES_SOS`, owner "Yes, add 3 through 8." 2026-12-28, ships DARK; `POST /api/glasses/command`): a sentence that starts with "SOS", or is only a call for help ("emergency", "call 911", "mayday"), never reaches a model: it raises the Emergency SOS alert of `POST /api/tech/sos/alert` in the office bell, once per id, with the visit when `visitId` is sent and, when the iPhone sends a usable `place` (`{ lat, lng, accuracy, at }`: accuracy in meters, 1,000 at most; `at` in ms, 15 minutes old at most; owner "Yes, location's fine." 2026-12-28), where the phone was, which the alert keeps and shows as Map. A `place` that is not usable is dropped and never refuses the command; with any other sentence it is not read by anything or stored; "cancel SOS", "stand down" or "false alarm" closes the open ones this technician raised by voice. `say` tells whether the alert is in the bell and to call 911 himself, within 4 seconds; `ends` is `null`. Nobody is called, texted or emailed. Code: `server/services/glasses-sos.js`.
 
 The glasses pass (`GATE_GLASSES_COMMANDS`, owner "yes" 2026-12-21, "Yes." 2026-12-24 to the pass; ships DARK by default; `server/routes/admin-glasses.js`, `server/services/glasses-pass.js`): `/api/admin/glasses/pass` and `/passes` (staff sign-in, full-access admin, `no-store`) give out, renew, list and end passes. A pass is a JWT of TYPE `glasses_pass`, never `access`, so every staff and customer route and the socket refuse it: 7 days, renewed when the signed-in page opens, one row for each iPhone in `glasses_passes`; it ends with its sign-in, a password change, the account, or that row. No public route is added.
 
