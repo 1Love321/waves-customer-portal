@@ -15341,11 +15341,8 @@ function retiredSaleKeysVouchedByAcceptedEstimate(linkedEstimate) {
   const { recurringSvcList: rows, oneTimeList } = acceptanceServiceLists(data);
   if (require('../services/estimate-german-roach-replay').soldGermanCleanout(data)) vouched.add('german_roach');
   // One-time work off the list since 2026-12-27: whoever was quoted it can still be booked for it.
-  for (const row of oneTimeList) {
-    const generalLawn = row.service === 'one_time_lawn' && !row.treatmentType ? 'lawn_care_one_time' : null;
-    const sold = [row.catalogServiceKey, `area_addon_${row.addOnKey}`, row.service, generalLawn].find((key) => key && REMOVED_SERVICES[key]);
-    if (sold) vouched.add(sold);
-  }
+  oneTimeList.flatMap((row) => [row.catalogServiceKey, `area_addon_${row.addOnKey}`, row.service, { one_time_lawn: 'lawn_care_one_time' }[row.treatmentType || row.service]])
+    .filter((key) => REMOVED_SERVICES[key]).forEach((key) => vouched.add(key));
   for (const svc of linkedEstimate.status === 'accepted' ? rows : rows.filter((row) => recurringServiceKey(row) === 'tree_shrub' && soldOfficeFourVisits(data))) {
     const prefix = VOUCHED_ESTIMATE_FAMILY_PREFIX[recurringServiceKey(svc)];
     if (!prefix) continue;
