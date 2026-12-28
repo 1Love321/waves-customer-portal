@@ -1,0 +1,42 @@
+'use strict';
+
+/**
+ * The services whose visit is a step-by-step card, by the key the card has on a procedure and on an SOP (`programKey` and visit decide,
+ * in each card's own file, and no visit is two of them). One row here is all a card needs to be on the stop, on the visit's SOP, in the
+ * library, in "This step is wrong", and out of a saved SOP. The screens' own list is client/src/components/protocols/StepCard.jsx.
+ *
+ * `attach` puts it on a stop's procedures, `withCard` on an SOP. Each file is read on use: some of them read job-card.js.
+ */
+const STEP_CARDS = {
+  pretreat: {
+    attach: ({ procedures, visitId, conn }) => require('./pretreat-card').attachPretreatCards(procedures, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./pretreat-card').withPretreatCard(sop, conn, visitId),
+  },
+  // A stop shows its field guide instead.
+  treeShrub: { withCard: (sop, conn, visitId) => require('./tree-shrub-card').withTreeShrubCard(sop, conn, visitId) },
+  flea: {
+    attach: ({ procedures, visitId, conn }) => require('./flea-card').attachFleaCards(procedures, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./flea-card').withFleaCard(sop, conn, visitId),
+  },
+};
+
+/** Puts each service's card on its procedure of a stop. */
+async function attachStepCards(entries, { visitId, conn }) {
+  const procedures = entries.map((entry) => entry.procedure);
+  await Promise.all(Object.values(STEP_CARDS).map(({ attach }) => attach?.({ entries, procedures, visitId, conn })));
+}
+
+/** An SOP with the step card of its service, if it has one. */
+async function withStepCard(sop, conn, visitId = null) {
+  let out = sop;
+  for (const { withCard } of Object.values(STEP_CARDS)) out = await withCard(out, conn, visitId);
+  return out;
+}
+
+/** The step card an SOP has, or undefined. */
+const stepCardOf = (sop) => Object.keys(STEP_CARDS).map((key) => sop[key]).find(Boolean);
+
+/** An SOP's own words: a step card is one job's, so none is saved with them. */
+const withoutStepCard = (sop) => Object.fromEntries(Object.entries(sop).filter(([key]) => !Object.hasOwn(STEP_CARDS, key)));
+
+module.exports = { attachStepCards, stepCardOf, withStepCard, withoutStepCard };

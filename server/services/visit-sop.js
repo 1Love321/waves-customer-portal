@@ -8,6 +8,7 @@ const protocols = require('../config/protocols.json');
 const { GENERAL_LAWN_KEYS } = require('../config/one-time-lawn-names');
 const { ROACH_KEYS } = require('./roach-kind');
 const { etDateString } = require('../utils/datetime-et');
+const { withStepCard, withoutStepCard } = require('./step-cards');
 // Loaded at call time: this file is reached from every completion (track-transitions.js), and a resolver that fails to load
 // must cost the saved revision, never the finished visit.
 const library = () => require('./protocol-service-library');
@@ -90,20 +91,13 @@ async function savedSop(visitId, conn) {
   return saved?.track_state === 'complete' || saved?.status === 'completed' ? none(NOT_SAVED) : null;
 }
 
-/** An SOP with the step card of its service, if it has one (pretreat-card.js, tree-shrub-card.js, flea-card.js). */
-async function withServiceCard(sop, conn, visitId = null) {
-  const pretreat = await require('./pretreat-card').withPretreatCard(sop, conn, visitId);
-  const treeShrub = await require('./tree-shrub-card').withTreeShrubCard(pretreat, conn, visitId);
-  return require('./flea-card').withFleaCard(treeShrub, conn, visitId);
-}
-
 /**
  * { available: true, revision, ... } as the library returns it, or { available: false, unavailableReason }. Null: no such visit.
- * A pre-treat, tree & shrub or flea visit still to do comes with its card, which is never saved: a finished visit keeps the words of its day.
+ * A visit still to do comes with its service's step card, if it has one (step-cards.js), which is never saved: a finished visit keeps the words of its day.
  * `labelCheck` adds the quoted label directions, which wait on EPA: only for the screen and the PDF.
  */
 const loadVisitSop = async (visitId, conn = db, { labelCheck = false } = {}) => await savedSop(visitId, conn)
-  || withPriceList(await withServiceCard(await currentSop(visitId, conn, labelCheck), conn, visitId), conn);
+  || withPriceList(await withStepCard(await currentSop(visitId, conn, labelCheck), conn, visitId), conn);
 
 // Today's customer prices for the service (owner 2026-12-28), beside the SOP: prices change without a new revision, so none is saved with it.
 async function withPriceList(sop, conn = db) {
@@ -117,7 +111,8 @@ async function withPriceList(sop, conn = db) {
 
 // The wording once per revision. generatedDate is the day it was opened, the price list that day's, and a step card one job's:
 // none is part of the SOP.
-async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, pretreat: _pretreat, treeShrub: _treeShrub, flea: _flea, ...content }) {
+async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, ...sop }) {
+  const content = withoutStepCard(sop);
   await conn('sop_revisions').insert({ revision: content.revision, service_name: content.service.name, content: JSON.stringify(content) })
     .onConflict('revision').ignore();
   return content.revision;
@@ -141,4 +136,4 @@ async function saveVisitSop(visitId, conn = db) {
   }
 }
 
-module.exports = { loadVisitSop, withPriceList, withServiceCard, saveVisitSop, keepRevision };
+module.exports = { loadVisitSop, withPriceList, saveVisitSop, keepRevision };
