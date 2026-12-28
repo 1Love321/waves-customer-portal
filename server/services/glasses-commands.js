@@ -173,15 +173,15 @@ async function askBar(holder, body, wallet, spoken) {
 
 /** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. A call for help also says what its notification
  * reads. `lateFrom` = when he said it, for one that had no signal: it answers no question asked since, and runs only when its
- * words still mean the same. A call for help, or its end, is for now or never. */
+ * words still mean the same (glasses-late-words.js). */
 async function run(holder, { id, words, visitId, photoAt, lateFrom }) {
   const sos = glassesSosLive() ? readSos(words) : null; // before any model and any limit
   if (sos && !lateFrom) return answerSos(holder, sos, { id, words, visitId });
   const startedAt = Date.now();
   const [row] = await db('glasses_commands').insert({ pass_id: holder.passId, request_id: id }).onConflict(['pass_id', 'request_id']).ignore().returning('seq');
-  const told = (say) => (lateFrom ? Late.fromEarlier(lateFrom, say) : say);
+  const told = (say) => Late.fromEarlier(lateFrom, say);
   if (!row) return { answer: { say: told(SAY.repeat), ends: 'phone' } };
-  if (lateFrom && (sos || !Late.stillMeansTheSame({ words, visitId, at: lateFrom }))) {
+  if (!Late.stillMeansTheSame({ words, visitId, at: lateFrom })) {
     await db('glasses_commands').where({ seq: row.seq }).update({ outcome: 'say_again', total_ms: Date.now() - startedAt });
     return { answer: { say: Late.sayAgain({ words, at: lateFrom }), ends: null, again: true } };
   }

@@ -17,7 +17,7 @@ test.each([
 test.each([
   "What's my next stop?", 'Skip the last one', 'Go back to the previous customer', 'Move it to later', 'Call me now', 'Book Ada in 20 minutes', 'Start in half an hour',
   'Tell Ada I will be there in about ten minutes', "Tell Ada I'm on my way", 'Text Ada that I am running late', 'How many stops are left?', 'Who called an hour ago?',
-  'Text Ada Example I will arrive in 30 seconds', 'Ada Example, ten minutes away', 'Start in a bit', 'Text Ada Example the gate was open', 'Let Ada Example know we came', 'Tell the office to order Fixol',
+  'Text Ada Example I will arrive in 30 seconds', 'Ada Example, ten minutes away', 'Start in a bit', 'Text Ada Example the gate was open', 'Let Ada Example know we came', 'Tell the office to order Fixol', 'SOS', 'Cancel the SOS',
 ])('"%s" does not run later, also with a visit', (words) => {
   expect(stillMeansTheSame({ words, visitId: VISIT, at: at('09:14:00') })).toBe(false);
 });

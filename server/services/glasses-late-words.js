@@ -3,11 +3,12 @@
 /**
  * A command that had no signal and came later (GATE_GLASSES_LATE_COMMANDS, off). The iPhone keeps the words with the time
  * and the visit of the moment he said them, and sends them once there is signal. They may run only when they still mean
- * the same: the same day in Florida, and no word that points at the moment he said it ("next", "now", "20 minutes"), no message to somebody,
- * or at the place when no visit was open. Else nothing runs and he hears his own words again, to say them once more.
+ * the same: the same day in Florida, no call for help or its end, no message to somebody, and no word that points at the
+ * moment he said it ("next", "now", "20 minutes"), or at the place when no visit was open. Else nothing runs and he hears his own words again, to say them once more.
  * Whatever does run still makes a card that is read back and needs its own two presses.
  */
 const { etDateString, formatETDay, formatETTime } = require('../utils/datetime-et');
+const { readSos } = require('./glasses-sos');
 
 const LONGEST_REPEATED = 200;
 
@@ -26,16 +27,17 @@ const PLACE_WORDS = [
   /\b(?:this|that|the|my) (?:\w+ )?(?:visit|stop|job|service|appointment|customer|client|house|home|property|yard|lawn|place|address|one|photo|picture)\b/i,
 ];
 
-/** True when the words mean now what they meant at `at`. */
+/** True when the words mean now what they meant at `at`, or when they are from now (no `at`). */
 function stillMeansTheSame({ words, visitId, at }) {
-  if (etDateString(new Date(at)) !== etDateString()) return false;
+  if (!at) return true;
+  if (etDateString(new Date(at)) !== etDateString() || readSos(words)) return false;
   return ![...MOMENT_WORDS, ...(visitId ? [] : PLACE_WORDS)].some((pattern) => pattern.test(words));
 }
 
 const since = (at) => `${etDateString(new Date(at)) === etDateString() ? '' : `${formatETDay(new Date(at))}, `}${formatETTime(new Date(at))}`;
 
 /** Said before the answer of a late command, so he knows which one it is. */
-const fromEarlier = (at, say) => `From ${since(at)}, with no signal. ${say}`;
+const fromEarlier = (at, say) => (at ? `From ${since(at)}, with no signal. ${say}` : say);
 
 /** Said when it did not run. Long words are not read back, and never cut. */
 function sayAgain({ words, at }) {
