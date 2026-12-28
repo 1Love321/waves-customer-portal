@@ -230,6 +230,17 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.flea).toBeUndefined();
   });
 
+  test('a Bora-Care visit still to do has its card and its own safety rules; the card is never saved with the words', async () => {
+    const sop = await loadVisitSop(await visit('bora_care'));
+    expect(sop.boraCare.parts).toEqual(['Bring', 'Check', 'Mix', 'Spray', 'Finish']);
+    expect(sop.safetyRules.join(' ')).toMatch(/respirator/);
+    expect(sop.safetyRules.join(' ')).not.toMatch(/trench|Termidor/i);
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[bora-care-card'));
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.boraCare).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });
