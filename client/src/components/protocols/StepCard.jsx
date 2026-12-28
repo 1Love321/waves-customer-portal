@@ -1,5 +1,6 @@
 // admin-ui-standard: v1
 import React from "react";
+import BeeWaspCard from "./BeeWaspCard";
 import BoraCareCard from "./BoraCareCard";
 import FleaCard from "./FleaCard";
 import PretreatCard from "./PretreatCard";
@@ -10,6 +11,7 @@ const CARDS = {
   pretreat: PretreatCard,
   treeShrub: TreeShrubCard,
   flea: FleaCard,
+  beeWasp: BeeWaspCard,
   boraCare: BoraCareCard,
 };
 
