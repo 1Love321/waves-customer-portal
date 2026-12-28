@@ -173,6 +173,23 @@ final class GlassesCommandsTests: XCTestCase {
         XCTAssertTrue(rig.bridge.commands.kept.list.isEmpty)
     }
 
+    func testAnAnswerThatComesAfterIOSTookTheTimeIsShownOnThePhone() async throws {
+        let rig = rig()
+        rig.bridge.commands.kept.mayKeep = true
+        rig.door.takes = 0.5
+        rig.door.answers = ["command": Self.card.merging(["keep": true]) { $1 }]
+        await hold(rig, "Move Shakedown Test to Tuesday")
+        let said = try XCTUnwrap(rig.bridge.commands.kept.list.first)
+        rig.bridge.commands.end() // what iOS does at the end of the time
+        rig.bridge.commands.outOfTime(said, sos: nil, isKept: true)
+        XCTAssertEqual(rig.log.phone, 0)
+        await until { rig.log.phone == 1 }
+        XCTAssertEqual(rig.log.phone, 1)
+        XCTAssertTrue(rig.bridge.commands.kept.list.isEmpty)
+        XCTAssertEqual(commandsAsked(rig).count, 1)
+        XCTAssertEqual(rig.mouth.said, ["Go ahead."])
+    }
+
     func testAPressIsNeverKept() async {
         let rig = rig()
         rig.bridge.commands.kept.mayKeep = true

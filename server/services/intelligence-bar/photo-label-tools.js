@@ -10,7 +10,7 @@
  * admin only, never owner-direct, platform path only, dark behind GATE_IB_LABEL_PHOTO.
  *
  * WHICH PHOTO is decided here, never by the model. Words from the glasses come with the time of the last photo he took at
- * that visit (actionContext.photoTakenAt): that one or none. From the box it is the newest photo of the visit. The card
+ * that visit (actionContext.photoTakenAt, null when he took none that was saved): that one or none. From the box it is the newest photo of the visit. The card
  * says the time it was taken. `_version` pins the photo and what it said before; Confirm refuses on any drift.
  */
 const db = require('../../models/db');
@@ -58,6 +58,7 @@ const loadVisit = (id) => db('scheduled_services as s').where('s.id', id).leftJo
 /** The pinned photo, the one taken at `takenAt` (the phone sends whole seconds), or the newest one. */
 function findPhoto(visitId, { photoId, takenAt }) {
   const photos = db('scheduled_service_photo_staging').where({ scheduled_service_id: visitId });
+  if (!photoId && takenAt === null) return null;
   if (photoId) photos.where({ id: photoId });
   else if (takenAt) photos.whereBetween('captured_at', [new Date(takenAt), new Date(Date.parse(takenAt) + 999)]);
   return photos.orderByRaw('COALESCE(captured_at, created_at) DESC').orderBy('created_at', 'desc').first('id', 'caption', 'photo_type', 'captured_at', 'created_at');
@@ -65,6 +66,7 @@ function findPhoto(visitId, { photoId, takenAt }) {
 
 /** Why there is no photo to label. The first photo of a lawn visit moves into the lawn check (lawn-front-photo.js). */
 async function noPhoto(visitId, takenAt) {
+  if (takenAt === null) return refusal('The glasses have no photo he just took at this visit, and no other photo may take its label. Ask him only this: "Can you take that photo again, and then say what it shows?"', 'no_new_photo');
   if (!takenAt) return refusal('That visit has no photo that waits for its report.', 'no_photo');
   const inLawnCheck = await db('lawn_assessment_photos as p').join('lawn_assessments as a', 'a.id', 'p.assessment_id')
     .where({ 'a.service_id': visitId }).where('p.filename', 'like', 'glasses-front-%').where('p.created_at', '>=', new Date(takenAt)).first('p.id');

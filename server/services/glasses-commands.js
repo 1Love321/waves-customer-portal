@@ -129,7 +129,8 @@ function asHeard({ conversationHistory: turns = [], ...saved }) {
 }
 
 /** The part of a request the bar reads. `spokenBudget` is asked before the long, dearer path may start; `spokenEarlier`
- * keeps the stop he is at now out of it; `spokenPhotoAt` = when he took his last photo at this visit (photo-label-tools.js). */
+ * keeps the stop he is at now out of it; `spokenPhotoAt` = when he took his last photo at this visit,
+ * null for none (photo-label-tools.js). */
 function barRequest(holder, body, { spokenBudget, spokenEarlier = false, spokenPhotoAt = null } = {}) {
   return { body, headers: { authorization: barAuthorization(holder) }, params: {}, query: {}, get: () => undefined,
     technician: holder.tech, technicianId: holder.tech.id, techRole: holder.tech.role, spokenBudget, spokenEarlier, spokenPhotoAt };

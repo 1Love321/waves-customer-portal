@@ -569,6 +569,14 @@ suite('commands from the glasses', () => {
         expect(await labels(visitId)).toEqual([[null, 'progress']]);
       }, 60000);
 
+      test('no photo time with his words, for the last press saved none: the photo before it takes no label', async () => {
+        const visitId = await mine('Bea');
+        await photo(visitId, jpeg());
+        expect(await label(visitId, {}, TUBES)).not.toHaveProperty('cardId');
+        expect(JSON.stringify(mockModel.mock.calls.at(-1))).toContain('no_new_photo');
+        expect(await labels(visitId)).toEqual([[null, 'progress']]);
+      }, 60000);
+
       test('a photo that changed after the readback keeps what it says', async () => {
         const visitId = await mine('Cy');
         await photo(visitId, jpeg());

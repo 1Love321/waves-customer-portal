@@ -47,6 +47,7 @@ final class GlassesCommands {
     // Words that wait for signal, and those that are on their way now.
     var kept = KeptCommands()
     private var onTheirWay: Set<String> = []
+    private var ranOut: Set<String> = [] // kept words whose time ran out while Waves worked on them
     private var keptRun: Task<Void, Never>?
     var keptEvery: TimeInterval = 30
 
@@ -153,8 +154,13 @@ final class GlassesCommands {
         let sos = SpokenSos.read(words), isKept = sos == nil && kept.add(said) // an SOS, or its end, is for now or never
         sendPhotos() // and what waits for signal, this one included
         take(outOfTime: { [self] in
-            if sos == .help { showSos(WavesLine.sosNotSure) } else if !isKept { showOnPhone() }
+            outOfTime(said, sos: sos, isKept: isKept)
         }) { [self] mine in await answer(said, late: false, mine) }
+    }
+
+    // Kept words are not shown yet: they go again, or their answer still comes and is shown then.
+    func outOfTime(_ said: KeptCommand, sos: SpokenSos?, isKept: Bool) {
+        if sos == .help { showSos(WavesLine.sosNotSure) } else if isKept { ranOut.insert(said.id) } else { showOnPhone() }
     }
 
     // MARK: - Words that had no signal
@@ -260,10 +266,11 @@ final class GlassesCommands {
     }
 
     private func tell(_ answer: Answer, of said: KeptCommand, late: Bool, _ mine: Int) async {
-        // What he asked for since then goes first. Only words he believes to be waiting are still shown.
-        guard mine == turn || late else { return }
+        // What he asked for since then goes first. Only words he believes to be waiting, or that ran out of time, are still shown.
+        let isOwed = ranOut.remove(said.id) != nil || late
+        guard mine == turn || isOwed else { return }
         let heard = await say(answer.say, mine)
-        guard mine == turn || late, isOn else { return }
+        guard mine == turn || isOwed, isOn else { return }
         if !heard, answer.again == true { return kept.addAgain(said) }
         if heard, mine == turn, answer.ends == "press", let cardId = answer.cardId, let cardHash = answer.cardHash {
             return await waitForYes(Yes(cardId: cardId, cardHash: cardHash), mine)
