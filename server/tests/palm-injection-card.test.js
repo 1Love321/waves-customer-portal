@@ -28,6 +28,12 @@ test('visit 2 has every product of the program with its EPA number, and none for
   expect(card.finds.filter(({ gloves14 }) => gloves14).map(({ key }) => key)).toEqual(['weevil']);
 });
 
+test('visit 2 keeps what the program asks for first: a negative test for Arbor-OTC, the soil way for bugs and plant food', async () => {
+  const card = await visit(2);
+  expect(find(card, 'bronzing').before).toContain('Negative UF test on file, or on the 3-month plan');
+  for (const key of ['sucking', 'royal_palm_bug', 'manganese']) expect(find(card, key).before[0]).toMatch(/^Soil/);
+});
+
 // Copied from the labels: Tree-Age G-4 low column, IMA-jet 10 per inch, Arbor-OTC by clear trunk.
 test('the doses are the labels\' own', async () => {
   const card = await visit(2);

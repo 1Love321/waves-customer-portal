@@ -7,7 +7,7 @@ import PalmInjectionCard, { otcBatches, teaspoons } from "./PalmInjectionCard";
 
 afterEach(cleanup);
 const OTC = { sizes: [["Under 6 ft", 16], ["6 to 15 ft", 26], ["Over 15 ft", 35]], batch: { ml: 26.4, grams: 2.8, waterTsp: 5 } };
-const BRONZING = { key: "bronzing", see: "Lethal bronzing nearby", name: "Arbor-OTC", epa: "74578-7" };
+const BRONZING = { key: "bronzing", see: "Lethal bronzing nearby", name: "Arbor-OTC", epa: "74578-7", before: ["Negative UF test on file"] };
 const ROYAL = { key: "royal_palm_bug", see: "Royal palm bug", name: "IMA-jet 10", epa: "74578-6", rate: "per inch", labelUrl: "https://example.test/ima.pdf", not: ["In flower"],
   widths: [{ from: 0, rows: [["Light to moderate", 2, 2]] }, { from: 12, rows: [["Light to moderate", 4, 4], ["Moderate to severe", 6, 6]] }] };
 const WEEVIL = { key: "weevil", see: "Palmetto weevil", name: "Tree-Age G-4", epa: "74578-10", gloves14: true, widths: [{ from: 4, rows: [["Dose", 10, 20]] }, { from: 7, rows: [["Dose", 20, 30]] }] };
@@ -41,6 +41,7 @@ it("mixes enough Arbor-OTC for the palms counted, and no more batches than they 
   expect(card("Mix").getByText("5 tsp")).toBeInTheDocument();
   expect(card("Mix").getByText("14 g")).toBeInTheDocument();
   expect(card("Mix").getByText("25 tsp")).toBeInTheDocument();
+  expect(screen.getByText("Count it one size up")).toBeInTheDocument();
   tab("Inject");
   tab("Mix");
   expect(screen.getByLabelText("6 to 15 ft")).toHaveValue("3");
@@ -74,6 +75,9 @@ it("on visit 2 what was found picks the product, its dose for the trunk and the 
   tab("Mix");
   expect(card("What was found?").getByText("No injection. Call the office")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Inject" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Lethal bronzing nearby/ }));
+  expect(card("Only if").getByText("Negative UF test on file")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
   fireEvent.click(screen.getByRole("button", { name: /Royal palm bug/ }));
   expect(screen.getByRole("link", { name: "Label" })).toHaveAttribute("href", ROYAL.labelUrl);
   type("Trunk width, in, 4½ ft up", "14");

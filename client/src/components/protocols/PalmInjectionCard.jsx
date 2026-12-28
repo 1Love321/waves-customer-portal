@@ -89,7 +89,7 @@ const DISEASES = <>
 
 const InjectCheck = ({ visit }) => <>
   <SheetRows title="Palm" lines={visit === 4 ? ["Match the tag", "Negative test on file, or on the 3-month plan", "Measure the clear trunk"]
-    : ["Match the tag", "Test or diagnosis on file", "Measure clear trunk, trunk width and canopy width"]} />
+    : ["Match the tag", "Test or diagnosis on file, and approved", "Measure clear trunk, trunk width and canopy width"]} />
   <RowCard title="Do not inject">
     <OpenRow name="Bronzing symptoms" note="Photo and call the office. Test it alone" />
     <OpenRow name="Dead spear leaf" note="Photo and call the office" />
@@ -108,14 +108,16 @@ const OtcMix = ({ otc, picture, counts, onCounts }) => {
         {otc.sizes.map(([size], i) => <Field key={size} label={size}><Input density="touch" inputMode="numeric" value={counts[i] || ""} onChange={(event) => onCounts({ ...counts, [i]: event.target.value })} /></Field>)}
       </div>
     </section>
+    <RowCard>
+      <OpenRow name="Very thin trunk" value="Count it one size down" />
+      <OpenRow name="Very thick trunk" value="Count it one size up" />
+    </RowCard>
     {batches > 0 && <RowCard title="Mix">
       <Item url={picture} name="Arbor-OTC" note={`${Math.round(batches * otc.batch.grams * 10) / 10} g`} value={`${batches} tsp`} />
       <Item name="Purified water" value={`${batches * otc.batch.waterTsp} tsp`} />
     </RowCard>}
     <RowCard title="Each palm gets">
       {otc.sizes.map(([size, ml]) => <OpenRow key={size} name={size} value={teaspoons(ml, ml)} />)}
-      <OpenRow name="Very thin trunk" value="One size down" />
-      <OpenRow name="Very thick trunk" value="One size up" />
     </RowCard>
     <SheetRows title="Order" ordered lines={["Powder in the bottle", "Add the water", "Lid on. Shake several minutes, until no powder is left"]} />
   </>;
@@ -144,6 +146,7 @@ const Found = ({ find, pictures, onBack, ...card }) => <>
     {find.labelUrl && <OpenRow name="Label" href={find.labelUrl} />}
     {find.bulletin && <OpenRow name="Florida bulletin" note="Carry it with you" href={find.bulletin} />}
   </RowCard>
+  <SheetRows title="Only if" lines={find.before || []} />
   {find.key === "bronzing" && <OtcMix {...card} picture={find.picture} />}
   {find.widths && <ByWidth find={find} width={card.width} onWidth={card.onWidth} />}
   {find.amounts && <BySize amounts={find.amounts} />}

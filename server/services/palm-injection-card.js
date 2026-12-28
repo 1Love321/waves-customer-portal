@@ -13,24 +13,26 @@ const { palm_injection: program } = require('../config/protocols.json');
 const STEPS = { 1: ['Bring', 'Check', 'Test', 'Finish'], 2: ['Bring', 'Check', 'Mix', 'Inject', 'Finish'], 3: ['Bring', 'Check', 'Finish'], 4: ['Bring', 'Check', 'Mix', 'Inject', 'Finish'] };
 
 const PER_INCH = 'per inch of trunk width';
+const DRENCH = ['Soil drench is not practical here'];
 const NO_IMA = ['In flower', 'Will grow food within a year', 'Injected with it in the last year', 'Stressed by drought or extreme heat'];
 // Each product's own label. Doses are in mL, as printed: the card turns them into teaspoons and never past the label's ends.
+// `before`: what the program asks for before that injection.
 // `widths`: the dose goes by trunk width at 4½ ft, from the row whose `from` is the last one reached. `amounts`: by the size of the palm.
 const FINDS = [
-  { key: 'bronzing', see: 'Lethal bronzing nearby', product: 'Arborjet Arbor OTC Fungicide 5 oz', name: 'Arbor-OTC' },
+  { key: 'bronzing', see: 'Lethal bronzing nearby', product: 'Arborjet Arbor OTC Fungicide 5 oz', name: 'Arbor-OTC', before: ['Negative UF test on file, or on the 3-month plan', 'Arbor-OTC from the office, kept under 77°F'] },
   // IMA-jet 10, EPA 74578-6: over 23 in the label gives one rate only.
-  { key: 'sucking', see: 'Whitefly, mealybug or soft scale', product: 'Arborjet Ima-Jet 10', name: 'IMA-jet 10', how: ['Straight, no water'], not: NO_IMA, rate: PER_INCH,
+  { key: 'sucking', see: 'Whitefly, mealybug or soft scale', product: 'Arborjet Ima-Jet 10', name: 'IMA-jet 10', before: DRENCH, how: ['Straight, no water'], not: NO_IMA, rate: PER_INCH,
     widths: [
       { from: 0, rows: [['Light to moderate', 1, 2], ['Moderate to severe', 2, 4]] },
       { from: 12, rows: [['Light to moderate', 2, 4], ['Moderate to severe', 3, 6]] },
       { from: 24, rows: [['Any', 3, 6]] }] },
-  { key: 'royal_palm_bug', see: 'Royal palm bug', product: 'Arborjet Ima-Jet 10', name: 'IMA-jet 10', how: ['Straight, no water'], not: NO_IMA, rate: PER_INCH,
+  { key: 'royal_palm_bug', see: 'Royal palm bug', product: 'Arborjet Ima-Jet 10', name: 'IMA-jet 10', before: DRENCH, how: ['Straight, no water'], not: NO_IMA, rate: PER_INCH,
     widths: [
       { from: 0, rows: [['Light to moderate', 2, 2], ['Moderate to severe', 4, 4]] },
       { from: 12, rows: [['Light to moderate', 4, 4], ['Moderate to severe', 6, 6]] },
       { from: 24, rows: [['Any', 6, 6]] }] },
   // Tree-Age G-4, EPA 74578-10: "In Palms always use the low ml. product/tree."
-  { key: 'weevil', see: 'Palmetto weevil or leaf skeletonizer', product: 'Arborjet Tree-Age G-4 Injectable Insecticide', name: 'Tree-Age G-4',
+  { key: 'weevil', see: 'Palmetto weevil or leaf skeletonizer', product: 'Arborjet Tree-Age G-4 Injectable Insecticide', name: 'Tree-Age G-4', before: ['Valuable palm'],
     how: ['Straight, or with 1 to 9 parts water'], bulletin: 'https://arborjet.com/wp-content/uploads/2024/05/TREE-age-G4_2ee.pdf',
     not: ['Grows food', 'Crown already damaged', 'In bloom, with bees on it', 'Colder than 40°F or hotter than 90°F', 'Stressed by drought or heat, or hurt by weed killer'],
     widths: [[4, 10, 20], [7, 20, 30], [10, 25, 35], [13, 30, 45], [16, 40, 55], [19, 50, 60], [22, 55, 70], [25, 65, 80], [28, 70, 90], [31, 80, 100], [34, 85, 110], [37, 90, 120], [40, 120, 240]]
@@ -41,7 +43,7 @@ const FINDS = [
     how: ['Alone, never mixed with another product', 'Summer: the lowest dose', 'Thirsty palm: water it first'],
     not: ['Any spray, injection or soil treatment in the last 2 weeks', 'Injected with it 3 times this year', 'Colder than 40°F or hotter than 90°F, now or in the next 48 hours', 'High heat and humidity', 'Newly planted', 'Hurt by weed killer'],
     amounts: [['Canopy 6 to 12 ft', 5, 10, 'Trunk 5 to 19 ft'], ['Canopy 12 to 24 ft, native', 10, 20, 'Trunk 20 to 39 ft'], ['Canopy 12 to 24 ft, date palm or not native', 10, 10, 'Trunk 20 to 39 ft'], ['Canopy 24 to 48 ft', 20, 30, 'Trunk 40 to 100 ft']] },
-  { key: 'manganese', see: 'Low manganese or iron', product: 'ArborJet Mn-Jet Fe Micros', name: 'Mn-jet Fe', how: ['Late summer or fall', 'Thirsty palm: water it first'],
+  { key: 'manganese', see: 'Low manganese or iron', product: 'ArborJet Mn-Jet Fe Micros', name: 'Mn-jet Fe', before: ['Soil feeding tried, and it failed'], how: ['Late summer or fall', 'Thirsty palm: water it first'],
     amounts: [['Canopy 6 to 12 ft', 10, 25], ['Canopy 12 to 24 ft', 25, 50], ['Canopy 24 to 48 ft', 50, 75]] },
 ];
 // Arbor-OTC, EPA 74578-7: one palm's dose by its clear trunk, and what one batch makes (1 tsp of powder, 2.8 g, in 25 mL of water).
