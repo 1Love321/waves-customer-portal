@@ -8,6 +8,7 @@ import PdfActions from "../PdfActions";
 import ProductDocumentLink from "../ProductDocumentLink";
 import { Button } from "../ui";
 import FleaCard from "./FleaCard";
+import LawnCard from "./LawnCard";
 import PretreatCard from "./PretreatCard";
 import SheetRows, { InfoSheet, OpenRow, RowCard } from "./SheetRows";
 import TreeShrubCard from "./TreeShrubCard";
@@ -47,6 +48,7 @@ function SopContent({ sop, pdf, layer, onProduct }) {
   if (sop.pretreat) return <><PretreatCard card={sop.pretreat} layer={layer} />{pdf}</>;
   if (sop.treeShrub) return <><TreeShrubCard card={sop.treeShrub} layer={layer} />{pdf}</>;
   if (sop.flea) return <><FleaCard card={sop.flea} layer={layer} />{pdf}</>;
+  if (sop.lawn) return <><LawnCard card={sop.lawn} grass={sop.grass} layer={layer} />{pdf}</>;
   return <>
     {pdf}
     {sop.products.length > 0 && <Section title="Products">{sop.products.map((product, i) => <ProductSlide key={i} product={product} onOpen={onProduct && (() => onProduct(product))} />)}</Section>}

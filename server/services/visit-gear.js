@@ -33,7 +33,8 @@ const GEAR = {
   lawn_gun_tip: { name: 'Yellow 2 gpm tip, lawn broadcast', machine: 'LESCO yellow 2 gpm lawn gun tip' },
   // The pump stays on the truck, so no Bring list has it: only the Brief and the SOP do, for how to run them (owner 2026-12-28).
   lawn_rig: { name: 'Udor KAPPA-55/GR5 Pump + Honda GX160', machine: 'Udor KAPPA-55/GR5 Pump + Honda GX160' },
-  sprinkler_gauges: { name: 'Sprinkler gauges', machine: 'NYKKOLA sprinkler gauge' },
+  // Three test the sprinklers and three stay with the customer (owner 2026-12-28).
+  sprinkler_gauges: { name: 'Rain gauges', machine: 'Rain gauge 1.5 in (yellow, for customers)' },
   push_spreader: { name: 'LESCO spreader', machine: 'LESCO 80 lb broadcast spreader (stainless)' },
   hand_spreader: { name: 'Hand spreader', machine: 'LESCO 5 lb handheld spreader' },
   mist_blower: { name: 'Invatech sprayer', machine: 'Invatech Italia Mister Duster' },
@@ -138,6 +139,8 @@ const isGranular = (product) => {
 
 // A lawn care visit measures the sprinklers and sprays spots: weeds with their own backpack, the rest with the B&G (owner 2026-12-26).
 const LAWN_GEAR = { keys: ['sprinkler_gauges', 'weed_backpack', 'bg_sprayer'] };
+// What the lawn card's Bring step lists (lawn-card.js), as the month needs it.
+const LAWN_CARD_GEAR = ['lawn_rig', 'lawn_gun_tip', 'push_spreader', 'weed_backpack', 'bg_sprayer', 'hand_spreader', 'flowzone_battery', 'gloves', 'safety_glasses', 'sprinkler_gauges'];
 
 // One service's own gear, beside its checklist. A consultation brings nothing.
 // `protocolVisit`: the program and visit, when they are known already (an SOP); else the booked name gives them.
@@ -227,15 +230,15 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea visit's own is on its card (flea-card.js). */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea or lawn visit's own is on its card (flea-card.js, lawn-card.js). */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = (procedure?.lawn && LAWN_CARD_GEAR) || (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, LAWN_CARD_GEAR };

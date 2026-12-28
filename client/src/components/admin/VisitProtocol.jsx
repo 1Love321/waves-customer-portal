@@ -5,6 +5,7 @@ import ProtocolMixTable from './ProtocolMixTable';
 import TreeShrubFieldGuide from './TreeShrubFieldGuide';
 import { useProductWarnings } from '../ProductWarnings';
 import FleaCard from '../protocols/FleaCard';
+import LawnCard from '../protocols/LawnCard';
 import PretreatCard from '../protocols/PretreatCard';
 import { OVER_VISIT } from './VisitDiagnose';
 import { UiSurface } from '../ui';
@@ -55,9 +56,10 @@ function Part({ title, count = null, open = false, first = false, D, children })
 
 // What to do on this stop, in place: the notes for the visit and the steps stand open; the "if needed" work and the protocol's notes
 // open with a tap. Amounts are above, with their product. Only a product with none there keeps its amount and warnings here (`mixRates`).
-function Steps({ procedure, products, onJobTab, D }) {
+function Steps({ procedure, products, lawnGrass, onJobTab, D }) {
   if (procedure.pretreat) return <UiSurface density="comfortable" className="space-y-5"><PretreatCard card={procedure.pretreat} layer={OVER_VISIT} /></UiSurface>;
   if (procedure.flea) return <UiSurface density="comfortable" className="space-y-5"><FleaCard card={procedure.flea} layer={OVER_VISIT} /></UiSurface>;
+  if (procedure.lawn) return <UiSurface density="comfortable" className="space-y-5"><LawnCard card={procedure.lawn} products={products} grass={lawnGrass?.grassLabel} lawnSqft={lawnGrass?.lawnSqft} layer={OVER_VISIT} /></UiSurface>;
   const guide = procedure.fieldGuide;
   const mixRates = guide ? [] : (procedure.mixRates || []).filter((row) => !onJobTab(row));
   return <div style={cardStyle(D)}>
@@ -80,8 +82,8 @@ function Steps({ procedure, products, onJobTab, D }) {
 const withoutRotation = (procedure) => (procedure?.rotationNote ? { ...procedure, safety: procedure.safety.filter((rule) => rule !== procedure.rotationNote) } : procedure);
 
 const FERTILIZER = 'Fertilizer safety: ';
-// Every service's safety lines, each once. The pre-treat and flea cards have their own, on the step they belong to.
-const safetyLines = (procedures) => [...new Set(procedures.filter((procedure) => !procedure?.pretreat && !procedure?.flea).flatMap((procedure) => [
+// Every service's safety lines, each once. The pre-treat, flea and lawn cards have their own, on the step they belong to.
+const safetyLines = (procedures) => [...new Set(procedures.filter((procedure) => !['pretreat', 'flea', 'lawn'].some((card) => procedure?.[card])).flatMap((procedure) => [
   ...(procedure?.fieldGuide?.dont || []), ...(procedure?.safetyRules || []), ...(procedure?.safety || []),
   ...(procedure?.visitNotes || []).filter((note) => note.startsWith(FERTILIZER)).flatMap((note) => note.slice(FERTILIZER.length).split(/(?<=\.) (?=[A-Z])/)),
 ]))];
@@ -101,7 +103,7 @@ export default function VisitProtocol({ card, D, action = null, reference = null
     </section>}
     {lines.map((line, i) => <section key={i} aria-label={addons.length ? `Steps: ${line.name}` : 'Steps'} style={{ paddingBottom: 18 }}>
       {(line.procedure || addons.length > 0) && <h3 style={headingStyle}>{addons.length ? line.name : 'Steps'}</h3>}
-      {line.procedure ? <Steps procedure={line.procedure} products={products} onJobTab={onJobTab} D={D} /> : line.note && <p>{line.note}</p>}
+      {line.procedure ? <Steps procedure={line.procedure} products={products} lawnGrass={card.lawnGrass} onJobTab={onJobTab} D={D} /> : line.note && <p>{line.note}</p>}
       {i === lines.length - 1 && reference}
     </section>)}
     {action && <div className="u-scroll-strip" style={{ display: 'flex', gap: 8, marginBottom: 18 }}>{action}</div>}

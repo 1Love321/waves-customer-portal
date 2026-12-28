@@ -1,0 +1,224 @@
+// admin-ui-standard: v1
+// A lawn visit, step by step (owner 2026-12-28): Bring, Check, Spray or Spread, Spots and Finish for the month. The same card is on the
+// visit, with this lawn's amounts, and in the SOP library, with the program's rates. The month's products, what treats each spot, the
+// equipment, the spots known here and the next visit come from server/services/lawn-card.js.
+import React, { useState } from "react";
+import { Package } from "lucide-react";
+import { fieldName } from "../../lib/field-names";
+import { amountText, spotText } from "../../lib/lawn-doses";
+import { measureWith } from "../../lib/measure-with";
+import { formatFlOzRange } from "../../lib/mix-amount";
+import { formatETDateOnly } from "../../lib/timezone";
+import ProductPhoto from "../ProductPhoto";
+import { useEquipmentSteps } from "../schedule/EquipmentSection";
+import { Button, Tab, TabList, Tabs } from "../ui";
+import SheetRows, { OpenRow, RowCard } from "./SheetRows";
+
+const TANK_GAL = 110;
+const PACK_GAL = 4;
+const G_PER_OZ = 28.3495;
+
+const Picture = ({ url, name }) => (url ? <ProductPhoto url={url} size={56} enlarge={name} />
+  : <span className="flex h-14 w-14 shrink-0 items-center justify-center text-ink-secondary"><Package size={28} aria-hidden /></span>);
+// A tap on the picture shows it large, except on a row that itself opens something.
+const Item = ({ url, name, ...row }) => <OpenRow name={name} {...row} picture={<Picture url={url} name={row.onOpen ? undefined : name} />} />;
+const sqftText = (sqft) => `${Math.round(sqft).toLocaleString("en-US")} sq ft`;
+const pounds = (lb) => `${Number(lb.toFixed(2))} lb`;
+
+// What a rate comes to in a tank. Celsius goes by its own cup, in ounces; every other dry product is weighed in grams.
+function inTank({ low, high, unit, gal, percent }, gallons, { cup = false } = {}) {
+  if (percent) return spotText({ rate: { percent } }, gallons, { bare: true });
+  const of = (rate) => (rate / gal) * gallons;
+  if (cup) return `${Number(of(low).toPrecision(3))} oz`;
+  if (unit === "fl oz") return formatFlOzRange(of(low), high && of(high), unit);
+  const grams = [low, high].filter(Boolean).map((rate) => Number((of(rate) * (unit === "oz" ? G_PER_OZ : 1)).toFixed(1)));
+  return `${grams.join(" to ")} g`;
+}
+
+// The month's whole-lawn products as the stop's own plan has them, or the program's with no stop. One the plan leaves off is not here.
+function wholeRows(whole, products) {
+  if (!products) return whole.map((row) => ({ ...row, value: `${row.rate.low} ${row.rate.unit} per 1,000 sq ft` }));
+  return whole.flatMap((row) => {
+    const product = products.find(({ name }) => name === row.name);
+    if (!product || (product.conditional && !product.planned)) return [];
+    const { planned, lawnDose, spreader } = product;
+    if (lawnDose?.skip) return [{ ...row, note: "Not today" }];
+    return [{ ...row, planned, water: lawnDose?.waterGal, dial: spreader, value: planned && amountText(planned) }];
+  });
+}
+const Whole = ({ rows }) => rows.map(({ name, picture, note, value }) => <Item key={name} url={picture} name={fieldName(name)} note={note} value={value} />);
+
+function Bring({ way, rows, gear, pictures, chinch, layer }) {
+  const [opens, page] = useEquipmentSteps(Object.fromEntries(Object.entries(gear).map(([key, { steps }]) => [key, steps])), layer);
+  const piece = (key, more) => gear[key] && <Item url={gear[key].photo} name={gear[key].name} onOpen={opens(key, gear[key].name)} {...more} />;
+  return <>
+    {way && <RowCard title="Whole lawn">
+      <Whole rows={rows} />
+      {piece("lawn_rig")}
+      {way === "Spray" && <Item url={pictures.gun} name="LESCO lawn spray gun" />}
+      {piece("lawn_gun_tip", { name: "Yellow tip", note: "2 gal/min" })}
+      {piece("push_spreader", { note: "Deflector on" })}
+    </RowCard>}
+    <RowCard title="Spots">
+      {piece("weed_backpack", { name: "FlowZone #1", note: "Weeds only" })}
+      {piece("bg_sprayer", { note: "Every other spot" })}
+      {piece("hand_spreader", { note: "Mole cricket bait" })}
+      {piece("flowzone_battery", { note: "Charged" })}
+    </RowCard>
+    <RowCard title="Safety">
+      {piece("gloves", { name: "Nitrile gloves" })}
+      {piece("safety_glasses")}
+    </RowCard>
+    <RowCard title="Site">
+      {piece("sprinkler_gauges", { note: "3 for the customer, 3 to test" })}
+      {chinch && <Item name="Bottomless can" note="Chinch bug count" />}
+      <Item url={pictures.blower} name="Leaf blower" note="With charged batteries" />
+      <Item url={pictures.sign} name="Yard sign" />
+    </RowCard>
+    {page}
+  </>;
+}
+
+function Check({ grass, lawnSqft, seen, weeds, spots, chinch }) {
+  const known = Object.entries(seen);
+  return <>
+    {(grass || lawnSqft || known.length > 0) && <RowCard title="This home">
+      {grass && <OpenRow name="Grass" value={grass} />}
+      {lawnSqft && <OpenRow name="Lawn" value={sqftText(lawnSqft)} />}
+      {known.map(([see, where]) => <OpenRow key={see} name={see} value={where} />)}
+    </RowCard>}
+    <SheetRows title="Look for" lines={[weeds && "Weeds", ...spots.map(({ look }) => look)]} />
+    {chinch && <>
+      <SheetRows title="Chinch bug count" ordered lines={["Go to the edge of the damage", "Push the can 3 in into the soil", "Fill it with water", "Count for 5 minutes", "Do it at 4 spots and log the count"]} />
+      <RowCard title="Do not count"><OpenRow name="Big-eyed bugs" note="Wide head, bulging eyes. They eat chinch bugs." /></RowCard>
+    </>}
+    <SheetRows title="Sprinklers, if you test them" ordered lines={["Set 3 rain gauges in one zone", "Run it 5 minutes", "Pour all 3 into one gauge", "Read it: that is 15 minutes of water"]} />
+    <RowCard title="Photo and Diagnose"><OpenRow name="Yellow streaks between the veins" note="With no chinch bugs" /></RowCard>
+  </>;
+}
+
+const KeepOff = ({ stains }) => <RowCard title="Keep off">
+  {stains && <OpenRow name="Driveways, walks, walls and pool decks" note="It stains" />}
+  <OpenRow name="Ponds, canals and seawalls" value="10 ft" />
+  <OpenRow name="North Port wetlands" note="Never in a swale" value="25 ft" />
+</RowCard>;
+
+// A full truck tank: the plan's own strength, else the program's rate.
+function tankAmount({ planned, water, rate }) {
+  if (planned && water > 0) return amountText({ amount: (planned.amount * TANK_GAL) / water, unit: planned.unit });
+  return planned ? null : amountText({ amount: (rate.low / rate.gal) * TANK_GAL, unit: rate.unit });
+}
+
+function Spray({ rows, onStop }) {
+  const today = rows.filter(({ planned }) => planned || !onStop);
+  const water = Math.max(0, ...today.map((row) => row.water || 0));
+  return <>
+    <RowCard title={onStop ? "This lawn" : "Rate"}>
+      <Whole rows={rows} />
+      {water > 0 && <OpenRow name="Water" value={`${Number(water.toFixed(1))} gal`} />}
+    </RowCard>
+    {today.length > 0 && <RowCard title="Full tank">
+      <OpenRow name="Water" value={`${TANK_GAL} gal`} />
+      {today.map((row) => <OpenRow key={row.name} name={fieldName(row.name)} value={tankAmount(row)} />)}
+    </RowCard>}
+    <KeepOff stains={rows.some(({ stains }) => stains)} />
+    <SheetRows title="If it lands on pavement" lines={["Rinse it onto the grass before it dries", "Never toward a street or drain"]} />
+  </>;
+}
+
+const Spread = ({ rows, gear, onStop }) => <>
+  <RowCard title={onStop ? "This lawn" : "Rate"}>
+    <Whole rows={rows} />
+    {rows.filter(({ dial }) => dial).map(({ name, dial }) => <Item key={name} url={gear.push_spreader.photo} name="Dial" value={dial.setting}
+      note={dial.setting ? (/tested/.test(dial.basis) ? null : "Weigh test at first use") : dial.text} />)}
+    <OpenRow name="Passes" value="10 ft apart" />
+  </RowCard>
+  <RowCard title="Do not spread"><OpenRow name="Severe storm, flood or tropical watch or warning" /></RowCard>
+  <KeepOff stains={rows.some(({ stains }) => stains)} />
+  <SheetRows title="After" lines={["Sweep granules back onto the lawn, off every hard surface"]} />
+</>;
+
+function Weeds({ weeds }) {
+  const row = ({ name, picture, rate }, note) => {
+    const value = inTank(rate, PACK_GAL, { cup: name === "Celsius WG" });
+    return <Item key={name} url={picture} name={fieldName(name)} note={note || measureWith(name, value)} value={value} />;
+  };
+  return <>
+    <RowCard title="FlowZone #1, 4 gal, 2,000 sq ft">{weeds.mix.map((each) => row(each))}</RowCard>
+    <SheetRows title="How" lines={weeds.how} />
+    <SheetRows title="Do not spray" lines={["Rain in the next 24 hours", "Mowed in the last 2 days", "Used twice already this year", "Grass type not known"]} />
+    {weeds.blindside && <RowCard title="Celsius used up this year">{row(weeds.blindside, "4 gal, by itself. Once a year.")}</RowCard>}
+  </>;
+}
+
+// A granule goes by the area it is spread on, a spray by one fill of the B&G and what that covers.
+function useAmount({ rate, held, product }, products) {
+  const planRate = !held && !rate && products?.find(({ name }) => name === product)?.lawnDose?.rate;
+  const own = rate || (planRate?.ratePer1000 > 0 && { low: planRate.ratePer1000, unit: planRate.unit, gal: planRate.galPer1000 });
+  if (!own) return { title: "Use" };
+  if (/^lb/.test(own.unit)) return { title: "Spread", value: `${pounds(own.low)} per 1,000 sq ft`, note: `${pounds(own.low / 2)} for 500 sq ft` };
+  return own.gal > 0 ? { title: `1 gal, ${sqftText(1000 / own.gal)}`, value: inTank(own, 1) } : { title: "Use" };
+}
+
+const SpotUse = ({ use, products }) => {
+  const { title, value, note } = useAmount(use, products);
+  return <>
+    <RowCard title={use.when || title}>
+      <Item url={use.picture} name={fieldName(use.product)} note={[use.when && title !== "Use" && title, note].filter(Boolean).join(". ") || null} value={value} />
+    </RowCard>
+    <SheetRows title="How" lines={use.how} />
+    <SheetRows title="Do not use" lines={use.stop} />
+    <SheetRows title="Tell the customer" lines={use.tell} />
+  </>;
+};
+
+function Spots({ weeds, spots, seen, open, go, onOpen, products }) {
+  if (open) {
+    const spot = spots.find(({ see }) => see === open);
+    return <>
+      <h2 className="m-0 text-18 font-medium text-zinc-900">{open}</h2>
+      {spot ? spot.uses.map((use) => <SpotUse key={use.product} use={use} products={products} />) : <Weeds weeds={weeds} />}
+      <Button variant="ghost" density="touch" className="w-full" onClick={() => onOpen(null)}>Back</Button>
+    </>;
+  }
+  const all = [weeds && { see: "Weeds", picture: weeds.mix[0].picture, note: weeds.alone ? "Celsius alone" : "Celsius mix" },
+    ...spots.map(({ see, note, uses }) => ({ see, picture: uses[0].picture, note: [note, uses.map(({ product }) => fieldName(product)).join(", ")].filter(Boolean).join(". ") }))].filter(Boolean);
+  const row = ({ see, picture, note }) => <Item key={see} url={picture} name={see} note={[seen[see], note].filter(Boolean).join(". ")} onOpen={() => onOpen(see)} />;
+  const known = all.filter(({ see }) => seen[see]);
+  return <>
+    {known.length > 0 && <RowCard title="Check these first">{known.map(row)}</RowCard>}
+    <RowCard title={known.length ? "Anything else?" : "What do you see?"}>
+      <OpenRow name="Nothing" onOpen={() => go("Finish")} />
+      {all.filter(({ see }) => !seen[see]).map(row)}
+      <OpenRow name="Something else" note="Photo and Diagnose" />
+    </RowCard>
+  </>;
+}
+
+const Finish = ({ way, rows, weeds, nextDay }) => <>
+  <SheetRows title="Photos" lines={["Front: the whole lawn from the driveway", "Close-up, if it helps", "Problem spot, if there is one"]} />
+  {way && <RowCard title="Used today"><Whole rows={rows} /></RowCard>}
+  <SheetRows title="Log" lines={["Every product used, and how much", "Each spot: where, and what it was"]} />
+  <SheetRows title="Give the customer" lines={["3 rain gauges, if they have none"]} />
+  <SheetRows title="Site" lines={["Pavement is clean", "Yard sign by the front walk"]} />
+  {weeds && <SheetRows title="Tell the customer, if you sprayed weeds" lines={["No watering for 24 hours", "No mowing for 2 days"]} />}
+  {nextDay && <RowCard title="Next visit"><OpenRow name={formatETDateOnly(nextDay, { month: "long", day: "numeric" })} /></RowCard>}
+</>;
+
+const BODY = { Bring, Check, Spray, Spread, Spots, Finish };
+
+/** `products`: the stop's own (job card), for this lawn's amounts. Without them the card has the program's rates. */
+export default function LawnCard({ card, products = null, grass, lawnSqft, layer }) {
+  const [step, setStep] = useState("Bring");
+  const [open, setOpen] = useState(null);
+  const steps = ["Bring", "Check", card.way, "Spots", "Finish"].filter(Boolean);
+  const go = (to) => { setOpen(null); setStep(to); };
+  const Body = BODY[step];
+  const next = !open && steps[steps.indexOf(step) + 1];
+  const chinch = card.spots.some(({ see }) => see === "Chinch bugs");
+  return <>
+    <Tabs value={step} onValueChange={go}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{steps.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
+    <Body {...card} {...{ products, grass, lawnSqft, layer, chinch, open, go }} rows={wholeRows(card.whole, products)} onStop={Boolean(products)} onOpen={setOpen} />
+    {next && <Button variant="primary" density="touch" className="w-full" onClick={() => go(next)}>{next}</Button>}
+  </>;
+}
