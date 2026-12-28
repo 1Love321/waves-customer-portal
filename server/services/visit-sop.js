@@ -7,6 +7,7 @@ const logger = require('./logger');
 const protocols = require('../config/protocols.json');
 const { GENERAL_LAWN_KEYS } = require('../config/one-time-lawn-names');
 const { ROACH_KEYS } = require('./roach-kind');
+const { CARD_KEYS } = require('./mosquito-rotation');
 const { etDateString } = require('../utils/datetime-et');
 // Loaded at call time: this file is reached from every completion (track-transitions.js), and a resolver that fails to load
 // must cost the saved revision, never the finished visit.
@@ -53,12 +54,14 @@ async function lawnSelection(conn, visit, facts, ownMonth) {
   return { grass: trackKey, month: String(stepMonth), planned: { program: track, step } };
 }
 
-// The picked roach decides a cockroach visit's card (roach-kind.js). Else the booked name states the stage ("Flea Treatment 2"), as on the job card. The catalog name gives only the first one.
+// The picked roach decides a cockroach visit's card (roach-kind.js), and what went down at the home before a mosquito plan visit's
+// (mosquito-rotation.js). Else the booked name states the stage ("Flea Treatment 2"), as on the job card. The catalog name gives only the first one.
 function otherSelection(service, facts, ownMonth) {
   const month = String(ownMonth);
   const match = (name, serviceKey = service.service_key) => matcher().matchServiceProtocol(protocols, name, { serviceKey, month });
   const first = match(service.name);
-  const booked = match(facts.serviceType || service.name, ROACH_KEYS.has(service.service_key) ? facts.cardKey : undefined);
+  const ownCard = ROACH_KEYS.has(service.service_key) || Object.values(CARD_KEYS).includes(facts.cardKey);
+  const booked = match(facts.serviceType || service.name, ownCard ? facts.cardKey : undefined);
   // A general booked name ("Pest Control Service") can read as another program. The catalog service decides the program.
   const visit = matcher().followupVisitMatch(booked.programKey === first.programKey ? booked : first, facts.isFollowup).matchedVisit?.visit;
   return visit && visit !== first.matchedVisit?.visit ? { month, visit: String(visit) } : { month };
@@ -90,16 +93,17 @@ async function savedSop(visitId, conn) {
   return saved?.track_state === 'complete' || saved?.status === 'completed' ? none(NOT_SAVED) : null;
 }
 
-/** An SOP with the step card of its service, if it has one (pretreat-card.js, tree-shrub-card.js, flea-card.js). */
+/** An SOP with the step card of its service, if it has one (pretreat-card.js, tree-shrub-card.js, flea-card.js, mosquito-card.js). */
 async function withServiceCard(sop, conn, visitId = null) {
   const pretreat = await require('./pretreat-card').withPretreatCard(sop, conn, visitId);
   const treeShrub = await require('./tree-shrub-card').withTreeShrubCard(pretreat, conn, visitId);
-  return require('./flea-card').withFleaCard(treeShrub, conn, visitId);
+  const flea = await require('./flea-card').withFleaCard(treeShrub, conn, visitId);
+  return require('./mosquito-card').withMosquitoCard(flea, conn, visitId);
 }
 
 /**
  * { available: true, revision, ... } as the library returns it, or { available: false, unavailableReason }. Null: no such visit.
- * A pre-treat, tree & shrub or flea visit still to do comes with its card, which is never saved: a finished visit keeps the words of its day.
+ * A pre-treat, tree & shrub, flea or mosquito visit still to do comes with its card, which is never saved: a finished visit keeps the words of its day.
  * `labelCheck` adds the quoted label directions, which wait on EPA: only for the screen and the PDF.
  */
 const loadVisitSop = async (visitId, conn = db, { labelCheck = false } = {}) => await savedSop(visitId, conn)
@@ -117,7 +121,7 @@ async function withPriceList(sop, conn = db) {
 
 // The wording once per revision. generatedDate is the day it was opened, the price list that day's, and a step card one job's:
 // none is part of the SOP.
-async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, pretreat: _pretreat, treeShrub: _treeShrub, flea: _flea, ...content }) {
+async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, pretreat: _pretreat, treeShrub: _treeShrub, flea: _flea, mosquito: _mosquito, ...content }) {
   await conn('sop_revisions').insert({ revision: content.revision, service_name: content.service.name, content: JSON.stringify(content) })
     .onConflict('revision').ignore();
   return content.revision;

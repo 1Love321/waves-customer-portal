@@ -99,6 +99,11 @@ describe("SOP on the visit", () => {
     open(async () => answer({ ...sop, flea }));
     fireEvent.click(await screen.findByRole("button", { name: "This step is wrong" }));
     expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...flea.parts]);
+    cleanup();
+    const mosquito = { parts: ["Bring", "Check", "Water", "Finish"], visit: 2, kind: "water", products: [], pictures: {}, gear: { gloves: piece, safety_glasses: piece, particle_mask: piece } };
+    open(async () => answer({ ...sop, mosquito }));
+    fireEvent.click(await screen.findByRole("button", { name: "This step is wrong" }));
+    expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...mosquito.parts]);
   });
 
   it("reports one step with its revision, and keeps the words when the send fails", async () => {

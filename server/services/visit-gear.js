@@ -62,6 +62,10 @@ const GEAR = {
   safety_glasses: { name: 'Safety glasses', machine: 'safety-goggles' },
   bleach: { name: 'Bleach spray and contractor bags', machine: 'trigger-spray-bottle' },
   respirator: { name: 'P100 respirator', machine: '3M half-face respirator with pink/yellow cartridges' },
+  // The labels of the dunks and the In2Mix refill take either one (mosquito-card.js).
+  particle_mask: { name: 'N95 or P100 mask', machine: '3m-half-face-respirator-pink-yellow-cartridges' },
+  trufuel: { name: 'TruFuel 50:1', machine: 'trufuel-50-1-pre-mixed-fuel-oil-2-cycle' },
+  yard_sign: { name: 'Yard sign', machine: 'pesticide-application-sign-4x5-yard-sign-card' },
   handheld_sprayer: { name: 'Pro-Trade 1 gal sprayer', machine: 'pro-trade-1-gal-handheld-sprayer' },
   fan: { name: 'AlorAir fan', machine: 'alorair-600-cfm-air-mover' },
   // The cup the Antapex jar comes with, marked at 10, 20 and 30 g. No shop shows it, so the picture is the owner's own (2026-12-27).
@@ -102,6 +106,14 @@ const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
 
+// What the mosquito card's Bring step lists (mosquito-card.js), by its visit: a barrier spray, a callback that may not spray, water
+// only (2 and 8), and the stations.
+const WATER = ['gloves', 'safety_glasses', 'particle_mask'];
+const BLOWER = ['mist_blower', 'trufuel', 'eye_ear_protection', 'yard_sign'];
+const BARRIER = [...BLOWER, ...WATER];
+const MOSQUITO_CARD_GEAR = { 1: BARRIER, 2: WATER, 3: BARRIER, 4: BARRIER, 5: WATER, 6: BARRIER, 7: BARRIER, 8: WATER };
+const IF_SPRAYED = Object.fromEntries(BLOWER.map((key) => [key, 'Only if you spray']));
+
 // Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
@@ -111,9 +123,10 @@ const VISIT_GEAR = {
   'bed_bug/1': { keys: ['flashlight'] }, 'bed_bug/2': { keys: BED_BUG }, 'bed_bug/3': { keys: ['bg_sprayer', ...BED_BUG] },
   'flea/1': { keys: ['antapex_cup', ...SPRAY_INSIDE] }, 'flea/2': { keys: FLEA_CARD_GEAR[2] },
   'bee_wasp/1': { keys: ['scraper', 'bags', 'ladder'] }, 'bee_wasp/2': { keys: ['scraper', 'bags', 'ladder'] },
-  'mosquito/1': { keys: ['eye_ear_protection'] }, 'mosquito/3': { keys: ['eye_ear_protection'] },
-  'mosquito/6': { keys: ['eye_ear_protection'] }, 'mosquito/7': { keys: ['eye_ear_protection'] },
-  'mosquito/5': only([]), 'mosquito/8': only([]),
+  'mosquito/1': { keys: BARRIER }, 'mosquito/3': { keys: BARRIER }, 'mosquito/6': { keys: BARRIER }, 'mosquito/7': { keys: BARRIER },
+  'mosquito/4': { keys: BARRIER, notes: IF_SPRAYED },
+  // Nothing is sprayed, so the checklist's blower stays on the shelf.
+  'mosquito/2': only(WATER), 'mosquito/5': only(WATER), 'mosquito/8': only(WATER),
   'palm_injection/2': { keys: ['drill', 'injector'] }, 'palm_injection/4': { keys: ['drill', 'injector'] },
   'rodent/1': { keys: LIGHT_AND_GLOVES }, 'rodent/2': { keys: TRAPS }, 'rodent/3': { keys: [...EXCLUDE, 'peanut_butter'] }, 'rodent/4': { keys: TRAPS },
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
@@ -227,15 +240,15 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea visit's own is on its card (flea-card.js). */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea or mosquito visit's own is on its card (flea-card.js, mosquito-card.js). */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = { flea: FLEA_CARD_GEAR, mosquito: MOSQUITO_CARD_GEAR }[procedure?.programKey]?.[procedure.visitNumber] || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, MOSQUITO_CARD_GEAR };

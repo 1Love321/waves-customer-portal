@@ -173,6 +173,16 @@ describe('visit gear', () => {
     expect((await brief(1, [own, use({ name: 'Trinity', epa_reg_number: '7969-295' })])).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
   });
 
+  test('a mosquito visit that sprays nothing leaves the blower, a callback says it may, and the Brief leaves it all to the card', async () => {
+    const blower = { required: [tool('mist_blower')] };
+    expect(keys('Mosquito Barrier Treatment', blower)).toEqual(['mist_blower', 'trufuel', 'eye_ear_protection', 'yard_sign', 'gloves', 'safety_glasses', 'particle_mask']);
+    for (const visit of [2, 5, 8]) expect(gearFor({ services: [{ name: 'Mosquito', protocolVisit: `mosquito/${visit}` }], required: blower.required.map((item) => [item]), products: [] }).map(({ key }) => key)).toEqual(['gloves', 'safety_glasses', 'particle_mask']);
+    const callback = gearFor({ services: [{ name: 'Mosquito', protocolVisit: 'mosquito/4' }], required: [blower.required], products: [] });
+    expect(callback.filter(({ note }) => note === 'Only if you spray').map(({ key }) => key)).toEqual(['mist_blower', 'trufuel', 'eye_ear_protection', 'yard_sign']);
+    const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
+    expect(await gearForCard({ facts: { serviceId: 'v', serviceType: 'Mosquito Barrier Treatment' }, procedure: { programKey: 'mosquito', visitNumber: 1 }, products: [use({ name: 'Sample' }, { sprayers: ['mist_blower_3_7_gal'] })], conn })).toEqual([]);
+  });
+
   test('the pump leads the equipment of a lawn it sprays, and Truck never lists it', () => {
     const tank = [use({ name: 'Sample liquid' }, { tank: true })];
     const lawn = (products) => gearFor({ services: [{ name: 'Lawn Care' }], required: [[]], products, isLawn: true });
