@@ -134,6 +134,19 @@ describe("SOP on the visit", () => {
     expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...pestCard.parts]);
   });
 
+  it("keeps the labels and safety sheets of an SOP that a step card took the place of", async () => {
+    const products = [{ id: "p1", product: "Fixture spray", epa: "123-45", labelUrl: "https://example.test/label.pdf", sdsUrl: "https://example.test/sds.pdf" }];
+    const palm = { parts: ["Bring"], visit: 3, finds: [], pictures: {}, steps: {} };
+    const lawn = { parts: ["Bring"], ways: [], whole: [], weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
+    for (const card of [{ palm }, { lawn }]) {
+      open(async () => answer({ ...sop, ...card, products }));
+      expect(await screen.findByRole("heading", { name: "Labels" })).toBeInTheDocument();
+      expect(screen.getByText("Fixture spray")).toBeInTheDocument();
+      expect(screen.getByText("SDS")).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it("keeps the safety rules and notes under a lawn card, whose rates need them", async () => {
     const lawn = { parts: ["Bring"], ways: [], whole: [], weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
     open(async () => answer({ ...sop, lawn, safetyRules: ["Fixture half nitrogen rule"], notes: ["Fixture lawn note"] }));

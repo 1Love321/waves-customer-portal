@@ -47,6 +47,8 @@ function SopContent({ sop, pdf, layer, onProduct }) {
   if (card) return <>
     <StepCard of={sop} note={card.note} labels={products("Labels")} grass={sop.grass} layer={layer} />
     {sop.lawn && <><SheetRows title={safety} lines={[sop.labels.notice, ...sop.safetyRules]} /><SheetRows title={notes} lines={sop.notes} /></>}
+    {/* Its products' labels and safety sheets. The general pest card has them in its Bring step. */}
+    {!sop.pestCard && products("Labels")}
     {pdf}
   </>;
   return <>
