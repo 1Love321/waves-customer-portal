@@ -44,7 +44,11 @@ function SopContent({ sop, pdf, layer, onProduct }) {
   const [safety, steps, ifNeeded, notes] = sop.labels.sections;
   const products = (title) => sop.products.length > 0 && <Section title={title}>{sop.products.map((product, i) => <ProductSlide key={i} product={product} onOpen={onProduct && (() => onProduct(product))} />)}</Section>;
   const card = sop[stepCardKey(sop)];
-  if (card) return <><StepCard of={sop} note={card.note} labels={products("Labels")} layer={layer} />{pdf}</>;
+  if (card) return <>
+    <StepCard of={sop} note={card.note} labels={products("Labels")} grass={sop.grass} layer={layer} />
+    {sop.lawn && <><SheetRows title={safety} lines={[sop.labels.notice, ...sop.safetyRules]} /><SheetRows title={notes} lines={sop.notes} /></>}
+    {pdf}
+  </>;
   return <>
     {pdf}
     {products("Products")}

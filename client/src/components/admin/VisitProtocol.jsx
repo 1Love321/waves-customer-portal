@@ -4,6 +4,8 @@ import { ChevronDown } from 'lucide-react';
 import ProtocolMixTable from './ProtocolMixTable';
 import TreeShrubFieldGuide from './TreeShrubFieldGuide';
 import { useProductWarnings } from '../ProductWarnings';
+import { VisitRatesContext } from './useVisitRate';
+import SheetRows from '../protocols/SheetRows';
 import StepCard, { stepCardKey } from '../protocols/StepCard';
 import { OVER_VISIT } from './VisitDiagnose';
 import { UiSurface } from '../ui';
@@ -52,10 +54,18 @@ function Part({ title, count = null, open = false, first = false, D, children })
   </details>;
 }
 
+// The step card of a service that has one, in place of its written steps. The lawn card keeps the notes for the visit under it.
+function CardSteps({ procedure, products, lawnGrass }) {
+  return <UiSurface density="comfortable" className="space-y-5">
+    <StepCard of={procedure} note={procedure.rotationNote} products={products} grass={lawnGrass?.grassLabel} lawnSqft={lawnGrass?.lawnSqft} layer={OVER_VISIT} />
+    {procedure.lawn && <SheetRows title="Notes" lines={[...procedure.visitNotes.filter((note) => !note.startsWith(FERTILIZER)), ...procedure.notes]} />}
+  </UiSurface>;
+}
+
 // What to do on this stop, in place: the notes for the visit and the steps stand open; the "if needed" work and the protocol's notes
 // open with a tap. Amounts are above, with their product. Only a product with none there keeps its amount and warnings here (`mixRates`).
-function Steps({ procedure, products, onJobTab, D }) {
-  if (stepCardKey(procedure)) return <UiSurface density="comfortable" className="space-y-5"><StepCard of={procedure} note={procedure.rotationNote} layer={OVER_VISIT} /></UiSurface>;
+function Steps({ procedure, products, lawnGrass, onJobTab, D }) {
+  if (stepCardKey(procedure)) return <CardSteps procedure={procedure} products={products} lawnGrass={lawnGrass} />;
   const guide = procedure.fieldGuide;
   const mixRates = guide ? [] : (procedure.mixRates || []).filter((row) => !onJobTab(row));
   return <div style={cardStyle(D)}>
@@ -78,8 +88,8 @@ function Steps({ procedure, products, onJobTab, D }) {
 const withoutRotation = (procedure) => (procedure?.rotationNote ? { ...procedure, rotationNote: null, safety: procedure.safety.filter((rule) => rule !== procedure.rotationNote) } : procedure);
 
 const FERTILIZER = 'Fertilizer safety: ';
-// Every service's safety lines, each once. A step card has its own, on the step they belong to.
-const safetyLines = (procedures) => [...new Set(procedures.filter((procedure) => !stepCardKey(procedure)).flatMap((procedure) => [
+// Every service's safety lines, each once. A step card has its own, on the step they belong to, but the lawn's.
+const safetyLines = (procedures) => [...new Set(procedures.filter((procedure) => procedure?.lawn || !stepCardKey(procedure)).flatMap((procedure) => [
   ...(procedure?.fieldGuide?.dont || []), ...(procedure?.safetyRules || []), ...(procedure?.safety || []),
   ...(procedure?.visitNotes || []).filter((note) => note.startsWith(FERTILIZER)).flatMap((note) => note.slice(FERTILIZER.length).split(/(?<=\.) (?=[A-Z])/)),
 ]))];
@@ -99,7 +109,7 @@ export default function VisitProtocol({ card, D, action = null, reference = null
     </section>}
     {lines.map((line, i) => <section key={i} aria-label={addons.length ? `Steps: ${line.name}` : 'Steps'} style={{ paddingBottom: 18 }}>
       {(line.procedure || addons.length > 0) && <h3 style={headingStyle}>{addons.length ? line.name : 'Steps'}</h3>}
-      {line.procedure ? <Steps procedure={line.procedure} products={products} onJobTab={onJobTab} D={D} /> : line.note && <p>{line.note}</p>}
+      {line.procedure ? <VisitRatesContext.Provider value={card.serviceId}><Steps procedure={line.procedure} products={products} lawnGrass={card.lawnGrass} onJobTab={onJobTab} D={D} /></VisitRatesContext.Provider> : line.note && <p>{line.note}</p>}
       {i === lines.length - 1 && reference}
     </section>)}
     {action && <div className="u-scroll-strip" style={{ display: 'flex', gap: 8, marginBottom: 18 }}>{action}</div>}

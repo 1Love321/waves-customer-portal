@@ -307,6 +307,30 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.palm).toBeUndefined();
   });
 
+  test('a lawn visit still to do has its card with what is on file, the last visit and the next one; the card is never saved with the words', async () => {
+    const gate = process.env.GATE_LAWN_V13;
+    process.env.GATE_LAWN_V13 = 'true';
+    try {
+    const id = await visit('lawn_care_6week', { grass: 'st_augustine' });
+    const { customer_id: customerId, service_id: serviceId } = await mockPg('scheduled_services').where({ id }).first();
+    const [{ id: propertyId }] = await mockPg('customer_properties').insert({ customer_id: customerId, address_line1: '1 Fixture Way', city: 'Bradenton',
+      zip: '34205', address_key: `fixture-${id}`, active: true, is_primary: true }).returning('id');
+    await mockPg('scheduled_services').where({ id }).update({ property_id: propertyId });
+    await mockPg('scheduled_services').insert({ customer_id: customerId, property_id: propertyId, service_id: serviceId, service_type: 'Lawn Care', scheduled_date: '2026-07-22', status: 'pending' });
+    // One on hold is off the route, so it is not the next visit.
+    process.env.GATE_VISIT_HOLD = 'true';
+    await mockPg('scheduled_services').insert({ customer_id: customerId, property_id: propertyId, service_id: serviceId, service_type: 'Lawn Care', scheduled_date: '2026-07-10', status: 'pending', held_at: new Date() });
+    await mockPg('property_application_history').insert({ customer_id: customerId, property_id: propertyId, application_date: '2026-05-01', target_pest: 'Chinch bugs' });
+    const sop = await loadVisitSop(id);
+    expect(sop.lawn).toMatchObject({ month: 'Jun', ways: ['Spray'], nextDay: '2026-07-22', seen: { 'Chinch bugs': 'Last visit' } });
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[lawn-card'));
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.primaryLines).toEqual(sop.primaryLines);
+    expect(content.lawn).toBeUndefined();
+    } finally { delete process.env.GATE_VISIT_HOLD; if (gate === undefined) delete process.env.GATE_LAWN_V13; else process.env.GATE_LAWN_V13 = gate; }
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });

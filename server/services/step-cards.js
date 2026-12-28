@@ -46,6 +46,10 @@ const STEP_CARDS = {
     attach: ({ procedures, visitId, sizing, conn }) => require('./pest-card').attachPestCards(procedures, { visitId, sizing }, conn),
     withCard: (sop, conn, visitId) => require('./pest-card').withPestCard(sop, conn, visitId),
   },
+  lawn: {
+    attach: ({ entries, visitId, conn }) => require('./lawn-card').attachLawnCard(entries, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./lawn-card').withLawnCard(sop, conn, visitId),
+  },
 };
 
 /** Puts each service's card on its procedure of a stop. `sizing` is the job card's own, so both show one amount (pest-card.js). */
