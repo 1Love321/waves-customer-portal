@@ -173,7 +173,7 @@ const Finish = ({ place, mix, typed }) => <>
   <RowCard title="Complete service">
     {sizeOf(typed.size) > 0 && <OpenRow name={SIZE[place]} value={number(sizeOf(typed.size))} />}
     <OpenRow name="Water to Bora-Care" value={findDilutionOption(mix.strength).label} />
-    {mix.gallons > 0 && <OpenRow name="Gallons mixed" value={number(mix.gallons)} />}
+    {mix.gallons > 0 && <OpenRow name="Gallons of mix sprayed" value={number(mix.gallons)} />}
     <OpenRow name="In your note" note="The pest, where you sprayed, and what you could not treat" />
   </RowCard>
   <SheetRows title="Before you leave" lines={[
