@@ -225,14 +225,16 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A general pest visit's card (pest-card.js) lists its own. */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
+  const { isGeneralPest, CARD_GEAR } = require('./pest-card');
+  const onCard = procedure && isGeneralPest(procedure) ? CARD_GEAR : new Set();
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  return roach ? shown : shown.filter(({ key, steps }) => steps || gloves.has(key));
+  return roach ? shown : shown.filter(({ key, steps }) => !onCard.has(key) && (steps || gloves.has(key)));
 }
 
 module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR };

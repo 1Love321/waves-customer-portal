@@ -7,6 +7,7 @@ import { Slide } from "../schedule/SlideRow";
 import PdfActions from "../PdfActions";
 import ProductDocumentLink from "../ProductDocumentLink";
 import { Button } from "../ui";
+import PestCard from "./PestCard";
 import PretreatCard from "./PretreatCard";
 import SheetRows, { InfoSheet, OpenRow, RowCard } from "./SheetRows";
 import TreeShrubCard from "./TreeShrubCard";
@@ -44,6 +45,7 @@ export const mainSteps = ({ service, primaryLines }) => primaryLines.filter((lin
 function SopContent({ sop, pdf, layer, onProduct }) {
   const [safety, steps, ifNeeded, notes] = sop.labels.sections;
   if (sop.pretreat) return <><PretreatCard card={sop.pretreat} layer={layer} />{pdf}</>;
+  if (sop.pestCard) return <><PestCard card={sop.pestCard} layer={layer} />{pdf}</>;
   if (sop.treeShrub) return <><TreeShrubCard card={sop.treeShrub} layer={layer} />{pdf}</>;
   return <>
     {pdf}

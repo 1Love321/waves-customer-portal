@@ -152,12 +152,15 @@ describe('visit gear', () => {
     const gear = await gearForCard({ facts, procedure: { programKey: 'cockroach', visitNumber: 1 }, products: [], conn });
     expect(gear.map(({ name }) => name)).toEqual(['B&G sprayer', 'Pro-Trade 1 gal sprayer', 'Antapex cup (10, 20, 30 g)', 'Gloves', 'P100 respirator', 'Safety glasses', 'Hoover vacuum', 'AlorAir fan', 'Glue boards', 'Flashlight']);
     expect(gear.every(({ photo }) => /^data:image\/webp/.test(photo))).toBe(true);
-    const pest = await gearForCard({ facts: { serviceId: 'v', serviceType: 'Quarterly Pest Control' }, procedure: { programKey: 'pest', visitNumber: 1 }, products: [use({ name: 'Sample' }, { sprayers: ['flowzone_4_gal'] })], conn });
+    const pest = await gearForCard({ facts: { serviceId: 'v', serviceType: 'Quarterly Pest Control' }, procedure: { programKey: 'pest', visitNumber: 4 }, products: [use({ name: 'Sample' }, { sprayers: ['flowzone_4_gal'] })], conn });
+    // A general pest visit's own card lists its sprayers (pest-card.js), so the equipment list does not.
+    const general = await gearForCard({ facts: { serviceId: 'v', serviceType: 'Quarterly Pest Control' }, procedure: { programKey: 'pest', visitNumber: 1 }, products: [use({ name: 'Sample' }, { sprayers: ['flowzone_4_gal'] })], conn });
+    expect(general.map(({ key }) => key)).not.toContain('backpack_sprayer');
     expect(pest.map(({ key, steps }) => [key, steps[0].title])).toContainEqual(['backpack_sprayer', 'Safety']);
     expect(pest.every(({ steps }) => steps?.length)).toBe(true);
     // The gloves its products need are on the Brief too, with their picture; the blue ones name no product.
     const special = [use({ name: 'Trinity', epa_reg_number: '7969-295' }), use({ name: 'Distance IGR', epa_reg_number: '59639-96' })];
-    const gloved = await gearForCard({ facts: { serviceId: 'v', serviceType: 'Quarterly Pest Control' }, procedure: { programKey: 'pest', visitNumber: 1 }, products: special, conn });
+    const gloved = await gearForCard({ facts: { serviceId: 'v', serviceType: 'Quarterly Pest Control' }, procedure: { programKey: 'pest', visitNumber: 4 }, products: special, conn });
     expect(gloved.filter(({ key }) => /gloves/.test(key)).map(({ name, note, photo }) => [name, note, /^data:image\/webp/.test(photo)])).toEqual([['14 mil nitrile gloves', 'For Trinity', true], ['Gloves', undefined, true]]);
     expect(pest.some(({ key }) => key === 'gloves')).toBe(false);
     const down = () => { throw new Error('read'); };

@@ -214,6 +214,18 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect((await loadVisitSop(id)).pretreat).toBeUndefined();
   });
 
+  test('a general pest visit has its card with this customer\'s stations, and the card is never saved with the words', async () => {
+    const id = await visit('pest_general_quarterly');
+    const { customer_id: customerId } = await mockPg('scheduled_services').where({ id }).first('customer_id');
+    const sop = await loadVisitSop(id);
+    expect(sop.pestCard).toMatchObject({ visitId: id, stations: false, sizing: { taurusYearly: { count: 0 } } });
+    await mockPg('termite_stations').insert({ customer_id: customerId, station_number: 1, program: 'termite', is_active: true, geometry_image: '{}' });
+    expect((await loadVisitSop(id)).pestCard.stations).toBe(true);
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.pestCard).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });
@@ -229,7 +241,7 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     const [{ id: technicianId }] = await mockPg('technicians').insert({ name: 'Fixture technician', role: 'technician' }).returning('id');
     const visitId = await visit('pest_general_quarterly');
     const sop = await loadVisitSop(visitId);
-    const report = (extra = {}) => reportStep({ visitId, technicianId, revision: sop.revision, step: sop.primaryLines[0], note: 'The order is wrong', ...extra });
+    const report = (extra = {}) => reportStep({ visitId, technicianId, revision: sop.revision, step: 'Outside: band', note: 'The order is wrong', ...extra });
     expect(await report({ note: ' ' })).toMatchObject({ statusCode: 400 });
     expect(await report({ step: 'Not a step' })).toMatchObject({ statusCode: 400 });
     expect(await report({ revision: '0000000000' })).toMatchObject({ statusCode: 409 });
@@ -245,7 +257,7 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     const { statusCode, id } = await report();
     expect(statusCode).toBe(201);
     expect(await mockPg('sop_step_reports').where({ id }).first()).toMatchObject({
-      technician_id: technicianId, scheduled_service_id: visitId, revision: sop.revision, step: sop.primaryLines[0], note: 'The order is wrong', closed_at: null,
+      technician_id: technicianId, scheduled_service_id: visitId, revision: sop.revision, step: 'Outside: band', note: 'The order is wrong', closed_at: null,
     });
     expect(await report()).toEqual({ statusCode: 200, id }); // sent again after a lost reply
     expect(await openReports()).toEqual([expect.objectContaining({ id, technician_name: 'Fixture technician', service_name: sop.service.name, visit_date: '2026-06-10' })]);
@@ -294,7 +306,7 @@ describeDb('SOP on the job (PostgreSQL)', () => {
       const trapping = await visit('rodent_trapping', { technician_id: technicianId, scheduled_date: etDateString() });
       const { rows } = (await call(`visit-sop/${trapping}`)).body.priceList[0];
       expect(rows).toContainEqual({ label: 'Each extra check', price: '$95' });
-      const report = { revision: sop.body.revision, step: sop.body.primaryLines[0], note: 'The order is wrong' };
+      const report = { revision: sop.body.revision, step: sop.body.pestCard.parts[3], note: 'The order is wrong' };
       expect((await call(`visit-sop/${other}`)).status).toBe(404);
       expect((await call(`visit-sop/${other}/reports`, report)).status).toBe(404);
       const sent = await call(`visit-sop/${own}/reports`, report);

@@ -2708,7 +2708,7 @@ async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), 
   const [awayWatch, packSizes, reference] = await Promise.all([
     awayWatchCardLines(dbh, serviceId),
     loadPackSizes(dbh, products.map((p) => p.id)),
-    stopReference(facts, procedure, dbh), require('./pretreat-card').attachPretreatCards(procedureEntries.map((entry) => entry.procedure), serviceId, dbh),
+    stopReference(facts, procedure, dbh), require('./pretreat-card').attachPretreatCards(procedureEntries.map((entry) => entry.procedure), serviceId, dbh), require('./pest-card').attachPestCards(procedureEntries.map((entry) => entry.procedure), { visitId: serviceId, sizing: pestSizing.pestSizing }, dbh),
   ]);
   // A chemical area add-on's card also says how many applications of its product the property has had in 12 months.
   const cards = await attachProductFacts(await require('./area-addon-limits').attachLimitUse(
@@ -4162,7 +4162,7 @@ module.exports = {
   standardOrderFor,
   jobCardEnabled,
   buildJobCard,
-  mixForProduct,
+  mixForProduct, matchMixRateProduct,
   loadJobCardFacts,
   buildTemplateParagraph,
   paragraphForVisit,
