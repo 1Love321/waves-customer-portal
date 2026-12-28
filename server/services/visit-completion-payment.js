@@ -5,6 +5,7 @@ const db = require('../models/db');
 const VisitGroups = require('./visit-groups');
 const { resolveBillingLane } = require('./billing-lane');
 const { isInvoiceCollectibleStatus, invoiceAmountDue } = require('./invoice-helpers');
+const { ringPromoChargeBlocked } = require('./promo-charge-bell');
 
 function refuse(reason) {
   const error = new Error('The visit billing changed. Review the shared invoice before charging.');
@@ -219,6 +220,9 @@ async function collectAutopayForVisitCompletion(database, { visit, invoice, pack
     await require('./stripe').chargeInvoiceWithSavedCard(invoice.id, method.id, {
       requireAutopayForCustomerId: customer.id, requireVisitCompletionPacketId: packet.id,
       refuseWhenDunningStopped: true, deferReceiptDelivery: true,
+    }).catch(async (err) => {
+      await ringPromoChargeBlocked(err, invoice.id);
+      throw err;
     });
     return { charged: true, reason: null };
   }
