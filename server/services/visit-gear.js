@@ -237,7 +237,7 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.lawn && LAWN_CARD_GEAR) || (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = (procedure?.lawn && Object.keys(procedure.lawn.gear)) || (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import React from "react";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
+import { keepVisitRates } from "../../lib/visit-rates";
+import { VisitRatesContext } from "../admin/useVisitRate";
 import LawnCard from "./LawnCard";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 const piece = (name, steps) => ({ name, photo: null, steps });
 const GEAR = Object.fromEntries(["weed_backpack", "bg_sprayer", "flowzone_battery", "gloves", "safety_glasses", "sprinkler_gauges"].map((key) => [key, piece(key)]));
 const use = (product, more) => ({ product, when: null, rate: null, held: false, how: [], stop: [], tell: [], ...more });
@@ -118,4 +120,19 @@ it("has both steps when the plan adds a bag to a hose month, each with its own p
   tab("Spread");
   expect(card("Rate").getByText("LESCO Elite 0-0-28")).toBeInTheDocument();
   expect(card("Rate").queryByText(/Nutra/)).not.toBeInTheDocument();
+});
+
+it("goes by the strength this visit mixed, at once, and by the stop's own rate before that", () => {
+  const celsius = { id: "p1", name: "Celsius WG", lawnDose: { rate: { ratePer1000: 0.085, unit: "oz", galPer1000: 1 } } };
+  const alone = { ...JAN, weeds: { ...WEEDS, alone: true, blindside: null, mix: [WEEDS.mix[0]] } };
+  const feed = { ...planned, id: "p2", lawnDose: { ...planned.lawnDose, rate: { ratePer1000: 6, unit: "fl oz", galPer1000: 2 } } };
+  render(<VisitRatesContext.Provider value="v1"><LawnCard card={alone} products={[celsius, feed]} /></VisitRatesContext.Provider>);
+  tab("Spots");
+  fireEvent.click(screen.getByRole("button", { name: /^Weeds/ }));
+  expect(card("FlowZone #1, 4 gal, 4,000 sq ft").getByText("0.34 oz")).toBeInTheDocument();
+  act(() => keepVisitRates("v1", { p1: { label: "High", amount: 0.113, unit: "oz", per: "1000", carrier: 1 }, p2: { amount: 3, unit: "fl oz", per: "1000", carrier: 1 } }, true));
+  expect(card("FlowZone #1, 4 gal, 4,000 sq ft").getByText("0.452 oz")).toBeInTheDocument();
+  tab("Spray");
+  expect(card("This lawn").getByText("15 fl oz")).toBeInTheDocument();
+  expect(card("This lawn").getByText("5 gal")).toBeInTheDocument();
 });

@@ -2,13 +2,15 @@
 // A lawn visit, step by step (owner 2026-12-28): Bring, Check, Spray or Spread, Spots and Finish for the month. The same card is on the
 // visit, with this lawn's amounts, and in the SOP library, with the program's rates. The month's products, what treats each spot, the
 // equipment, the spots known here and the next visit come from server/services/lawn-card.js.
-import React, { useState } from "react";
+import React, { useContext, useEffect, useReducer, useState } from "react";
 import { Package } from "lucide-react";
 import { fieldName } from "../../lib/field-names";
 import { amountText, spotText } from "../../lib/lawn-doses";
 import { measureWith } from "../../lib/measure-with";
 import { formatFlOzRange } from "../../lib/mix-amount";
 import { formatETDateOnly } from "../../lib/timezone";
+import { atVisitRate, visitRate, watchVisitRates } from "../../lib/visit-rates";
+import { VisitRatesContext } from "../admin/useVisitRate";
 import ProductPhoto from "../ProductPhoto";
 import { useEquipmentSteps } from "../schedule/EquipmentSection";
 import { Button, Tab, TabList, Tabs } from "../ui";
@@ -36,16 +38,36 @@ function inTank({ low, high, unit, gal, percent }, gallons, { cup = false } = {}
   return `${grams.join(" to ")} g`;
 }
 
+// This lawn's amount and water, at the strength the visit mixed.
+function atMixedRate({ id, planned, lawnDose }, visitId) {
+  const rate = lawnDose?.rate;
+  const mixed = planned && rate ? atVisitRate({ ...planned, ratePer1000: rate.ratePer1000, rateUnit: rate.unit }, visitId, id) : planned;
+  const carrier = mixed?.carrierGalPer1000;
+  return { planned: mixed, water: carrier && lawnDose.sqft ? (carrier * lawnDose.sqft) / 1000 : lawnDose?.waterGal };
+}
+
+// A spot's rate: the one this visit mixed, which the finish records, else the stop's own, else the program's.
+function spotRate(name, program, products, visitId) {
+  const product = products?.find((each) => each.name === name);
+  if (!product || program?.percent) return program;
+  const water = (gal) => gal || program?.gal;
+  const mixed = visitRate(visitId, product.id);
+  if (mixed) return { low: mixed.amount, unit: mixed.unit.replace("_", " "), gal: mixed.per === "gallon" ? 1 : water(mixed.carrier) };
+  const { ratePer1000, unit, galPer1000 } = { ...product.lawnDose?.rate };
+  return ratePer1000 > 0 && !program?.high ? { low: ratePer1000, unit, gal: water(galPer1000) } : program;
+}
+
 // The month's whole-lawn products as the stop's own plan has them, or the program's with no stop. One the plan leaves off is not here.
-function wholeRows(whole, products) {
+function wholeRows(whole, products, visitId) {
   if (!products) return whole.map((row) => ({ ...row, value: `${row.rate.low} ${row.rate.unit} per 1,000 sq ft` }));
   return whole.flatMap((row) => {
     const product = products.find(({ name }) => name === row.name);
     if (!product) return [row];
     if (product.conditional && !product.planned) return [];
-    const { planned, lawnDose, spreader } = product;
+    const { lawnDose, spreader } = product;
     if (lawnDose?.skip) return [{ ...row, note: "Not today" }];
-    return [{ ...row, planned, water: lawnDose?.waterGal, dial: spreader, value: planned && amountText(planned) }];
+    const { planned, water } = atMixedRate(product, visitId);
+    return [{ ...row, planned, water, dial: spreader, value: planned && amountText(planned) }];
   });
 }
 const Whole = ({ rows }) => rows.map(({ name, picture, note, value }) => <Item key={name} url={picture} name={fieldName(name)} note={note} value={value} />);
@@ -140,13 +162,14 @@ const Spread = ({ rows, gear, onStop }) => <>
   <SheetRows title="After" lines={["Sweep granules back onto the lawn, off every hard surface"]} />
 </>;
 
-function Weeds({ weeds }) {
+function Weeds({ weeds, rateFor }) {
   const row = ({ name, picture, rate }, note) => {
-    const value = inTank(rate, PACK_GAL, { cup: name === "Celsius WG" });
+    const value = inTank(rateFor(name, rate), PACK_GAL, { cup: name === "Celsius WG" });
     return <Item key={name} url={picture} name={fieldName(name)} note={note || measureWith(name, value)} value={value} />;
   };
+  const { gal } = rateFor(weeds.mix[0].name, weeds.mix[0].rate);
   return <>
-    <RowCard title="FlowZone #1, 4 gal, 2,000 sq ft">{weeds.mix.map((each) => row(each))}</RowCard>
+    <RowCard title={`FlowZone #1, ${PACK_GAL} gal, ${sqftText((PACK_GAL / gal) * 1000)}`}>{weeds.mix.map((each) => row(each))}</RowCard>
     <SheetRows title="How" lines={weeds.how} />
     <SheetRows title="Do not spray" lines={["Rain in the next 24 hours", "Mowed in the last 2 days", "Used twice already this year", "Grass type not known"]} />
     {weeds.blindside && <RowCard title="Celsius used up this year">{row(weeds.blindside, "4 gal, by itself. Once a year.")}</RowCard>}
@@ -154,16 +177,15 @@ function Weeds({ weeds }) {
 }
 
 // A granule goes by the area it is spread on, a spray by one fill of the B&G and what that covers.
-function useAmount({ rate, held, product }, products) {
-  const planRate = !held && !rate && products?.find(({ name }) => name === product)?.lawnDose?.rate;
-  const own = rate || (planRate?.ratePer1000 > 0 && { low: planRate.ratePer1000, unit: planRate.unit, gal: planRate.galPer1000 });
+function useAmount({ rate, held, product }, rateFor) {
+  const own = !held && rateFor(product, rate);
   if (!own) return { title: "Use" };
   if (/^lb/.test(own.unit)) return { title: "Spread", value: `${pounds(own.low)} per 1,000 sq ft`, note: `${pounds(own.low / 2)} for 500 sq ft` };
   return own.gal > 0 ? { title: `1 gal, ${sqftText(1000 / own.gal)}`, value: inTank(own, 1) } : { title: "Use" };
 }
 
-const SpotUse = ({ use, products }) => {
-  const { title, value, note } = useAmount(use, products);
+const SpotUse = ({ use, rateFor }) => {
+  const { title, value, note } = useAmount(use, rateFor);
   return <>
     <RowCard title={use.when || title}>
       <Item url={use.picture} name={fieldName(use.product)} note={[use.when && title !== "Use" && title, note].filter(Boolean).join(". ") || null} value={value} />
@@ -174,12 +196,12 @@ const SpotUse = ({ use, products }) => {
   </>;
 };
 
-function Spots({ weeds, spots, seen, open, go, onOpen, products }) {
+function Spots({ weeds, spots, seen, open, go, onOpen, rateFor }) {
   if (open) {
     const spot = spots.find(({ see }) => see === open);
     return <>
       <h2 className="m-0 text-18 font-medium text-zinc-900">{open}</h2>
-      {spot ? spot.uses.map((use) => <SpotUse key={use.product} use={use} products={products} />) : <Weeds weeds={weeds} />}
+      {spot ? spot.uses.map((use) => <SpotUse key={use.product} use={use} rateFor={rateFor} />) : <Weeds weeds={weeds} rateFor={rateFor} />}
       <Button variant="ghost" density="touch" className="w-full" onClick={() => onOpen(null)}>Back</Button>
     </>;
   }
@@ -213,15 +235,19 @@ const BODY = { Bring, Check, Spray, Spread, Spots, Finish };
 export default function LawnCard({ card, products = null, grass, lawnSqft, layer }) {
   const [step, setStep] = useState("Bring");
   const [open, setOpen] = useState(null);
+  const visitId = useContext(VisitRatesContext);
+  const [, redraw] = useReducer((count) => count + 1, 0);
+  useEffect(() => watchVisitRates(redraw), []);
+  const rateFor = (name, program) => spotRate(name, program, products, visitId);
   const steps = ["Bring", "Check", ...card.ways, "Spots", "Finish"];
   const go = (to) => { setOpen(null); setStep(to); };
   const Body = BODY[step];
-  const rows = wholeRows(card.whole, products);
+  const rows = wholeRows(card.whole, products, visitId);
   const next = !open && steps[steps.indexOf(step) + 1];
   const chinch = card.spots.some(({ see }) => see === "Chinch bugs");
   return <>
     <Tabs value={step} onValueChange={go}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{steps.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
-    <Body {...card} {...{ products, grass, lawnSqft, layer, chinch, open, go }} rows={card.ways.includes(step) ? rows.filter(({ way }) => way === step) : rows} onStop={Boolean(products)} onOpen={setOpen} />
+    <Body {...card} {...{ rateFor, grass, lawnSqft, layer, chinch, open, go }} rows={card.ways.includes(step) ? rows.filter(({ way }) => way === step) : rows} onStop={Boolean(products)} onOpen={setOpen} />
     {next && <Button variant="primary" density="touch" className="w-full" onClick={() => go(next)}>{next}</Button>}
   </>;
 }

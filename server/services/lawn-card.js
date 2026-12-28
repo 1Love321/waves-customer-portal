@@ -6,6 +6,7 @@
 const logger = require('./logger');
 const { productThumb } = require('./product-thumbs');
 const { LAWN_CARD_GEAR, GEAR, withGearPhotos } = require('./visit-gear');
+const { excludeHeld } = require('./visit-hold');
 const { spreaderForLine } = require('./spreader-settings');
 const { rateSteps } = require('../config/label-rate-steps');
 const { SPOTS, MEALYBUG } = require('../config/lawn-card-spots');
@@ -14,6 +15,7 @@ const { etCalendarDayOf } = require('../utils/datetime-et');
 
 const TRACKS = Object.keys(require('../config/lawn-protocol-v13.json'));
 const SPOT_WATER = 2; // gallons per 1,000 sq ft, where a line names no other
+const CELSIUS_ALONE_WATER = 1; // 2 only in the Certainty mix (owner 2026-12-28, target-rates.js)
 const PICTURES = { gun: 'LESCO lawn spray gun', blower: 'Milwaukee M18 leaf blower', sign: 'pesticide application sign 4x5 yard sign card' };
 const GRASS = { st_augustine: /st\.? augustine/i, bermuda: /bermuda/i, zoysia: /zoysia/i };
 const ANY_GRASS = /\bon (?:bermuda|zoysia|st\.? augustine)/i;
@@ -55,9 +57,10 @@ function weedsOf(lines) {
   const row = (name, rate) => ({ name, picture: productThumb(name), rate });
   const alone = !has(lines, 'Certainty');
   const blindside = lines.find((each) => nameOf(each) === 'Blindside Herbicide');
+  const celsius = rateOf(raw, raw, 'Celsius WG');
   return {
     alone,
-    mix: [row('Celsius WG', rateOf(raw, raw, 'Celsius WG')), ...(alone ? [] : [
+    mix: [row('Celsius WG', alone ? { ...celsius, gal: CELSIUS_ALONE_WATER } : celsius), ...(alone ? [] : [
       row('Certainty Turf Herbicide', rateOf(lines.find((each) => nameOf(each).startsWith('Certainty')), '0.028 oz per 1,000 sq ft', 'Certainty Turf Herbicide')),
       row('LESCO 90/10 Nonionic Surfactant', { percent: 0.25 }),
     ])],
@@ -134,7 +137,7 @@ async function spotsKnown(conn, visit) {
 }
 
 async function nextDayOf(conn, visit) {
-  const next = await conn('scheduled_services').where({ customer_id: visit.customer_id, service_id: visit.service_id, property_id: visit.property_id })
+  const next = await excludeHeld(conn('scheduled_services')).where({ customer_id: visit.customer_id, service_id: visit.service_id, property_id: visit.property_id })
     .where('scheduled_date', '>', visit.scheduled_date).whereIn('status', ['pending', 'confirmed']).orderBy('scheduled_date').first(conn.raw('scheduled_date::text as day'));
   return next?.day || null;
 }

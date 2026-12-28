@@ -127,16 +127,16 @@ it('keeps mix amounts visible and shows matching spray check warnings for primar
   expect(screen.queryByText('2 lb per 1,000 sq ft')).not.toBeInTheDocument();
 });
 
-it('shows a lawn visit as its card with this lawn\'s size and amounts, and leaves its safety lines to it', () => {
+it('shows a lawn visit as its card with this lawn\'s size and amounts, its safety lines above and its notes below', () => {
   const whole = [{ way: 'Spray', name: 'Fixture feed', rate: { low: 6, unit: 'fl oz', gal: 2 } }];
   const lawn = { ways: ['Spray'], whole, weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
-  const procedure = { programKey: 'st_augustine', name: 'Lawn', visitNotes: [], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: [], lawn };
+  const procedure = { programKey: 'st_augustine', name: 'Lawn', visitNotes: ['Skip first-year sod.', 'Fertilizer safety: Use the deflector shield.'], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: ['Fixture note'], lawn };
   const products = [{ name: 'Fixture feed', planned: { amount: 30, unit: 'fl oz' }, lawnDose: { waterGal: 10 } }];
   render(<VisitProtocol card={{ products, lawnGrass: { grassLabel: 'St. Augustine', lawnSqft: 5000 }, protocol: { procedure, addons: [] } }} D={{}} />);
   expect(screen.getByText('30 fl oz')).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: 'Check' }));
   expect(screen.getByText('5,000 sq ft')).toBeTruthy();
-  expect(screen.queryByText('Fixture safety rule.')).toBeNull();
+  for (const line of ['Fixture safety rule.', 'Use the deflector shield.', 'Skip first-year sod.', 'Fixture note']) expect(screen.getByText(line)).toBeTruthy();
   expect(screen.queryByText('Fixture written step')).toBeNull();
 });
 

@@ -101,6 +101,13 @@ describe("SOP on the visit", () => {
     expect([...screen.getByLabelText("Step").options].map(({ text }) => text)).toEqual(["Choose a step", ...flea.parts]);
   });
 
+  it("keeps the safety rules and notes under a lawn card, whose rates need them", async () => {
+    const lawn = { parts: ["Bring"], ways: [], whole: [], weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
+    open(async () => answer({ ...sop, lawn, safetyRules: ["Fixture half nitrogen rule"], notes: ["Fixture lawn note"] }));
+    expect(await screen.findByText("Fixture half nitrogen rule")).toBeInTheDocument();
+    expect(screen.getByText("Fixture lawn note")).toBeInTheDocument();
+  });
+
   it("reports one step with its revision, and keeps the words when the send fails", async () => {
     let fail = true;
     const fetchMock = open(async (url, init) => (init?.method !== "POST" ? answer(sop) : fail ? answer({ error: "Fixture refusal" }, false, 409) : answer({ id: "r1" }, true, 201)));

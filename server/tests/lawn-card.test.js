@@ -81,6 +81,8 @@ test('the weed mix is Celsius alone in February and summer, and Blindside is the
   expect((await card('Feb')).weeds).toMatchObject({ alone: true, how: ['Light spots only, the lawn is greening up', 'In the morning'], blindside: null });
   expect((await card('Jul')).weeds).toMatchObject({ alone: true, how: ['In the morning', 'Watered lawns only'] });
   expect((await card('Apr')).weeds).toBeNull();
+  // Alone it goes in 1 gal per 1,000 sq ft, in the Certainty mix 2 (owner 2026-12-28).
+  for (const [month, gal] of [['Jan', 2], ['Feb', 1], ['Jul', 1], ['Oct', 2]]) expect((await card(month)).weeds.mix[0].rate.gal).toBe(gal);
 });
 
 test('red, sticky blades are Zylam at the label\'s home lawn rate, and the program says the same', async () => {

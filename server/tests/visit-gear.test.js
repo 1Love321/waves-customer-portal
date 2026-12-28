@@ -2,7 +2,7 @@
 // The equipment a visit calls for: its checklist, its products and the protocol's own steps. Synthetic products.
 jest.mock('../models/db', () => jest.fn());
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
-const { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR } = require('../services/visit-gear');
+const { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, LAWN_CARD_GEAR } = require('../services/visit-gear');
 const { EQUIPMENT_STEPS } = require('../config/equipment-steps');
 const { withoutBaitGun } = require('../models/migrations/20261224200000_no_bait_gun');
 const { withSoilToolsOptional } = require('../models/migrations/20261226234000_lawn_sprinkler_gauges_not_soil_tools');
@@ -168,7 +168,12 @@ describe('visit gear', () => {
     const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
     const brief = (procedure, products) => gearForCard({ facts: { serviceId: 'v', serviceType: 'Lawn Care Treatment', isLawn: true }, procedure, products, conn });
     const products = [liquid, use({ name: 'Trinity', epa_reg_number: '7969-295' })];
-    expect((await brief({ programKey: 'bermuda', lawn: {} }, products)).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
+    const all = Object.fromEntries(LAWN_CARD_GEAR.map((key) => [key, {}]));
+    const keysOf = async (gear) => (await brief({ programKey: 'bermuda', lawn: { gear } }, products)).map(({ key }) => key);
+    expect(await keysOf(all)).toEqual(['nitrile_gloves_14']);
+    // A piece the card does not show stays in the Brief: a spreader an add-on brings to a hose visit.
+    const { bg_sprayer: _shown, ...noBg } = all;
+    expect(await keysOf(noBg)).toContain('bg_sprayer');
     expect((await brief({ programKey: 'bermuda' }, products)).map(({ key }) => key)).toContain('lawn_rig');
   });
 
