@@ -1670,6 +1670,24 @@ describe('PR review r7 (Adam-authorized r8 for the small guards)', () => {
     expect(card.notes.instructions).toContain('do not treat the vegetable garden');
   });
 
+  test.each([
+    ['2026-12-26', ['sequestar', 'zylam'], 'zylam'],
+    ['2026-08-26', ['floramite'], 'floramite'],
+  ])('tree & shrub on %s lists what the guide names under "If you find" as if needed, and no T-Zone', async (day, ids, found) => {
+    const products = [
+      { id: 'zylam', name: 'Zylam Insecticide', epa_reg_number: '2217-937', active: true, inventory_unit: 'fl_oz' },
+      { id: 'floramite', name: 'Floramite Miticide 1 qt', epa_reg_number: '70506-537', active: true, inventory_unit: 'fl_oz' },
+      { id: 'tzone', name: 'T-Zone SE', active: true, inventory_unit: 'fl_oz' },
+      { id: 'sequestar', name: 'Sequestar 6% Fe EDDHA Soluble Micronutrient', active: true, inventory_unit: 'oz' },
+    ];
+    const base = factsDb({ 'scheduled_services as ss': { ...visit(false), service_type: 'Bi-Monthly Tree & Shrub Care Service', scheduled_date: day }, products_catalog: products });
+    const dbh = Object.assign((table) => Object.assign(base(table), { update: () => ({ catch: async () => null }) }), { raw: base.raw });
+    const card = await jobCard.buildJobCard('svc1', { dbh, deps: { getRecentCalls: async () => [], getHourly: async () => null }, now: new Date(`${day}T15:00:00Z`) });
+    expect(card.products.map((p) => p.id).sort()).toEqual(ids);
+    expect(card.products.find((p) => p.id === found).conditional).toBe(true);
+    expect(card.protocol.procedure.fieldGuide.mixRates.some((row) => row.productId === found)).toBe(true);
+  });
+
   test('the card scopes rigs and default carrier by service line and keeps an explicitly assigned rig', async () => {
     const deps = { getRecentCalls: async () => [], getHourly: async () => null, protocols: { programs: [] } };
     const rigs = [

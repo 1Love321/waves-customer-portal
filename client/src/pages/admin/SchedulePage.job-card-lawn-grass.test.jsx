@@ -5,6 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { StockOrdersProvider } from "../../components/schedule/StockOrders";
 import { ProtocolPanel } from "./SchedulePage";
 
 vi.mock("../../hooks/useFeatureFlag", () => ({ useFeatureFlagReady: () => ({ enabled: false, ready: true }) }));
@@ -34,10 +35,11 @@ function openDrawer(first, afterSave = first, { network = {}, ...props } = {}) {
       if (options.method === "PUT") { saved = true; network.down = network.dropsAfterSave; return answer({ profile: JSON.parse(options.body) }); }
       return answer({ profile: null, irrigation_home_changed_at: null });
     }
+    if (path === "/admin/inventory/restock-requests") { saved = true; return new Response(JSON.stringify({ error: "The order list changed." }), { status: 409, headers: { "Content-Type": "application/json" } }); }
     if (path === "/admin/protocols/job-card/visit-1") return answer(saved ? afterSave : first);
     return { ok: false, status: 404, json: async () => ({ error: "Not found" }) };
   }));
-  render(<MemoryRouter><ProtocolPanel service={{ ...visit, ...props.service }} onClose={() => {}} onLawnSaved={props.onLawnSaved} /></MemoryRouter>);
+  render(<MemoryRouter><StockOrdersProvider isAdmin><ProtocolPanel service={{ ...visit, ...props.service }} onClose={() => {}} onLawnSaved={props.onLawnSaved} /></StockOrdersProvider></MemoryRouter>);
   return calls;
 }
 
@@ -101,7 +103,7 @@ describe("company stock on a product row", () => {
   // The whole card: the stock and Order sit beside the row's own button.
   const whole = (id) => row(id).parentElement.parentElement;
 
-  it("says the stock once in words, no amount: red when out, short or low, with Order beside it before it is opened", async () => {
+  it("says the stock once in words, no amount: red when out, short or low, with Order on every row before it is opened (owner 2026-12-26)", async () => {
     openDrawer(card({ products: rows }), undefined, { service: { serviceType: "Quarterly Pest Control" } });
     await waitFor(() => expect(row("out")).toBeInTheDocument());
     const red = { color: "var(--waves-ring-alert, #c8312f)" };
@@ -110,10 +112,17 @@ describe("company stock on a product row", () => {
     expect(within(whole("planned")).getByText("Low stock").getAttribute("style")).toContain(red.color);
     expect(within(whole("low")).getByText("Low stock").getAttribute("style")).toContain(red.color);
     expect(within(whole("fine")).getByText("In stock").getAttribute("style")).not.toContain(red.color);
-    for (const id of ["out", "short", "planned", "low"]) expect(within(whole(id)).getByRole("button", { name: "Order" })).toBeInTheDocument();
-    for (const id of ["fine", "uncounted"]) expect(within(whole(id)).queryByRole("button", { name: "Order" })).toBeNull();
+    for (const id of ["out", "short", "planned", "low", "fine", "uncounted"]) expect(within(whole(id)).getByRole("button", { name: "Order" })).toBeInTheDocument();
     expect(whole("low").textContent).not.toContain("128");
     expect(whole("uncounted").textContent).not.toContain("stock");
+  });
+
+  it("an order refused as out of date reads the card again, so the row shows the list as it is now", async () => {
+    const cart = (onList) => ({ order: { quantity: 1, cart: { productId: "fine", name: "Fixture fine", ordersReadAt: "2026-12-28T12:00:00Z", order: { orderSize: { key: "pack", label: "1 jug", unit: "gal", amountPerUnit: 1 }, onList, request: null } } } });
+    openDrawer(card({ products: [product("fine", "Fixture fine", cart(null))] }), card({ products: [product("fine", "Fixture fine", cart("On the list"))] }), { service: { serviceType: "Quarterly Pest Control" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Order Fixture fine" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Order Fixture fine" })).toBeNull());
+    expect(screen.getByText("The order list changed.")).toBeInTheDocument();
   });
 
   it("opened, a short row says what is needed, one full tank or the plan's amount, and never repeats the stock", async () => {

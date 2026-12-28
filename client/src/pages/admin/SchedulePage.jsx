@@ -6808,10 +6808,9 @@ function CardCorner({ right, children }) {
   return <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 10, flexShrink: 0, maxWidth: "60%", boxSizing: "border-box", padding: "8px 14px 8px 0", fontSize: 16, textAlign: "right" }}>{right}{children}</div>;
 }
 
-// `corner`: a control for the open card's top right corner, beside `right`; `cornerShut` keeps it there on a closed card too.
-function JobCardCollapsible({ title, right, corner, cornerShut, aside, summary, defaultOpen = false, children, D, domId }) {
+// `corner`: a control for the card's top right corner, beside `right`, open or closed.
+function JobCardCollapsible({ title, right, corner, aside, summary, defaultOpen = false, children, D, domId }) {
   const [open, setOpen] = useState(defaultOpen);
-  const cornered = (open || cornerShut) && corner;
   const header = (
       <button
         type="button"
@@ -6840,12 +6839,12 @@ function JobCardCollapsible({ title, right, corner, cornerShut, aside, summary, 
           <span style={{ color: D.muted, fontSize: 12, width: 10, flexShrink: 0 }}>{open ? "▾" : "▸"}</span>
           <span style={{ overflowWrap: "anywhere" }}>{title}</span>
         </span>
-        {right && !cornered && <span style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flexShrink: 0, maxWidth: "50%", textAlign: "right" }}>{right}</span>}
+        {right && !corner && <span style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flexShrink: 0, maxWidth: "50%", textAlign: "right" }}>{right}</span>}
       </button>
   );
   return (
     <div style={{ border: `1px solid ${D.border}`, borderRadius: 14, background: D.card, marginBottom: 8 }}>
-      {aside || corner ? <div style={{ display: "flex", alignItems: "center" }}>{header}{cornered && <CardCorner right={right}>{corner}</CardCorner>}{aside}</div> : header}
+      {aside || corner ? <div style={{ display: "flex", alignItems: "center" }}>{header}{corner && <CardCorner right={right}>{corner}</CardCorner>}{aside}</div> : header}
       {summary}
       {open && <div style={{ padding: "0 14px 14px", borderTop: `1px solid ${D.border}` }}>{children}</div>}
     </div>
@@ -6908,13 +6907,24 @@ const ORDER_WORDS = { idle: "Order", confirm: "Tap again", sending: "Adding…",
 // `corner`: in a card's top right corner, so the pack and price wait for the first tap.
 // A visit's low products (readiness.stock), by product: the same cart button as on the visit.
 const VisitStockContext = createContext(null);
-function VisitStock({ readiness, children }) {
+function VisitStock({ readiness, onRefused, children }) {
+  // Goes up when the server refuses an order as out of date: the card is read again for the list as it is now.
+  const refused = useStockOrders()?.refused;
+  const seen = useRef(refused);
+  useEffect(() => {
+    if (seen.current === refused) return;
+    seen.current = refused;
+    onRefused();
+  }, [refused, onRefused]);
   const stock = useMemo(() => new Map((readiness?.stock || []).map((item) => [String(item.productId), { ...item, ordersReadAt: readiness.ordersReadAt }])), [readiness]);
   return <VisitStockContext.Provider value={stock}>{children}</VisitStockContext.Provider>;
 }
+// The newer of two reads of one product's place on the order list.
+const newerRead = (a, b) => (!a?.order || (b?.order && b.ordersReadAt > a.ordersReadAt) ? b : a);
 export function JobCardOrderButton(props) {
   const stockOrders = useStockOrders();
-  const item = useContext(VisitStockContext)?.get(String(props.productId));
+  // The card says it for every product, low or not (`order.cart`, owner 2026-12-26).
+  const item = newerRead(useContext(VisitStockContext)?.get(String(props.productId)), props.order?.cart);
   if (!stockOrders || !item?.order) return <RestockRequestButton {...props} />;
   const state = stockOrders.stateOf(item);
   return (
@@ -7144,7 +7154,7 @@ function JobCardProduct({ p, serviceId, D, use = null, pending = false, rates, F
   const amount = pending ? null : fmtAmount(p.planned?.amount, p.planned?.unit);
   // What a short row needs: the plan's amount, even when no dose is stated, or one full tank when none is planned.
   const need = p.tankNeed ? `One ${p.tankNeed.gallons}-gallon tank needs ${fmtAmount(p.tankNeed.amount, p.tankNeed.unit)}.` : `This visit needs ${fmtAmount(p.demand?.amount, p.demand?.unit)}.`;
-  // The stock is said once, beside the name, in words (owner 2026-12-26); a problem is red and brings Order with it.
+  // The stock is said once, beside the name, in words (owner 2026-12-26); a problem is red. Order is there either way.
   const lacking = pending ? null : stockProblem(p);
   const stock = lacking || (!pending && p.onHand != null && "In stock");
   const right = (
@@ -7161,7 +7171,7 @@ function JobCardProduct({ p, serviceId, D, use = null, pending = false, rates, F
   // open confirmation gone) with the new quantity.
   const order = !pending && <JobCardOrderButton productId={p.id} name={p.name} order={p.order} serviceId={serviceId} corner D={D} />;
   return (
-    <Frame corner={order} cornerShut={Boolean(lacking)} title={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><ProductPhotoById productId={p.id} size={40} />{jobCardProductTitle(p)}</span>} right={right} aside={use && <JobCardUse name={p.name} use={use} D={D} />} summary={<JobCardRates rates={rates} pending={pending} D={D} />} defaultOpen={Boolean(p.governed)} D={D} domId={`job-card-product-${jobCardRowId(p)}`}>
+    <Frame corner={order} title={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><ProductPhotoById productId={p.id} size={40} />{jobCardProductTitle(p)}</span>} right={right} aside={use && <JobCardUse name={p.name} use={use} D={D} />} summary={<JobCardRates rates={rates} pending={pending} D={D} />} defaultOpen={Boolean(p.governed)} D={D} domId={`job-card-product-${jobCardRowId(p)}`}>
       <div style={{ fontSize: 16, color: D.text, marginTop: 10, display: "grid", gap: 8 }}>
         {p.line && <div style={{ color: D.muted }}>{p.line}</div>}
         <JobCardSpreader spreader={p.spreader} pending={pending} D={D} />
@@ -8064,7 +8074,7 @@ export function ProtocolPanel({ service, onClose, dayServices, onOpenDetails, in
           </div>
         )}
         {jobCardEnabled || jobCardLoading ? (
-          <VisitStock readiness={service.readiness}><JobCardTab
+          <VisitStock readiness={service.readiness} onRefused={rereadCard}><JobCardTab
             card={jobCard} service={service} dayServices={dayServices}
             loading={jobCardLoading} error={jobCardError}
             D={D} onInfoChanged={rereadCard} pestSize={pestSize}

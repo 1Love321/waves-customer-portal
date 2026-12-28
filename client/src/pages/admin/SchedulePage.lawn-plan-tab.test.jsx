@@ -163,8 +163,8 @@ describe("a lawn stop's one screen", () => {
     dosed = true;
     await mount();
     const name = await screen.findByRole("button", { name: "Certainty" });
-    // Out or low, the row itself has Order (owner 2026-12-26).
-    expect(within(screen.getByText("Out of stock")).getByRole("button", { name: "Order" })).toBeInTheDocument();
+    // The row itself has Order (owner 2026-12-26).
+    expect(within(screen.getByText("Out of stock").parentElement).getByRole("button", { name: "Order" })).toBeInTheDocument();
     expect(screen.queryByText("Wear gloves.")).toBeNull();
     fireEvent.click(name);
     const sheet = within(screen.getByRole("dialog", { name: "Certainty Turf Herbicide" }));
@@ -412,15 +412,16 @@ describe("Use ticks on the one screen", () => {
   it("no restock sized for the old selection: the order-list button is gone while a tick is re-read, and an open confirmation does not survive it", async () => {
     await mount();
     await screen.findByLabelText("Use Fixture optional");
-    fireEvent.click(document.getElementById("job-card-product-opt"));
-    fireEvent.click(await screen.findByRole("button", { name: "Order" }));
+    // Every row has its own Order; this follows the optional product's.
+    const optional = () => within(document.getElementById("job-card-product-opt").parentElement);
+    fireEvent.click(await optional().findByRole("button", { name: "Order" }));
     expect(screen.getByRole("button", { name: "Tap again" })).toBeInTheDocument();
     hold = deferred();
     fireEvent.click(screen.getByLabelText("Use Fixture optional"));
     await screen.findAllByText("Checking the amounts…");
     expect(screen.queryByRole("button", { name: /^Order$|Tap again/ })).toBeNull();
     await act(async () => { hold.release(); });
-    expect(await screen.findByRole("button", { name: "Order" })).not.toBeDisabled();
+    await waitFor(() => expect(optional().getByRole("button", { name: "Order" })).not.toBeDisabled());
     expect(screen.queryByRole("button", { name: "Tap again" })).toBeNull();
   });
 
