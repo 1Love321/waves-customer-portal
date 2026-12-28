@@ -22,7 +22,8 @@ const sendgrid = require('../services/sendgrid-mail');
 const { getScheduledJobHealth } = require('../services/intelligence-bar/job-health-tools');
 const { deliverOpsDigest } = require('../services/ops-digest');
 const { retireIfClean } = require('../services/ops-digest-fall-off');
-const { DEAD_RUN_ERROR } = require('../utils/cron-lock');
+const db = require('../models/db');
+const { DEAD_RUN_ERROR, settleDeadRunningJobs } = require('../utils/cron-lock');
 const { runFailingJobsCheck, OPS_KEY, RECENT_RUN_DAYS } = require('../services/failing-jobs-check');
 
 // Thu Nov 5, 11:31 PM ET (EST, UTC-5).
@@ -161,6 +162,63 @@ describe('runFailingJobsCheck', () => {
       summary: '1 scheduled job has had no good run for 2 hours: the last run failed or has not ended.',
     });
     expect(digestArgs().text).not.toContain('deploy restart');
+  });
+
+  describe('jobs cut off by restarts, through the real settle and the real classifier', () => {
+    const { getScheduledJobHealth: realHealth } = jest.requireActual('../services/intelligence-bar/job-health-tools');
+    const START = NOW - 3 * HOUR;
+    let row;
+
+    // One in-memory job_health row behind the real writers and readers.
+    beforeEach(() => {
+      jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+      row = {
+        job_name: 'nightly-sweep', last_status: 'success', last_started_at: new Date(NOW - 2 * DAY),
+        last_success_at: new Date(NOW - 2 * DAY), last_error: null, consecutive_failures: 0,
+      };
+      db.raw = jest.fn(async () => ({ rows: [{ held: false }] }));
+      db.mockImplementation(() => ({
+        where: (w) => ({
+          select: async () => (row.last_status === w.last_status ? [{ ...row }] : []),
+          update: async (patch) => { Object.assign(row, patch); return 1; },
+        }),
+        orderBy: async () => [{ ...row }],
+      }));
+    });
+    afterEach(() => { jest.useRealTimers(); db.mockReset(); });
+
+    const restartMidRun = async (startedAt) => {
+      Object.assign(row, { last_status: 'running', last_started_at: new Date(startedAt) });
+      expect(await settleDeadRunningJobs()).toEqual(['nightly-sweep']);
+    };
+    const check = () => runFailingJobsCheck({ readHealth: () => realHealth({ isRegistered: () => true }), now });
+
+    test('one restart is never listed; a second in a row is, with the count', async () => {
+      await restartMidRun(NOW - DAY);
+      expect((await check()).failing).toEqual([]);
+
+      await restartMidRun(START);
+      expect((await check()).failing).toEqual(['nightly-sweep']);
+      expect(plain(digestArgs().text)).toContain('- nightly-sweep: a deploy restart killed the last run (2 in a row).');
+      expect(digestArgs().text).toContain('A run that a deploy restart killed did not finish its work.');
+    });
+
+    test('still listed when the classifier has moved from interrupted to stale; dropped once the run is too old', async () => {
+      await restartMidRun(NOW - 4 * DAY);
+      await restartMidRun(NOW - 3 * DAY);
+      expect((await realHealth({ isRegistered: () => true })).jobs[0].state).toBe('stale');
+      expect((await check()).failing).toEqual(['nightly-sweep']);
+
+      row.last_started_at = new Date(NOW - (RECENT_RUN_DAYS + 1) * DAY);
+      expect((await check()).failing).toEqual([]);
+    });
+
+    test('a good run between two restarts starts the count again', async () => {
+      await restartMidRun(NOW - DAY);
+      Object.assign(row, { last_status: 'success', last_success_at: new Date(NOW - 20 * HOUR), last_error: null });
+      await restartMidRun(START);
+      expect((await check()).failing).toEqual([]);
+    });
   });
 
   test('a job_health read that throws fails the run and never retires the row', async () => {
