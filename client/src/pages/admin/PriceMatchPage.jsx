@@ -75,13 +75,10 @@ export default function PriceMatchPage() {
     if (selectedIdRef.current !== id) {
       detailRequest.current += 1;
       setDetail(null);
+      setDetailLoading(Boolean(id)); // from the start, or the page says it couldn't load
     }
     selectedIdRef.current = id;
     setSelectedId(id);
-    if (!id) {
-      setDetail(null);
-      setDetailLoading(false);
-    }
   }, []);
 
   const refreshDetail = useCallback(async (id, { foreground = false } = {}) => {
