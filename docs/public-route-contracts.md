@@ -8863,6 +8863,16 @@ bless a replacement slot the customer never saw. It never touches
 date/window/tech and sends NOTHING to the customer. calendar.ics is a read-only RFC 5545 file for
 the same visit, UID-stable per visit so re-downloading updates rather
 than duplicates.
+`PUT /:token/nests` (`GATE_MUD_DAUBER_ADDON`, dark; owner 2026-12-28, `server/services/nest-addon.js`) sets how many mud
+dauber nests to remove at this visit. Body `{ count, was }`: whole numbers, `count` 0 to 20, `was` the count the page showed.
+200 `{ nests: { count, unitPrice, max } }`. The visit's price moves by $10 a nest and its closeout bills it; the route charges
+and sends nothing. 404 for a bad token, a closed account, a visit that is not upcoming, or the gate off; 400 `NEST_COUNT`;
+409 `CHANGED` when the count is no longer `was`; 409 `NESTS_UNAVAILABLE` when the visit cannot take nests (not a pest visit,
+one whose own price is not billed to this customer at closeout,
+or a plan's first visit whose frozen price sets the later ones). The gate answers before the limiter. 10 a minute for each link. `GET /:token` carries the same
+`nests` object only when they are offered. The signed-in app's twin is `PUT /api/schedule/:id/nests` (the customer's own visit
+at the selected property), with `next.nests` on `GET /api/schedule/next`.
+
 `POST /:token/photos` (dark server foundation, `GATE_VISIT_PREP_PHOTOS`,
 layered on `GATE_APPOINTMENT_PAGE` — this route rides the same router, so
 BOTH must be on): lets the customer attach up to 3 photos + a short note to
@@ -11907,6 +11917,10 @@ Photo assessment report text from Send report (`GATE_ASSESSMENT_ESTIMATE_PAGE`, 
 - `/api/admin/dashboard-ops/*` is admin only, with no gate (owner 2026-12-22): a technician login gets `403` on every route there.
 
 Correction text after an undone payment (`GATE_UNDO_PAYMENT_CORRECTION`, owner 2026-12-28, ships DARK by default, `$0/mo`, no migration; `server/services/payment-undo-correction.js`): admin only. `POST /api/admin/invoices/:id/undo-payment` adds `correction` to its answer: `{ to, customerId, body }`, or `null` while the gate is off, when the customer was told nothing, or when another party pays the bill. The route sends nothing. No public route is added or modified, and no public response reads this gate.
+
+A tenant and the service reports (owner 2026-12-28, live with no gate, no migration; `server/services/customer-contact.js` `serviceReportWithheldFromSlot`): a contact recorded as a tenant gets the service reports, by text, email, app alert and their own portal sign-in, only once the office records the customer's yes for that person. `PUT /api/admin/customers/:id/contacts/:slot/tenant-reports` (staff sign-in, admin role) takes `{ ok, expectedPerson }` and answers the contact choices; 400 on a bad body, 404 on no customer, 409 when the contact is no tenant or changed meanwhile. It sends nothing. Everyone starts at no, and a new tenant in the same slot does too. Project reports, the live tracking link and full app access stay closed to a tenant.
+
+Review asks for everyone (`GATE_REVIEW_ASK_EVERYONE_SINCE`, owner 2026-12-28, ships DARK by default; `server/services/review-ask-holds.js`): decides only which automatic review asks wait. No public route is added or modified, and no public response reads this gate.
 
 Email signature preview (owner 2026-12-22, live with no gate, `$0/mo`, no migration; `server/routes/admin-email.js`, `server/services/email/gmail-client.js`). No public route added or changed:
 - `GET /api/admin/email/signature` (admin only, `requireAdmin`): read-only, answers `{ signature }`, the saved Gmail signature HTML every email send appends, or `""` when none is saved, which is also when a send is refused. `?fresh=1` skips the 60-minute cache. A Gmail failure answers `502` with a fixed message and no provider detail. The Email page shows the HTML only inside a sandboxed frame.
