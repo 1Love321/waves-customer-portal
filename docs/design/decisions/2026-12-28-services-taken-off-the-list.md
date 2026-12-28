@@ -13,6 +13,8 @@ individual, not have redundancy?"
 - The estimate's One-Time Lawn Care box stays: it is where one of the four lawn treatments is picked.
 - One add-on is left (Web Sweep), so its Show/Hide link and caption are gone.
 - A caller with rats or mice is booked for the Rodent Inspection, unless they ask for trapping or sealing.
+- Honey bees also leave the estimate's Bee / Wasp species list and the AI estimate drafts. Wasps, hornets, yellow jackets, carpenter and
+  Africanized bees stay.
 - The pest inspection *report type* stays.
 
 **Next:** the catalog rows and the code behind them go once the office confirms no customer still has one.
