@@ -71,6 +71,12 @@ const GEAR = {
   scraper: { name: 'Pole scraper', machine: 'pole-scraper' },
   bags: { name: 'Contractor bags', machine: 'contractor-bags' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
+  // Bait stations: the hole, the line of stations and the notice (termite-bait-card.js). The station maker asks for a 2½ in auger.
+  station_drill: { name: 'Drill', machine: 'Milwaukee M18 drill driver' },
+  auger: { name: 'Auger', machine: 'SORANGEUN auger drill bit' },
+  tape_measure: { name: 'Tape measure', machine: 'Stanley PowerLock 25 ft tape measure' },
+  marking_flags: { name: 'Marking flags', machine: 'Zozen orange marking flags' },
+  treatment_sticker: { name: 'Treatment sticker', machine: 'termite protection notice sticker' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
   bulb_duster: { name: 'Bulb duster', machine: 'B&G Bulb Dust-R hand duster' },
@@ -101,8 +107,15 @@ const BED_BUG = ['vacuum', 'flashlight', 'bulb_duster', ...PROTECTION];
 const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
+// What the bait station card's Bring step lists (termite-bait-card.js): checking a home's stations, and putting them in.
+const BAIT_CARD_GEAR = {
+  Check: ['bait_station_key', 'flashlight', 'probe', 'station_drill', 'auger', 'gloves', 'safety_glasses'],
+  Install: ['bait_station_key', 'station_drill', 'auger', 'tape_measure', 'marking_flags', 'treatment_sticker', 'gloves', 'safety_glasses'],
+};
+const TO_INSTALL = 'New stations';
+const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_flags: TO_INSTALL, treatment_sticker: TO_INSTALL };
 
-// Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
+// Program and protocol visit number -> gear. `skip`: what the checklist has that this visit leaves behind. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
 const indoorRoach = { ...only(INDOOR_ROACH), notes: ROACH_NOTES };
@@ -119,6 +132,8 @@ const VISIT_GEAR = {
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
   'rodent/11': { keys: [...TRAPS, ...EXCLUDE, ...CLEAN] }, 'rodent/12': { keys: CLEAN },
+  // No moisture meter for bait stations (owner 2026-12-28).
+  'termite/2': { keys: [...new Set([...BAIT_CARD_GEAR.Check, ...BAIT_CARD_GEAR.Install])], notes: BAIT_NOTES, skip: ['moisture_meter'] },
   'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
@@ -183,7 +198,7 @@ function gearFor({ services, required, products, isLawn = false }) {
   const notes = new Map();
   services.forEach((service, index) => {
     const own = gearOfService(service);
-    const tools = own.only ? [] : required[index] || [];
+    const tools = own.only ? [] : (required[index] || []).filter(({ kit_key }) => !own.skip?.includes(kit_key));
     tools.forEach((tool) => labels.set(tool.kit_key, tool.label));
     for (const key of [...tools.map((tool) => tool.kit_key), ...own.keys]) {
       const note = own.notes?.[key];
@@ -238,4 +253,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BAIT_CARD_GEAR };

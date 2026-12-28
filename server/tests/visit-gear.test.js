@@ -74,6 +74,14 @@ describe('visit gear', () => {
     expect(keys('Waves Assessment')).toEqual([]);
   });
 
+  test('a bait station visit brings its own tools and leaves the moisture meter, which an inspection still brings', () => {
+    const required = [tool('bait_station_key'), tool('flashlight'), tool('moisture_meter')];
+    const bait = keys('Termite Bait Station Service', { required });
+    expect(bait).not.toContain('moisture_meter');
+    expect(bait).toEqual(expect.arrayContaining(['bait_station_key', 'flashlight', 'probe', 'station_drill', 'auger', 'tape_measure', 'marking_flags', 'treatment_sticker', 'gloves', 'safety_glasses']));
+    expect(keys('Termite Inspection', { required })).toContain('moisture_meter');
+  });
+
   test('every entry names a real protocol visit and known gear', () => {
     for (const [visit, { keys: gear }] of Object.entries(VISIT_GEAR)) {
       const [program, number] = visit.split('/');

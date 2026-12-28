@@ -108,6 +108,78 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect((await mockPg('sop_revisions').where({ revision }).first()).content.treeShrub).toBeUndefined();
   });
 
+  describe('a bait station visit has its card for the home', () => {
+    const bait = async (fields = {}) => {
+      const id = await visit('termite_bait', fields);
+      const { customer_id: customerId } = await mockPg('scheduled_services').where({ id }).first('customer_id');
+      return { id, customerId, card: async () => (await loadVisitSop(id)).baitStations };
+    };
+    const station = async (customerId, number, checks, fields = {}) => {
+      const [row] = await mockPg('termite_stations').insert({ customer_id: customerId, station_number: number, geometry_image: '{}', ...fields }).returning('id');
+      for (const [day, status] of checks) {
+        const [record] = await mockPg('service_records').insert({ customer_id: customerId, service_date: day, service_type: 'Termite Bait Station' }).returning('id');
+        await mockPg('termite_station_checks').insert({ station_id: row.id, service_record_id: record.id, status });
+      }
+    };
+    const property = async (customerId, name) => (await mockPg('customer_properties').insert({
+      customer_id: customerId, address_line1: name, city: 'Bradenton', zip: '34205', address_key: `fixture-${randomUUID()}`, active: true, is_primary: false,
+    }).returning('id'))[0].id;
+
+    test('a home with nothing on file: no station, no bond, no quote, and none of the card is saved', async () => {
+      const { id, card } = await bait();
+      const { quoted, ...rest } = await card();
+      expect(rest).toMatchObject({ stations: 0, lastDay: null, dueDay: null, coverage: null });
+      expect(quoted).toBeNull();
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[termite-bait-card]'));
+      const { revision } = await loadVisitSop(id);
+      const report = await reportStep({ visitId: id, technicianId: null, revision, step: 'Check: Open', note: 'Fixture note' });
+      expect(report).toMatchObject({ statusCode: 201 });
+      expect((await mockPg('sop_revisions').where({ revision }).first()).content.baitStations).toBeUndefined();
+    });
+
+    test('the next check is due 15 months after the station checked longest ago', async () => {
+      const { customerId, card } = await bait();
+      await station(customerId, 1, [['2025-01-31', 'ok'], ['2026-02-10', 'serviced']]);
+      await station(customerId, 2, [['2025-08-31', 'ok'], ['2026-02-10', 'inaccessible']]);
+      await station(customerId, 3, [], { is_active: false });
+      await station(customerId, 4, [['2026-05-01', 'ok']], { program: 'rodent' });
+      expect(await card()).toMatchObject({ stations: 2, lastDay: '2026-02-10', dueDay: '2026-11-30' });
+      // One never opened: the day it went in is not known, so no due day is said.
+      await station(customerId, 5, [['2026-02-10', 'inaccessible']]);
+      expect(await card()).toMatchObject({ stations: 3, lastDay: '2026-02-10', dueDay: null });
+    });
+
+    test('a bond counts at its own home and until its last day', async () => {
+      const { id, customerId, card } = await bait();
+      const [home, other] = [await property(customerId, '1 Fixture Way'), await property(customerId, '2 Fixture Way')];
+      await mockPg('scheduled_services').where({ id }).update({ property_id: home });
+      const [anchor] = await mockPg('scheduled_services').insert({ customer_id: customerId, property_id: other, scheduled_date: '2024-03-03', service_type: 'Termite Bond', status: 'completed' }).returning('id');
+      const [bond] = await mockPg('termite_bonds').insert({ customer_id: customerId, scheduled_service_id: anchor.id, service_type: 'Termite Bond Service (5-Year Term)', term_years: 5, started_at: '2024-03-03', renews_at: '2029-03-03' }).returning('id');
+      expect((await card()).coverage).toBeNull();
+      await mockPg('scheduled_services').where({ id: anchor.id }).update({ property_id: home });
+      expect((await card()).coverage).toEqual({ kind: 'bond', years: 5, ends: '2029-03-03' });
+      await mockPg('termite_bonds').where({ id: bond.id }).update({ renews_at: '2026-06-10' });
+      expect((await card()).coverage).toMatchObject({ kind: 'bond', ends: '2026-06-10' });
+      await mockPg('termite_bonds').where({ id: bond.id }).update({ renews_at: '2026-06-09' });
+      expect((await card()).coverage).toBeNull();
+    });
+
+    test('a yearly agreement covers its own home while it is paid, and the quote is counted', async () => {
+      const { id, customerId, card } = await bait();
+      const [home, other] = [await property(customerId, '1 Fixture Way'), await property(customerId, '2 Fixture Way')];
+      const [estimate] = await mockPg('estimates').insert({ customer_id: customerId, property_id: home, status: 'accepted', estimate_data: JSON.stringify({ engineResult: { lineItems: [{ service: 'termite_bait', stations: 14 }] } }) }).returning('id');
+      await mockPg('scheduled_services').where({ id }).update({ property_id: home, source_estimate_id: estimate.id });
+      const [term] = await mockPg('annual_prepay_terms').insert({ customer_id: customerId, source_estimate_id: estimate.id, term_start: '2026-01-01', term_end: '2026-12-31', status: 'active', annual_plan_version: 'v3' }).returning('id');
+      expect(await card()).toMatchObject({ quoted: 14, coverage: { kind: 'agreement', ends: '2026-12-31' } });
+      await mockPg('estimates').where({ id: estimate.id }).update({ property_id: other });
+      expect((await card()).coverage).toBeNull();
+      await mockPg('estimates').where({ id: estimate.id }).update({ property_id: home });
+      // Another prepaid year is not the termite agreement.
+      await mockPg('annual_prepay_terms').where({ id: term.id }).update({ annual_plan_version: null });
+      expect((await card()).coverage).toBeNull();
+    });
+  });
+
   test('a lawn visit gets the SOP of its own grass and month, and no grass on file is said, not guessed', async () => {
     const bermuda = await loadVisitSop(await visit('lawn_care_6week', { grass: 'bermuda' }));
     const augustine = await loadVisitSop(await visit('lawn_care_6week', { grass: 'st_augustine' }));

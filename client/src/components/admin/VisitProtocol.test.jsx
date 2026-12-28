@@ -137,6 +137,17 @@ it('shows a flea visit as its card, which has the safety rules on the steps they
   expect(screen.queryByText('Fixture written step')).toBeNull();
 });
 
+it('shows a bait station visit as its card, without the program\'s rules for liquid sprays', () => {
+  const piece = { name: 'Fixture piece', photo: null };
+  const gear = Object.fromEntries(['bait_station_key', 'flashlight', 'probe', 'station_drill', 'auger', 'gloves', 'safety_glasses'].map((key) => [key, piece]));
+  const baitStations = { stations: 14, station: { name: 'Fixture station' }, cartridge: { name: 'Fixture cartridge' }, gear };
+  const procedure = { programKey: 'termite', name: 'Fixture bait visit', visitNotes: [], safety: ['Fixture spray rule.'], steps: ['Fixture written step'], conditional: [], notes: [], baitStations };
+  render(<VisitProtocol card={{ protocol: { procedure, addons: [] } }} D={{}} />);
+  expect(screen.getByRole('tab', { name: 'Install' })).toBeTruthy();
+  expect(screen.queryByText('Fixture spray rule.')).toBeNull();
+  expect(screen.queryByText('Fixture written step')).toBeNull();
+});
+
 it('a procedure without safety rules renders no Safety section', () => {
   render(<VisitProtocol card={card} D={D} />);
   expect(screen.queryByText('Safety')).not.toBeInTheDocument();
