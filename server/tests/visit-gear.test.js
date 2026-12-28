@@ -164,6 +164,14 @@ describe('visit gear', () => {
     expect(await gearForCard({ facts, procedure: { programKey: 'pest', visitNumber: 1 }, products: [], conn: down })).toBeNull();
   });
 
+  test('a lawn Brief leaves its equipment to its card, and keeps the gloves a product needs', async () => {
+    const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
+    const brief = (procedure, products) => gearForCard({ facts: { serviceId: 'v', serviceType: 'Lawn Care Treatment', isLawn: true }, procedure, products, conn });
+    const products = [liquid, use({ name: 'Trinity', epa_reg_number: '7969-295' })];
+    expect((await brief({ programKey: 'bermuda', lawn: {} }, products)).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
+    expect((await brief({ programKey: 'bermuda' }, products)).map(({ key }) => key)).toContain('lawn_rig');
+  });
+
   test('a flea Brief leaves its own equipment to its card, and keeps what an add-on brings', async () => {
     const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
     const brief = (visitNumber, products) => gearForCard({ facts: { serviceId: 'v', serviceType: 'Flea Control Service' }, procedure: { programKey: 'flea', visitNumber }, products, conn });

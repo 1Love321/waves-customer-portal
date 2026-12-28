@@ -54,12 +54,16 @@ function Part({ title, count = null, open = false, first = false, D, children })
   </details>;
 }
 
+// The step card of a service that has one, in place of its written steps.
+const stepCard = ({ pretreat, flea, lawn }, products, lawnGrass) => (pretreat && <PretreatCard card={pretreat} layer={OVER_VISIT} />)
+  || (flea && <FleaCard card={flea} layer={OVER_VISIT} />)
+  || (lawn && <LawnCard card={lawn} products={products} grass={lawnGrass?.grassLabel} lawnSqft={lawnGrass?.lawnSqft} layer={OVER_VISIT} />);
+
 // What to do on this stop, in place: the notes for the visit and the steps stand open; the "if needed" work and the protocol's notes
 // open with a tap. Amounts are above, with their product. Only a product with none there keeps its amount and warnings here (`mixRates`).
 function Steps({ procedure, products, lawnGrass, onJobTab, D }) {
-  if (procedure.pretreat) return <UiSurface density="comfortable" className="space-y-5"><PretreatCard card={procedure.pretreat} layer={OVER_VISIT} /></UiSurface>;
-  if (procedure.flea) return <UiSurface density="comfortable" className="space-y-5"><FleaCard card={procedure.flea} layer={OVER_VISIT} /></UiSurface>;
-  if (procedure.lawn) return <UiSurface density="comfortable" className="space-y-5"><LawnCard card={procedure.lawn} products={products} grass={lawnGrass?.grassLabel} lawnSqft={lawnGrass?.lawnSqft} layer={OVER_VISIT} /></UiSurface>;
+  const own = stepCard(procedure, products, lawnGrass);
+  if (own) return <UiSurface density="comfortable" className="space-y-5">{own}</UiSurface>;
   const guide = procedure.fieldGuide;
   const mixRates = guide ? [] : (procedure.mixRates || []).filter((row) => !onJobTab(row));
   return <div style={cardStyle(D)}>

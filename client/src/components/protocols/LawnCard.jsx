@@ -30,7 +30,8 @@ function inTank({ low, high, unit, gal, percent }, gallons, { cup = false } = {}
   if (percent) return spotText({ rate: { percent } }, gallons, { bare: true });
   const of = (rate) => (rate / gal) * gallons;
   if (cup) return `${Number(of(low).toPrecision(3))} oz`;
-  if (unit === "fl oz") return formatFlOzRange(of(low), high && of(high), unit);
+  // Under an ounce it is rounded down, so half of a label's top rate never reads over it.
+  if (unit === "fl oz") return !high && of(low) < 1 ? `${Math.floor(of(low) * 100 + 1e-6) / 100} fl oz` : formatFlOzRange(of(low), high && of(high), unit);
   const grams = [low, high].filter(Boolean).map((rate) => Number((of(rate) * (unit === "oz" ? G_PER_OZ : 1)).toFixed(1)));
   return `${grams.join(" to ")} g`;
 }
@@ -40,7 +41,8 @@ function wholeRows(whole, products) {
   if (!products) return whole.map((row) => ({ ...row, value: `${row.rate.low} ${row.rate.unit} per 1,000 sq ft` }));
   return whole.flatMap((row) => {
     const product = products.find(({ name }) => name === row.name);
-    if (!product || (product.conditional && !product.planned)) return [];
+    if (!product) return [row];
+    if (product.conditional && !product.planned) return [];
     const { planned, lawnDose, spreader } = product;
     if (lawnDose?.skip) return [{ ...row, note: "Not today" }];
     return [{ ...row, planned, water: lawnDose?.waterGal, dial: spreader, value: planned && amountText(planned) }];

@@ -18,8 +18,8 @@ const SPOTS = [
       when: { Jan: 'The next visit, after Artavia', Feb: 'Once, and only if the last large patch spray was Artavia', Dec: 'Take-all on file, and Velista here in only one of October and November' } },
   ] },
   { see: 'Take-all', look: 'Take-all areas on file', uses: [
-    { product: 'Artavia 2 SC (Azoxy)', line: /take-all/, stop: ['Wind over 15 mph'], how: ['Only the areas on file'], when: { Mar: 'First of 2 this spring', Sep: 'First of 2 this fall' } },
-    { product: 'Headway Fungicide', line: /take-all/, how: ['Only the areas on file'], when: { Apr: 'Second, 30 days after the first', Oct: 'Second, 30 days after the first' } },
+    { product: 'Artavia 2 SC (Azoxy)', line: /mapped take-all areas/, stop: ['Wind over 15 mph'], how: ['Only the areas on file'], when: { Mar: 'First of 2 this spring', Sep: 'First of 2 this fall' } },
+    { product: 'Headway Fungicide', line: /mapped take-all areas/, how: ['Only the areas on file'], when: { Apr: 'Second, 30 days after the first', Oct: 'Second, 30 days after the first' } },
   ] },
   { see: 'Sedge and kyllinga', look: 'Sedge', uses: [
     { product: 'Dismiss 64 oz', line: /kyllinga/, stop: ['85°F or hotter', 'Rain in the next 24 hours', 'Coarse sand with little organic matter'], tell: [NO_WATER] },

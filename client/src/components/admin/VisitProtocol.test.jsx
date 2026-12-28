@@ -127,6 +127,19 @@ it('keeps mix amounts visible and shows matching spray check warnings for primar
   expect(screen.queryByText('2 lb per 1,000 sq ft')).not.toBeInTheDocument();
 });
 
+it('shows a lawn visit as its card with this lawn\'s size and amounts, and leaves its safety lines to it', () => {
+  const whole = [{ name: 'Fixture feed', rate: { low: 6, unit: 'fl oz', gal: 2 } }];
+  const lawn = { way: 'Spray', whole, weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
+  const procedure = { programKey: 'st_augustine', name: 'Lawn', visitNotes: [], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: [], lawn };
+  const products = [{ name: 'Fixture feed', planned: { amount: 30, unit: 'fl oz' }, lawnDose: { waterGal: 10 } }];
+  render(<VisitProtocol card={{ products, lawnGrass: { grassLabel: 'St. Augustine', lawnSqft: 5000 }, protocol: { procedure, addons: [] } }} D={{}} />);
+  expect(screen.getByText('30 fl oz')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Check' }));
+  expect(screen.getByText('5,000 sq ft')).toBeTruthy();
+  expect(screen.queryByText('Fixture safety rule.')).toBeNull();
+  expect(screen.queryByText('Fixture written step')).toBeNull();
+});
+
 it('shows a flea visit as its card, which has the safety rules on the steps they belong to', () => {
   const piece = { name: 'Fixture piece', photo: null };
   const flea = { visit: 1, homeSqft: null, nextDay: null, products: [], gear: { bg_sprayer: { ...piece, name: 'B&G sprayer' }, flashlight: piece, gloves: piece, respirator: piece, safety_glasses: piece } };
