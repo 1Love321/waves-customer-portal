@@ -104,6 +104,19 @@ async function isSelfBookingCatalogBookable(conn, { serviceKey, catalogKeys = UN
   for (const key of keys) if (!(await checkCatalogKeyStatus(conn, key, catalogKeys)).ok) return false;
   return true;
 }
+// Work off the list since 2026-12-27 books online only from a quote that carries it.
+async function removedServicesAreQuoted(conn, { serviceKey, estimateId }) {
+  const { REMOVED_SERVICES } = require('../pricing-engine/retired-sale-catalog');
+  const removed = splitFunnelKeys(serviceKey).filter((key) => REMOVED_SERVICES[key]);
+  if (!removed.length) return true;
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(estimateId || ''))) return false;
+  const quote = await conn('estimates').where({ id: estimateId }).first('id', 'status', 'estimate_data');
+  const vouched = require('../../routes/admin-schedule')._test.retiredSaleKeysVouchedByAcceptedEstimate(quote);
+  return removed.every((key) => vouched.has(key));
+}
+async function assertRemovedServicesQuoted(conn, { callbackVisit, ...args }) {
+  if (!callbackVisit && !(await removedServicesAreQuoted(conn, args))) throw opConflictError('SERVICE_NOT_BOOKABLE', NOT_BOOKABLE_MSG);
+}
 const hasVisitCol = async (trx, col) => { try { return typeof trx.schema?.hasColumn === 'function' ? await trx.schema.hasColumn('scheduled_services', col) : false; } catch { return false; } };
 const stampToAddress = (s) => [s?.service_address_line1, s?.service_address_line2, s?.service_address_city, s?.service_address_state, s?.service_address_zip].filter(Boolean).join(', ');
 const customerRowToStamp = (c) => (c?.address_line1 ? { service_address_line1: c.address_line1, service_address_line2: c.address_line2 || null, service_address_city: c.city || null, service_address_state: c.state || null, service_address_zip: c.zip || null } : {});
@@ -144,5 +157,5 @@ module.exports = {
   SELF_BOOK_MAX_MINUTES, SERVICE_SEASON_WINDOWS, ATTIC_HEAT_SERVICE_KEYS, ATTIC_LATEST_START_MINUTES, SERVICE_PREP_LEAD_HOURS, POLICY_REFUSAL_CODES,
   PACKAGE_FOLLOWUP_FUNNEL_KEYS, UNLOCKED_FUNNEL_CATALOG_KEYS, UNLOCKED_FUNNEL_DURATIONS, UNLOCKED_FUNNEL_CATEGORIES, UNLOCKED_FUNNEL_LABELS, UNLOCKED_FUNNEL_ALIASES,
   normalizePolicyKeys, checkServiceSeason, violatesAtticMorningRule, requiredPrepLeadMinutes, violatesPrepLeadTime, hasOfficeOnlyWizardQuote,
-  evaluateBookingSlotPolicy, filterSlotsByServicePolicy, isSelfBookingCatalogBookable, resolveSelfBookingCatalogLink, assertSelfBookingPolicy,
+  evaluateBookingSlotPolicy, filterSlotsByServicePolicy, isSelfBookingCatalogBookable, removedServicesAreQuoted, assertRemovedServicesQuoted, resolveSelfBookingCatalogLink, assertSelfBookingPolicy,
 };

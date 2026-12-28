@@ -82,6 +82,9 @@ const REMOVED_SERVICES = {
   pest_initial_cleanout: 'Initial Pest Cleanout',
   rodent_general_one_time: 'Rodent Pest Control',
 };
+// The catalog's short names for them: a booking that types one still has its catalog row checked.
+const REMOVED_SHORT_NAMES = new Set(['lawn one-time', 'bed pre-emergent', 'lawn insect spot', 'lawn insect preventive', 'hardscape weed', 'fire ant yard', 'fire ants',
+  'honey bees', 'termite monitor', 'vehicle add-on', 'new cust insp', 'pest cleanout', 'rodent one-time']);
 const removedServiceKey = (text) => {
   const name = text.trim().toLowerCase().replace(/\s+service$/, '');
   return Object.keys(REMOVED_SERVICES).find((key) => REMOVED_SERVICES[key].toLowerCase() === name) || null;
@@ -209,7 +212,7 @@ function labelMayNameRetiredSale(text) {
   if (typeof text !== 'string' || !text.trim()) return false;
   const activeRetired = retiredSaleServiceKeys();
   if ([...activeRetired].some((key) => !RETIRED_SALE_LABEL_MATCHERS[key])) return true;
-  return !!retiredSaleKeyForLabel(text)
+  return !!retiredSaleKeyForLabel(text) || REMOVED_SHORT_NAMES.has(text.trim().toLowerCase())
     || activeRetired.has(text.trim().toLowerCase().replace(/\s+/g, '_'));
 }
 

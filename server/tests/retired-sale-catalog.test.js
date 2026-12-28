@@ -231,6 +231,11 @@ describe('client mirror of the label matcher (codex r30)', () => {
     expect(['Fire Ant Treatment Service', 'Rodent Inspection Service'].map(client.retiredSaleKeyForLabel)).toEqual(['fire_ant', null]);
   });
 
+  test('the catalog short name of a removed service gets its catalog row checked', () => {
+    const { labelMayNameRetiredSale } = require('../services/pricing-engine/retired-sale-catalog');
+    expect(['Pest Cleanout', 'fire ants', 'Rodent One-Time', 'Rodent Inspection', 'Pest Control'].map(labelMayNameRetiredSale)).toEqual([true, true, true, false, false]);
+  });
+
   test('a removed service is known by its whole name, never by a mention of it', () => {
     expect(['Fire Ant Treatment Service', 'pest inspection', 'Rodent Pest Control Service'].map(retiredSaleKeyForLabel)).toEqual(['fire_ant', 'pest_inspection', 'rodent_general_one_time']);
     expect(['Rodent Inspection Service', 'One-Time Lawn Pest Control Service', 'Cockroach Treatment Service', 'Waves Assessment', 'Pest inspection and fire ants in back'].map(retiredSaleKeyForLabel)).toEqual([null, null, null, null, null]);

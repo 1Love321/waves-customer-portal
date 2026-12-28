@@ -7381,6 +7381,8 @@ Fifteen services taken off the list (2026-12-28, owner; `REMOVED_SERVICES` in `r
 `/api/public/services/menu`. A saved form that posts one is still accepted on `/api/public/quote/calculate`: `area_addon_fire_ant_yard` as a
 quote on request with no price, `pest_initial_cleanout` at the one-time pest price. `/book?service=` ignores `tick_control` and
 `area_addon_fire_ant_yard` unless the link carries an estimate or accept token.
+`GET /api/booking/availability` and `POST /api/booking/find-slots` answer with no times for those two, and `POST /api/booking/confirm` with
+`409 SERVICE_NOT_BOOKABLE`, unless the estimate named carries that service (at confirm, an estimate that belongs to the booker).
 `estimate-public` strips `pricingKnobs` on `plugging` rows while
 replaying saved pre-V2 and V2 plugging quotes verbatim via `pluggingReplayOverrides`.
 Dead rodent removal row & rodent inspection copy (2026-12-02, owner "skip 1050., do your picks"):
