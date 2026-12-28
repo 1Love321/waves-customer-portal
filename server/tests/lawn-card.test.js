@@ -22,6 +22,7 @@ const conn = ({ treated = [], nextDay = null } = {}) => Object.assign((table) =>
 }, { raw: (sql) => sql });
 
 beforeEach(() => {
+  process.env.GATE_LAWN_V13 = 'true';
   jest.clearAllMocks();
   mockAreas.propertyOf.mockResolvedValue('p1');
   mockAreas.loadActive.mockResolvedValue([]);
@@ -29,8 +30,8 @@ beforeEach(() => {
 });
 
 test('each month goes down by hose or spreader as the program has it, and July is spots only', async () => {
-  const ways = Object.fromEntries(await Promise.all(MONTHS.map(async (month) => [month, (await card(month)).way])));
-  expect(ways).toEqual({ Jan: 'Spray', Feb: 'Spread', Mar: 'Spray', Apr: 'Spread', May: 'Spread', Jun: 'Spray', Jul: null, Aug: 'Spray', Sep: 'Spray', Oct: 'Spread', Nov: 'Spray', Dec: 'Spray' });
+  const ways = Object.fromEntries(await Promise.all(MONTHS.map(async (month) => [month, (await card(month)).ways.join()])));
+  expect(ways).toEqual({ Jan: 'Spray', Feb: 'Spread', Mar: 'Spray', Apr: 'Spread', May: 'Spread', Jun: 'Spray', Jul: '', Aug: 'Spray', Sep: 'Spray', Oct: 'Spread', Nov: 'Spray', Dec: 'Spray' });
 });
 
 test('the whole-lawn rate, the dial and the stain warning are the program\'s own', async () => {
@@ -116,11 +117,24 @@ test('a visit that cannot be read still has the month\'s card', async () => {
 test('a stop\'s card is made from its own plan lines, and only for its lawn program', async () => {
   const lawn = { isAddon: false, procedure: { programKey: 'st_augustine', visitMonth: 'Feb' }, lines: [
     { role: 'base', raw: 'LESCO 24-0-11 with PolyPlus OPTI — 2.1 lb per 1,000 sq ft (0.5 lb N), spreader', product: { name: 'Swapped bag' } },
-    { role: 'conditional', raw: split(step('st_augustine', 'Feb').secondary)[0], product: { name: 'Celsius WG' } }] };
+    { role: 'conditional', raw: split(step('st_augustine', 'Feb').secondary)[0], product: { name: 'Celsius WG' } },
+    { role: 'base', bermudaStep: true, raw: 'Fixture removal — 1 fl oz per 1,000 sq ft', product: { name: 'Fixture removal' } }] };
   const pest = { isAddon: true, procedure: { programKey: 'pest', visitMonth: null }, lines: [] };
   await attachLawnCard([lawn, pest], 'v1', conn());
-  expect(lawn.procedure.lawn).toMatchObject({ way: 'Spread', whole: [{ name: 'Swapped bag' }], weeds: { alone: true } });
+  expect(lawn.procedure.lawn).toMatchObject({ ways: ['Spread'], whole: [{ name: 'Swapped bag' }], weeds: { alone: true } });
   expect(pest.procedure.lawn).toBeUndefined();
+});
+
+test('another lawn program keeps its written steps', async () => {
+  delete process.env.GATE_LAWN_V13;
+  expect(await card('Jan')).toBeUndefined();
+});
+
+test('a plan with a bag in a hose month has both steps and both sets of equipment', async () => {
+  const sop = sopFor('st_augustine', 'Dec');
+  const { lawn } = await withLawnCard({ ...sop, primaryLines: [...sop.primaryLines, 'LESCO Elite 0-0-28 — 1.8 lb per 1,000 sq ft, spreader'] }, null);
+  expect(lawn.ways).toEqual(['Spray', 'Spread']);
+  expect(Object.keys(lawn.gear)).toEqual(expect.arrayContaining(['lawn_rig', 'push_spreader']));
 });
 
 test('any other SOP stays as it is', async () => {

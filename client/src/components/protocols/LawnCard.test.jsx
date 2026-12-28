@@ -12,7 +12,7 @@ const use = (product, more) => ({ product, when: null, rate: null, held: false, 
 const WEEDS = { alone: false, how: ["In the morning"], blindside: { name: "Blindside Herbicide", rate: { low: 0.149, unit: "oz", gal: 2 } },
   mix: [{ name: "Celsius WG", rate: { low: 0.085, unit: "oz", gal: 2 } }, { name: "Certainty Turf Herbicide", rate: { low: 0.028, unit: "oz", gal: 2 } }, { name: "LESCO 90/10 Nonionic Surfactant", rate: { percent: 0.25 } }] };
 const NUTRA = "LESCO Nutra-TECH T&O Micronutrient Package";
-const JAN = { way: "Spray", whole: [{ name: NUTRA, rate: { low: 6, unit: "fl oz", gal: 2 }, stains: true }], weeds: WEEDS, seen: { "Large patch": "Back, on file" }, nextDay: "2027-02-09", pictures: {},
+const JAN = { ways: ["Spray"], whole: [{ way: "Spray", name: NUTRA, rate: { low: 6, unit: "fl oz", gal: 2 }, stains: true }], weeds: WEEDS, seen: { "Large patch": "Back, on file" }, nextDay: "2027-02-09", pictures: {},
   gear: { ...GEAR, lawn_rig: piece("Udor pump", [{ title: "Start", lines: ["Open the choke"], ordered: true }]), lawn_gun_tip: piece("Tip") },
   spots: [{ see: "Large patch", look: "Brown patches", uses: [use("Velista", { held: true, when: "Next visit" })] },
     { see: "Red, sticky blades", note: "Mealybug", look: "Red, sticky blades", uses: [use("Zylam Insecticide", { rate: { low: 1.8, unit: "fl oz", gal: 2 }, stop: ["Soaked ground"] })] }] };
@@ -54,7 +54,7 @@ it("gives no amount for a product the plan holds today or has no amount for", ()
 });
 
 it("spreads at the dial, and asks for a weigh test until it is tested", () => {
-  const spread = { ...JAN, way: "Spread", gear: { ...GEAR, push_spreader: piece("LESCO spreader") }, whole: [{ name: "LESCO 24-0-11", rate: { low: 2.1, unit: "lb" }, dial: { setting: 8, basis: "math_estimate" } }] };
+  const spread = { ...JAN, ways: ["Spread"], gear: { ...GEAR, push_spreader: piece("LESCO spreader") }, whole: [{ way: "Spread", name: "LESCO 24-0-11", rate: { low: 2.1, unit: "lb" }, dial: { setting: 8, basis: "math_estimate" } }] };
   show(spread);
   tab("Spread");
   expect(card("Rate").getByText("2.1 lb per 1,000 sq ft")).toBeInTheDocument();
@@ -103,9 +103,19 @@ it("takes a spot's rate from the stop when the program's line has none", () => {
 });
 
 it("has no spray step in July, and Nothing goes to Finish with the day of the next visit", () => {
-  show({ ...JAN, way: null, whole: [] });
+  show({ ...JAN, ways: [], whole: [] });
   expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual(["Bring", "Check", "Spots", "Finish"]);
   tab("Spots");
   fireEvent.click(screen.getByRole("button", { name: "Nothing" }));
   expect(card("Next visit").getByText("February 9")).toBeInTheDocument();
+});
+
+it("has both steps when the plan adds a bag to a hose month, each with its own products", () => {
+  const bag = { name: "LESCO Elite 0-0-28", way: "Spread", rate: { low: 1.8, unit: "lb" }, dial: null };
+  show({ ...JAN, ways: ["Spray", "Spread"], whole: [...JAN.whole, bag], gear: { ...JAN.gear, push_spreader: piece("LESCO spreader") } });
+  tab("Spray");
+  expect(screen.queryByText("LESCO Elite 0-0-28")).not.toBeInTheDocument();
+  tab("Spread");
+  expect(card("Rate").getByText("LESCO Elite 0-0-28")).toBeInTheDocument();
+  expect(card("Rate").queryByText(/Nutra/)).not.toBeInTheDocument();
 });

@@ -128,8 +128,8 @@ it('keeps mix amounts visible and shows matching spray check warnings for primar
 });
 
 it('shows a lawn visit as its card with this lawn\'s size and amounts, and leaves its safety lines to it', () => {
-  const whole = [{ name: 'Fixture feed', rate: { low: 6, unit: 'fl oz', gal: 2 } }];
-  const lawn = { way: 'Spray', whole, weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
+  const whole = [{ way: 'Spray', name: 'Fixture feed', rate: { low: 6, unit: 'fl oz', gal: 2 } }];
+  const lawn = { ways: ['Spray'], whole, weeds: null, spots: [], seen: {}, nextDay: null, pictures: {}, gear: {} };
   const procedure = { programKey: 'st_augustine', name: 'Lawn', visitNotes: [], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: [], lawn };
   const products = [{ name: 'Fixture feed', planned: { amount: 30, unit: 'fl oz' }, lawnDose: { waterGal: 10 } }];
   render(<VisitProtocol card={{ products, lawnGrass: { grassLabel: 'St. Augustine', lawnSqft: 5000 }, protocol: { procedure, addons: [] } }} D={{}} />);

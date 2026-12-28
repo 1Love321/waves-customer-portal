@@ -50,14 +50,14 @@ function wholeRows(whole, products) {
 }
 const Whole = ({ rows }) => rows.map(({ name, picture, note, value }) => <Item key={name} url={picture} name={fieldName(name)} note={note} value={value} />);
 
-function Bring({ way, rows, gear, pictures, chinch, layer }) {
+function Bring({ ways, rows, gear, pictures, chinch, layer }) {
   const [opens, page] = useEquipmentSteps(Object.fromEntries(Object.entries(gear).map(([key, { steps }]) => [key, steps])), layer);
   const piece = (key, more) => gear[key] && <Item url={gear[key].photo} name={gear[key].name} onOpen={opens(key, gear[key].name)} {...more} />;
   return <>
-    {way && <RowCard title="Whole lawn">
+    {ways.length > 0 && <RowCard title="Whole lawn">
       <Whole rows={rows} />
       {piece("lawn_rig")}
-      {way === "Spray" && <Item url={pictures.gun} name="LESCO lawn spray gun" />}
+      {ways.includes("Spray") && <Item url={pictures.gun} name="LESCO lawn spray gun" />}
       {piece("lawn_gun_tip", { name: "Yellow tip", note: "2 gal/min" })}
       {piece("push_spreader", { note: "Deflector on" })}
     </RowCard>}
@@ -197,9 +197,9 @@ function Spots({ weeds, spots, seen, open, go, onOpen, products }) {
   </>;
 }
 
-const Finish = ({ way, rows, weeds, nextDay }) => <>
+const Finish = ({ rows, weeds, nextDay }) => <>
   <SheetRows title="Photos" lines={["Front: the whole lawn from the driveway", "Close-up, if it helps", "Problem spot, if there is one"]} />
-  {way && <RowCard title="Used today"><Whole rows={rows} /></RowCard>}
+  {rows.length > 0 && <RowCard title="Used today"><Whole rows={rows} /></RowCard>}
   <SheetRows title="Log" lines={["Every product used, and how much", "Each spot: where, and what it was"]} />
   <SheetRows title="Give the customer" lines={["3 rain gauges, if they have none"]} />
   <SheetRows title="Site" lines={["Pavement is clean", "Yard sign by the front walk"]} />
@@ -213,14 +213,15 @@ const BODY = { Bring, Check, Spray, Spread, Spots, Finish };
 export default function LawnCard({ card, products = null, grass, lawnSqft, layer }) {
   const [step, setStep] = useState("Bring");
   const [open, setOpen] = useState(null);
-  const steps = ["Bring", "Check", card.way, "Spots", "Finish"].filter(Boolean);
+  const steps = ["Bring", "Check", ...card.ways, "Spots", "Finish"];
   const go = (to) => { setOpen(null); setStep(to); };
   const Body = BODY[step];
+  const rows = wholeRows(card.whole, products);
   const next = !open && steps[steps.indexOf(step) + 1];
   const chinch = card.spots.some(({ see }) => see === "Chinch bugs");
   return <>
     <Tabs value={step} onValueChange={go}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{steps.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
-    <Body {...card} {...{ products, grass, lawnSqft, layer, chinch, open, go }} rows={wholeRows(card.whole, products)} onStop={Boolean(products)} onOpen={setOpen} />
+    <Body {...card} {...{ products, grass, lawnSqft, layer, chinch, open, go }} rows={card.ways.includes(step) ? rows.filter(({ way }) => way === step) : rows} onStop={Boolean(products)} onOpen={setOpen} />
     {next && <Button variant="primary" density="touch" className="w-full" onClick={() => go(next)}>{next}</Button>}
   </>;
 }

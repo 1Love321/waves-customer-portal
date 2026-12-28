@@ -9,6 +9,7 @@ const { LAWN_CARD_GEAR, GEAR, withGearPhotos } = require('./visit-gear');
 const { spreaderForLine } = require('./spreader-settings');
 const { rateSteps } = require('../config/label-rate-steps');
 const { SPOTS, MEALYBUG } = require('../config/lawn-card-spots');
+const { lawnV13Live } = require('../config/feature-gates');
 const { etCalendarDayOf } = require('../utils/datetime-et');
 
 const TRACKS = Object.keys(require('../config/lawn-protocol-v13.json'));
@@ -17,7 +18,8 @@ const PICTURES = { gun: 'LESCO lawn spray gun', blower: 'Milwaukee M18 leaf blow
 const GRASS = { st_augustine: /st\.? augustine/i, bermuda: /bermuda/i, zoysia: /zoysia/i };
 const ANY_GRASS = /\bon (?:bermuda|zoysia|st\.? augustine)/i;
 
-const isLawn = ({ programKey }) => TRACKS.includes(programKey);
+// The card is the v13 program's: another program's lines are not read by it.
+const isLawn = ({ programKey }) => lawnV13Live() && TRACKS.includes(programKey);
 const nameOf = (raw) => raw.split(' — ')[0].trim();
 const usesOf = (raw) => raw.split(' — ').slice(1).join(' — ').split(/;\s*(?![^(]*\))/);
 const wordsFor = (when, month) => (typeof when === 'string' ? when : when?.[month]) || null;
@@ -78,13 +80,14 @@ function wholeOf(primary) {
   return primary.filter((raw) => RATE.test(raw)).map((raw) => {
     const name = nameOf(raw);
     const rate = rateOf(raw, raw, null);
-    return { name, picture: productThumb(name), rate, dial: rate.unit === 'lb' ? spreaderForLine({ productName: name, raw }) : null, stains: /micronutrient|manganese|\biron\b/i.test(name) };
+    return { name, way: rate.unit === 'lb' ? 'Spread' : 'Spray', picture: productThumb(name), rate, dial: rate.unit === 'lb' ? spreaderForLine({ productName: name, raw }) : null, stains: /micronutrient|manganese|\biron\b/i.test(name) };
   });
 }
-const wayOf = (whole) => (whole.length ? (whole.some(({ rate }) => rate.unit === 'lb') ? 'Spread' : 'Spray') : null);
+// A plan can add a bag to a hose month, or a hose product to a spreader month: then both steps are there.
+const waysOf = (whole) => ['Spray', 'Spread'].filter((way) => whole.some((row) => row.way === way));
 
-function gearOf(way, spots) {
-  const keys = LAWN_CARD_GEAR.filter((key) => (key !== 'push_spreader' || way === 'Spread') && (!['lawn_rig', 'lawn_gun_tip'].includes(key) || way === 'Spray')
+function gearOf(ways, spots) {
+  const keys = LAWN_CARD_GEAR.filter((key) => (key !== 'push_spreader' || ways.includes('Spread')) && (!['lawn_rig', 'lawn_gun_tip'].includes(key) || ways.includes('Spray'))
     && (key !== 'hand_spreader' || spots.some(({ uses }) => uses.some(({ product }) => product === 'Advion Insect Granule'))));
   return Object.fromEntries(withGearPhotos(keys.map((key) => ({ key, name: GEAR[key].name }))).map(({ key, name, photo, steps }) => [key, { name, photo, steps }]));
 }
@@ -92,14 +95,14 @@ function gearOf(way, spots) {
 /** The card with no job behind it. `known` is what a visit adds: { seen, nextDay }. */
 function lawnCard({ grass, month, primary, secondary }, { seen = {}, nextDay = null } = {}) {
   const whole = wholeOf(primary);
-  const way = wayOf(whole);
+  const ways = waysOf(whole);
   const spots = spotsOf({ lines: secondary, month, grass });
   const weeds = weedsOf(secondary);
   return {
     // What "This step is wrong" can name (sop-step-reports.js).
-    parts: ['Bring', 'Check', way, weeds && 'Spots: Weeds', ...spots.map(({ see }) => `Spots: ${see}`), 'Finish'].filter(Boolean),
-    month, way, whole, weeds, spots, seen, nextDay,
-    gear: gearOf(way, spots),
+    parts: ['Bring', 'Check', ...ways, weeds && 'Spots: Weeds', ...spots.map(({ see }) => `Spots: ${see}`), 'Finish'].filter(Boolean),
+    month, ways, whole, weeds, spots, seen, nextDay,
+    gear: gearOf(ways, spots),
     pictures: Object.fromEntries(Object.entries(PICTURES).map(([key, name]) => [key, productThumb(name)])),
   };
 }
@@ -154,7 +157,8 @@ async function attachLawnCard(entries, visitId, conn) {
   if (!entry) return;
   // The product going down leads its line: an approved swap is not the one the program names.
   const words = ({ raw, product }) => [product.name, ...raw.split(' — ').slice(1)].join(' — ');
-  const linesOf = (base) => entry.lines.filter(({ role, raw }) => raw && (role === 'base') === base).map((line) => (base ? words(line) : line.raw));
+  // Bermuda removal is its own job, in Products.
+  const linesOf = (base) => entry.lines.filter(({ role, raw, bermudaStep }) => raw && !bermudaStep && (role === 'base') === base).map((line) => (base ? words(line) : line.raw));
   entry.procedure.lawn = lawnCard({ grass: entry.procedure.programKey, month: entry.procedure.visitMonth, primary: linesOf(true), secondary: linesOf(false) }, await visitFacts(conn, visitId));
 }
 
