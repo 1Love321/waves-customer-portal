@@ -2946,9 +2946,9 @@
       "Monthly and seasonal plans take turns (owner 2026-12-25): the first visit is PolyZone + Tekko Pro, then Crosscheck alone and PolyZone alone, 1 gallon per 1,000 sq ft. The app picks from the products logged at the home: 28 days after any bifenthrin, 21 days after PolyZone, else no spray. A callback within 28 days of bifenthrin is PolyZone alone, or no spray.",
       "Stay 25 ft from every lake, pond, retention pond and canal; 10 ft from storm drains. Inside that strip: dump and drain and Bti only. Say it at the sale.",
       "PolyZone repeats at 21 days. No Tekko Pro repeat outdoors inside 14 days (on a Mosquito Callback card, hold BOTH PolyZone and Tekko Pro until day 21; before day 21, apply low-rate LESCO Crosscheck Plus to shaded resting sites ONLY when adults are resting there, no repeat inside 7 days). Out of PolyZone (deltamethrin): LESCO Crosscheck Plus (bifenthrin).",
+      "Monthly plan: all year; barrier December to February only when adults are present. Seasonal: 9 visits, March to November. Success: fewer bites reported, fewer containers with larvae. No landing counts.",
       "Demand CS and Cyzmic CS go on shrubs only, never on a lawn (\"DO NOT apply directly to residential lawns and turf\"). Scion, In2Care stations and Tekko Trio are not part of this card.",
       "Visit 1 or heavy pressure: PolyZone up to 1.5 fl oz per 1,000 sq ft (label high rate). Mix by hand; the app shows the standard rate.",
-      "Monthly plan: all year; barrier December to February only when adults are present. Seasonal: 9 visits, March to November. Success: fewer bites reported, fewer containers with larvae. No landing counts.",
       "Also on tree and shrub: barrier at most monthly, low shaded foliage only; no spray on blooming plants, sago, ficus, camellia, holly or magnolia.",
       "Customer expectations: never claim disease prevention and never promise a fixed 21-day visit schedule (Waves runs 9x seasonal Mar-Nov or 12x monthly; 21 days is the callback hold for PolyZone and Tekko Pro, not a routine spray cadence). On automatic misting systems, customers use the misting system's app (not the Waves app); systems must pause below 50 F (verify the installed controller's pause setting, do not promise automatic shutoff or a weather sensor unless verified/installed on that unit, and pause manually when automatic protection is unavailable)."
     ],
@@ -2959,6 +2959,7 @@
       "Invatech mist blower: a full tank is 3.7 gal. Mix standard per-gallon label dilution only (never concentrate stronger unless the label allows reduced water) and cap output at 1 gal per 1,000 sq ft, or 1 gal per 1,500 sq ft with Tekko Pro in the tank.",
       "Mist blower operation: keep wind at or below 10 mph, run the liquid dial at a mid setting (never the lowest setting at full throttle), and close the liquid valve before releasing throttle. Match 2-cycle fuel mix strictly to the engine plate.",
       "Wear protective eyewear and hearing protection with the mist blower in addition to product label PPE; keep mist off water, storm drains, pool cages, open windows, and gardens.",
+      "Dunks and In2Mix (labels): wear waterproof gloves, protective eyewear and an N95 or P100 mask. No mask: no dunks and no station refills.",
       "Document standing water sources that cannot be corrected.",
       "Post the Florida lawn/ornamental pesticide notice sign (FL s. 482.2265) at a conspicuous point of entry after every lawn or landscape pesticide application."
     ],
@@ -2966,7 +2967,7 @@
       {
         "visit": 1,
         "month": "Any",
-        "primary": "Mosquito Barrier Treatment\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: Suspend PolyZone 1.1 fl oz per gallon, 1 gallon per 1,500 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nGrowth regulator in the same tank: Tekko Pro 1 fl oz per gallon\nGive the customer the dump-and-drain note, containers ticked",
+        "primary": "Mosquito Barrier Treatment\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: Suspend PolyZone 1.1 fl oz per gallon, 1 gallon per 1,500 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nGrowth regulator in the same tank: Tekko Pro 1 fl oz per gallon\nTell the customer which containers held water",
         "secondary": "Larvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond\nOr an Altosid 30-day briquet in the same water, when dunks are out",
         "material_cost": "inventory",
         "labor_cost": "standard",
@@ -3037,7 +3038,7 @@
               "mist_blower_3_7_gal"
             ],
             "sprayVolume": "1 gal per 1,500 sq ft",
-            "limit": "21 days between applications; no spray above 15 mph wind (10 mph max on mist blower)",
+            "limit": "21 days between applications; no spray in wind over 10 mph",
             "epa": "101563-143"
           },
           {
@@ -3182,7 +3183,7 @@
               "mist_blower_3_7_gal"
             ],
             "sprayVolume": "1 gal per 1,500 sq ft",
-            "limit": "21 days between applications; no spray above 15 mph wind (10 mph max on mist blower)",
+            "limit": "21 days between applications; no spray in wind over 10 mph",
             "epa": "101563-143"
           },
           {
@@ -3294,7 +3295,7 @@
       {
         "visit": 6,
         "month": "Any",
-        "primary": "Mosquito Barrier Treatment: Bifenthrin Visit\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: LESCO Crosscheck Plus 1 fl oz per gallon, 1 gallon per 1,000 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nGive the customer the dump-and-drain note, containers ticked",
+        "primary": "Mosquito Barrier Treatment: Bifenthrin Visit\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: LESCO Crosscheck Plus 1 fl oz per gallon, 1 gallon per 1,000 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nTell the customer which containers held water",
         "secondary": "Larvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond\nOr an Altosid 30-day briquet in the same water, when dunks are out",
         "material_cost": "inventory",
         "labor_cost": "standard",
@@ -3352,7 +3353,7 @@
               "mist_blower_3_7_gal"
             ],
             "sprayVolume": "1 gal per 1,000 sq ft",
-            "limit": "28 days after any bifenthrin at the home. On lawn, 1 fl oz per 1,000 sq ft a year, all bifenthrin together; no spray above 15 mph wind (10 mph max on mist blower)",
+            "limit": "28 days after any bifenthrin at the home. On lawn, 1 fl oz per 1,000 sq ft a year, all bifenthrin together; no spray in wind over 10 mph",
             "epa": "10404-120"
           },
           {
@@ -3367,7 +3368,7 @@
       {
         "visit": 7,
         "month": "Any",
-        "primary": "Mosquito Barrier Treatment: PolyZone Visit\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: Suspend PolyZone 0.75 fl oz per gallon, 1 gallon per 1,000 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nGive the customer the dump-and-drain note, containers ticked",
+        "primary": "Mosquito Barrier Treatment: PolyZone Visit\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nBarrier: Suspend PolyZone 0.75 fl oz per gallon, 1 gallon per 1,000 sq ft, with the mist blower from the ground up to 10 ft: leaf undersides, shaded shrubs, under decks, fence lines, lanai base to 2 ft\nTell the customer which containers held water",
         "secondary": "Larvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond\nOr an Altosid 30-day briquet in the same water, when dunks are out",
         "material_cost": "inventory",
         "labor_cost": "standard",
@@ -3425,7 +3426,7 @@
               "mist_blower_3_7_gal"
             ],
             "sprayVolume": "1 gal per 1,000 sq ft",
-            "limit": "21 days between applications; no spray above 15 mph wind (10 mph max on mist blower)",
+            "limit": "21 days between applications; no spray in wind over 10 mph",
             "epa": "101563-143"
           },
           {
@@ -3440,7 +3441,7 @@
       {
         "visit": 8,
         "month": "Any",
-        "primary": "Mosquito Visit: No Spray\nNo barrier spray today: bifenthrin was used here in the last 28 days and PolyZone in the last 21\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nLarvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond\nGive the customer the dump-and-drain note, containers ticked",
+        "primary": "Mosquito Visit: No Spray\nNo barrier spray today: bifenthrin was used here in the last 28 days and PolyZone in the last 21\nWalk the yard: count containers holding water, and those with larvae\nDump and drain: tip, drain or cover saucers, buckets, toys, tarps, gutters and bromeliads\nLarvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond\nTell the customer which containers held water",
         "secondary": "Or an Altosid 30-day briquet in the same water, when dunks are out",
         "lineMeta": {
           "Larvicide only water that cannot be dumped: a Summit Bti dunk per 100 sq ft of water surface (30 days). Never an HOA or CDD pond": {
@@ -3485,7 +3486,7 @@
     "name": "Palm Injection Protocol",
     "notes": [
       "Every palm hole is permanent: palms cannot seal a wound. Every injection needs a reason (owner 2026-11-25, D8).",
-      "Main service: Arbor-OTC lethal bronzing prevention, when lethal bronzing is on or near the property, on a susceptible palm (Sylvester, Canary Island date, pygmy date, queen, Sabal, Bismarck, Christmas, coconut). Every 3 months for at least 2 years.",
+      "Main service: Arbor-OTC lethal bronzing prevention, when lethal bronzing is on or near the property, on a susceptible palm (Sylvester, Canary Island date, pygmy date, queen, Sabal, Bismarck, Christmas). No Arbor-OTC on coconut palms until the office confirms the label. Every 3 months for at least 2 years.",
       "Protection, never a cure, never a guarantee: no trial has tested Arbor-OTC on lethal bronzing (UF/IFAS PP163). Remove a palm only on its own positive test; hold and test a palm with symptoms first (other problems look alike).",
       "Insects, palmetto weevil, coconut bud rot, nutrients: inject only after a diagnosis. Insects: soil drench first (no hole). Nutrients: only after soil fertilizer fails.",
       "First lethal bronzing visit: test before the first dose. UF Plant Diagnostic Center: $60 a palm, or $100 for a pool of up to 10; the fee goes on the invoice. Results in about a week. A positive pool names no palm: test each palm in it before any removal.",
@@ -3652,7 +3653,7 @@
             "product": "Arborjet Arbor OTC Fungicide 5 oz",
             "where": "Lethal bronzing prevention after negative UF test and assessment approval",
             "dose": "Assessment-only reference: dose by clear trunk height per approved EPA 74578-7 label table after negative test and office approval.",
-            "limit": "Non-food palms only — never inject palms whose fruit or nuts anyone eats, sells, or gives away (including coconut palms). Store below 77°F.",
+            "limit": "Non-food palms only — never inject palms whose fruit or nuts anyone eats, sells, or gives away. No Arbor-OTC on coconut palms until the office confirms the label. Store below 77°F.",
             "epa": "74578-7"
           },
           {
@@ -3802,7 +3803,7 @@
             "product": "Arborjet Arbor OTC Fungicide 5 oz",
             "where": "Trunk injection for lethal bronzing prevention (non-food palms only, negative UF test first)",
             "dose": "2.8 g in 5 tsp purified water. Clear trunk <6 ft: 3¼ tsp; 6–15 ft: ~5¼ tsp; >15 ft: 7 tsp. Shift one size for unusually thin/thick trunk.",
-            "limit": "Store in office below 77°F, never in the truck. Non-food palms only; every 3 months for at least 2 years.",
+            "limit": "Store in office below 77°F, never in the truck. Non-food palms only. No Arbor-OTC on coconut palms until the office confirms the label. Every 3 months for at least 2 years.",
             "epa": "74578-7"
           }
         ]
@@ -4406,15 +4407,15 @@
       "Add the third treatment if: day 14 has a live adult, large nymph or more than 10 bugs in the cups; or day 28 has any bug caught since day 14.",
       "Clear: 3 checks in a row, 14 days apart, with cups empty, no live bugs and no new customer reports (owner ruling 2026-12-28). Day 14 counts when nothing is found. Any bug starts the count again.",
       "No heat treatment, no fogging, no growth regulator on bed bugs.",
-      "Last job of the day. Bag vacuum waste in the room; carry tools in a sealed tote."
+      "Last job of the day. Bag vacuum waste in the room; carry tools in a lidded bin."
     ],
     "safety_rules": [
       "Confirm the prep is done before treating: bedding and clothes bagged for a hot dryer cycle, clutter cleared from the bed area.",
       "Dust goes inside the box spring frame only, never on a mattress or where people sleep. Spray first; dust only dry cracks that were not sprayed.",
-      "Crossfire: test a hidden spot of fabric for staining first (label).",
-      "People, pets and birds stay out until the spray is dry. Cover fish tanks and turn off their air pumps.",
+      "Crossfire: test a hidden spot of fabric for staining first. Never in or near outlets or anything electrical, and never on sheets, blankets or clothes (label).",
+      "People, pets and birds stay out until the spray is dry. Cover fish tanks and turn off their air pumps. Cover food and dishes.",
       "Do not apply any product as a fog or space spray. Keep dust out of electrical boxes and off surfaces people touch.",
-      "Wear long sleeves, long pants, shoes and socks (Crossfire label). Gloves too; safety glasses and the respirator when dusting."
+      "Wear long sleeves, long pants, shoes and socks (Crossfire label). Gloves and safety glasses to spray and to dust; the respirator to dust."
     ],
     "visits": [
       {
@@ -4435,7 +4436,7 @@
       {
         "visit": 2,
         "month": "Any",
-        "primary": "Bed Bug Treatment 1\nTake the bed apart: headboard off the wall, slats out, box spring cover pulled back. Check screw holes and under sofas and recliners\nScrape off egg clusters, then vacuum seams, frames and baseboards; bag the waste in the room\nCrossfire on mattress and box spring seams, bed frame, headboard and furniture seams: 13 fl oz in 115 fl oz of water makes 1 gallon for 1,000 sq ft, damp not wet\nCrossfire from the same tank, cracks and spots only: baseboards, carpet edges and furniture frames",
+        "primary": "Bed Bug Treatment 1\nTake the bed apart: headboard off the wall, slats out, box spring cover pulled back. Check screw holes and under sofas and recliners\nVacuum seams, frames and baseboards, scraping off eggs with the hard end of the wand; bag the waste in the room\nCrossfire on mattress and box spring seams, bed frame, headboard and furniture seams: 13 fl oz in 115 fl oz of water makes 1 gallon for 1,000 sq ft, damp not wet\nCrossfire from the same tank, cracks and spots only: baseboards, carpet edges and furniture frames",
         "secondary": "After the spray is dry, silica dust (CimeXa) in cracks that were not sprayed: wall voids, bed frame joints, inside the box spring frame; light film, about 2 oz per 100 sq ft; none in electrical boxes\nEncasements (if bought): fit after the spray is dry\nInterceptor cups: one under each bed and sofa leg, and 4 more in each treated room along walls and corners\nBed 6 in from the wall, bedding off the floor\nDocument rooms treated, products, re-entry time, unreached areas\nBook the follow-up visit for day 14",
         "material_cost": "inventory",
         "labor_cost": "room_count",
@@ -4903,8 +4904,8 @@
       {
         "visit": 2,
         "month": "Any",
-        "primary": "Termite Bait Installation / Monitoring\nInstall Trelona stations per label and site plan, unless the quote says Advance. HexPro is the backup\nPlace stations around accessible perimeter and high-risk conducive zones\nRecord station count, spacing exceptions, obstructions, and diagram notes",
-        "secondary": "Inspect stations on recurring cadence\nReplace consumed bait or wood monitors as needed\nTrelona label bans repellent sprays over stations: skip CrossCheck around stations during general pest visits at bait homes\nEscalate active hits to treatment recommendation",
+        "primary": "Termite Bait Installation / Monitoring\nHome with stations: open every one, look at both cartridges, and move them as little as you can\nInstall Trelona stations per label and site plan, unless the quote says Advance. HexPro is the backup\nNew home: put in Trelona stations 18 to 19 ft apart, never over 20 ft, and 1 to 2 ft from the wall\nLock every cap and mark each station on the map\nLog each new cartridge and station, and any place you could not put one",
+        "secondary": "Cartridge more than 1/3 eaten, or soft and slimy: put in a new one. Mold or a few crumbs: leave it in\nWater in the station: throw out soaked bait, dig the hole 2 to 4 in deeper so it drains or move the station, and put in new bait\nLive termites: take a photo, lock the cap gently and mark Activity. With a bond, treat again where the termites are at no charge. With no bond, estimate a treatment. Check again in 60 to 90 days\nAnother brand of station: never put Trelona bait in it. Take a photo and call the office\nTrelona label bans repellent sprays over stations: skip CrossCheck around stations during general pest visits at bait homes",
         "material_cost": "inventory",
         "labor_cost": "station_count",
         "tiers": {
@@ -5019,6 +5020,13 @@
         "visit": 5,
         "month": "Any",
         "primary": "Bora-Care / Wood Treatment\nApply Bora-Care or approved borate to accessible raw wood, attic members, crawlspace framing, or new construction wood\nMeasure treatable surface area and document inaccessible/painted/sealed areas",
+        "safety": [
+          "The wood treatment agreement and the Florida consumer notice (FDACS-13692) are signed before work begins; post the treatment notice on site.",
+          "Wear 14 mil nitrile gloves, goggles, long sleeves, long pants, socks and shoes. In an attic or crawlspace, wear the respirator too.",
+          "Keep people and pets out while you spray and until the wood is completely dry.",
+          "Never spray soil, carpet, food surfaces, or painted, stained or sealed wood.",
+          "Use a 1:1, 2:1 or 3:1 mix within 24 hours. Never leave any mix in the sprayer overnight."
+        ],
         "secondary": "Protect finished surfaces and insulation\nUse foam or spray method as label and access require\nRecommend follow-up inspection for active evidence",
         "lineMeta": {
           "Apply Bora-Care or approved borate to accessible raw wood, attic members, crawlspace framing, or new construction wood": {
@@ -5045,14 +5053,13 @@
         "mixRates": [
           {
             "product": "Bora-Care",
-            "where": "Raw wood, sprayed",
+            "where": "Bare wood: curative, and always for subterranean termites",
             "perGallon": {
               "amount": 64,
               "unit": "fl oz"
             },
             "sprayers": [
-              "bg_1_gal",
-              "flowzone_4_gal"
+              "bg_1_gal"
             ],
             "sprayVolume": "1 part Bora-Care to 1 part water; up to 400 sq ft per gal",
             "epa": "64405-1"
