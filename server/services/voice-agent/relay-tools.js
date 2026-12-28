@@ -493,14 +493,14 @@ function withTurfPricingV2PricingTool(tool) {
   const serviceProp = props.service || {};
   return {
     ...tool,
-    description: `${tool.description} Also prices Fire Ant Yard Treatment (fire_ant_yard, ask lawn_sqft) and Web Sweep (web_sweep, flat rate).`,
+    description: `${tool.description} Also prices Web Sweep (web_sweep, flat rate).`,
     input_schema: {
       ...tool.input_schema,
       properties: {
         ...props,
         service: {
           ...serviceProp,
-          enum: [...(serviceProp.enum || []), 'fire_ant_yard', 'web_sweep'],
+          enum: [...(serviceProp.enum || []), 'web_sweep'],
         },
       },
     },

@@ -384,6 +384,18 @@ describe('retiredSaleKeysVouchedByAcceptedEstimate', () => {
     expect(retiredSaleKeysVouchedByAcceptedEstimate({ status: 'accepted', estimate_data: quote({ service: 'pest_initial_roach', name: 'Cockroach Treatment Service', price: 350 }) }).size).toBe(0);
   });
 
+  test.each([
+    ['tick_control', { service: 'tick_control', price: 149 }],
+    ['area_addon_hardscape_weed', { service: 'area_addon', addOnKey: 'hardscape_weed', price: 119 }],
+    ['lawn_care_one_time', { service: 'one_time_lawn', price: 115 }],
+  ])('a quote for %s, off the list since 2026-12-27, still books as sold', (key, row) => {
+    for (const status of ['sent', 'accepted']) expect([...retiredSaleKeysVouchedByAcceptedEstimate({ status, estimate_data: { result: { oneTime: { items: [row] } } } })]).toEqual([key]);
+  });
+
+  test('top dressing, which Waves does not do, is never vouched for', () => {
+    expect(retiredSaleKeysVouchedByAcceptedEstimate({ status: 'accepted', estimate_data: { result: { oneTime: { items: [{ service: 'top_dressing', price: 300 }] } } } }).size).toBe(0);
+  });
+
   test('only the retired row the quote actually carries is vouched for (codex r22)', () => {
     // A legacy 12x Premium quote is retired too, but was never sold as tree_shrub_quarterly.
     const premium = { recurring: { services: [{ name: 'Tree & Shrub Premium', visitsPerYear: 12 }] } };

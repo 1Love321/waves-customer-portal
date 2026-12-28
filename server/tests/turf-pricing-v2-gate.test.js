@@ -296,13 +296,13 @@ describe('GATE_TURF_PRICING_V2 — Fire Ant $129 min, Quoting Unblock, and Plugg
     expect(sanitized.services.plugging).toEqual({ area: 64 });
   });
 
-  test('unblocks website menu, Marin get_pricing, and lawn-lane Fire Ant routing under GATE_TURF_PRICING_V2', async () => {
+  test('offers Web Sweep on the website and the phone, and Fire Ant (no longer sold) on neither, under GATE_TURF_PRICING_V2', async () => {
     process.env.GATE_TURF_PRICING_V2 = 'true';
     process.env.VOICE_RELAY_CONTEXT_ENABLED = 'true';
 
     const faMenu = menuItem({ service_key: 'area_addon_fire_ant_yard', name: 'Fire Ant Yard Treatment', category: 'lawn_care', billing_type: 'one_time' });
     const wsMenu = menuItem({ service_key: 'area_addon_web_sweep', name: 'Web Sweep', category: 'pest_control', billing_type: 'one_time' });
-    expect(faMenu.public_instant_quote).toBe(true);
+    expect(faMenu.public_instant_quote).toBe(false);
     expect(wsMenu.public_instant_quote).toBe(true);
 
     // Seeded catalog rows with public_quote_selectable=false become selectable + instant when GATE_TURF_PRICING_V2 is ON.
@@ -310,23 +310,26 @@ describe('GATE_TURF_PRICING_V2 — Fire Ant $129 min, Quoting Unblock, and Plugg
       () => ({
         where: () => ({
           first: async () => ({
-            id: 'svc-fa', service_key: 'area_addon_fire_ant_yard', name: 'Fire Ant Yard Treatment',
+            id: 'svc-ws', service_key: 'area_addon_web_sweep', name: 'Web Sweep',
             billing_type: 'one_time', visits_per_year: null, frequency: null, booking_enabled: true, public_quote_selectable: false,
           }),
         }),
       }),
       { schema: { hasColumn: async () => true } },
     );
-    expect(await publicSelectableService('area_addon_fire_ant_yard', fakeConn)).toMatchObject({
-      service_key: 'area_addon_fire_ant_yard',
+    expect(await publicSelectableService('area_addon_web_sweep', fakeConn)).toMatchObject({
+      service_key: 'area_addon_web_sweep',
       instant: true,
     });
 
+    // A form saved before Fire Ant came off the list still reaches the office, with no price.
+    const oldForm = Object.assign(() => ({ where: () => ({ first: async () => ({ service_key: 'area_addon_fire_ant_yard', name: 'Fire Ant Yard Treatment', billing_type: 'one_time', public_quote_selectable: false }) }) }), { schema: { hasColumn: async () => true } });
+    expect(await publicSelectableService('area_addon_fire_ant_yard', oldForm)).toMatchObject({ instant: false });
+
     const tools = activeTools();
     const pricingTool = tools.find((t) => t.name === 'get_pricing');
-    expect(pricingTool.input_schema.properties.service.enum).toEqual(
-      expect.arrayContaining(['fire_ant_yard', 'web_sweep']),
-    );
+    expect(pricingTool.input_schema.properties.service.enum).toContain('web_sweep');
+    expect(pricingTool.input_schema.properties.service.enum).not.toContain('fire_ant_yard');
 
     const wsPrice = await pricingText({ service: 'web_sweep' });
     expect(wsPrice).toContain('$89');
@@ -335,15 +338,7 @@ describe('GATE_TURF_PRICING_V2 — Fire Ant $129 min, Quoting Unblock, and Plugg
     const wsOversized = await pricingText({ service: 'web_sweep', home_sqft: 25000 });
     expect(wsOversized).toMatch(/custom quote/i);
 
-    const faNeedArea = await pricingText({ service: 'fire_ant_yard' });
-    expect(faNeedArea).toMatch(/lawn_sqft/i);
-
-    const faPrice = await pricingText({ service: 'fire_ant_yard', lawn_sqft: 4000 });
-    expect(faPrice).toContain('$129');
-    expect(faPrice).toContain('$99');
-
-    const faOverMax = await pricingText({ service: 'fire_ant_yard', lawn_sqft: 25000 });
-    expect(faOverMax).toMatch(/custom quote/i);
+    expect(await pricingText({ service: 'fire_ant_yard', lawn_sqft: 4000 })).not.toContain('$');
 
     // Fire Ant lawn-lane routing in call-estimate-service-match, estimate-ai-context, and sms-service-intent
     expect(askedServiceLines({ service_request: { primary_service_category: 'fire_ant' } })).toEqual(['lawn']);
@@ -420,7 +415,7 @@ describe('GATE_TURF_PRICING_V2 — Fire Ant $129 min, Quoting Unblock, and Plugg
     // Narrowly enables Fire Ant + Web Sweep in staff estimator catalog without exposing other area add-ons
     const avail = areaAddOnsAvailability();
     expect(avail.enabled).toBe(true);
-    expect(avail.items.map((item) => item.key).sort()).toEqual(['fire_ant_yard', 'web_sweep']);
+    expect(avail.items.map((item) => item.key)).toEqual(['web_sweep']);
 
     // Legacy browser-generated plugging row (name: 'Lawn Plugging Service', no service field) replays under V1 rules
     const browserSaved12 = {

@@ -224,6 +224,7 @@ function estimateSellsRetiredLawnWork(estimateData, { pricing_authority: pricing
 }
 
 module.exports = {
+  REMOVED_SERVICES,
   TOP_DRESSING_RE,
   DETHATCHING_RE,
   namesRetiredLawnWork,

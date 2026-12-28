@@ -1857,7 +1857,6 @@ const EDIT_FALLBACK_SERVICES = [
     items: [
       { name: "Pest Control Service", serviceKey: "one_time_pest_control" },
       { name: "Mosquito Control Service", serviceKey: "mosquito_one_time" },
-      { name: "Tick Control Service", serviceKey: "tick_control" },
       { name: "Wasp Control Service", serviceKey: "bee_wasp_removal" },
       { name: "Quarterly Pest Control Service", serviceKey: "pest_general_quarterly" },
       { name: "Bi-Monthly Pest Control Service", serviceKey: "pest_general_bimonthly" },
@@ -1867,7 +1866,7 @@ const EDIT_FALLBACK_SERVICES = [
   {
     category: "rodent",
     items: [
-      { name: "Rodent Control Service", serviceKey: "rodent_general_one_time" },
+      { name: "Rodent Inspection Service", serviceKey: "rodent_inspection" },
       { name: "Rodent Trapping Service", serviceKey: "rodent_trapping" },
       { name: "Rodent Exclusion Service", serviceKey: "rodent_exclusion_only" },
       { name: "Dead Rodent Removal", serviceKey: "rodent_dead_animal_removal" },

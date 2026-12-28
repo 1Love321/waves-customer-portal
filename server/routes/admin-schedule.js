@@ -15335,11 +15335,17 @@ function retiredSaleKeysVouchedByAcceptedEstimate(linkedEstimate) {
   // accepted legacy 12x Premium T&S quote vouches for nothing while accepted
   // retired T&S or 4x/6x Lawn quotes vouch only for their exact retired key.
   const { acceptanceServiceLists, recurringServiceKey, soldOfficeFourVisits } = require('./estimate-public');
-  const { retiredSaleServiceKeys, retiredSaleKeyForLabel } = require('../services/pricing-engine/retired-sale-catalog');
+  const { REMOVED_SERVICES, retiredSaleServiceKeys, retiredSaleKeyForLabel } = require('../services/pricing-engine/retired-sale-catalog');
   const activeRetired = retiredSaleServiceKeys();
   const vouched = new Set();
-  const rows = acceptanceServiceLists(data).recurringSvcList;
+  const { recurringSvcList: rows, oneTimeList } = acceptanceServiceLists(data);
   if (require('../services/estimate-german-roach-replay').soldGermanCleanout(data)) vouched.add('german_roach');
+  // One-time work off the list since 2026-12-27: whoever was quoted it can still be booked for it.
+  for (const row of oneTimeList) {
+    const generalLawn = row.service === 'one_time_lawn' && !row.treatmentType ? 'lawn_care_one_time' : null;
+    const sold = [row.catalogServiceKey, `area_addon_${row.addOnKey}`, row.service, generalLawn].find((key) => key && REMOVED_SERVICES[key]);
+    if (sold) vouched.add(sold);
+  }
   for (const svc of linkedEstimate.status === 'accepted' ? rows : rows.filter((row) => recurringServiceKey(row) === 'tree_shrub' && soldOfficeFourVisits(data))) {
     const prefix = VOUCHED_ESTIMATE_FAMILY_PREFIX[recurringServiceKey(svc)];
     if (!prefix) continue;
@@ -30430,7 +30436,6 @@ router.get('/services-dropdown', async (req, res, next) => {
           S('Mold Remediation Service'),
           S('Mosquito Control Service'),
           S('Mud Dauber Nest Removal Service'),
-          S('Tick Control Service'),
           S('Yellow Jacket Control Service'),
           S('Wasp Control Service'),
           S('Wildlife Trapping Service', 60, 'wildlife_trapping'),
@@ -30448,7 +30453,7 @@ router.get('/services-dropdown', async (req, res, next) => {
           S('Rodent Trapping & Exclusion Service', 60, 'rodent_trapping_exclusion'),
           S('Rodent Trapping & Sanitation Service', 60, 'rodent_trapping_sanitation'),
           S('Rodent Trapping, Exclusion & Sanitation Service', 60, 'rodent_trapping_exclusion_sanitation'),
-          S('Rodent Pest Control', 60, 'rodent_general_one_time'),
+          S('Rodent Inspection Service', 60, 'rodent_inspection'),
           // Recurring
           S('Rodent Bait Station Service', 60, 'rodent_bait_quarterly'),
         ]},
@@ -30457,8 +30462,7 @@ router.get('/services-dropdown', async (req, res, next) => {
           { name: 'Termite Bond (Billed Quarterly | 10-Year Term)', duration: 60, priceMin: 45, priceMax: 45, serviceKey: 'termite_bond_10yr', excludedFromPercentDiscount: true },
           { name: 'Termite Bond (Billed Quarterly | 5-Year Term)', duration: 60, priceMin: 54, priceMax: 54, serviceKey: 'termite_bond_5yr', excludedFromPercentDiscount: true },
           { name: 'Termite Bond (Billed Quarterly | 1-Year Term)', duration: 60, priceMin: 60, priceMax: 60, serviceKey: 'termite_bond_1yr', excludedFromPercentDiscount: true },
-          // Recurring - Monitoring
-          { name: 'Termite Monitoring Service', duration: 60, priceMin: 99, priceMax: 99, serviceKey: 'termite_monitoring', excludedFromPercentDiscount: false },
+          // Recurring - Active bait
           { name: 'Annual Termite Active Bait Station Service', duration: 60, priceMin: 199, priceMax: 199, serviceKey: 'termite_active_annual', excludedFromPercentDiscount: false },
           S('Quarterly Termite Active Bait Station Service', 60, 'termite_active_bait_quarterly'),
           S('Termite Installation Setup', 60, 'termite_installation_setup'),

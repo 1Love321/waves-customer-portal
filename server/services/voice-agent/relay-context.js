@@ -1558,7 +1558,7 @@ async function lookupCustomersText(input = {}, ctx = {}) {
 // ── get_pricing — the estimator's own engine, nothing else ────────────────
 
 const PRICEABLE_SERVICES = ['pest_control', 'lawn_care', 'mosquito', 'tree_shrub', 'termite_bait'];
-const TURF_V2_ONE_TIME_SERVICES = ['fire_ant_yard', 'web_sweep'];
+const TURF_V2_ONE_TIME_SERVICES = ['web_sweep'];
 const PEST_FREQUENCIES = ['quarterly', 'bimonthly', 'monthly'];
 
 // ⭐ ENGINE LOW-CONFIDENCE MARKERS NEVER AUTO-APPLY — and a price read down the
@@ -1621,25 +1621,7 @@ function priceWebSweepVoiceText(homeSqFt, lotSqFt, customQuote) {
   return `Web Sweep (pool cage, lanai, and eaves): ${fmtMoney(standalone.price)} as its own visit, or ${fmtMoney(sameVisit.price)} when added onto another scheduled pest visit. Quote ONLY these numbers — do not negotiate or discount.`;
 }
 
-function priceFireAntVoiceText(homeSqFt, lotSqFt, lawnSqFt, customQuote) {
-  if (!lawnSqFt) {
-    return 'Cannot price fire ant yard treatment yet — still needed: the approximate lawn/yard square footage (lawn_sqft). Ask the caller, then call get_pricing again. Do NOT guess or estimate a price yourself.';
-  }
-  if (lawnSqFt > 20000) return turfV2CustomQuoteReply('A yard above 20,000 square feet needs a custom quote. ', customQuote);
-  const { generateEstimate } = require('../pricing-engine');
-  const { priceAreaAddOn } = require('../pricing-engine/service-pricing');
-  const standalone = generateEstimate({
-    homeSqFt: homeSqFt || 2000, lotSqFt: Math.max(lotSqFt || 0, lawnSqFt, 5000), lawnSqFt, measuredTurfSf: lawnSqFt,
-    propertyType: 'single_family', features: {}, services: { fireAnt: { areaSqFt: lawnSqFt } },
-  }).lineItems.find((l) => l && l.service === 'area_addon_fire_ant_yard');
-  const sameVisit = priceAreaAddOn('fire_ant_yard', { areaSqFt: lawnSqFt, visitContext: 'sameTripAddOn' });
-  if (standalone?.quoteRequired || !Number.isFinite(standalone?.price) || sameVisit?.quoteRequired || !Number.isFinite(sameVisit?.price)) {
-    return turfV2CustomQuoteReply('This one needs a custom quote — ', customQuote);
-  }
-  return `Fire Ant Yard Treatment (annual Topchoice broadcast, up to ${standalone.tierSqFt.toLocaleString()} sq ft lawn tier, lawn-care lane): ${fmtMoney(standalone.price)} as a standalone visit, or ${fmtMoney(sameVisit.price)} when added onto a scheduled lawn-care visit for lawn-plan members. Quote ONLY these numbers — do not negotiate or discount.`;
-}
-
-function priceTurfV2OneTimeText(service, input, customQuote) {
+function priceTurfV2OneTimeText(input, customQuote) {
   const statedType = String(input.property_type || '').trim().toLowerCase();
   if (statedType && !PRICEABLE_PROPERTY_TYPES.includes(statedType)) {
     return turfV2CustomQuoteReply('That property type is outside standard residential pricing — it needs a custom quote. ', customQuote);
@@ -1650,16 +1632,14 @@ function priceTurfV2OneTimeText(service, input, customQuote) {
   if ((homeSqFt && homeSqFt > 20000) || (lotSqFt && lotSqFt > 200000) || (lawnSqFt && lawnSqFt > 200000)) {
     return turfV2CustomQuoteReply('A property this size is beyond standard residential pricing — it needs a custom quote. ', customQuote);
   }
-  return service === 'web_sweep'
-    ? priceWebSweepVoiceText(homeSqFt, lotSqFt, customQuote)
-    : priceFireAntVoiceText(homeSqFt, lotSqFt, lawnSqFt, customQuote);
+  return priceWebSweepVoiceText(homeSqFt, lotSqFt, customQuote);
 }
 
 function resolveEarlyPricingReply(service, input, customQuote) {
   const { turfPricingV2Live } = require('../../config/feature-gates');
   const turfV2 = Boolean(turfPricingV2Live && turfPricingV2Live());
   if (turfV2 && TURF_V2_ONE_TIME_SERVICES.includes(service)) {
-    return priceTurfV2OneTimeText(service, input, customQuote);
+    return priceTurfV2OneTimeText(input, customQuote);
   }
   if (PRICEABLE_SERVICES.includes(service)) return null;
   const supported = turfV2 ? [...PRICEABLE_SERVICES, ...TURF_V2_ONE_TIME_SERVICES] : PRICEABLE_SERVICES;

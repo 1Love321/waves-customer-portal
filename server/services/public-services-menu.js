@@ -57,6 +57,7 @@ const PUBLIC_QUOTE_REQUESTS = Object.freeze({
   pest_general_bimonthly: { pest: { frequency: 'bimonthly' } },
   pest_general_monthly: { pest: { frequency: 'monthly' } },
   one_time_pest_control: { oneTimePest: {} },
+  // Off the menu since 2026-12-27; a link or form saved before still gets the one-time pest price.
   pest_initial_cleanout: { oneTimePest: {} },
   lawn_care_recurring: { lawn: { tier: 'standard' } },
   lawn_care_6week: { lawn: { tier: 'enhanced' } },
@@ -94,10 +95,8 @@ const PUBLIC_QUOTE_REQUESTS = Object.freeze({
   // price only: the self-book funnel cannot carry the catalog identity the
   // second visit needs (public-quote NO_SELF_BOOK_LINE_SERVICES).
   cockroach_control: { pestInitialRoach: { roachType: 'regular' } },
-  // Turf Pricing V2 (GATE_TURF_PRICING_V2, owner 2026-12-02): Fire Ant Yard Treatment
-  // ($129 standalone min / $99 same-visit lawn member, L&O lawn lane) and Web Sweep
+  // Turf Pricing V2 (GATE_TURF_PRICING_V2, owner 2026-12-02): Web Sweep
   // ($89 standalone / $59 same-visit, Tech #2 pest lane). Instant only while gate is ON.
-  area_addon_fire_ant_yard: { fireAnt: {} },
   area_addon_web_sweep: { areaAddOns: [{ key: 'web_sweep' }] },
 });
 // Selectable but NOT instant (quote-on-request), because the public engine
@@ -217,7 +216,6 @@ function turfPricingV2GateOn() {
   return Boolean(turfPricingV2Live && turfPricingV2Live());
 }
 const INSTANT_KEY_GATES = Object.freeze({
-  area_addon_fire_ant_yard: turfPricingV2GateOn,
   area_addon_web_sweep: turfPricingV2GateOn,
 });
 function hiddenTierForRequest(req) {
@@ -265,7 +263,7 @@ function menuItem(row, opts = {}) {
   return item;
 }
 
-const TURF_PRICING_V2_MENU_KEYS = ['area_addon_fire_ant_yard', 'area_addon_web_sweep'];
+const TURF_PRICING_V2_MENU_KEYS = ['area_addon_web_sweep'];
 
 async function loadPublicServicesMenu(conn = db) {
   if (!(await conn.schema.hasColumn('services', 'public_quote_selectable'))) return [];
@@ -319,6 +317,7 @@ const FORMERLY_PUBLIC_KEYS = new Set([
   'rodent_trapping_exclusion_sanitation', 'rodent_wire_mesh', 'rodent_bird_box', 'rodent_general_one_time',
   'rodent_sanitation_light', 'rodent_sanitation_standard', 'rodent_sanitation_heavy',
   'lawn_care_recurring', 'tree_shrub_quarterly', 'tree_shrub_6week', 'wildlife_trapping',
+  'area_addon_fire_ant_yard', // no longer sold (owner 2026-12-27)
 ]);
 
 async function publicSelectableService(serviceKey, conn = db) {

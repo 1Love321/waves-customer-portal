@@ -60,9 +60,9 @@ export const ESTIMATE_SERVICES = [
     ask: [{ field: 'bedbugRooms', label: 'How many rooms?', always: true, number: true }] },
   { key: 'svcWasp', label: 'Bee and wasp nest removal', group: 'Pest', lines: ['stinging_insect'], details: true,
     say: ['bee', 'bees', 'wasp', 'wasps', 'hornet', 'hornets', 'yellow jackets', 'nest removal', 'wasp nest', 'stinging insects', 'mud daubers'] },
-  { key: 'svcFireAnt', label: 'Fire ant yard treatment', group: 'Pest', lines: ['area_addon_fire_ant_yard'], flag: 'newServices', details: true, size: 'lawn',
+  { key: 'svcFireAnt', label: 'Fire ant yard treatment', group: 'Pest', lines: ['area_addon_fire_ant_yard'], flag: 'notSold', details: true, size: 'lawn',
     say: ['fire ant', 'fire ants'] },
-  { key: 'svcTickControl', label: 'Tick control', group: 'Pest', lines: ['tick_control'], flag: 'newServices', details: true, size: 'lawn',
+  { key: 'svcTickControl', label: 'Tick control', group: 'Pest', lines: ['tick_control'], flag: 'notSold', details: true, size: 'lawn',
     say: ['tick', 'ticks'] },
 
   { key: 'svcLawn', label: 'Lawn care', group: 'Lawn', lines: ['lawn_care'], size: 'lawn',
@@ -142,7 +142,7 @@ export const serviceByKey = (key) => ESTIMATE_SERVICES.find((service) => service
 // The service as it is sold at this property.
 export const serviceAt = (service, commercial) => (commercial && service.commercial ? { ...service, ...service.commercial } : service);
 
-// What this estimate may offer now. A service already on the estimate always stays in the list.
+// What this estimate may offer now. A service already on the estimate always stays in the list, one no longer sold (`notSold`) too.
 export function offeredServices(flags = {}, form = {}) {
   return ESTIMATE_SERVICES.filter((service) => !service.flag || flags[service.flag] === true || form[service.key] === true);
 }

@@ -1228,7 +1228,7 @@ const SIMPLE_PUBLIC_QUOTE_LABELS = Object.entries({
   trenching: 'Termite Trenching', preSlab: 'Pre-Slab Termite Treatment', oneTimeLawn: 'One-Time Lawn Treatment',
   dethatching: LAWN_QUESTION_LABEL, plugging: 'Lawn Plugging Service', topDressing: LAWN_QUESTION_LABEL,
   lawnPestControl: 'Lawn Pest Control', oneTimeMosquito: 'One-Time Mosquito Treatment',
-  bedBug: 'Bed Bug Treatment Service', rodentInspection: 'Rodent Inspection Service', fireAnt: 'Fire Ant Yard Treatment',
+  bedBug: 'Bed Bug Treatment Service', rodentInspection: 'Rodent Inspection Service',
 });
 
 function buildPublicQuoteServiceInterest(services = {}) {
@@ -1458,9 +1458,6 @@ function publicDraftExtraLineFields(item) {
 }
 
 function applyTurfV2KeyedServices(engineInput, services) {
-  if (services.fireAnt) {
-    engineInput.services.fireAnt = {};
-  }
   if (Array.isArray(services.areaAddOns) && services.areaAddOns.some((e) => e?.key === 'web_sweep')) {
     engineInput.services.areaAddOns = [{ key: 'web_sweep' }];
     engineInput.services.areaAddOnVisit = 'standalone';

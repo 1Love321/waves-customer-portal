@@ -23,7 +23,7 @@ const RETIRED_WHOLE_SERVICES = [[GERMAN_ROACH_INITIAL_LABEL_RE, 'german_roach_in
 
 // Taken off the list by the owner (2026-12-27): nobody new is sold one, and whoever has one on the books keeps it. Each goes by its
 // whole name, with or without "Service", so work that only mentions one is not taken for it.
-const REMOVED_SERVICES = {
+export const REMOVED_SERVICES = {
   lawn_care_one_time: 'One-Time Lawn Care',
   area_addon_bed_pre_emergent: 'Bed Pre-Emergent Weed Control',
   area_addon_lawn_insect_spot: 'Lawn Insect Spot Treatment',
