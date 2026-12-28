@@ -1,4 +1,4 @@
-// Migrations 20261228003000, 20261228004000, 20261228005000, 20261228010000 and 20261228011000 on real Postgres. Each test runs inside a transaction that is always rolled back.
+// Migrations 20261228003000, 20261228004000, 20261228005000, 20261228010000, 20261228011000 and 20261228012000 on real Postgres. Each test runs inside a transaction that is always rolled back.
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('uniform pants, belt and shirt (real PG)', () => {
@@ -107,5 +107,45 @@ const SKIP = !process.env.DATABASE_URL;
     const row = await shirt().first();
     expect([row.id, row.manufacturer, Number(row.inventory_on_hand)]).toEqual([id, 'Port Authority', 3]);
     expect(row.name).toContain('K110LS');
+  });
+
+  describe('specs and shirt prices', () => {
+    const specs = require('../models/migrations/20261228012000_uniform_specs_and_vendors');
+    const BEFORE = ['20261228004000_uniform_owner_counts', '20261228011000_uniform_shirt_is_k110ls'].map((file) => require(`../models/migrations/${file}`));
+    const shirt = () => trx('products_catalog').whereRaw("name ~* 'K110LS'").first();
+    const prices = (id) => trx('vendor_pricing').join('vendors', 'vendors.id', 'vendor_pricing.vendor_id').where({ product_id: id })
+      .orderBy('vendors.code').select('vendors.name', 'vendor_pricing.price', 'vendor_pricing.is_best_price');
+    beforeEach(async () => {
+      await migration.up(trx);
+      for (const step of BEFORE) await step.up(trx);
+    });
+
+    test('the shirt lists both stores, the cheaper one as best, and a second run adds nothing', async () => {
+      await specs.up(trx);
+      await specs.up(trx);
+      const row = await shirt();
+      expect((await prices(row.id)).map((p) => [p.name, Number(p.price), p.is_best_price])).toEqual([['Jiffy', 18.78, false], ['WebstaurantStore', 15.95, true]]);
+      expect([Number(row.best_price), row.best_vendor, row.sku, Number(row.inventory_on_hand)]).toEqual([15.95, 'WebstaurantStore', 'K110LS', 3]);
+      expect(row.label_source_note).toContain('UPF 30');
+    });
+
+    test('the pants and belt get specs but no made-up price', async () => {
+      await specs.up(trx);
+      const rows = await trx('products_catalog').whereRaw("name ~* 'uniform (pants|belt)'").orderBy('name');
+      expect(rows.map((row) => [row.sku, row.best_price, row.needs_pricing])).toEqual([[null, null, true], ['1863714', null, true]]);
+      expect(rows[0].label_source_note).toContain('1.5 in nylon web');
+      expect(rows[1].label_source_note).toContain('57% recycled polyester');
+    });
+
+    test('a note and a price the office wrote stay', async () => {
+      const { id } = await shirt();
+      await trx('products_catalog').where({ id }).update({ label_source_note: 'Office note' });
+      await trx('vendors').where({ code: 29 }).del();
+      const [jiffy] = await trx('vendors').insert({ name: 'jiffy', active: true }).returning('id');
+      await trx('vendor_pricing').insert({ product_id: id, vendor_id: jiffy.id, price: 17, quantity: '1 shirt' });
+      await specs.up(trx);
+      expect((await shirt()).label_source_note).toBe('Office note');
+      expect((await prices(id)).map((p) => [p.name, Number(p.price)])).toEqual([['jiffy', 17], ['WebstaurantStore', 15.95]]);
+    });
   });
 });
