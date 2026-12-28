@@ -37,7 +37,8 @@ test('only the bait station visit gets the card', async () => {
   for (const other of [{ ...sop, service: { programKey: 'termite', visitNumber: 7 } }, { available: false }, null]) expect(await withBaitCard(other, tables({}), 'v1')).toBe(other);
 });
 
-test('the written steps name only the station we sell', () => {
+test('a new home gets Trelona, with HexPro as the backup and Advance only when the quote says so', () => {
   const { primary, secondary, notes } = termite.visits.find(({ visit }) => visit === 2);
-  expect(`${primary} ${secondary} ${notes}`).not.toMatch(/Advance|HexPro/);
+  expect(primary).toContain('put in Trelona stations, unless the quote says Advance (HexPro is the backup)');
+  expect(`${secondary} ${notes}`).not.toMatch(/Advance|HexPro/);
 });
