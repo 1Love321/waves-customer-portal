@@ -236,7 +236,7 @@ async function loadFieldServiceDetail(db, protocols, serviceId, options) {
   const body = { service, products, grass: service.isLawn ? program.name : null,
     effectiveDate: step.effective_date || program.effective_date || null, primaryLines: lines(step.primary).map(asInstruction),
     secondaryLines: lines(step.secondary).map(asInstruction),
-    safetyRules: ((service.programKey === 'termite' && step.safety) || program.safety_rules || []).map(clean).filter(Boolean), mainGoal: clean(step.main_goal),
+    safetyRules: ({ termite: step.safety }[service.programKey] || program.safety_rules || []).map(clean).filter(Boolean), mainGoal: clean(step.main_goal),
     notes: [...lines(step.notes), ...(program.notes || []).map(clean).filter(Boolean)] };
   // The revision is the SOP's own wording. The quoted label directions come and go with EPA's answer, so they are not part of it.
   // Neither are the catalog id and the equipment, which only say what to picture.
