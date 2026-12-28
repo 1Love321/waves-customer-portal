@@ -28,6 +28,13 @@ test('each tank is the program\'s own mix, and says how far a gallon goes', () =
   expect([2, 5, 8].map((visit) => [tank(visit), card(visit).sqftPerGallon])).toEqual([[[], null], [[], null], [[], null]]);
 });
 
+test('each spray keeps its wait time with no home behind it', () => {
+  const waits = (visit) => card(visit).waits.map(({ name, days }) => [name, days]);
+  expect([waits(1), waits(3)]).toEqual(Array(2).fill([['PolyZone', 21], ['Tekko Pro', 14]]));
+  expect([waits(6), waits(7)]).toEqual([[['Any bifenthrin', 28]], [['PolyZone', 21]]]);
+  expect([2, 4, 5, 8].flatMap(waits)).toEqual([]);
+});
+
 test('every visit brings the gloves, eye protection and mask the dunk and refill labels ask for, and everything has its picture', () => {
   for (const { visit } of mosquito.visits) {
     const { gear, products, pictures } = card(visit);

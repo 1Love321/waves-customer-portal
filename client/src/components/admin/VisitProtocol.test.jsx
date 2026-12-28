@@ -139,7 +139,7 @@ it('shows a flea visit as its card, which has the safety rules on the steps they
 
 it('shows a mosquito visit as its card, with what went down there too recently on its Check step', () => {
   const piece = { name: 'Fixture piece', photo: null };
-  const mosquito = { parts: ['Bring', 'Check', 'Finish'], visit: 6, kind: 'spray', products: [], pictures: {}, gear: { gloves: piece, safety_glasses: piece, particle_mask: piece } };
+  const mosquito = { parts: ['Bring', 'Check', 'Finish'], visit: 6, kind: 'spray', waits: [], products: [], pictures: {}, gear: { gloves: piece, safety_glasses: piece, particle_mask: piece } };
   const note = 'PolyZone went down here on Mar 4, so none before Mar 25.';
   const procedure = { programKey: 'mosquito', name: 'Mosquito', visitNotes: [], safety: [note, 'Fixture safety rule.'], rotationNote: note, steps: ['Fixture written step'], conditional: [], notes: [], mosquito };
   render(<VisitProtocol card={{ protocol: { procedure, addons: [] } }} D={{}} />);

@@ -10,10 +10,10 @@ const piece = (name) => ({ name, photo: null });
 const WATER = { gloves: piece("Gloves"), safety_glasses: piece("Safety glasses"), particle_mask: piece("N95 or P100 mask") };
 const BLOWER = { mist_blower: { ...piece("Invatech sprayer"), steps: [{ title: "Start", lines: ["Pull the cord"], ordered: true }] }, trufuel: piece("TruFuel 50:1"), eye_ear_protection: piece("Eye and ear protection"), yard_sign: piece("Yard sign") };
 const FIVE = ["Bring", "Check", "Water", "Spray", "Finish"];
-const FIRST = { parts: FIVE, visit: 1, kind: "spray", sqftPerGallon: 1500, gear: { ...BLOWER, ...WATER }, pictures: {},
+const FIRST = { waits: [{ name: "PolyZone", days: 21 }, { name: "Tekko Pro", days: 14 }], parts: FIVE, visit: 1, kind: "spray", sqftPerGallon: 1500, gear: { ...BLOWER, ...WATER }, pictures: {},
   products: [{ name: "Suspend Polyzone", amount: 1.1, unit: "fl oz" }, { name: "Tekko Pro IGR", amount: 1, unit: "fl oz" }] };
-const CALLBACK = { ...FIRST, visit: 4, kind: "callback", sqftPerGallon: 1000, products: [{ name: "LESCO Crosscheck Plus", amount: 0.33, unit: "fl oz" }] };
-const NO_SPRAY = { parts: ["Bring", "Check", "Water", "Finish"], visit: 8, kind: "water", sqftPerGallon: null, gear: WATER, pictures: {}, products: [] };
+const CALLBACK = { ...FIRST, waits: [], visit: 4, kind: "callback", sqftPerGallon: 1000, products: [{ name: "LESCO Crosscheck Plus", amount: 0.33, unit: "fl oz" }] };
+const NO_SPRAY = { waits: [], parts: ["Bring", "Check", "Water", "Finish"], visit: 8, kind: "water", sqftPerGallon: null, gear: WATER, pictures: {}, products: [] };
 const STATIONS = { ...NO_SPRAY, parts: ["Bring", "Stations", "Water", "Finish"], visit: 5, kind: "stations" };
 const show = (card, note) => render(<MosquitoCard card={card} note={note} />);
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
@@ -43,7 +43,19 @@ it("keeps the 10 mph, water and drain limits, and what went down too recently", 
   tab("Check");
   expect(card("No spray today").getByText("Over 10 mph")).toBeInTheDocument();
   expect(card("Keep off").getByText("25 ft")).toBeInTheDocument();
-  expect(card("Too soon").getByText(/PolyZone went down here on Dec 15/)).toBeInTheDocument();
+  expect(card("Sprayed here lately").getByText(/PolyZone went down here on Dec 15/)).toBeInTheDocument();
+});
+
+it("keeps the wait times with no home known, and no briquets near water on a visit that sprays nothing", () => {
+  show(FIRST);
+  tab("Check");
+  expect(card("Do not spray again").getByText("Within 21 days")).toBeInTheDocument();
+  expect(card("Do not spray again").getByText("Within 14 days")).toBeInTheDocument();
+  cleanup();
+  show(NO_SPRAY);
+  tab("Water");
+  expect(card("No dunks, or no mask").getByText("Within 25 ft of a lake, pond or canal")).toBeInTheDocument();
+  expect(card("No dunks, or no mask").getAllByText("No briquets")).toHaveLength(2);
 });
 
 it("on a callback with no adults resting goes to Finish without spraying", () => {

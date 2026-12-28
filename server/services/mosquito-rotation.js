@@ -129,4 +129,4 @@ async function mosquitoMixFor(dbh, visit, profile) {
   }
 }
 
-module.exports = { CARD_KEYS, ROTATION_COLUMNS, bookedCard, bookedCardKey, mosquitoMixFor, rotationNote, rotationStep, rotationVisit };
+module.exports = { CARD_KEYS, INTERVALS, ROTATION_COLUMNS, bookedCard, bookedCardKey, mosquitoMixFor, rotationNote, rotationStep, rotationVisit };

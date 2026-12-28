@@ -61,16 +61,25 @@ const KeepOff = () => <RowCard title="Keep off">
 
 // The two notes of a home with both products inside their wait are one line each.
 const noteLines = (note) => (note ? note.split(/(?<=\.) (?=[A-Z])/) : []);
-const WAITS = ["Bifenthrin went down in the last 28 days", "PolyZone went down in the last 21 days"];
+const WAITING = ["Bifenthrin went down in the last 28 days", "PolyZone went down in the last 21 days"];
 
-function Check({ kind, visit, note }) {
+// How long each product in the tank waits, whatever is known of the home.
+const Again = ({ waits, products }) => <RowCard title="Do not spray again">
+  {waits.map(({ name, days }) => <OpenRow key={name} name={name} value={`Within ${days} days`} />)}
+  <OpenRow name="Any barrier, tree & shrub homes" value="Twice in a month" />
+  {products.some(({ name }) => /crosscheck/i.test(name)) && <OpenRow name="Bifenthrin on lawn, all together" value="Over 1 fl oz per 1,000 sq ft a year" />}
+</RowCard>;
+
+function Check({ kind, visit, note, waits: again, products }) {
   const sprays = kind !== "water";
   const waits = noteLines(note);
   return <>
     {kind === "callback" && <SheetRows title="Ask" lines={["Where are they bitten?", "What time of day?", "Tiny biters? Check for no-see-ums"]} />}
     {visit === EVENT && <SheetRows title="Look at, 1 to 3 days before" lines={["Seating", "Lanai and pool deck", "Paths"]} />}
-    {visit === NO_SPRAY ? <SheetRows title="No spray today" lines={waits.length ? waits : WAITS} /> : <SheetRows title="Too soon" lines={waits} />}
+    {visit === NO_SPRAY ? <SheetRows title="No spray today" lines={waits.length ? waits : WAITING} /> : <SheetRows title="Sprayed here lately" lines={waits} />}
+    {again.length > 0 && <Again waits={again} products={products} />}
     {sprays && <Weather plan={kind === "spray" && visit !== EVENT} />}
+    {sprays && <SheetRows title="Wet season" lines={["Do the stop before about 1 PM"]} />}
     {sprays && <KeepOff />}
     {!sprays && <SheetRows title="Walk the yard" lines={["Every spot from the last visit", "Drainage, irrigation, screens and gutters"]} />}
   </>;
@@ -84,7 +93,11 @@ const Dunks = ({ pictures }) => <>
     <OpenRow name="Up to 75 sq ft" value="¾ dunk" />
     <OpenRow name="Up to 100 sq ft" value="1 dunk" />
   </RowCard>
-  <RowCard title="No dunks, or no mask"><Item url={pictures.briquet} name="Altosid 30-day briquet" value="1 per 100 sq ft" /></RowCard>
+  <RowCard title="No dunks, or no mask">
+    <Item url={pictures.briquet} name="Altosid 30-day briquet" value="1 per 100 sq ft" />
+    <OpenRow name="Within 25 ft of a lake, pond or canal" value="No briquets" />
+    <OpenRow name="Within 10 ft of a storm drain" value="No briquets" />
+  </RowCard>
   <RowCard title="Never treat">
     <OpenRow name="HOA or CDD ponds" />
     <OpenRow name="Street drains and outflow ponds" />
@@ -127,7 +140,7 @@ function Spray({ kind, go, ...card }) {
     <SheetRows title="Where" lines={callback ? ["Only where adults are resting"] : ["Ground up to 10 ft", "Under the leaves of shaded shrubs", "Under decks", "Fence lines", "Lanai base, up to 2 ft"]} />
     <SheetRows title="People" lines={["People and pets out until it dries"]} />
     <RowCard title="Do not">
-      <OpenRow name="Mix it stronger" />
+      <OpenRow name="Mix it past the label rate" />
       <OpenRow name="Use a fogger" />
     </RowCard>
   </>;

@@ -5,7 +5,7 @@
 // What goes in the tank comes from the mosquito program in protocols.json.
 const logger = require('./logger');
 const { productThumb } = require('./product-thumbs');
-const { bookedCard } = require('./mosquito-rotation');
+const { INTERVALS, bookedCard } = require('./mosquito-rotation');
 const { MOSQUITO_CARD_GEAR, withGearPhotos, GEAR } = require('./visit-gear');
 const { mosquito } = require('../config/protocols.json');
 
@@ -15,6 +15,14 @@ const PARTS = {
 };
 const KINDS = { 1: 'spray', 2: 'water', 3: 'spray', 4: 'callback', 5: 'stations', 6: 'spray', 7: 'spray', 8: 'water' };
 const PICTURES = { dunk: 'Summit Mosquito Dunk Tablets', briquet: 'Altosid 30 Day Briquets', refill: 'In2Care In2Mix Refill Sachets' };
+
+// The days before each product may go down again, for a visit whose home history nobody read too (a one-time job, the library). Tekko
+// Pro's is the program's own note.
+const WAITS = {
+  'Suspend Polyzone': { name: 'PolyZone', days: INTERVALS.polyzone.days },
+  'LESCO Crosscheck Plus': { name: 'Any bifenthrin', days: INTERVALS.bifenthrin.days },
+  'Tekko Pro IGR': { name: 'Tekko Pro', days: 14 },
+};
 
 const isMosquito = ({ programKey, visitNumber }) => programKey === 'mosquito' && Boolean(KINDS[visitNumber]);
 
@@ -30,6 +38,7 @@ function mosquitoCard(visitNumber) {
     kind,
     // "1 gal per 1,500 sq ft"
     sqftPerGallon: tank.length ? Number(tank[0].sprayVolume.match(/per ([\d,]+) sq ft/)[1].replace(',', '')) : null,
+    waits: kind === 'spray' ? tank.map(({ product }) => WAITS[product]) : [],
     products: tank.map(({ product, perGallon }) => ({ name: product, amount: perGallon.amount, unit: perGallon.unit, picture: productThumb(product) })),
     gear: Object.fromEntries(withGearPhotos(MOSQUITO_CARD_GEAR[step.visit].map((key) => ({ key, name: GEAR[key].name })))
       .map(({ key, name, photo, steps }) => [key, { name, photo, steps }])),
