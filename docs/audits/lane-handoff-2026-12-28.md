@@ -41,7 +41,9 @@ section before section 2.
 
 | Field social post rendering | One branch pushed: `claude/field-social-server-removal` (removes the old field social post's server code, 24 files, 1,127 lines). No PR. It sits on a Dec 26 main, so take only the top commit `6f94feadac` onto a fresh main. Everything else merged: #11262, #11266, #11299, #11300, #11303, #11308, #11313, #11329. **Live switch left on:** `GATE_SOCIAL_VIDEOS=true` was set on the live portal on Dec 26 for one test video; Adam's yes covered that test only. Still open: switch it off, or leave it on for the test. |
 
-Not yet answered at 12:01 UTC: Admin portal UI audit, UI slop audit: the app.
+| UI slop audit: the app | Nothing to save; all seven named branches and its others are merged (#11258, #11289, #11311, #11327, #11338, #11362, #11384, #11390, #11391, #11392, #11398, #11417, #11423, #11428, #11440). Its final report and review page are private pages on the old account. Still open with Adam: the new app version for #11392 (needs a Mac build and an iPhone look), the check that each app alert arrived (not built), and the Lock Screen visit card (off). |
+
+Not yet answered at 12:02 UTC: Admin portal UI audit.
 
 One lane (Bi-monthly) had been disconnected since Dec 27 and still woke with
 its files intact.
