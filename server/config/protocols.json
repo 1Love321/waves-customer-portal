@@ -4402,15 +4402,15 @@
       "Add the third treatment if: day 14 has a live adult, large nymph or more than 10 bugs in the cups; or day 28 has any bug caught since day 14.",
       "Clear: 3 checks in a row, 14 days apart, with cups empty, no live bugs and no new customer reports (owner ruling 2026-12-28). Day 14 counts when nothing is found. Any bug starts the count again.",
       "No heat treatment, no fogging, no growth regulator on bed bugs.",
-      "Last job of the day. Bag vacuum waste in the room; carry tools in a sealed tote."
+      "Last job of the day. Bag vacuum waste in the room; carry tools in a lidded bin."
     ],
     "safety_rules": [
       "Confirm the prep is done before treating: bedding and clothes bagged for a hot dryer cycle, clutter cleared from the bed area.",
       "Dust goes inside the box spring frame only, never on a mattress or where people sleep. Spray first; dust only dry cracks that were not sprayed.",
-      "Crossfire: test a hidden spot of fabric for staining first (label).",
-      "People, pets and birds stay out until the spray is dry. Cover fish tanks and turn off their air pumps.",
+      "Crossfire: test a hidden spot of fabric for staining first. Never in or near outlets or anything electrical, and never on sheets, blankets or clothes (label).",
+      "People, pets and birds stay out until the spray is dry. Cover fish tanks and turn off their air pumps. Cover food and dishes.",
       "Do not apply any product as a fog or space spray. Keep dust out of electrical boxes and off surfaces people touch.",
-      "Wear long sleeves, long pants, shoes and socks (Crossfire label). Gloves too; safety glasses and the respirator when dusting."
+      "Wear long sleeves, long pants, shoes and socks (Crossfire label). Gloves and safety glasses to spray and to dust; the respirator to dust."
     ],
     "visits": [
       {
@@ -4431,7 +4431,7 @@
       {
         "visit": 2,
         "month": "Any",
-        "primary": "Bed Bug Treatment 1\nTake the bed apart: headboard off the wall, slats out, box spring cover pulled back. Check screw holes and under sofas and recliners\nScrape off egg clusters, then vacuum seams, frames and baseboards; bag the waste in the room\nCrossfire on mattress and box spring seams, bed frame, headboard and furniture seams: 13 fl oz in 115 fl oz of water makes 1 gallon for 1,000 sq ft, damp not wet\nCrossfire from the same tank, cracks and spots only: baseboards, carpet edges and furniture frames",
+        "primary": "Bed Bug Treatment 1\nTake the bed apart: headboard off the wall, slats out, box spring cover pulled back. Check screw holes and under sofas and recliners\nVacuum seams, frames and baseboards, scraping off eggs with the hard end of the wand; bag the waste in the room\nCrossfire on mattress and box spring seams, bed frame, headboard and furniture seams: 13 fl oz in 115 fl oz of water makes 1 gallon for 1,000 sq ft, damp not wet\nCrossfire from the same tank, cracks and spots only: baseboards, carpet edges and furniture frames",
         "secondary": "After the spray is dry, silica dust (CimeXa) in cracks that were not sprayed: wall voids, bed frame joints, inside the box spring frame; light film, about 2 oz per 100 sq ft; none in electrical boxes\nEncasements (if bought): fit after the spray is dry\nInterceptor cups: one under each bed and sofa leg, and 4 more in each treated room along walls and corners\nBed 6 in from the wall, bedding off the floor\nDocument rooms treated, products, re-entry time, unreached areas\nBook the follow-up visit for day 14",
         "material_cost": "inventory",
         "labor_cost": "room_count",

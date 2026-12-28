@@ -70,6 +70,9 @@ const GEAR = {
   ladder: { name: 'Ladder', machine: 'Little Giant Multi ladder 14 ft reach' },
   scraper: { name: 'Pole scraper', machine: 'pole-scraper' },
   bags: { name: 'Contractor bags', machine: 'contractor-bags' },
+  screwdriver: { name: '6-in-1 screwdriver', machine: 'hdx-6-in-1-screwdriver-orange-handle' },
+  interceptor_cups: { name: 'Interceptor cups', machine: 'zulu-supply-bed-bug-interceptors' },
+  encasement: { name: 'Encasements', machine: 'utopia-mattress-encasement-queen' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
@@ -97,8 +100,10 @@ const INDOOR_ROACH = [...new Set(['bg_sprayer', 'handheld_sprayer', ...ROACH_MIX
 // Bed bug treatments spray and dust, flea treatments spray inside; what to wear is each program's own safety rule (owner 2026-12-28).
 // A follow-up card seeds no product, so it names its sprayer: day 14 always sprays a bed bug job, and a flea job where fleas are found.
 const PROTECTION = ['gloves', 'respirator', 'safety_glasses'];
-const BED_BUG = ['vacuum', 'flashlight', 'bulb_duster', ...PROTECTION];
 const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
+// What the bed bug card's Bring step lists (bed-bug-card.js), by its visit: the inspection, treatment 1 and every later visit.
+const BED_BUG = ['bg_sprayer', 'bulb_duster', 'flashlight', 'screwdriver', 'vacuum', 'bags', ...PROTECTION];
+const BED_BUG_CARD_GEAR = { 1: ['flashlight', 'interceptor_cups', 'gloves'], 2: [...BED_BUG, 'interceptor_cups', 'encasement'], 3: BED_BUG };
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
 
@@ -108,7 +113,7 @@ const only = (keys) => ({ keys, only: true });
 const indoorRoach = { ...only(INDOOR_ROACH), notes: ROACH_NOTES };
 const VISIT_GEAR = {
   'cockroach/1': indoorRoach, 'cockroach/2': { keys: ['handheld_sprayer', ...ROACH_MIXING], notes: ROACH_NOTES }, 'cockroach/3': indoorRoach, 'cockroach/4': indoorRoach, 'cockroach/5': indoorRoach,
-  'bed_bug/1': { keys: ['flashlight'] }, 'bed_bug/2': { keys: BED_BUG }, 'bed_bug/3': { keys: ['bg_sprayer', ...BED_BUG] },
+  'bed_bug/1': { keys: BED_BUG_CARD_GEAR[1] }, 'bed_bug/2': { keys: BED_BUG_CARD_GEAR[2], notes: { encasement: 'If bought' } }, 'bed_bug/3': { keys: BED_BUG },
   'flea/1': { keys: ['antapex_cup', ...SPRAY_INSIDE] }, 'flea/2': { keys: FLEA_CARD_GEAR[2] },
   'bee_wasp/1': { keys: ['scraper', 'bags', 'ladder'] }, 'bee_wasp/2': { keys: ['scraper', 'bags', 'ladder'] },
   'mosquito/1': { keys: ['eye_ear_protection'] }, 'mosquito/3': { keys: ['eye_ear_protection'] },
@@ -227,15 +232,15 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea visit's own is on its card (flea-card.js). */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea or bed bug visit's own is on its card (flea-card.js, bed-bug-card.js). */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = { flea: FLEA_CARD_GEAR, bed_bug: BED_BUG_CARD_GEAR }[procedure?.programKey]?.[procedure.visitNumber] || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BED_BUG_CARD_GEAR };

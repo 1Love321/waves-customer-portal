@@ -58,4 +58,4 @@ async function withFleaCard(sop, conn, visitId = null) {
   return { ...sop, flea: fleaCard(sop.service.visitNumber, visitId ? await visitFacts(conn, visitId) : {}) };
 }
 
-module.exports = { attachFleaCards, withFleaCard };
+module.exports = { attachFleaCards, withFleaCard, nextDayOf };

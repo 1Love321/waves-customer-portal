@@ -54,7 +54,7 @@ describe('visit gear', () => {
 
   test('a sprayer the mix names is added only when none brought fits it', () => {
     const spray = (sprayers) => ({ products: [use({ name: 'Sample' }, { sprayers })] });
-    expect(keys('Bed Bug Treatment', spray(['bg_1_gal', 'flowzone_4_gal']))).toEqual(['vacuum', 'flashlight', 'bulb_duster', 'gloves', 'respirator', 'safety_glasses', 'bg_sprayer']);
+    expect(keys('Bed Bug Treatment', spray(['bg_1_gal', 'flowzone_4_gal']))).toEqual(['bg_sprayer', 'bulb_duster', 'flashlight', 'screwdriver', 'vacuum', 'bags', 'gloves', 'respirator', 'safety_glasses', 'interceptor_cups', 'encasement']);
     expect(keys('Flea Control Service', spray(['bg_1_gal']))).toEqual(['antapex_cup', 'flashlight', 'gloves', 'respirator', 'safety_glasses', 'bg_sprayer']);
     expect(keys('Quarterly Pest Control', { ...spray(['bg_1_gal', 'flowzone_4_gal']), required: [tool('backpack_sprayer')] })).toEqual(['backpack_sprayer', 'flowzone_battery']);
   });
@@ -171,6 +171,17 @@ describe('visit gear', () => {
     expect(await brief(1, [own])).toEqual([]);
     expect(await brief(2, [own])).toEqual([]);
     expect((await brief(1, [own, use({ name: 'Trinity', epa_reg_number: '7969-295' })])).map(({ key }) => key)).toEqual(['nitrile_gloves_14']);
+  });
+
+  test('a bed bug Brief leaves its own equipment to its card, and Truck lists it, the encasements only if bought', async () => {
+    const conn = () => { const q = { where: () => q, whereIn: () => q, whereNull: () => q, andWhere: () => q, orderBy: () => q, select: async () => [], first: async () => null, then: (ok) => Promise.resolve([]).then(ok) }; return q; };
+    const own = use({ name: 'Sample' }, { sprayers: ['bg_1_gal'] });
+    for (const [visitNumber, serviceType, products] of [[1, 'Bed Bug Inspection', []], [2, 'Bed Bug Treatment', [own]], [3, 'Bed Bug Follow-Up', []]]) {
+      expect(await gearForCard({ facts: { serviceId: 'v', serviceType }, procedure: { programKey: 'bed_bug', visitNumber }, products, conn })).toEqual([]);
+    }
+    const truck = gearFor({ services: [{ name: 'Bed Bug Treatment' }], required: [[]], products: [own] });
+    expect(truck.filter(({ note }) => note).map(({ key, note }) => [key, note])).toEqual([['encasement', 'If bought']]);
+    expect(truck.map(({ key }) => key)).toEqual(expect.arrayContaining(['bags', 'interceptor_cups', 'screwdriver']));
   });
 
   test('the pump leads the equipment of a lawn it sprays, and Truck never lists it', () => {
