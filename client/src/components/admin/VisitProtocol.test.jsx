@@ -290,3 +290,11 @@ it("shows the month's own prohibitions of a tree & shrub visit in Safety", () =>
     cleanup();
   }
 });
+
+it('gives a general pest visit its card in place of the plain steps and safety list', () => {
+  const pestCard = { visitId: 'v1', sizing: {}, stations: null, mixRates: protocols.pest.visits[0].mixRates, finds: [], pictures: {}, steps: {} };
+  render(<VisitProtocol card={{ ...card, protocol: { procedure: { ...procedure, safety: ['Plain safety line'], pestCard }, addons: [] } }} D={D} />);
+  expect(steps().getByRole('tab', { name: 'Bring' })).toBeVisible();
+  expect(screen.queryByText('Inspect the marked area.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Plain safety line')).not.toBeInTheDocument();
+});

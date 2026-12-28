@@ -42,12 +42,16 @@ const STEP_CARDS = {
     attach: ({ procedures, conn }) => require('./palm-injection-card').attachPalmCards(procedures, conn),
     withCard: (sop, conn) => require('./palm-injection-card').withPalmCard(sop, conn),
   },
+  pestCard: {
+    attach: ({ procedures, visitId, sizing, conn }) => require('./pest-card').attachPestCards(procedures, { visitId, sizing }, conn),
+    withCard: (sop, conn, visitId) => require('./pest-card').withPestCard(sop, conn, visitId),
+  },
 };
 
-/** Puts each service's card on its procedure of a stop. */
-async function attachStepCards(entries, { visitId, conn }) {
+/** Puts each service's card on its procedure of a stop. `sizing` is the job card's own, so both show one amount (pest-card.js). */
+async function attachStepCards(entries, { visitId, sizing, conn }) {
   const procedures = entries.map((entry) => entry.procedure);
-  await Promise.all(Object.values(STEP_CARDS).map(({ attach }) => attach?.({ entries, procedures, visitId, conn })));
+  await Promise.all(Object.values(STEP_CARDS).map(({ attach }) => attach?.({ entries, procedures, visitId, sizing, conn })));
 }
 
 /** An SOP with the step card of its service, if it has one. */

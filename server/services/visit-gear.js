@@ -13,6 +13,7 @@ const protocols = require('../config/protocols.json');
 const truckKit = require('./truck-kit');
 const { matchServiceProtocol } = require('./protocol-matcher');
 const { productThumb } = require('./product-thumbs');
+const { PEST_CARD_GEAR } = require('./pest-card');
 const { labelGloves } = require('../config/label-gloves');
 const { EQUIPMENT_STEPS } = require('../config/equipment-steps');
 
@@ -265,6 +266,7 @@ const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? 
 // What a step card's Bring step lists itself, by program and visit: the Brief's equipment leaves it out.
 const CARD_GEAR = {
   flea: FLEA_CARD_GEAR,
+  pest: { 1: PEST_CARD_GEAR },
   bee_wasp: BEE_WASP_CARD_GEAR,
   mosquito: MOSQUITO_CARD_GEAR,
   palm_injection: PALM_CARD_GEAR,
