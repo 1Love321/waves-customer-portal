@@ -90,17 +90,18 @@ async function savedSop(visitId, conn) {
   return saved?.track_state === 'complete' || saved?.status === 'completed' ? none(NOT_SAVED) : null;
 }
 
-/** An SOP with the step card of its service, if it has one (pretreat-card.js, pest-card.js, tree-shrub-card.js, flea-card.js). */
+/** An SOP with the step card of its service, if it has one (pretreat-card.js, pest-card.js, tree-shrub-card.js, flea-card.js, bee-wasp-card.js). */
 async function withServiceCard(sop, conn, visitId = null) {
   const pretreat = await require('./pretreat-card').withPretreatCard(sop, conn, visitId);
   const pest = await require('./pest-card').withPestCard(pretreat, conn, visitId);
   const treeShrub = await require('./tree-shrub-card').withTreeShrubCard(pest, conn, visitId);
-  return require('./flea-card').withFleaCard(treeShrub, conn, visitId);
+  const flea = await require('./flea-card').withFleaCard(treeShrub, conn, visitId);
+  return require('./bee-wasp-card').withBeeWaspCard(flea);
 }
 
 /**
  * { available: true, revision, ... } as the library returns it, or { available: false, unavailableReason }. Null: no such visit.
- * A pre-treat, general pest, tree & shrub or flea visit still to do comes with its card, which is never saved: a finished visit keeps the words of its day.
+ * A pre-treat, general pest, tree & shrub, flea or bee and wasp visit still to do comes with its card, which is never saved: a finished visit keeps the words of its day.
  * `labelCheck` adds the quoted label directions, which wait on EPA: only for the screen and the PDF.
  */
 const loadVisitSop = async (visitId, conn = db, { labelCheck = false } = {}) => await savedSop(visitId, conn)
@@ -118,7 +119,7 @@ async function withPriceList(sop, conn = db) {
 
 // The wording once per revision. generatedDate is the day it was opened, the price list that day's, and a step card one job's:
 // none is part of the SOP.
-async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, pretreat: _pretreat, pestCard: _pestCard, treeShrub: _treeShrub, flea: _flea, ...content }) {
+async function keepRevision(conn, { generatedDate: _opened, priceList: _prices, pretreat: _pretreat, pestCard: _pestCard, treeShrub: _treeShrub, flea: _flea, beeWasp: _beeWasp, ...content }) {
   await conn('sop_revisions').insert({ revision: content.revision, service_name: content.service.name, content: JSON.stringify(content) })
     .onConflict('revision').ignore();
   return content.revision;

@@ -7,6 +7,7 @@ import { Slide } from "../schedule/SlideRow";
 import PdfActions from "../PdfActions";
 import ProductDocumentLink from "../ProductDocumentLink";
 import { Button } from "../ui";
+import BeeWaspCard from "./BeeWaspCard";
 import FleaCard from "./FleaCard";
 import PestCard from "./PestCard";
 import PretreatCard from "./PretreatCard";
@@ -50,6 +51,7 @@ function SopContent({ sop, pdf, layer, onProduct }) {
   if (sop.pestCard) return <><PestCard card={sop.pestCard} layer={layer} labels={products("Labels")} />{pdf}</>;
   if (sop.treeShrub) return <><TreeShrubCard card={sop.treeShrub} layer={layer} />{pdf}</>;
   if (sop.flea) return <><FleaCard card={sop.flea} layer={layer} />{pdf}</>;
+  if (sop.beeWasp) return <><BeeWaspCard card={sop.beeWasp} layer={layer} />{pdf}</>;
   return <>
     {pdf}
     {products("Products")}
