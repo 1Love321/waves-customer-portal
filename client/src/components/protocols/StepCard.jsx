@@ -1,5 +1,6 @@
 // admin-ui-standard: v1
 import React from "react";
+import BoraCareCard from "./BoraCareCard";
 import FleaCard from "./FleaCard";
 import PretreatCard from "./PretreatCard";
 import TreeShrubCard from "./TreeShrubCard";
@@ -9,6 +10,7 @@ const CARDS = {
   pretreat: PretreatCard,
   treeShrub: TreeShrubCard,
   flea: FleaCard,
+  boraCare: BoraCareCard,
 };
 
 /** The key of the step card a procedure or an SOP has, or undefined. */

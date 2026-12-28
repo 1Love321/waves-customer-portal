@@ -18,6 +18,10 @@ const STEP_CARDS = {
     attach: ({ procedures, visitId, conn }) => require('./flea-card').attachFleaCards(procedures, visitId, conn),
     withCard: (sop, conn, visitId) => require('./flea-card').withFleaCard(sop, conn, visitId),
   },
+  boraCare: {
+    attach: ({ procedures, visitId, conn }) => require('./bora-care-card').attachBoraCareCards(procedures, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./bora-care-card').withBoraCareCard(sop, conn, visitId),
+  },
 };
 
 /** Puts each service's card on its procedure of a stop. */

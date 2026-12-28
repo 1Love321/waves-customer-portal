@@ -137,6 +137,15 @@ it('shows a flea visit as its card, which has the safety rules on the steps they
   expect(screen.queryByText('Fixture written step')).toBeNull();
 });
 
+it('shows a Bora-Care job as its card, with its own safety', () => {
+  const boraCare = { atticSqFt: null, dilutionLabel: '1:1 mix', hints: {}, pictures: {}, steps: {} };
+  const procedure = { programKey: 'termite', name: 'Bora-Care', visitNotes: [], safety: ['Fixture safety rule.'], steps: ['Fixture written step'], conditional: [], notes: [], boraCare };
+  render(<VisitProtocol card={{ protocol: { procedure, addons: [] } }} D={{}} />);
+  expect(screen.getByRole('tab', { name: 'Crawlspace' })).toBeTruthy();
+  expect(screen.queryByText('Fixture safety rule.')).toBeNull();
+  expect(screen.queryByText('Fixture written step')).toBeNull();
+});
+
 it('a procedure without safety rules renders no Safety section', () => {
   render(<VisitProtocol card={card} D={D} />);
   expect(screen.queryByText('Safety')).not.toBeInTheDocument();
