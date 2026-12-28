@@ -47,6 +47,9 @@ const GEAR = {
   moisture_meter: { name: 'Moisture meter', machine: 'moisture-meter' },
   bait_station_key: { name: 'Bait station key', machine: 'Trelona bait station key' },
   foam_drill_kit: { name: 'Foam drill kit', machine: 'termidor-foam' },
+  foam_drill: { name: 'Drill, 1/4 in bit, 3/8 in masonry bit', machine: 'Milwaukee M18 drill driver' },
+  hole_fillers: { name: 'Spackling, wood filler, 3/8 in plugs', machine: 'dap-drydex-spackling' },
+  termite_sticker: { name: 'Treatment sticker', machine: 'termite-protection-notice-sticker' },
   hand_lens: { name: 'Hand lens', machine: 'hand-lens' },
   vacuum: { name: 'Hoover vacuum', machine: 'Hoover Commercial shoulder vacuum' },
   glue_boards: { name: 'Glue boards', machine: 'Catchmaster 288i' },
@@ -102,6 +105,9 @@ const SPRAY_INSIDE = ['flashlight', ...PROTECTION];
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
 
+// What a step card lists itself, so the Brief's Equipment row leaves it out.
+const CARD_GEAR = { 'flea/1': FLEA_CARD_GEAR[1], 'flea/2': FLEA_CARD_GEAR[2], 'termite/4': ['foam_drill_kit'] };
+
 // Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
@@ -119,7 +125,8 @@ const VISIT_GEAR = {
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
   'rodent/11': { keys: [...TRAPS, ...EXCLUDE, ...CLEAN] }, 'rodent/12': { keys: CLEAN },
-  'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
+  'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
+  'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'termite_sticker'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
 const SPRAYER_GEAR = { bg_1_gal: 'bg_sprayer', flowzone_4_gal: 'backpack_sprayer', mist_blower_3_7_gal: 'mist_blower' };
@@ -227,14 +234,14 @@ const withGearPhotos = (gear) => { const photos = gearPhotos(); return gear.map(
 /** Pure: the gear, led by the pump that sprays a lawn whenever the lawn gun's tip is out. A pre-treat's pump is on its own card (pretreat-card.js). */
 const withLawnRig = (gear) => (gear.some(({ key }) => key === 'lawn_gun_tip') ? [{ key: 'lawn_rig', name: GEAR.lawn_rig.name }, ...gear] : gear);
 
-/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. A flea visit's own is on its card (flea-card.js). */
+/** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. What a step card lists is left out (CARD_GEAR). */
 async function gearForCard({ facts, procedure, products, conn = db }) {
   const roach = procedure?.programKey === 'cockroach';
   const gear = await gearForVisit({ facts: roach ? { ...facts, protocolVisit: `cockroach/${procedure.visitNumber}` } : facts, products, conn });
   if (!gear) return null;
   const shown = withGearPhotos(withLawnRig(gear));
   const gloves = new Set(products.map(({ product }) => labelGloves(product)));
-  const onCard = (procedure?.programKey === 'flea' && FLEA_CARD_GEAR[procedure.visitNumber]) || [];
+  const onCard = CARD_GEAR[`${procedure?.programKey}/${procedure?.visitNumber}`] || [];
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
