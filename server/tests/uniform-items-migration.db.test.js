@@ -1,4 +1,4 @@
-// Migration 20261228003000 on real Postgres. Each test runs inside a transaction that is always rolled back.
+// Migrations 20261228003000 and 20261228004000 on real Postgres. Each test runs inside a transaction that is always rolled back.
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('uniform pants, belt and shirt (real PG)', () => {
@@ -32,5 +32,36 @@ const SKIP = !process.env.DATABASE_URL;
     expect((await found()).map((row) => row.name).sort()).toEqual([
       'Uniform Pants', 'Waves uniform belt, blue (JUKMO Tactical Belt)', 'Waves uniform polo shirt, red with logo',
     ]);
+  });
+
+  describe('owner counts', () => {
+    const PANTS = 'Waves uniform pants, black, 36 x 34 (Modern Ambition 5-Pocket)';
+    const SHIRT = 'Waves uniform polo shirt, red with logo';
+    const counts = require('../models/migrations/20261228004000_uniform_owner_counts');
+    const row = (name) => trx('products_catalog').where({ name }).first();
+    const moves = async (id) => (await trx('product_inventory_movements').where({ product_id: id }))
+      .map((move) => [Number(move.quantity), Number(move.stock_after), move.unit]);
+    beforeEach(async () => { await migration.up(trx); });
+
+    test('8 pairs of 36 x 34 pants and 3 shirts, each counted once; the belt stays uncounted', async () => {
+      await counts.up(trx);
+      const pants = await row(PANTS);
+      const shirt = await row(SHIRT);
+      expect([Number(pants.inventory_on_hand), Number(shirt.inventory_on_hand)]).toEqual([8, 3]);
+      expect(shirt.manufacturer).toBeNull();
+      expect(await moves(pants.id)).toEqual([[8, 8, 'each']]);
+      expect(await moves(shirt.id)).toEqual([[3, 3, 'each']]);
+      expect((await row('Waves uniform belt, blue (JUKMO Tactical Belt)')).inventory_on_hand).toBeNull();
+      await counts.up(trx);
+      expect(await moves(shirt.id)).toEqual([[3, 3, 'each']]);
+    });
+
+    test('a count the office already made stays', async () => {
+      await trx('products_catalog').where({ name: SHIRT }).update({ inventory_on_hand: 5 });
+      await counts.up(trx);
+      const shirt = await row(SHIRT);
+      expect(Number(shirt.inventory_on_hand)).toBe(5);
+      expect(await moves(shirt.id)).toEqual([]);
+    });
   });
 });
