@@ -34,15 +34,16 @@ function rowOf(mix, whereToo) {
   const [, spot, spots] = (mix.dose || '').match(SPOT_DOSE) || [];
   const start = mix.tankSteps?.[1]?.[STRENGTHS.indexOf(mix.startAt)];
   const note = [spot ? ['Each spot', spots].filter(Boolean).join('; ') : mix.dose, whereToo && mix.where,
-    start && `Start at ${start} ${mix.perGallon.unit}`, mix.highNote && `High: ${mix.highNote.replace(/\.$/, '')}`, whereToo && mix.limit].filter(Boolean).join('. ');
+    start && `Start at ${start} ${mix.perGallon.unit}`, mix.highNote && `High: ${mix.highNote.replace(/\.$/, '')}`, whereToo && mix.limit, mix.note].filter(Boolean).join('. ');
   return { name: mix.product, picture: productThumb(mix.product), value: spot || (mix.perGallon && perGallonText(mix.perGallon)) || null, note: note || null };
 }
 const WATER = { name: 'Water', note: 'B&G', value: '1 gal' };
 
-// The steps we already have for another pest, whole: its products for each gallon, steps, if needed and notes.
-function stepParts(title, step, lines = linesOf(step.primary)) {
+// The steps we already have for another pest, whole: its products for each gallon, steps, if needed and notes. Crosscheck on the outside
+// band is at the tested sprayer's strength, as on the visit's own mix (bandMixRow).
+function stepParts(title, step, band, lines = linesOf(step.primary)) {
   return [
-    { title, rows: [...step.mixRates.map((mix) => rowOf(mix, true)), { name: 'Water', value: '1 gal' }] },
+    { title, rows: [...step.mixRates.map((mix) => rowOf(bandMixRow(mix, band), true)), { name: 'Water', value: '1 gal' }] },
     { title: `${title}: steps`, lines, ordered: true },
     { title: `${title}: if needed`, lines: linesOf(step.secondary) },
     { title: `${title}: notes`, lines: sentencesOf(step.notes) },
@@ -60,13 +61,13 @@ function antParts() {
 }
 
 // A roach step opens with its own name, which is the title here.
-const roachParts = (title, visit) => { const step = stepOf('cockroach', visit); return stepParts(title, step, linesOf(step.primary).slice(1)); };
+const roachParts = (title, visit, band) => { const step = stepOf('cockroach', visit); return stepParts(title, step, band, linesOf(step.primary).slice(1)); };
 
-const FINDS = [
+const findsAt = (band) => [
   { see: 'Ants', note: 'Antapex and ant gel', picture: 'Atticus Antapex WSG', parts: antParts() },
   { see: 'Roaches', note: 'Cockroach steps', picture: 'Advion Evolution Cockroach Gel Bait',
-    parts: [{ title: 'Safety', lines: protocols.cockroach.safety_rules }, ...roachParts('German roaches', 1), ...roachParts('Native roaches', 2)] },
-  { see: 'Spiders', note: 'Spider steps', parts: [{ title: 'Safety', lines: stepOf('pest', 7).safety }, ...stepParts('Spiders', stepOf('pest', 7))] },
+    parts: [{ title: 'Safety', lines: protocols.cockroach.safety_rules }, ...roachParts('German roaches', 1, band), ...roachParts('Native roaches', 2, band)] },
+  { see: 'Spiders', note: 'Spider steps', parts: [{ title: 'Safety', lines: stepOf('pest', 7).safety }, ...stepParts('Spiders', stepOf('pest', 7), band)] },
 ];
 
 /** Whether the customer has termite bait stations in the ground: true, false, or null when that was not read. */
@@ -80,18 +81,19 @@ async function hasTermiteStations(conn, visitId) {
   }
 }
 
-const ownRow = ({ product, generic, productId = null, perGallon, sprayVolume }) => ({ product, generic, productId, perGallon, sprayVolume });
+const ownRow = ({ product, generic, productId = null, perGallon, sprayVolume, note }) => ({ product, generic, productId, perGallon, sprayVolume, note });
 
 /** The card. With no visit (the library) it has the rates and no amounts for a home. */
 function pestCard({ visitId = null, mixRates = stepOf('pest', 1).mixRates, sizing = null, stations = null } = {}) {
+  const finds = findsAt(sizing?.pestBand);
   return {
     // What "This step is wrong" can name (sop-step-reports.js).
-    parts: ['Bring', 'Check', 'Outside: sweep', 'Outside: foundation', 'Outside: change over', 'Outside: band', 'Outside: keep off', ...FINDS.map(({ see }) => `Inside: ${see.toLowerCase()}`), 'Finish'],
+    parts: ['Bring', 'Check', 'Outside: sweep', 'Outside: foundation', 'Outside: change over', 'Outside: band', 'Outside: keep off', ...finds.map(({ see }) => `Inside: ${see.toLowerCase()}`), 'Finish'],
     visitId,
     sizing: visitId ? sizing || {} : null,
     stations,
     mixRates: mixRates.map(ownRow),
-    finds: FINDS.map((find) => ({ ...find, picture: find.picture ? productThumb(find.picture) : null })),
+    finds: finds.map((find) => ({ ...find, picture: find.picture ? productThumb(find.picture) : null })),
     pictures: Object.fromEntries(Object.entries(PICTURES).map(([key, name]) => [key, productThumb(name)])),
     // How to run its sprayers, by the picture's key.
     steps: { flowzone: EQUIPMENT_STEPS.backpack_sprayer, bg: EQUIPMENT_STEPS.bg_sprayer },

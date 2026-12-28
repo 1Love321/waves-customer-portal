@@ -103,7 +103,7 @@ const Check = ({ card, plan }) => <>
 
 const Tank = ({ title, tank, pictures, where, pin }) => (
   <RowCard title={title}>
-    {tank.products.map((row) => <Item key={row.product} url={pictures[pictureKey(row)]} name={SHORT[row.product] || row.product} note={!tank.gallons && pictureKey(row) === "taurus" && "4 times a year at most"} value={tank.gallons ? once(fillAmounts(row, tank.gallons)) : perGallon(row)} />)}
+    {tank.products.map((row) => <Item key={row.product} url={pictures[pictureKey(row)]} name={SHORT[row.product] || row.product} note={row.note || (!tank.gallons && pictureKey(row) === "taurus" && "4 times a year at most")} value={tank.gallons ? once(fillAmounts(row, tank.gallons)) : perGallon(row)} />)}
     <OpenRow name="Water" note={!tank.gallons && tank.products[0].sprayVolume} value={tank.gallons && waterText(tank.gallons)} />
     <OpenRow name="Spray" note={`${pin}: ${PIN}`} value={where} />
   </RowCard>

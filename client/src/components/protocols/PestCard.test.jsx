@@ -51,6 +51,13 @@ it("follows the feet and the strength picked on the visit's mix sheet", () => {
   expect(part("2. Foundation").getByText("1 fl oz")).toBeInTheDocument();
 });
 
+it("says why Crosscheck is mixed weaker for a tested sprayer", () => {
+  show({ mixRates: mixRates.map((row) => (row.productId === "cross" ? { ...row, perGallon: { amount: 0.5, unit: "fl oz" }, note: "Mixed weaker here" } : row)) });
+  step("Outside");
+  expect(part("4. Band").getByText("Mixed weaker here")).toBeInTheDocument();
+  expect(part("4. Band").getByText("1 fl oz")).toBeInTheDocument();
+});
+
 it("splits a big home into fills, each with its own amount", () => {
   pickedFeetByStop.set("v1", 600);
   show();

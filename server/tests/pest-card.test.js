@@ -30,10 +30,14 @@ test('stations say none, or that they were not read', async () => {
 });
 
 test('a visit\'s SOP mixes at the tested sprayer\'s strength; the library has rates and no home', async () => {
-  mockSizing.mockResolvedValue({ pestSizing: { ...SIZING, pestBand: { status: 'tested', crosscheckPerGal: 0.5, galPer1000: 2, lowered: false } } });
+  mockSizing.mockResolvedValue({ pestSizing: { ...SIZING, pestBand: { status: 'tested', crosscheckPerGal: 0.5, galPer1000: 2, lowered: true, note: 'Mixed weaker here' } } });
   const { pestCard: card } = await withPestCard(sop(1), connWith(undefined), 'v1');
   expect(card.mixRates[0]).toMatchObject({ product: 'LESCO Crosscheck Plus', productId: 'cross', perGallon: { amount: 0.5 } });
   expect(card.mixRates[1]).toMatchObject({ productId: 'taurus' });
+  const crosscheck = ({ finds }) => finds[1].parts.find(({ title }) => title === 'Native roaches').rows[0];
+  expect(crosscheck(card)).toMatchObject({ name: 'LESCO Crosscheck Plus', value: '0.5 fl oz', note: expect.stringContaining('Mixed weaker here') });
+  expect(card.mixRates[0].note).toBe('Mixed weaker here');
+  expect(crosscheck(pestCard()).value).toBe('0.625 fl oz');
   expect((await withPestCard(sop(1), null)).pestCard).toMatchObject({ visitId: null, sizing: null });
   for (const other of [sop(3), sop(1, 'cockroach'), { available: false }, null]) expect(await withPestCard(other, null, 'v1')).toBe(other);
 });
