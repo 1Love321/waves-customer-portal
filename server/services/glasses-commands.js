@@ -17,7 +17,8 @@ const { UUID_RE } = require('./intelligence-bar/task-context');
 const { etDateString } = require('../utils/datetime-et');
 const { barAuthorization } = require('./glasses-pass');
 const Late = require('./glasses-late-words');
-const { glassesPressFinishLive } = require('../config/feature-gates');
+const { readSos, answerSos } = require('./glasses-sos');
+const { glassesPressFinishLive, glassesSosLive } = require('../config/feature-gates');
 
 const FULL_LANE = 'glasses_full_bar';
 const KEPT_FOR_SHORT_PATH_USD = 2;
@@ -170,14 +171,17 @@ async function askBar(holder, body, wallet, spoken) {
   return { status: 200, body: { spokenLimit: true, taskId: wallet.taskId } };
 }
 
-/** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. `lateFrom` = when he said it, for one that had
- * no signal: it answers no question asked since, and runs only when its words still mean the same. */
+/** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. A call for help also says what its notification
+ * reads. `lateFrom` = when he said it, for one that had no signal: it answers no question asked since, and runs only when its
+ * words still mean the same. A call for help, or its end, is for now or never. */
 async function run(holder, { id, words, visitId, photoAt, lateFrom }) {
+  const sos = glassesSosLive() ? readSos(words) : null; // before any model and any limit
+  if (sos && !lateFrom) return answerSos(holder, sos, { id, words, visitId });
   const startedAt = Date.now();
   const [row] = await db('glasses_commands').insert({ pass_id: holder.passId, request_id: id }).onConflict(['pass_id', 'request_id']).ignore().returning('seq');
   const told = (say) => (lateFrom ? Late.fromEarlier(lateFrom, say) : say);
   if (!row) return { answer: { say: told(SAY.repeat), ends: 'phone' } };
-  if (lateFrom && !Late.stillMeansTheSame({ words, visitId, at: lateFrom })) {
+  if (lateFrom && (sos || !Late.stillMeansTheSame({ words, visitId, at: lateFrom }))) {
     await db('glasses_commands').where({ seq: row.seq }).update({ outcome: 'say_again', total_ms: Date.now() - startedAt });
     return { answer: { say: Late.sayAgain({ words, at: lateFrom }), ends: null, again: true } };
   }

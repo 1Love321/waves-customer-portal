@@ -77,7 +77,7 @@ async function command(req, res, next) {
     // `keep` tells the iPhone that it may keep the next one when there is no signal.
     if (!res.destroyed) res.json({ ...(done?.answer || { say: Commands.SAY.later, ends: 'phone' }), ...(glassesLateCommandsLive() ? { keep: true } : {}) });
     if (!done || res.destroyed) {
-      void work.then(() => Commands.tellPhone(req.glassesPass, said.id)).catch((err) => logger.warn(`[glasses-commands] the phone was not told (${err.code || err.name || 'error'})`));
+      void work.then(({ onPhone }) => Commands.tellPhone(req.glassesPass, said.id, onPhone)).catch((err) => logger.warn(`[glasses-commands] the phone was not told (${err.code || err.name || 'error'})`));
     }
     return undefined;
   } catch (err) { return next(err); }
