@@ -1,4 +1,4 @@
-// Migrations 20261228003000, 20261228004000 and 20261228005000 on real Postgres. Each test runs inside a transaction that is always rolled back.
+// Migrations 20261228003000, 20261228004000, 20261228005000 and 20261228010000 on real Postgres. Each test runs inside a transaction that is always rolled back.
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('uniform pants, belt and shirt (real PG)', () => {
@@ -76,5 +76,19 @@ const SKIP = !process.env.DATABASE_URL;
     expect(rows.map((row) => [row.name, row.category, row.inventory_on_hand, row.customer_visibility])).toEqual([
       ['Waves logo patches for uniform shirts', 'supplies', null, 'internal_only'],
     ]);
+  });
+
+  test('one belt, counted once; an office count stays', async () => {
+    const beltCount = require('../models/migrations/20261228010000_uniform_belt_count');
+    const belt = () => trx('products_catalog').where({ name: 'Waves uniform belt, blue (JUKMO Tactical Belt)' });
+    await migration.up(trx);
+    await beltCount.up(trx);
+    await beltCount.up(trx);
+    const [row] = await belt();
+    expect(Number(row.inventory_on_hand)).toBe(1);
+    expect(await trx('product_inventory_movements').where({ product_id: row.id })).toHaveLength(1);
+    await belt().update({ inventory_on_hand: 4 });
+    await beltCount.up(trx);
+    expect(Number((await belt())[0].inventory_on_hand)).toBe(4);
   });
 });
