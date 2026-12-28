@@ -38,6 +38,10 @@ const STEP_CARDS = {
     attach: ({ procedures, visitId, conn }) => require('./bed-bug-card').attachBedBugCards(procedures, visitId, conn),
     withCard: (sop, conn, visitId) => require('./bed-bug-card').withBedBugCard(sop, conn, visitId),
   },
+  palm: {
+    attach: ({ procedures, conn }) => require('./palm-injection-card').attachPalmCards(procedures, conn),
+    withCard: (sop, conn) => require('./palm-injection-card').withPalmCard(sop, conn),
+  },
 };
 
 /** Puts each service's card on its procedure of a stop. */

@@ -85,6 +85,7 @@ const GEAR = {
   encasement: { name: 'Encasements', machine: 'utopia-mattress-encasement-queen' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
+  palm_test_kit: { name: 'Drill, 5/16 in bit and palm test kit', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
   bulb_duster: { name: 'Bulb duster', machine: 'B&G Bulb Dust-R hand duster' },
   soil_injector: { name: 'Soil injector', machine: 'FlowZone soil injector kit' },
@@ -128,6 +129,11 @@ const BARRIER = [...BLOWER, ...WATER];
 const MOSQUITO_CARD_GEAR = { 1: BARRIER, 2: WATER, 3: BARRIER, 4: BARRIER, 5: WATER, 6: BARRIER, 7: BARRIER, 8: WATER };
 const IF_SPRAYED = Object.fromEntries(BLOWER.map((key) => [key, 'Only if you spray']));
 
+// What the palm injection card's Bring step lists (palm-injection-card.js), by its visit. Tree-Age G-4's gloves are its own on visit 2.
+const PALM_TEST = ['palm_test_kit', 'gloves', 'safety_glasses'];
+const PALM_INJECT = ['drill', 'injector', 'gloves', 'safety_glasses'];
+const PALM_CARD_GEAR = { 1: PALM_TEST, 2: [...PALM_INJECT, 'nitrile_gloves_14'], 3: PALM_TEST, 4: PALM_INJECT };
+
 // Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
@@ -141,7 +147,7 @@ const VISIT_GEAR = {
   'mosquito/4': { keys: BARRIER, notes: IF_SPRAYED },
   // Nothing is sprayed, so the checklist's blower stays on the shelf.
   'mosquito/2': only(WATER), 'mosquito/5': only(WATER), 'mosquito/8': only(WATER),
-  'palm_injection/2': { keys: ['drill', 'injector'] }, 'palm_injection/4': { keys: ['drill', 'injector'] },
+  'palm_injection/1': { keys: PALM_TEST }, 'palm_injection/2': { keys: PALM_INJECT }, 'palm_injection/3': { keys: PALM_TEST }, 'palm_injection/4': { keys: PALM_INJECT },
   'rodent/1': { keys: LIGHT_AND_GLOVES }, 'rodent/2': { keys: TRAPS }, 'rodent/3': { keys: [...EXCLUDE, 'peanut_butter'] }, 'rodent/4': { keys: TRAPS },
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
@@ -261,6 +267,7 @@ const CARD_GEAR = {
   flea: FLEA_CARD_GEAR,
   bee_wasp: BEE_WASP_CARD_GEAR,
   mosquito: MOSQUITO_CARD_GEAR,
+  palm_injection: PALM_CARD_GEAR,
   bed_bug: BED_BUG_CARD_GEAR,
   termite: { 4: ['foam_drill_kit'], 5: ['bg_sprayer', 'nitrile_gloves_14'] },
 };

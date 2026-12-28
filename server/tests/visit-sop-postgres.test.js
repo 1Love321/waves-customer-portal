@@ -284,6 +284,17 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.bedBug).toBeUndefined();
   });
 
+  test('a palm injection visit still to do has its card with the labels on file; the card is never saved with the words', async () => {
+    const id = await visit('palm_injection');
+    const sop = await loadVisitSop(id);
+    expect(sop.palm.parts).toContain('Mix');
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[palm-injection-card'));
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.primaryLines).toEqual(sop.primaryLines);
+    expect(content.palm).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });
