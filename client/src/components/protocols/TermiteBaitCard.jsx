@@ -22,7 +22,13 @@ const Holes = ({ gear }) => <>
   <Piece of={gear.station_drill} />
   <Piece of={gear.auger} note="2½ in wide" />
 </>;
-const Safety = ({ gear }) => <RowCard title="Safety"><Piece of={gear.gloves} /><Piece of={gear.safety_glasses} /></RowCard>;
+// The termite program's safety rules that a bait visit has: no liquid is sprayed, so nothing has to dry.
+const Safety = ({ gear }) => <RowCard title="Safety">
+  <Piece of={gear.gloves} />
+  <Piece of={gear.safety_glasses} />
+  <Item name="Long sleeves and long pants" />
+  <OpenRow name="Keep people and pets away while you work" />
+</RowCard>;
 const Label = ({ station, labelUrl }) => <Item url={station.picture} href={labelUrl || undefined} name="Trelona label" />;
 
 const CheckBring = ({ gear, station, cartridge, labelUrl }) => <>

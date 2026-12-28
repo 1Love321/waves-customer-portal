@@ -11,3 +11,4 @@ The owner saw the drawing and asked for changes by dictation: no moisture meter,
 - 811 is on the card as optional.
 - The bait is listed on Bring only, so the stop's own product list leaves it out. The truck list and the Complete sheet still have it.
 - The bait facts come from the Trelona ATBS label (EPA Reg. No. 499-557) and the maker's install and service guide. We sell Trelona only, so Advance and HexPro are off the written steps.
+- Safety keeps the termite program's two rules a bait visit has: long sleeves and long pants, and people and pets away. The rest of that list is on the card already or is for liquid sprays.

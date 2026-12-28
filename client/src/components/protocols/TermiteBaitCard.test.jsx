@@ -25,6 +25,14 @@ it("opens on Check for a home with stations, on Install for one with none, and o
   }
 });
 
+it("keeps the program's safety rules on both jobs", () => {
+  for (const home of [HOME, NEW_HOME]) {
+    show(home);
+    for (const rule of ["gloves", "safety_glasses", "Long sleeves and long pants", "Keep people and pets away while you work"]) expect(card("Safety").getByText(rule)).toBeInTheDocument();
+    cleanup();
+  }
+});
+
 it("says what the home has, and leaves out what was not read", () => {
   show(HOME);
   tab("Look");
