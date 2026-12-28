@@ -1,4 +1,4 @@
-// Migrations 20261228003000, 20261228004000, 20261228005000 and 20261228010000 on real Postgres. Each test runs inside a transaction that is always rolled back.
+// Migrations 20261228003000, 20261228004000, 20261228005000, 20261228010000 and 20261228011000 on real Postgres. Each test runs inside a transaction that is always rolled back.
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('uniform pants, belt and shirt (real PG)', () => {
@@ -90,5 +90,22 @@ const SKIP = !process.env.DATABASE_URL;
     await belt().update({ inventory_on_hand: 4 });
     await beltCount.up(trx);
     expect(Number((await belt())[0].inventory_on_hand)).toBe(4);
+  });
+
+  test('the shirt becomes K110LS and keeps its count; a row the office edited is left alone', async () => {
+    const counts = require('../models/migrations/20261228004000_uniform_owner_counts');
+    const style = require('../models/migrations/20261228011000_uniform_shirt_is_k110ls');
+    const shirt = () => trx('products_catalog').whereRaw("name ~* 'uniform polo shirt'");
+    await migration.up(trx);
+    await counts.up(trx);
+    const { id, label_source_note: note } = await shirt().first();
+    await shirt().update({ label_source_note: 'Office note' });
+    await style.up(trx);
+    expect((await shirt().first()).manufacturer).toBeNull();
+    await trx('products_catalog').where({ id }).update({ label_source_note: note });
+    await style.up(trx);
+    const row = await shirt().first();
+    expect([row.id, row.manufacturer, Number(row.inventory_on_hand)]).toEqual([id, 'Port Authority', 3]);
+    expect(row.name).toContain('K110LS');
   });
 });
