@@ -16,7 +16,7 @@ const PICTURES = {
   pole: 'JT Eaton Pro Line aluminum extension pole 20 ft', flashlight: 'Outlite flashlight #1', glueBoards: 'Catchmaster 288i', gloves: 'Vulcan blue nitrile gloves', glasses: 'safety-goggles',
 };
 // The gear that is on the card, so the Brief's own equipment list leaves it out (visit-gear.js).
-const CARD_GEAR = new Set(['bg_sprayer', 'backpack_sprayer', 'gloves']);
+const PEST_CARD_GEAR = ['bg_sprayer', 'backpack_sprayer', 'gloves'];
 
 const isGeneralPest = ({ programKey, visitNumber }) => programKey === 'pest' && String(visitNumber) === '1';
 const stepOf = (program, visit) => protocols[program].visits.find((step) => step.visit === visit);
@@ -126,4 +126,4 @@ async function withPestCard(sop, conn, visitId = null) {
   return { ...sop, pestCard: pestCard({ visitId, sizing, stations, mixRates: await visitMixRates(conn, sizing?.pestBand) }) };
 }
 
-module.exports = { attachPestCards, withPestCard, pestCard, isGeneralPest, CARD_GEAR };
+module.exports = { attachPestCards, withPestCard, pestCard, isGeneralPest, PEST_CARD_GEAR };
