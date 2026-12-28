@@ -150,7 +150,7 @@ const SERVICES = [
 ];
 const ALL_SERVICES = [...SERVICES, ...UNLOCKED_SPECIALTY_SERVICES];
 // Bookable only from a quote already sent (owner 2026-12-27).
-const NO_LONGER_SOLD = new Set(['tick_control', 'area_addon_fire_ant_yard']);
+const NO_LONGER_SOLD = new Set(['tick_control', 'area_addon_fire_ant_yard', 'area_addon_web_sweep']);
 
 // Keep in sync with the server's ONE_TIME_BOOKING_SOURCE_VALUES
 // (services/self-booking-plan-sync.js) — a source missing here posts a

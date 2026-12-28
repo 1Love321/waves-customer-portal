@@ -81,10 +81,14 @@ const REMOVED_SERVICES = {
   pest_inspection: 'Pest Inspection',
   pest_initial_cleanout: 'Initial Pest Cleanout',
   rodent_general_one_time: 'Rodent Pest Control',
+  area_addon_web_sweep: 'Web Sweep',
+  trap_only_retainer_standard: 'Standard Trap-Only Retainer',
+  trap_only_retainer_plus: 'Plus Trap-Only Retainer',
+  trap_only_retainer_monthly: 'Monthly Trap-Only Retainer',
 };
 // The catalog's short names for them: a booking that types one still has its catalog row checked.
 const REMOVED_SHORT_NAMES = new Set(['lawn one-time', 'bed pre-emergent', 'lawn insect spot', 'lawn insect preventive', 'hardscape weed', 'fire ant yard', 'fire ants',
-  'honey bees', 'termite monitor', 'vehicle add-on', 'new cust insp', 'pest cleanout', 'rodent one-time']);
+  'honey bees', 'termite monitor', 'vehicle add-on', 'new cust insp', 'pest cleanout', 'rodent one-time', 'trap std', 'trap plus', 'trap monthly']);
 const removedServiceKey = (text) => {
   const name = text.trim().toLowerCase().replace(/\s+service$/, '');
   return Object.keys(REMOVED_SERVICES).find((key) => REMOVED_SERVICES[key].toLowerCase() === name) || null;

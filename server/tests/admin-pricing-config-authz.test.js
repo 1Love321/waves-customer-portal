@@ -149,7 +149,7 @@ test('lawn_pricing_v2 carries the area add-on catalog beside the Bermuda flag, b
         expect(response.status).toBe(200);
         expect(response.json.areaAddOns.enabled).toBe(enabled);
         expect(response.json.areaAddOns.visitContexts).toEqual(['standalone', 'sameTripAddOn']);
-        expect(response.json.areaAddOns.items.map((item) => item.key)).toEqual(['web_sweep']); // the other five are no longer sold
+        expect(response.json.areaAddOns.items.map((item) => item.key)).toEqual([]); // none of the six is sold now
         expect(response.json.subFeaturesAvailable).toHaveProperty('bermudaSuppression');
       }
       const items = require('../services/pricing-engine/service-pricing').areaAddOnCatalog();

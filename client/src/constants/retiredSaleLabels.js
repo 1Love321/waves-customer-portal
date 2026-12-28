@@ -39,6 +39,10 @@ export const REMOVED_SERVICES = {
   pest_inspection: 'Pest Inspection',
   pest_initial_cleanout: 'Initial Pest Cleanout',
   rodent_general_one_time: 'Rodent Pest Control',
+  area_addon_web_sweep: 'Web Sweep',
+  trap_only_retainer_standard: 'Standard Trap-Only Retainer',
+  trap_only_retainer_plus: 'Plus Trap-Only Retainer',
+  trap_only_retainer_monthly: 'Monthly Trap-Only Retainer',
 };
 const removedServiceKey = (text) => {
   const name = text.trim().toLowerCase().replace(/\s+service$/, '');

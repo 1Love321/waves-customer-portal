@@ -9019,8 +9019,9 @@ function EstimateToolViewV2({
                   <CheckboxV2 k="rodentTrappingEmergency" label="Emergency surcharge" />
                 </div>
               )}
-              <CheckboxV2 k="svcTrapOnlyRetainer" label="Customer declined exclusion / trap-only monitoring" />
-              {form.svcTrapOnlyRetainer && (
+              {/* No longer sold (owner 2026-12-28): shows only on an estimate that already has it. */}
+              {form.svcTrapOnlyRetainer && (<>
+                <CheckboxV2 k="svcTrapOnlyRetainer" label="Customer declined exclusion / trap-only monitoring" />
                 <div className="ml-7 mb-2 p-3 bg-zinc-50 rounded-xs border-hairline border-zinc-200">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Field label="Retainer Plan" id="estimate-trapOnlyRetainerPlan" className="mb-4">
@@ -9056,7 +9057,7 @@ function EstimateToolViewV2({
                     Trap-only monitoring is not a rodent guarantee because exclusion was declined.
                   </div>
                 </div>
-              )}
+              </>)}
               {/* New quotes only: hidden while the gate is off, unless this estimate already carries it
                   (a reopened draft keeps the box so the rep sees it and the server's refusal, never a silent drop). */}
               {(deadAnimalAvailable || form.svcRodentDeadAnimal) && (

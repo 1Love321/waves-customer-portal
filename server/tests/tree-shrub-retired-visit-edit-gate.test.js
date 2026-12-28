@@ -392,6 +392,20 @@ describe('retiredSaleKeysVouchedByAcceptedEstimate', () => {
     for (const status of ['sent', 'accepted']) expect([...retiredSaleKeysVouchedByAcceptedEstimate({ status, estimate_data: { result: { oneTime: { items: [row] } } } })]).toEqual([key]);
   });
 
+  test('a sent quote for Web Sweep or a trap-only plan still books that one, and only that one', () => {
+    const gate = jest.replaceProperty(process, 'env', { ...process.env, GATE_AREA_ADDONS: 'true' });
+    const { generateEstimate } = require('../services/pricing-engine');
+    const { mapV1ToLegacyShape } = require('../services/pricing-engine/v1-legacy-mapper');
+    const vouchedBy = (services) => {
+      const engineResult = generateEstimate({ homeSqFt: 2000, lotSqFt: 9000, stories: 1, propertyType: 'single_family', services });
+      return [{ result: mapV1ToLegacyShape(engineResult) }, { engineResult }].map((estimate_data) => [...retiredSaleKeysVouchedByAcceptedEstimate({ status: 'sent', estimate_data })]);
+    };
+    expect(vouchedBy({ trapOnlyRetainer: { plan: 'plus', billing: 'monthly' } })).toEqual([['trap_only_retainer_plus'], ['trap_only_retainer_plus']]);
+    expect(vouchedBy({ areaAddOns: [{ key: 'web_sweep' }] })).toEqual([['area_addon_web_sweep'], ['area_addon_web_sweep']]);
+    expect(vouchedBy({ rodentTrapping: {} })).toEqual([[], []]);
+    gate.restore();
+  });
+
   test('top dressing, which Waves does not do, is never vouched for', () => {
     expect(retiredSaleKeysVouchedByAcceptedEstimate({ status: 'accepted', estimate_data: { result: { oneTime: { items: [{ service: 'top_dressing', price: 300 }] } } } }).size).toBe(0);
   });

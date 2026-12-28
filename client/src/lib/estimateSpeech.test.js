@@ -106,7 +106,9 @@ describe('the list under the box', () => {
   const names = (text, flags) => searchServices(text, offeredServices(flags)).map((service) => service.label);
   it('shows every service we offer while the box is empty, and hides the ones that are switched off or no longer sold', () => {
     const shown = names('', { misting: true, deadAnimal: true });
-    expect(shown).toHaveLength(ESTIMATE_SERVICES.length - 2);
+    expect(shown).toHaveLength(ESTIMATE_SERVICES.length - 3);
+    expect(shown).not.toContain('Trap-only monitoring');
+    expect(names('trap only')).toEqual(['Rodent trapping']);
     expect(shown).not.toContain('Tick control');
     expect(shown).not.toContain('Fire ant yard treatment');
     expect(names('')).not.toContain('Mosquito misting system');

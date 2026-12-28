@@ -1241,9 +1241,6 @@ function buildPublicQuoteServiceInterest(services = {}) {
   // scale, so the lead label reads that scale's configured name (pre-push
   // codex P1 — the two names are admin-editable independently).
   if (services.pestInitialRoach) parts.push(publicQuoteRoachDisplayName('regular_standalone'));
-  if (Array.isArray(services.areaAddOns) && services.areaAddOns.some((e) => e?.key === 'web_sweep')) {
-    parts.push('Web Sweep');
-  }
   return [...new Set(parts)].join(' + ');
 }
 
@@ -1457,12 +1454,6 @@ function publicDraftExtraLineFields(item) {
   };
 }
 
-function applyTurfV2KeyedServices(engineInput, services) {
-  if (Array.isArray(services.areaAddOns) && services.areaAddOns.some((e) => e?.key === 'web_sweep')) {
-    engineInput.services.areaAddOns = [{ key: 'web_sweep' }];
-    engineInput.services.areaAddOnVisit = 'standalone';
-  }
-}
 function dropKeyedOnlyServices(bodyServices) {
   if (!bodyServices || typeof bodyServices !== 'object') return bodyServices;
   if (!KEYED_ONLY_SERVICE_KEYS.some((k) => k in bodyServices)) return bodyServices;
@@ -2336,7 +2327,6 @@ router.post('/calculate', quoteLimiter, async (req, res) => {
         catalogServiceKey: keyedService.service_key,
       };
     }
-    applyTurfV2KeyedServices(engineInput, services);
     if (services.bedBug) {
       engineInput.services.bedBug = publicQuoteBedBugInput(services.bedBug);
     }
