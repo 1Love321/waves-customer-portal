@@ -51,7 +51,6 @@ const GEAR = {
   foam_drill_kit: { name: 'Foam drill kit', machine: 'termidor-foam' },
   foam_drill: { name: 'Drill, 1/4 in bit, 3/8 in masonry bit', machine: 'Milwaukee M18 drill driver' },
   hole_fillers: { name: 'Spackling, wood filler, 3/8 in plugs', machine: 'dap-drydex-spackling' },
-  termite_sticker: { name: 'Treatment sticker', machine: 'termite-protection-notice-sticker' },
   hand_lens: { name: 'Hand lens', machine: 'hand-lens' },
   vacuum: { name: 'Hoover vacuum', machine: 'Hoover Commercial shoulder vacuum' },
   glue_boards: { name: 'Glue boards', machine: 'Catchmaster 288i' },
@@ -86,6 +85,12 @@ const GEAR = {
   interceptor_cups: { name: 'Interceptor cups', machine: 'zulu-supply-bed-bug-interceptors' },
   encasement: { name: 'Encasements', machine: 'utopia-mattress-encasement-queen' },
   spill_kit: { name: 'Spill kit', machine: 'spill-kit' },
+  // Bait stations: the hole, the line of stations and the notice (termite-bait-card.js). The station maker asks for a 2½ in auger.
+  station_drill: { name: 'Drill', machine: 'Milwaukee M18 drill driver' },
+  auger: { name: 'Auger', machine: 'SORANGEUN auger drill bit' },
+  tape_measure: { name: 'Tape measure', machine: 'Stanley PowerLock 25 ft tape measure' },
+  marking_flags: { name: 'Marking flags', machine: 'Zozen orange marking flags' },
+  treatment_sticker: { name: 'Treatment sticker', machine: 'termite protection notice sticker' },
   drill: { name: 'Drill, 3/8 in bit and #4 plugs', machine: 'Milwaukee M18 drill driver' },
   palm_test_kit: { name: 'Drill, 5/16 in bit and palm test kit', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
@@ -122,6 +127,13 @@ const BED_BUG = ['bg_sprayer', 'bulb_duster', 'flashlight', 'screwdriver', 'vacu
 const BED_BUG_CARD_GEAR = { 1: ['flashlight', 'interceptor_cups', 'gloves'], 2: [...BED_BUG, 'interceptor_cups', 'encasement'], 3: BED_BUG };
 // What the flea card's Bring step lists (flea-card.js), by its visit. The first treatment's sprayer comes from its mix rows.
 const FLEA_CARD_GEAR = { 1: ['bg_sprayer', 'antapex_cup', ...SPRAY_INSIDE], 2: ['bg_sprayer', ...SPRAY_INSIDE] };
+// What the bait station card's Bring step lists (termite-bait-card.js): checking a home's stations, and putting them in.
+const BAIT_CARD_GEAR = {
+  Check: ['bait_station_key', 'flashlight', 'probe', 'station_drill', 'auger', 'gloves', 'safety_glasses'],
+  Install: ['bait_station_key', 'station_drill', 'auger', 'tape_measure', 'marking_flags', 'treatment_sticker', 'gloves', 'safety_glasses'],
+};
+const TO_INSTALL = 'New stations';
+const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_flags: TO_INSTALL, treatment_sticker: TO_INSTALL };
 
 // What the mosquito card's Bring step lists (mosquito-card.js), by its visit: a barrier spray, a callback that may not spray, water
 // only (2 and 8), and the stations.
@@ -136,7 +148,7 @@ const PALM_TEST = ['palm_test_kit', 'gloves', 'safety_glasses'];
 const PALM_INJECT = ['drill', 'injector', 'gloves', 'safety_glasses'];
 const PALM_CARD_GEAR = { 1: PALM_TEST, 2: [...PALM_INJECT, 'nitrile_gloves_14'], 3: PALM_TEST, 4: PALM_INJECT };
 
-// Program and protocol visit number -> gear. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
+// Program and protocol visit number -> gear. `skip`: what the checklist has that this visit leaves behind. `only`: the job is all indoors with the B&G, so the rest of the pest checklist (the
 // backpack, the web duster) stays on the shelf.
 const only = (keys) => ({ keys, only: true });
 const indoorRoach = { ...only(INDOOR_ROACH), notes: ROACH_NOTES };
@@ -154,8 +166,10 @@ const VISIT_GEAR = {
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
   'rodent/11': { keys: [...TRAPS, ...EXCLUDE, ...CLEAN] }, 'rodent/12': { keys: CLEAN },
+  // No moisture meter for bait stations (owner 2026-12-28).
+  'termite/2': { keys: [...new Set([...BAIT_CARD_GEAR.Check, ...BAIT_CARD_GEAR.Install])], notes: BAIT_NOTES, skip: ['moisture_meter'] },
   'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
-  'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'termite_sticker'] },
+  'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'treatment_sticker'] },
   'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
@@ -222,7 +236,7 @@ function gearFor({ services, required, products, isLawn = false }) {
   const notes = new Map();
   services.forEach((service, index) => {
     const own = gearOfService(service);
-    const tools = own.only ? [] : required[index] || [];
+    const tools = own.only ? [] : (required[index] || []).filter(({ kit_key }) => !own.skip?.includes(kit_key));
     tools.forEach((tool) => labels.set(tool.kit_key, tool.label));
     for (const key of [...tools.map((tool) => tool.kit_key), ...own.keys]) {
       const note = own.notes?.[key];
@@ -288,4 +302,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return roach ? shown : shown.filter(({ key, steps }) => (steps || gloves.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, LAWN_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
