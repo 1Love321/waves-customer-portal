@@ -74,7 +74,8 @@ const Check = ({ card: { visit } }) => <>
 
 // The Crosscheck label's own time is late evening; the owner sends day visits too (2026-12-28).
 const WHEN = "Day or evening. Evening is best, when they are at rest";
-const NEAR = ["Spray near wiring", "Spray open blooms, or within 25 ft of water"];
+const WIRING = "Spray near wiring";
+const NEAR = [WIRING, "Spray open blooms, or within 25 ft of water"];
 const FULL_SUIT = { key: "bee_suit", name: "Full suit", note: "Veil, gloves, taped boots" };
 const TO_SPRAY = { key: "safety_glasses", name: "To mix and spray", note: "Goggles, nitrile gloves, long sleeves" };
 const RESPIRATOR = { key: "respirator", name: "Respirator", note: OVERHEAD };
@@ -97,7 +98,7 @@ const FINDS = [
     ],
     how: [WHEN, "Soak the hole and where they land", "Leave the hole open 48 hours", "Book the comb removal"], stop: ["Use Antapex on honey bees", "Seal the hole", ...NEAR] },
   { see: "Round holes in wood", note: "Carpenter bees", tank: ["taurus"], wear: [TO_SPRAY],
-    how: ["Spray into each hole with the B&G", "Leave the holes open 48 hours, then plug them", "Ask the customer to paint the bare wood"], stop: ["Use Taurus if it was used here twice this year"] },
+    how: ["Spray into each hole with the B&G", "Leave the holes open 48 hours, then plug them", "Ask the customer to paint the bare wood"], stop: ["Use Taurus if it was used here twice this year", WIRING, "Spray open blooms"] },
 ];
 
 const Tank = ({ products, keys, title, note }) => <RowCard title={title}>{keys.map((key) => <Product key={key} of={products[key]} measured note={note} />)}</RowCard>;
@@ -120,7 +121,7 @@ const FirstTreat = ({ onOpen }) => <RowCard title="What do you see?">
 </RowCard>;
 
 const COMB = "Honey bee comb";
-const FollowUpTreat = ({ card: { products }, onOpen }) => <>
+const FollowUpTreat = ({ card: { products, gear }, onOpen }) => <>
   <RowCard title="Nothing going in or out">
     <OpenRow name={COMB} note="Take it out, then close" onOpen={() => onOpen(COMB)} />
     <OpenRow name="Hole in the ground" note="Fill it" />
@@ -129,6 +130,9 @@ const FollowUpTreat = ({ card: { products }, onOpen }) => <>
   <Tank products={products} keys={["crosscheck", "surfactant"]} title="Still busy, 7 days or more since Crosscheck" />
   <Tank products={products} keys={["antapex"]} title="Still busy sooner: yellowjackets, paper wasps" />
   <RowCard title="Still busy sooner: hornets, honey bees"><OpenRow name="Call the office" /></RowCard>
+  <RowCard title="Wear to spray">{[FULL_SUIT, TO_SPRAY, RESPIRATOR].map(({ key, name, note }) => <Item key={name} url={gear[key].photo} name={name} note={note} />)}</RowCard>
+  <SheetRows title="How" ordered lines={[WHEN, "Soak the nest or hole, and where they land", "Leave the hole open another 48 hours"]} />
+  <DoNot lines={["Use Antapex on honey bees", "Seal the hole", ...NEAR]} />
 </>;
 
 const Comb = ({ card: { products }, onBack }) => <>

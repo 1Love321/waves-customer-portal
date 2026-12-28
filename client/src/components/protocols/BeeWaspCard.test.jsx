@@ -51,6 +51,7 @@ it("carpenter bees get Taurus only", () => {
   open(/Round holes in wood/);
   expect(card("Round holes in wood").getByText("Taurus")).toBeInTheDocument();
   expect(screen.queryByText("Crosscheck")).not.toBeInTheDocument();
+  for (const line of ["Spray near wiring", "Spray open blooms"]) expect(card("Do not").getByText(line)).toBeInTheDocument();
 });
 
 it("the follow-up sprays Crosscheck again only after 7 days, at a nest and at a closed comb", () => {
@@ -58,6 +59,8 @@ it("the follow-up sprays Crosscheck again only after 7 days, at a nest and at a 
   tab("Treat");
   expect(card("Still busy, 7 days or more since Crosscheck").getByText("Crosscheck")).toBeInTheDocument();
   expect(card("Still busy sooner: hornets, honey bees").getByText("Call the office")).toBeInTheDocument();
+  for (const line of ["Use Antapex on honey bees", "Seal the hole", "Spray near wiring", "Spray open blooms, or within 25 ft of water"]) expect(card("Do not").getByText(line)).toBeInTheDocument();
+  expect(card("Wear to spray").getByText("Respirator")).toBeInTheDocument();
   open(/Honey bee comb/);
   expect(card("Then spray, 7 days or more since Crosscheck").getByText("Crosscheck")).toBeInTheDocument();
   expect(card("Do not").getByText("Let anyone eat the honey or comb")).toBeInTheDocument();
