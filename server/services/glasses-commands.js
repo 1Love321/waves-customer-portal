@@ -129,10 +129,10 @@ function asHeard({ conversationHistory: turns = [], ...saved }) {
 }
 
 /** The part of a request the bar reads. `spokenBudget` is asked before the long, dearer path may start; `spokenEarlier`
- * keeps the stop he is at now out of it. */
-function barRequest(holder, body, spokenBudget, spokenEarlier = false) {
+ * keeps the stop he is at now out of it; `spokenPhotoAt` = when he took his last photo at this visit (photo-label-tools.js). */
+function barRequest(holder, body, { spokenBudget, spokenEarlier = false, spokenPhotoAt = null } = {}) {
   return { body, headers: { authorization: barAuthorization(holder) }, params: {}, query: {}, get: () => undefined,
-    technician: holder.tech, technicianId: holder.tech.id, techRole: holder.tech.role, spokenBudget, spokenEarlier };
+    technician: holder.tech, technicianId: holder.tech.id, techRole: holder.tech.role, spokenBudget, spokenEarlier, spokenPhotoAt };
 }
 
 /** Runs one of the bar's handlers and returns what it answered: { status, body }. */
@@ -155,10 +155,10 @@ async function tellLimitReached() {
 }
 
 /** The words through the bar. A long answer pays for each step before it (voice-spend.js) and ends where the money does. */
-async function askBar(holder, body, wallet, spokenEarlier) {
+async function askBar(holder, body, wallet, spoken) {
   const { queryHandler } = require('../routes/admin-intelligence-bar');
   try {
-    const answered = await Wallet.within(wallet, () => answerOf(queryHandler, barRequest(holder, body, (taskId) => Spend.openWallet(wallet, taskId), spokenEarlier)));
+    const answered = await Wallet.within(wallet, () => answerOf(queryHandler, barRequest(holder, body, { ...spoken, spokenBudget: (taskId) => Spend.openWallet(wallet, taskId) })));
     if (!wallet.refused) return answered;
   } catch (err) {
     if (!wallet.refused) throw err;
@@ -171,7 +171,7 @@ async function askBar(holder, body, wallet, spokenEarlier) {
 
 /** One command: { answer, seq, asksAloud }, `answer` = what the phone gets. `lateFrom` = when he said it, for one that had
  * no signal: it answers no question asked since, and runs only when its words still mean the same. */
-async function run(holder, { id, words, visitId, lateFrom }) {
+async function run(holder, { id, words, visitId, photoAt, lateFrom }) {
   const startedAt = Date.now();
   const [row] = await db('glasses_commands').insert({ pass_id: holder.passId, request_id: id }).onConflict(['pass_id', 'request_id']).ignore().returning('seq');
   const told = (say) => (lateFrom ? Late.fromEarlier(lateFrom, say) : say);
@@ -186,7 +186,7 @@ async function run(holder, { id, words, visitId, lateFrom }) {
     answered = await askBar(holder, { prompt: words, context: 'schedule', session_id: holder.passId, request_key: id,
       // Always, whatever the phone sends: this mark puts a card on every change (owner-direct.js, DICTATED WORDS).
       dictation_used: true,
-      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...(lateFrom ? {} : await conversation(holder.passId, row.seq)) }, wallet, Boolean(lateFrom));
+      pageData: { route: '/admin/schedule', ...(visitId ? { appointment_id: visitId } : {}) }, ...(lateFrom ? {} : await conversation(holder.passId, row.seq)) }, wallet, { spokenEarlier: Boolean(lateFrom), spokenPhotoAt: photoAt });
   } catch (err) {
     logger.error(`[glasses-commands] command failed (${err.code || err.name || 'error'})`);
   }

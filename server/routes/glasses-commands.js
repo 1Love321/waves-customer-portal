@@ -3,7 +3,7 @@
 /**
  * /api/glasses — the three doors for an iPhone whose Waves Admin app is locked (owner 2026-12-21, GATE_GLASSES_COMMANDS,
  * off). Bearer = the glasses pass of that iPhone (services/glasses-pass.js), nothing else:
- *   POST /command  { id, words, at, visitId?, late? }  -> { say, ends, cardId?, cardHash?, keep?, again? }   what he said into the glasses
+ *   POST /command  { id, words, at, visitId?, photoAt?, late? }  -> { say, ends, cardId?, cardHash?, keep?, again? }   what he said into the glasses
  *   POST /press    { cardId, cardHash }         -> { done, say }                       press twice = yes to that card
  *   POST /photo    ?visitId=&takenAt=  <JPEG>    -> { saved }                          a photo for his own open visit (GATE_GLASSES_PHOTOS)
  * Order, before any body is read: switch off -> 404, dead or wrong pass -> 401 with the sentence to say, then the limit
@@ -48,18 +48,20 @@ const glassesLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders
 const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); });
 
 const isText = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const isTime = (value) => isText(value, /^\d{4}-\d{2}-\d{2}T/) && !Number.isNaN(Date.parse(value));
 const isId = (value) => isText(value, Commands.UUID_RE);
 
 /** Within two minutes. One that had no signal may be as old as the pass can be, never from the future. */
 const saidInTime = (at, lateFrom) => Number.isFinite(at) && at - Date.now() <= HEARD_WITHIN_MS && Date.now() - at <= (lateFrom ? LATE_WITHIN_MS : HEARD_WITHIN_MS);
 
 /** The command in a request body, or why it is refused: { refused: [status, answer] }. */
-function readCommand({ id, words, at, visitId, late } = {}) {
+function readCommand({ id, words, at, visitId, photoAt, late } = {}) {
   if (!isId(id) || (visitId != null && !isId(visitId))) return { refused: [400, { error: 'id and visitId must be UUIDs' }] };
   if (typeof words !== 'string' || !words.trim() || words.length > WORDS_MAX) return { refused: [400, { error: `words must be 1 to ${WORDS_MAX} characters` }] };
   const lateFrom = late === true && glassesLateCommandsLive() ? at : null;
   if (!saidInTime(at, lateFrom)) return { refused: [409, { error: 'too late', say: Commands.SAY.late }] };
-  return { id: id.toLowerCase(), words: words.trim(), visitId: visitId?.toLowerCase(), lateFrom };
+  // Of no use = as if the phone had not said it.
+  return { id: id.toLowerCase(), words: words.trim(), visitId: visitId?.toLowerCase(), lateFrom, photoAt: isTime(photoAt) ? photoAt : null };
 }
 
 async function command(req, res, next) {
@@ -91,7 +93,7 @@ async function press(req, res, next) {
 async function photo(req, res, next) {
   try {
     const { visitId, takenAt } = req.query;
-    if (!isId(visitId) || !isText(takenAt, /^\d{4}-\d{2}-\d{2}T/) || Number.isNaN(Date.parse(takenAt))) return res.status(400).json({ error: 'visitId and takenAt are required' });
+    if (!isId(visitId) || !isTime(takenAt)) return res.status(400).json({ error: 'visitId and takenAt are required' });
     if (!Photos.isJpeg(req.body)) return res.status(400).json({ error: 'the body must be a JPEG' });
     const { refused, error } = await Photos.save(req.glassesPass, { visitId: visitId.toLowerCase(), takenAt, photo: req.body });
     return refused ? res.status(refused).json({ error }) : res.json({ saved: true });

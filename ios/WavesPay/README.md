@@ -238,6 +238,10 @@ answers. One that had no signal or no answer goes again every 30 seconds, oldest
 what may still run. A press is never kept. A sign-out erases all. iOS stops a locked app that does nothing: then they go
 with the next press or when the app is opened.
 
+Photo labels (1.17 and later). Each command carries `photoAt`, the time of the last photo of the button at that visit, so that
+"that photo is ..." labels that photo or none (`GATE_IB_LABEL_PHOTO`, `label_visit_photo` of the Intelligence Bar). A photo
+that the open page took has none: then it is the newest photo of the visit, and the readback says its time.
+
 A call for help (`SpokenSos`, the phrases of `readSos` in `server/services/glasses-sos.js`: change both) is never kept or sent
 again, and neither is "cancel SOS". When it had no signal, no answer or a refusal, the app says that the office was not
 alerted, or that it cannot tell, and to call 911 himself; not heard, it is a notification with a sound.

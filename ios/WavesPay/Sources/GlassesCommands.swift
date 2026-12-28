@@ -74,8 +74,15 @@ final class GlassesCommands {
         isBusy = false
     }
 
-    // A photo ends a waiting yes: the next double press is not for the card.
-    func photoPressed() { yes = nil }
+    // A photo ends a waiting yes: the next double press is not for the card. "That photo" is not the one before it either.
+    func photoPressed() {
+        yes = nil
+        lastPhoto = nil
+    }
+
+    // The photo that "that photo is ..." means (app 1.17): sent as its time, the same one its upload carries.
+    private var lastPhoto: (visitId: String, takenAt: String)?
+    func photoSaved(_ photo: GlassesQueuedCapture) { lastPhoto = photo.stopId.map { ($0, photo.createdAtISO) } }
 
     // MARK: - Photos
 
@@ -141,7 +148,8 @@ final class GlassesCommands {
 
     // Kept before it is sent, so that iOS stopping the app in between does not lose it either.
     func ask(_ words: String, visitId: String?) {
-        let said = KeptCommand(id: UUID().uuidString.lowercased(), words: words, at: Int(Date().timeIntervalSince1970 * 1000), visitId: visitId)
+        let said = KeptCommand(id: UUID().uuidString.lowercased(), words: words, at: Int(Date().timeIntervalSince1970 * 1000), visitId: visitId,
+                               photoAt: visitId != nil && lastPhoto?.visitId == visitId ? lastPhoto?.takenAt : nil)
         let sos = SpokenSos.read(words), isKept = sos == nil && kept.add(said) // an SOS, or its end, is for now or never
         sendPhotos() // and what waits for signal, this one included
         take(outOfTime: { [self] in
@@ -407,16 +415,18 @@ enum SpokenSos {
 
 // MARK: - What waits for signal
 
-// One command as he said it: its id, time and visit never change, however late it goes.
+// One command as he said it: its id, time, visit and photo never change, however late it goes.
 struct KeptCommand: Codable, Equatable {
     var id: String
     let words: String
     let at: Int
     let visitId: String?
+    let photoAt: String?
 
     func body(late: Bool) -> [String: Any] {
         var body: [String: Any] = ["id": id, "words": words, "at": at]
         if let visitId { body["visitId"] = visitId }
+        if let photoAt { body["photoAt"] = photoAt }
         if late { body["late"] = true }
         return body
     }

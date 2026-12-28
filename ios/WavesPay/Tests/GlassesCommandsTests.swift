@@ -186,6 +186,25 @@ final class GlassesCommandsTests: XCTestCase {
         XCTAssertTrue(rig.bridge.commands.kept.list.isEmpty)
     }
 
+    func testACommandNamesTheLastPhotoOfItsOwnVisitOnly() async throws {
+        let rig = rig(stop: "svc-1")
+        rig.door.answers = ["command": ["say": "It waits on your phone.", "ends": "phone"]]
+        let photo = try rig.bridge.offlineQueue.enqueue(data: Data([0xFF, 0xD8, 0xFF]), kind: "service_photo", contentType: "image/jpeg", stopId: "svc-1")
+        rig.bridge.commands.photoSaved(photo)
+        await hold(rig, "That photo is termite tubes on the garage wall")
+        await finished(rig)
+        XCTAssertEqual(commandsAsked(rig).last?["photoAt"] as? String, photo.createdAtISO)
+        rig.bridge.setActiveStop(id: "svc-2", label: "Another Home", staffId: "staff-1", customerId: "home-2")
+        await hold(rig, "That photo is the gate")
+        await finished(rig)
+        XCTAssertNil(commandsAsked(rig).last?["photoAt"], "A photo of another visit.")
+        rig.bridge.setActiveStop(id: "svc-1", label: "Test Home", staffId: "staff-1", customerId: "home-1")
+        rig.bridge.commands.photoPressed()
+        await hold(rig, "That photo is the gate")
+        await finished(rig)
+        XCTAssertNil(commandsAsked(rig).last?["photoAt"], "A new photo was asked for and did not come.")
+    }
+
     // The phrases of server/tests/glasses-sos.test.js.
     func testWhichWordsCallForHelp() {
         for words in ["SOS", "S.O.S.", "s o s", "Waves, SOS!", "Send an SOS", "SOS, I fell off the ladder", "SOS SOS SOS", "Emergency", "Emergency! Emergency!", "Emergency, help me", "This is an emergency.",
