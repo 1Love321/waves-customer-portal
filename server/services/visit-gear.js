@@ -47,6 +47,9 @@ const GEAR = {
   moisture_meter: { name: 'Moisture meter', machine: 'moisture-meter' },
   bait_station_key: { name: 'Bait station key', machine: 'Trelona bait station key' },
   foam_drill_kit: { name: 'Foam drill kit', machine: 'termidor-foam' },
+  foam_drill: { name: 'Drill, 1/4 in bit, 3/8 in masonry bit', machine: 'Milwaukee M18 drill driver' },
+  hole_fillers: { name: 'Spackling, wood filler, 3/8 in plugs', machine: 'dap-drydex-spackling' },
+  termite_sticker: { name: 'Treatment sticker', machine: 'termite-protection-notice-sticker' },
   hand_lens: { name: 'Hand lens', machine: 'hand-lens' },
   vacuum: { name: 'Hoover vacuum', machine: 'Hoover Commercial shoulder vacuum' },
   glue_boards: { name: 'Glue boards', machine: 'Catchmaster 288i' },
@@ -138,7 +141,9 @@ const VISIT_GEAR = {
   'rodent/5': { keys: ['station_key', 'gloves'] }, 'rodent/6': { keys: [...TRAPS, ...EXCLUDE] }, 'rodent/7': { keys: [...LIGHT_AND_GLOVES, 'peanut_butter'] },
   'rodent/8': { keys: CLEAN }, 'rodent/9': { keys: CLEAN }, 'rodent/10': { keys: ['ladder', 'driver', 'gloves', 'safety_glasses'] },
   'rodent/11': { keys: [...TRAPS, ...EXCLUDE, ...CLEAN] }, 'rodent/12': { keys: CLEAN },
-  'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] }, 'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
+  'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
+  'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'termite_sticker'] },
+  'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
 const SPRAYER_GEAR = { bg_1_gal: 'bg_sprayer', flowzone_4_gal: 'backpack_sprayer', mist_blower_3_7_gal: 'mist_blower' };
@@ -251,7 +256,7 @@ const CARD_GEAR = {
   flea: FLEA_CARD_GEAR,
   bee_wasp: BEE_WASP_CARD_GEAR,
   mosquito: MOSQUITO_CARD_GEAR,
-  termite: { 5: ['bg_sprayer', 'nitrile_gloves_14'] },
+  termite: { 4: ['foam_drill_kit'], 5: ['bg_sprayer', 'nitrile_gloves_14'] },
 };
 
 /** A visit's gear for its Brief: all of it on a cockroach visit (owner 2026-12-27), and on every other what has steps to open and the gloves its products need (owner 2026-12-28); the rest is on Truck. What a step card lists is left out (CARD_GEAR). */

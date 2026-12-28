@@ -200,6 +200,11 @@ describe('visit gear', () => {
     expect(await gearForCard({ facts: { serviceId: 'v', serviceType: 'Mosquito Barrier Treatment' }, procedure: { programKey: 'mosquito', visitNumber: 1 }, products: [use({ name: 'Sample' }, { sprayers: ['mist_blower_3_7_gal'] })], conn })).toEqual([]);
   });
 
+  test('a termite foam visit brings what its card lists', () => {
+    const gear = gearFor({ services: [{ name: 'Termite Spot Treatment Service', serviceKey: 'termite_spot_treatment' }], required: [[]], products: [] });
+    expect(gear.map(({ key }) => key)).toEqual(['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', 'flashlight', 'probe', 'moisture_meter', 'gloves', 'safety_glasses', 'termite_sticker']);
+  });
+
   test('the pump leads the equipment of a lawn it sprays, and Truck never lists it', () => {
     const tank = [use({ name: 'Sample liquid' }, { tank: true })];
     const lawn = (products) => gearFor({ services: [{ name: 'Lawn Care' }], required: [[]], products, isLawn: true });

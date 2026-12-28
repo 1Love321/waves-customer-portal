@@ -258,6 +258,20 @@ describeDb('SOP on the job (PostgreSQL)', () => {
     expect(content.mosquito).toBeUndefined();
   });
 
+  test('a termite foam visit still to do has its card with the holes its estimate sold; the card is never saved with the words', async () => {
+    const id = await visit('termite_spot_treatment');
+    const { customer_id: customerId } = await mockPg('scheduled_services').where({ id }).first();
+    const [estimate] = await mockPg('estimates').insert({ customer_id: customerId, status: 'accepted', estimate_data: JSON.stringify({ result: { oneTime: { items: [{ service: 'foam_drill', points: 8, price: 100 }] } } }) }).returning('id');
+    await mockPg('scheduled_services').where({ id }).update({ source_estimate_id: estimate.id });
+    const sop = await loadVisitSop(id);
+    expect(sop.foam).toMatchObject({ holes: 8, cans: 2 });
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('[termite-foam-card'));
+    await keepRevision(mockPg, sop);
+    const { content } = await mockPg('sop_revisions').where({ revision: sop.revision }).first('content');
+    expect(content.primaryLines).toEqual(sop.primaryLines);
+    expect(content.foam).toBeUndefined();
+  });
+
   test('a visit with no SOP saves why; a failed save never stops the visit from finishing', async () => {
     const id = await visit('pest_general_quarterly', { service_id: null });
     expect(await markComplete(id)).toMatchObject({ ok: true });

@@ -30,6 +30,10 @@ const STEP_CARDS = {
     attach: ({ procedures }) => require('./mosquito-card').attachMosquitoCards(procedures),
     withCard: (sop, conn, visitId) => require('./mosquito-card').withMosquitoCard(sop, conn, visitId),
   },
+  foam: {
+    attach: ({ procedures, visitId, conn }) => require('./termite-foam-card').attachFoamCards(procedures, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./termite-foam-card').withFoamCard(sop, conn, visitId),
+  },
 };
 
 /** Puts each service's card on its procedure of a stop. */
