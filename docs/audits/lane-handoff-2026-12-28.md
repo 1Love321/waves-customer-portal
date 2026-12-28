@@ -39,8 +39,9 @@ section before section 2.
 | Pest control services catalog | Already on GitHub: `claude/wizardly-edison-djf19k`, PR #11444; remaining steps and the two owner questions are in the PR description. Side branches were merged work (#11386, #11403, #11412, #11421). |
 | Recurring vs one-time pest add-on | One branch pushed: `claude/busy-cannon-termite-yearly` (termite stations on the yearly plan only). ON HOLD until the bonds question is settled; rebase first, only its last commit is unmerged. Everything else merged: #11653, #11679, #11683, #11689, #11697, #11702, #11714, #11722, #11730, #11749. |
 
-Not yet answered at 12:00 UTC: Field social post rendering, Admin portal UI
-audit, UI slop audit: the app.
+| Field social post rendering | One branch pushed: `claude/field-social-server-removal` (removes the old field social post's server code, 24 files, 1,127 lines). No PR. It sits on a Dec 26 main, so take only the top commit `6f94feadac` onto a fresh main. Everything else merged: #11262, #11266, #11299, #11300, #11303, #11308, #11313, #11329. **Live switch left on:** `GATE_SOCIAL_VIDEOS=true` was set on the live portal on Dec 26 for one test video; Adam's yes covered that test only. Still open: switch it off, or leave it on for the test. |
+
+Not yet answered at 12:01 UTC: Admin portal UI audit, UI slop audit: the app.
 
 One lane (Bi-monthly) had been disconnected since Dec 27 and still woke with
 its files intact.
