@@ -2,6 +2,12 @@ const {
   createDraft, listDrafts, getDraft, sendDraft, dismissDraft, resetStuckDraft, markEmail,
 } = require('../services/price-scan/price-match-draft');
 
+// No test in this file sends a real email: the owner's copy of a new draft stays off unless a test switches it on
+// with its own mailer.
+const ownerCopy = process.env.PRICE_MATCH_NOTIFY_OWNER;
+beforeEach(() => { delete process.env.PRICE_MATCH_NOTIFY_OWNER; });
+afterAll(() => { if (ownerCopy !== undefined) process.env.PRICE_MATCH_NOTIFY_OWNER = ownerCopy; });
+
 // Minimal in-memory knex-like stub for the price_match_drafts chains used.
 function makeFakeDb() {
   const rows = [];
@@ -399,6 +405,14 @@ describe('price-match-draft service', () => {
     const pending = await listDrafts(db, { status: 'pending' });
     expect(pending).toHaveLength(1);
     expect(await listDrafts(db, { status: 'sent' })).toHaveLength(0);
+  });
+
+  test('a next page holds only drafts older than the last one read', async () => {
+    const db = makeFakeDb();
+    for (let made = 0; made < 3; made += 1) await createDraft(db, [proofMatch]);
+    expect((await listDrafts(db, { status: null, before: 3 })).map((d) => d.id).sort()).toEqual([1, 2]);
+    expect(await listDrafts(db, { status: null, before: 1 })).toEqual([]);
+    expect(await listDrafts(db, { status: null })).toHaveLength(3); // no `before`: the whole list
   });
 });
 
