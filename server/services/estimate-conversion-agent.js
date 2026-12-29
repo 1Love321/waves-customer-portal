@@ -403,14 +403,16 @@ const HOLD_RES = [
 ].map((source) => new RegExp(source, 'i'));
 const ALL_HOLD_RES = [...PERSON_ONLY_RES, ...HOLD_RES];
 const HOLD_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
-function needsPerson(body, context, inboundPhone, now = Date.now()) {
-  // A reply does not settle a complaint, and a household can write from two phones: any held text holds the customer for 3 days.
-  const recent = (context?.smsHistory || [])
+// A reply does not settle a complaint, and a household can write from two phones: any held text holds the customer for 3 days.
+function recentCustomerTexts(context, now = Date.now()) {
+  return (context?.smsHistory || [])
     .filter((m) => m.direction === 'inbound' && now - new Date(m.date).getTime() <= HOLD_LOOKBACK_MS)
     .map((m) => m.body);
+}
+function needsPerson(body, context) {
   // "Cancel Tuesday, can we do Friday instead?" moves one visit; it does not leave.
   const current = REBOOK_RE.test(body) ? String(body).replace(/\bcancel\w*(?=\s+(?:on\s+|my\s+|the\s+)?(?:visit|appointment|today|tomorrow|mon|tue|wed|thu|fri|sat|sun))/gi, '') : body;
-  return [current, ...recent].some((text) => matchesIssue(text, ALL_HOLD_RES))
+  return [current, ...recentCustomerTexts(context)].some((text) => matchesIssue(text, ALL_HOLD_RES))
     || require('./sms-shadow-drafter').reserviceOfferSuppressed(current);
 }
 
@@ -687,12 +689,16 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
     // actually surfaces the LIVE ETA fact — so it opts in explicitly rather
     // than relying on getContextForCustomer's default (no LIVE ETA lookup).
     const context = await ContextAggregator.getContextForCustomer(customer, { includeLiveEta: gateEnvValue('GATE_SMS_REAL_ANSWERS'), includeVisitLoops: true });
-    if (needsPerson(body, context, inboundPhone)) {
+    if (needsPerson(body, context)) {
       logger.info(`[estimate-conversion-agent] no LLM review draft: held for a person (customer=${customer.id})`);
       return null;
     }
     releaseSpend = await require('./sms-draft-spend').reserveDraft();
     if (!releaseSpend) return null;
+    if (await require('./sms-person-check').personShouldAnswer(body, recentCustomerTexts(context))) {
+      logger.info(`[estimate-conversion-agent] no LLM review draft: the person check held it (customer=${customer.id})`);
+      return null;
+    }
 
     const Anthropic = require('@anthropic-ai/sdk');
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });

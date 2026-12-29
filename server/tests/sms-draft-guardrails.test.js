@@ -6,9 +6,14 @@
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 jest.mock('../models/db', () => jest.fn());
 jest.mock('../services/llm-cost', () => ({ laneCosts: jest.fn() }));
+jest.mock('../services/llm/call', () => ({ dispatchWithFallback: jest.fn() }));
+jest.mock('../middleware/public-llm-shared-cap', () => ({ consumeSharedDailyCap: jest.fn() }));
 
 const { laneCosts } = require('../services/llm-cost');
 const { routeEstimateOrCustomerReply, _test } = require('../services/estimate-conversion-agent');
+const { consumeSharedDailyCap } = require('../middleware/public-llm-shared-cap');
+const { dispatchWithFallback } = require('../services/llm/call');
+const { personShouldAnswer } = require('../services/sms-person-check');
 const { reserveDraft } = require('../services/sms-draft-spend');
 
 const PHONE = '+19415550123';
@@ -42,7 +47,7 @@ describe('texts held for a person', () => {
     'I want to speak to a manager',
     'You guys are a scam',
   ])('%s', (body) => {
-    expect(_test.needsPerson(body, {}, PHONE)).toBe(true);
+    expect(_test.needsPerson(body, {})).toBe(true);
   });
 
   test.each([
@@ -58,16 +63,16 @@ describe('texts held for a person', () => {
     'I paid by Zelle, did you get it?',
     'Would like to skip the inside this time',
   ])('drafts: %s', (body) => {
-    expect(_test.needsPerson(body, {}, PHONE)).toBe(false);
+    expect(_test.needsPerson(body, {})).toBe(false);
   });
 
   test('a complaint holds the household for 3 days, from either phone and even after staff reply', () => {
     const complaint = inbound('Nobody showed up yesterday', 30);
     const reply = { direction: 'outbound', type: 'manual', status: 'delivered', toPhone: PHONE, body: 'Sorry, on it', date: new Date(Date.now() - 10 * 60000) };
-    expect(_test.needsPerson('Hello?', { smsHistory: [complaint] }, PHONE)).toBe(true);
-    expect(_test.needsPerson('Hello?', { smsHistory: [reply, complaint] }, PHONE)).toBe(true);
-    expect(_test.needsPerson('Hello?', { smsHistory: [{ ...complaint, fromPhone: '+19415550199' }] }, PHONE)).toBe(true);
-    expect(_test.needsPerson('Hello?', { smsHistory: [inbound('Nobody showed up yesterday', 5 * 24 * 60)] }, PHONE)).toBe(false);
+    expect(_test.needsPerson('Hello?', { smsHistory: [complaint] })).toBe(true);
+    expect(_test.needsPerson('Hello?', { smsHistory: [reply, complaint] })).toBe(true);
+    expect(_test.needsPerson('Hello?', { smsHistory: [{ ...complaint, fromPhone: '+19415550199' }] })).toBe(true);
+    expect(_test.needsPerson('Hello?', { smsHistory: [inbound('Nobody showed up yesterday', 5 * 24 * 60)] })).toBe(false);
   });
 
   test('a pet that ate bait by the front door is not read as a quote question', () => {
@@ -75,6 +80,25 @@ describe('texts held for a person', () => {
       customer: { id: 'c1' }, estimate: { id: 'e1', status: 'viewed' },
     });
     expect(routed.decision).toMatchObject({ intent: 'customer_issue_needs_review', suggestedMessage: null });
+  });
+});
+
+describe('the model check for a person', () => {
+  test.each([
+    ['a clear no lets the draft go ahead', { ok: true, json: { needs_person: false } }, false],
+    ['a yes holds it', { ok: true, json: { needs_person: true } }, true],
+    ['a failed call holds it', { ok: false, json: { needs_person: false } }, true],
+    ['an odd answer holds it', { ok: true, json: { needs_person: 'false' } }, true],
+    ['no answer holds it', undefined, true],
+  ])('%s', async (_label, response, held) => {
+    dispatchWithFallback.mockResolvedValue(response);
+    expect(await personShouldAnswer('Hello?', ['He never got out of the truck'])).toBe(held);
+    expect(dispatchWithFallback.mock.calls.at(-1)[1].text).toContain('He never got out of the truck');
+  });
+
+  test('a thrown error holds it', async () => {
+    dispatchWithFallback.mockRejectedValue(new Error('timeout'));
+    expect(await personShouldAnswer('Do you spray inside?')).toBe(true);
   });
 });
 
@@ -95,6 +119,7 @@ describe('daily spend limit', () => {
     byLane: new Map(Object.entries(lanes).map(([id, usd]) => [id, { usd, unpricedCalls: 0, calls: 1 }])), priced,
   });
   beforeEach(() => {
+    consumeSharedDailyCap.mockReset().mockResolvedValue({ allowed: true });
     process.env.GATE_LLM_CALL_LEDGER = 'true';
     process.env.GATE_LLM_COST_TRACKING = 'true';
     delete process.env.SMS_DRAFT_DAILY_CAP_USD;
@@ -132,17 +157,11 @@ describe('daily spend limit', () => {
     next();
   });
 
-  test('still stops after a day of drafts when the ledger records nothing', async () => {
+  test('the shared daily count also stops drafts, in case the ledger records nothing', async () => {
     spent({});
-    const now = new Date('2027-01-05T17:00:00Z');
-    let drafts = 0;
-    for (let i = 0; i < 100; i += 1) {
-      const release = await reserveDraft({ now });
-      if (release) { drafts += 1; release(); }
-    }
-    expect(drafts).toBeGreaterThan(20);
-    expect(drafts).toBeLessThanOrEqual(60);
-    (await reserveDraft({ now: new Date('2027-01-06T17:00:00Z') }))();
+    consumeSharedDailyCap.mockResolvedValue({ allowed: false });
+    expect(await reserveDraft()).toBeNull();
+    expect(consumeSharedDailyCap).toHaveBeenLastCalledWith(expect.objectContaining({ failClosed: true }));
   });
 
   test('a call with no known price counts against the limit', async () => {

@@ -48,6 +48,7 @@ jest.mock('../services/sms-shadow-drafter', () => ({
   reserviceOfferSuppressed: jest.fn(() => false),
 }));
 
+jest.mock('../services/sms-person-check', () => ({ personShouldAnswer: jest.fn() }));
 jest.mock('../services/sms-draft-spend', () => ({ reserveDraft: jest.fn() }));
 
 jest.mock('../services/context-aggregator', () => ({
@@ -108,10 +109,11 @@ const { generateGroundedDraft, replyQuotesUngroundedAmount } = require('../servi
 const ContextAggregator = require('../services/context-aggregator');
 const MODELS = require('../config/models');
 const { reserveDraft } = require('../services/sms-draft-spend');
+const { personShouldAnswer } = require('../services/sms-person-check');
 const { processInboundSms, _test } = require('../services/estimate-conversion-agent');
 
 const releaseSpend = jest.fn();
-beforeEach(() => { reserveDraft.mockReset().mockResolvedValue(releaseSpend); releaseSpend.mockClear(); });
+beforeEach(() => { personShouldAnswer.mockReset().mockResolvedValue(false); reserveDraft.mockReset().mockResolvedValue(releaseSpend); releaseSpend.mockClear(); });
 
 const CUSTOMER = { id: 'cust-1', first_name: 'Catherine', last_name: 'Jones', city: 'Venice' };
 
@@ -466,7 +468,9 @@ describe('processInboundSms — grounded LLM review draft', () => {
     ['harm goes to a person', 'My dog is throwing up since you sprayed', false],
     ['thanks needs no reply', 'Thanks!', false],
     ['the daily limit is reached', 'Do you spray inside too?', true],
-  ])('no model is called and no reply is offered when %s', async (_label, body, limitReached) => {
+    ['the person check says a person should answer', 'Do you spray inside too?', false, true],
+  ])('no model is called and no reply is offered when %s', async (_label, body, limitReached, heldByCheck = false) => {
+    personShouldAnswer.mockResolvedValue(heldByCheck);
     if (limitReached) reserveDraft.mockResolvedValue(null);
     await processInboundSms({ customer: CUSTOMER, from: '+19415551234', to: '+19415550000', body, smsLogId: 'sms-in-guard' });
     expect(generateGroundedDraft).not.toHaveBeenCalled();
