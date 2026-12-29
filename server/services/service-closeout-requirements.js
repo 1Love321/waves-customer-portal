@@ -32,6 +32,7 @@ const EXPLICIT_KEY_APPLICATION_LOG = Object.freeze({
   rodent_guarantee: false,
   plugging: false,
   tick_control: true,
+  powderpost_beetle: false,
   wildlife_trapping: false,
 });
 
