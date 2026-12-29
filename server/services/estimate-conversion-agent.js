@@ -398,7 +398,8 @@ function noReplyNeeded(decision, recentSmsThread = []) {
   return !ASKED_CUSTOMER_RE.test(String(lastFromUs?.body || ''));
 }
 
-const llmDraftsOn = () => process.env.AGENT_REVIEW_LLM_DRAFTS !== 'false';
+// Whether the drafter owns this text's reply. When it does, a miss shows nothing rather than a canned template.
+const drafterOwnsReply = (customer) => process.env.AGENT_REVIEW_LLM_DRAFTS !== 'false' && Boolean(customer);
 
 function classifyServiceSchedulingScenario(text, { activeSchedulingThread = false, rainReschedule = false } = {}) {
   if (rainReschedule) return 'rain_reschedule';
@@ -646,11 +647,10 @@ function buildInputSnapshot({ body, customer, estimate, lead, from, to, shortCod
  * (shared numbers) — lead-only estimate threads keep the template.
  */
 async function generateLlmReviewDraft({ customer, body, decision, estimate, estimateLinked = true, inboundPhone = null, recentSmsThread = [] }) {
-  if (!llmDraftsOn()) {
-    logger.info('[estimate-conversion-agent] no LLM review draft: AGENT_REVIEW_LLM_DRAFTS=false');
+  if (!drafterOwnsReply(customer)) {
+    logger.info('[estimate-conversion-agent] no LLM review draft: AGENT_REVIEW_LLM_DRAFTS=false or no matched customer');
     return null;
   }
-  if (!customer) return null;
   if (noReplyNeeded(decision, recentSmsThread)) return null;
   let releaseSpend = null;
   try {
@@ -835,8 +835,7 @@ async function processInboundSms({ customer, from, to, body, smsLogId, sourceMes
     // offers no template at all (it used to echo raw inbound text); the
     // remaining templates are fixed copy, but the guard stays as a backstop.
     // NULL = the agent offers no draft; the human writes the reply.
-    const template = llmDraftsOn() && customer ? null : decision.suggestedMessage;
-    const reviewDraftText = llmDraft ? (llmDraft.reply || null) : template;
+    const fallback = drafterOwnsReply(customer) ? { source: 'none', text: null } : { source: 'template', text: decision.suggestedMessage };
     // llmDraft is only ever returned once its own reply already cleared the
     // gate-aware amount guard above (grounded amount allowed on, blanket
     // hasPriceQuote reject off) — re-running hasPriceQuote here would throw
@@ -845,10 +844,10 @@ async function processInboundSms({ customer, from, to, body, smsLogId, sourceMes
     // any guard, so it keeps the unconditional hasPriceQuote reject
     // regardless of gate state.
     const reviewSuggestedMessage = llmDraft
-      ? reviewDraftText
-      : (reviewDraftText && require('./sms-suggest-mode').hasPriceQuote(reviewDraftText)
+      ? (llmDraft.reply || null)
+      : (fallback.text && require('./sms-suggest-mode').hasPriceQuote(fallback.text)
         ? null
-        : reviewDraftText);
+        : fallback.text);
 
     const entityType = estimate ? 'estimate' : lead ? 'lead' : customer ? 'customer' : 'sms';
     const entityId = estimate?.id || lead?.id || customer?.id || null;
@@ -881,7 +880,7 @@ async function processInboundSms({ customer, from, to, body, smsLogId, sourceMes
         // not a drafting failure.
         review_draft: llmDraft
           ? { source: 'llm', passes: llmDraft.passes, no_reply: !llmDraft.reply }
-          : { source: llmDraftsOn() && customer ? 'none' : 'template' },
+          : { source: fallback.source },
         // Codex P2 (open-times send-time recheck): the minimum needed to
         // revalidate quoted OPEN TIMES windows before this decision is ever
         // sent — read back by verifyAgentDecisionForSend (admin-communications.js)
