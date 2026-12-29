@@ -33,23 +33,28 @@ const COMPLAINT_RE = /\b(problem|issue|not working|still seeing|came back|upset|
 // Checked before the scheduling and estimate lanes (reportsServiceIssue below). Whole phrases, not loose words:
 // COMPLAINT_RE's "problem", "late" and "missed" also appear in "No problem, late morning works".
 const PEST_SOURCE = 'ants?|roach(?:es)?|cockroach(?:es)?|bugs?|spiders?|webs?|fleas?|ticks?|mosquitoe?s|mice|mouse|rats?|rodents?|termites?|wasps?|silverfish|weeds?|pests?';
-const SERVICE_ISSUE_RES = [
+const PEST_RETURN_RES = [
+  new RegExp(String.raw`\bstill\b.{0,30}\b(?:${PEST_SOURCE})\b`, 'i'),
+  new RegExp(String.raw`\b(?:${PEST_SOURCE})\b.{0,40}\b(?:are|is|came|come|coming)\s+back\b(?!\s*(?:yard|door|porch|patio))`, 'i'),
+];
+// These always go to a person (needsPerson below). A pest that came back does not: the drafter offers the free re-service.
+const PERSON_ONLY_RES = [
   // promised or expected work that did not happen
   /\bnever\s+(?:\w+\s+)?(?:came|come|showed|shows?|confirmed|called|got back|went back|returned|responded|replied|heard|followed|finished|sprayed|treated)\b/i,
   /\b(?:nobody|no one|no-one)\s+(?:ever\s+)?(?:came|has come|showed|called|has called|responded|got back|followed|told)\b/i,
   /\b(?:didn'?t|did not|hasn'?t|has not|haven'?t|have not)\s+(?:\w+\s+)?(?:show(?:ed)?(?: up)?|come (?:back|out|by)|came back|heard(?: back)?|finish(?:ed)?|work(?:ed)?|follow(?:ed)? up)\b/i,
   /\bno[ -]?show(?:ed)?\b/i,
-  // pests after treatment
-  new RegExp(String.raw`\bstill\b.{0,30}\b(?:${PEST_SOURCE})\b`, 'i'),
-  new RegExp(String.raw`\b(?:${PEST_SOURCE})\b.{0,40}\b(?:are|is|came|come|coming)\s+back\b(?!\s*(?:yard|door|porch|patio))`, 'i'),
   // harm or damage
   /\b(?:dogs?|cats?|pets?|puppy|kids?|child(?:ren)?|son|daughter|baby|wife|husband)\b.{0,40}\b(?:sick|vomit\w*|throwing up|rash|died|got out|escaped)\b/i,
-  /\b(?:you|tech|technician|guy|he|she|they)\s+(?:broke|damaged|killed|ruined)\b/i,
+  /\b(?:ate|eaten|swallowed|licked|drank|chewed)\b.{0,40}\b(?:bait|poison|pellets?|granules?|chemicals?|spray|stations?|traps?)\b/i,
+  /\b(?:rash|hives|vomit\w*|throwing up|seizures?|dizzy|nause\w*|trouble breathing|can'?t breathe|emergency room|poison control)\b/i,
+  /\b(?:you|tech|technician|guy|he|she|they)\s+(?:broke|damaged|killed|ruined|missed)\b/i,
   /\bleft\b.{0,30}\b(?:open|unlocked)\b/i,
   // money disputes and plain unhappiness
   /\b(?:charged (?:me )?(?:twice|again)|double[- ]charged|overcharged|refund)\b/i,
   /\b(?:unhappy|not happy|frustrat(?:ed|ing)|disappoint(?:ed|ing)|upset|unacceptable|not working|complain(?:t|ing)?)\b/i,
 ];
+const SERVICE_ISSUE_RES = [...PERSON_ONLY_RES, ...PEST_RETURN_RES];
 const CANCEL_REQUEST_RE = /\b(?:please|want(?:ed)? to|like to|need to|have to|going to|gonna|go ahead and|decided to)\s+cancel\b/i;
 const REBOOK_RE = /\b(?:reschedule|move|push|change|adjust|instead|can (?:we|you) do)\b/i;
 const PHOTO_RE = /\b(photo|picture|image|pic|photos|pictures|attached|screenshot)\b/i;
@@ -361,11 +366,39 @@ function classifyCustomerSmsTriageIntent(body, context = {}) {
 
 // A complaint, a missed promise, harm or a cancellation outranks every sales and scheduling signal: "lanai" in
 // "Adam never confirmed he went back to spray the lanai" is not a question about what a visit includes.
-function reportsServiceIssue(body) {
+function matchesIssue(body, patterns) {
   const text = String(body || '').replace(/[\u2018\u2019]/g, "'");
-  return SERVICE_ISSUE_RES.some((re) => re.test(text))
+  return patterns.some((re) => re.test(text))
     || (CANCEL_REQUEST_RE.test(text) && !REBOOK_RE.test(text));
 }
+const reportsServiceIssue = (body) => matchesIssue(body, SERVICE_ISSUE_RES);
+
+// A complaint, harm, a dispute, a legal threat or a cancellation gets no AI draft, in code: the prompt says so too, but a model can
+// miss it. An unanswered one from the last few days also holds the texts after it ("Hello?").
+const CANCEL_PLAN_RE = /\bcancel\w*\b.{0,30}\b(?:service|plan|account|membership|subscription|contract|everything)\b/i;
+const HOLD_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
+function needsPerson(body, context, inboundPhone, now = Date.now()) {
+  const drafter = require('./sms-shadow-drafter');
+  const smsHistory = (Array.isArray(context?.smsHistory) ? context.smsHistory : [])
+    .filter((m) => m?.date && now - new Date(m.date).getTime() <= HOLD_LOOKBACK_MS);
+  return drafter.unansweredSameSenderTexts(body, { smsHistory }, inboundPhone)
+    .some((text) => {
+      // "Cancel Tuesday, can we do Friday instead?" moves one visit; it does not leave.
+      const movesVisit = REBOOK_RE.test(text) && !CANCEL_PLAN_RE.test(text);
+      return matchesIssue(text, PERSON_ONLY_RES)
+        || drafter.reserviceOfferSuppressed(movesVisit ? text.replace(/\bcancel\w*/gi, '') : text);
+    });
+}
+
+// "Thanks" needs no reply. "Yes" does when it answers something we asked.
+const ASKED_CUSTOMER_RE = /\?|\blet (?:me|us) know\b|\breply\b/i;
+function noReplyNeeded(decision, recentSmsThread = []) {
+  if (decision.intent !== 'no_reply_needed') return false;
+  const lastFromUs = [...recentSmsThread].reverse().find((m) => m.direction === 'outbound');
+  return !ASKED_CUSTOMER_RE.test(String(lastFromUs?.body || ''));
+}
+
+const llmDraftsOn = () => process.env.AGENT_REVIEW_LLM_DRAFTS !== 'false';
 
 function classifyServiceSchedulingScenario(text, { activeSchedulingThread = false, rainReschedule = false } = {}) {
   if (rainReschedule) return 'rain_reschedule';
@@ -602,20 +635,24 @@ function buildInputSnapshot({ body, customer, estimate, lead, from, to, shortCod
  * drafter judges no reply warranted (courtesy ack), which the caller stores as
  * NULL so the composer shows no card. Returns null when the draft is
  * unavailable (LLM error, verify loop never converged, redaction placeholder
- * leaked, kill switch AGENT_REVIEW_LLM_DRAFTS=false, or no matched customer)
- * — the caller then falls back to the deterministic template, so an LLM miss
- * never blocks the decision row.
+ * leaked, kill switch AGENT_REVIEW_LLM_DRAFTS=false, no matched customer, a
+ * text only a person should answer, no reply needed, or the daily spend limit).
+ * With drafts on, a matched customer's text then shows no card: a canned
+ * template looks just like a checked draft. The template is left for texts the
+ * drafter never tries (drafts off, or no matched customer).
  *
  * Customer-scoped on purpose: without the webhook's matched customer row, a
  * phone re-lookup could aggregate a DIFFERENT account's facts into the prompt
  * (shared numbers) — lead-only estimate threads keep the template.
  */
-async function generateLlmReviewDraft({ customer, body, decision, estimate, estimateLinked = true, inboundPhone = null }) {
-  if (process.env.AGENT_REVIEW_LLM_DRAFTS === 'false') {
+async function generateLlmReviewDraft({ customer, body, decision, estimate, estimateLinked = true, inboundPhone = null, recentSmsThread = [] }) {
+  if (!llmDraftsOn()) {
     logger.info('[estimate-conversion-agent] no LLM review draft: AGENT_REVIEW_LLM_DRAFTS=false');
     return null;
   }
   if (!customer) return null;
+  if (noReplyNeeded(decision, recentSmsThread)) return null;
+  let releaseSpend = null;
   try {
     const drafter = require('./sms-shadow-drafter');
     const ContextAggregator = require('./context-aggregator');
@@ -626,6 +663,12 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
     // actually surfaces the LIVE ETA fact — so it opts in explicitly rather
     // than relying on getContextForCustomer's default (no LIVE ETA lookup).
     const context = await ContextAggregator.getContextForCustomer(customer, { includeLiveEta: gateEnvValue('GATE_SMS_REAL_ANSWERS'), includeVisitLoops: true });
+    if (needsPerson(body, context, inboundPhone)) {
+      logger.info(`[estimate-conversion-agent] no LLM review draft: held for a person (customer=${customer.id})`);
+      return null;
+    }
+    releaseSpend = await require('./sms-draft-spend').reserveDraft();
+    if (!releaseSpend) return null;
 
     const Anthropic = require('@anthropic-ai/sdk');
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -670,7 +713,7 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
       return null;
     }
     if (parsed.reply && require('./sms-suggest-mode').hasRedactionPlaceholder(parsed.reply)) {
-      logger.warn(`[estimate-conversion-agent] LLM review draft leaked a redaction placeholder (customer=${customer.id}); using template`);
+      logger.warn(`[estimate-conversion-agent] LLM review draft leaked a redaction placeholder (customer=${customer.id})`);
       return null;
     }
     // House rule: no UNGROUNDED prices in customer SMS. This lane's draft
@@ -686,11 +729,11 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
     if (parsed.reply) {
       if (gateEnvValue('GATE_SMS_REAL_ANSWERS')) {
         if (drafter.replyQuotesUngroundedAmount(parsed.reply, context, { inboundMessage: body })) {
-          logger.warn(`[estimate-conversion-agent] LLM review draft quoted an ungrounded amount (customer=${customer.id}); using template`);
+          logger.warn(`[estimate-conversion-agent] LLM review draft quoted an ungrounded amount (customer=${customer.id})`);
           return null;
         }
       } else if (require('./sms-suggest-mode').hasPriceQuote(parsed.reply)) {
-        logger.warn(`[estimate-conversion-agent] LLM review draft quoted a price (customer=${customer.id}); using template`);
+        logger.warn(`[estimate-conversion-agent] LLM review draft quoted a price (customer=${customer.id})`);
         return null;
       }
     }
@@ -738,8 +781,10 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
       reserviceBookedSnapshot: drafter.reserviceBookedSnapshot(reserviceBooked),
     };
   } catch (err) {
-    logger.warn(`[estimate-conversion-agent] LLM review draft failed (${err.message}); using template`);
+    logger.warn(`[estimate-conversion-agent] LLM review draft failed (${err.message})`);
     return null;
+  } finally {
+    releaseSpend?.();
   }
 }
 
@@ -784,13 +829,14 @@ async function processInboundSms({ customer, from, to, body, smsLogId, sourceMes
     // reply may be about, and the drafter's service identity step weighs it
     // against the customer's visits and the service they name.
     const estimateLinked = Boolean(shortCode);
-    const llmDraft = await generateLlmReviewDraft({ customer, body, decision, estimate: workflow === WORKFLOW ? estimate : null, estimateLinked, inboundPhone: from });
+    const llmDraft = await generateLlmReviewDraft({ customer, body, decision, estimate: workflow === WORKFLOW ? estimate : null, estimateLinked, inboundPhone: from, recentSmsThread });
     // The house no-price rule applies to WHATEVER text lands in the composer
     // card when the LLM path is rejected or unavailable. The scheduling lane
     // offers no template at all (it used to echo raw inbound text); the
     // remaining templates are fixed copy, but the guard stays as a backstop.
     // NULL = the agent offers no draft; the human writes the reply.
-    const reviewDraftText = llmDraft ? (llmDraft.reply || null) : decision.suggestedMessage;
+    const template = llmDraftsOn() && customer ? null : decision.suggestedMessage;
+    const reviewDraftText = llmDraft ? (llmDraft.reply || null) : template;
     // llmDraft is only ever returned once its own reply already cleared the
     // gate-aware amount guard above (grounded amount allowed on, blanket
     // hasPriceQuote reject off) — re-running hasPriceQuote here would throw
@@ -835,7 +881,7 @@ async function processInboundSms({ customer, from, to, body, smsLogId, sourceMes
         // not a drafting failure.
         review_draft: llmDraft
           ? { source: 'llm', passes: llmDraft.passes, no_reply: !llmDraft.reply }
-          : { source: 'template' },
+          : { source: llmDraftsOn() && customer ? 'none' : 'template' },
         // Codex P2 (open-times send-time recheck): the minimum needed to
         // revalidate quoted OPEN TIMES windows before this decision is ever
         // sent — read back by verifyAgentDecisionForSend (admin-communications.js)
@@ -922,5 +968,7 @@ module.exports = {
     hasActiveServiceSchedulingThread,
     resolveRecentSmsThread,
     generateLlmReviewDraft,
+    needsPerson,
+    noReplyNeeded,
   },
 };

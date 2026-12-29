@@ -7643,6 +7643,8 @@ module.exports = {
   liveReserviceLaneState,
   reserviceFactLine,
   validateReserviceOffer,
+  reserviceOfferSuppressed,
+  unansweredSameSenderTexts,
   isReserviceOfferPromise,
   namedReserviceLanesInText,
   reservicePromiseStillEligible,

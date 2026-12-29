@@ -44,7 +44,12 @@ jest.mock('../services/sms-shadow-drafter', () => ({
   validateReserviceOffer: jest.fn(() => ({ ok: true, violations: [], promisedLanes: undefined })),
   // generateLlmReviewDraft also persists the already-booked callbacks' snapshot (round-18); none here.
   reserviceBookedSnapshot: jest.fn(() => ({})),
+  // The hold for a person has its own suite against the real rules (sms-draft-guardrails.test.js).
+  unansweredSameSenderTexts: jest.fn((body) => [body]),
+  reserviceOfferSuppressed: jest.fn(() => false),
 }));
+
+jest.mock('../services/sms-draft-spend', () => ({ reserveDraft: jest.fn() }));
 
 jest.mock('../services/context-aggregator', () => ({
   getContextForCustomer: jest.fn(async () => ({ summary: 'ctx', flags: [] })),
@@ -103,7 +108,11 @@ const db = require('../models/db');
 const { generateGroundedDraft, replyQuotesUngroundedAmount } = require('../services/sms-shadow-drafter');
 const ContextAggregator = require('../services/context-aggregator');
 const MODELS = require('../config/models');
+const { reserveDraft } = require('../services/sms-draft-spend');
 const { processInboundSms, _test } = require('../services/estimate-conversion-agent');
+
+const releaseSpend = jest.fn();
+beforeEach(() => { reserveDraft.mockReset().mockResolvedValue(releaseSpend); releaseSpend.mockClear(); });
 
 const CUSTOMER = { id: 'cust-1', first_name: 'Catherine', last_name: 'Jones', city: 'Venice' };
 
@@ -379,7 +388,7 @@ describe('processInboundSms — grounded LLM review draft', () => {
     }
   });
 
-  test('LLM failure falls back to the deterministic template', async () => {
+  test('LLM failure shows no card, and gives its place under the daily limit back', async () => {
     seedActiveSchedulingThread();
     generateGroundedDraft.mockRejectedValue(new Error('anthropic down'));
 
@@ -394,9 +403,9 @@ describe('processInboundSms — grounded LLM review draft', () => {
     const payload = lastDecisionInsert();
     expect(payload.model).toBe('deterministic_rules');
     expect(payload.prompt_version).toBeNull();
-    // The scheduling lane has no template: an empty card, never an echo.
     expect(payload.suggested_message).toBeNull();
-    expect(JSON.parse(payload.input_snapshot).review_draft).toEqual({ source: 'template' });
+    expect(JSON.parse(payload.input_snapshot).review_draft).toEqual({ source: 'none' });
+    expect(releaseSpend).toHaveBeenCalledTimes(1);
   });
 
   test('LLM failure on a scheduling text never echoes the customer back (re-service regression)', async () => {
@@ -417,8 +426,8 @@ describe('processInboundSms — grounded LLM review draft', () => {
 
   test.each([
     ['a question', 'Hey Adam How long do I keep the pups inside?'],
-    ['a billing text', 'I was charged twice on my invoice'],
-    ['a complaint', 'I am upset, the ants are still here'],
+    ['a billing text', 'When is my invoice due'],
+    ['a pest that came back', 'The ants are still here'],
     ['a photo text', 'Here is a photo of the bug'],
   ])('no usable LLM draft for %s: no canned reply is offered, and the reason is logged', async (_label, body) => {
     generateGroundedDraft.mockResolvedValue({
@@ -434,6 +443,35 @@ describe('processInboundSms — grounded LLM review draft', () => {
     expect(payload.workflow).toBe('customer_sms_triage');
     expect(payload.suggested_message).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed its checks'));
+  });
+
+  const quoteQuestion = { customer: CUSTOMER, from: '+19415551234', to: '+19415550000', body: "What's included in a typical visit?" };
+
+  test('a quote question whose draft fails shows no canned reply; with drafts off the template stays', async () => {
+    generateGroundedDraft.mockResolvedValue({ parsed: null, passes: 3, converged: false });
+    await processInboundSms({ ...quoteQuestion, smsLogId: 'sms-in-quote-1' });
+    expect(generateGroundedDraft).toHaveBeenCalled();
+    expect(lastDecisionInsert()).toMatchObject({ workflow: 'estimate_conversion_sms', suggested_message: null });
+
+    const before = process.env.AGENT_REVIEW_LLM_DRAFTS;
+    process.env.AGENT_REVIEW_LLM_DRAFTS = 'false';
+    try {
+      await processInboundSms({ ...quoteQuestion, smsLogId: 'sms-in-quote-2' });
+    } finally {
+      if (before === undefined) delete process.env.AGENT_REVIEW_LLM_DRAFTS; else process.env.AGENT_REVIEW_LLM_DRAFTS = before;
+    }
+    expect(lastDecisionInsert().suggested_message).toContain('typical quarterly visit');
+  });
+
+  test.each([
+    ['harm goes to a person', 'My dog is throwing up since you sprayed', false],
+    ['thanks needs no reply', 'Thanks!', false],
+    ['the daily limit is reached', 'Do you spray inside too?', true],
+  ])('no model is called and no reply is offered when %s', async (_label, body, limitReached) => {
+    if (limitReached) reserveDraft.mockResolvedValue(null);
+    await processInboundSms({ customer: CUSTOMER, from: '+19415551234', to: '+19415550000', body, smsLogId: 'sms-in-guard' });
+    expect(generateGroundedDraft).not.toHaveBeenCalled();
+    expect(lastDecisionInsert().suggested_message).toBeNull();
   });
 
   test('unconverged draft never replaces the template', async () => {
