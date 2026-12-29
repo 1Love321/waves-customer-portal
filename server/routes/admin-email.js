@@ -13,7 +13,7 @@ const { withLikes, likeEmail } = require('../services/email/email-like');
 const { copyRecipients } = require('../services/email/copy-recipients');
 const { receiveFile, storeFile, chosenFiles } = require('../services/email/email-files');
 const { applyListSearch } = require('../services/list-search-sql');
-const { cleanSearchInput } = require('../../shared/search-query.cjs');
+const { emailSearchWords } = require('../services/email/email-search-words');
 const { hasLabelSql, NOT_A_DRAFT_SQL } = require('../services/email/label-sql');
 const { DRAFT_READY_SQL, readyDraft } = require('../services/email/agent-drafts');
 const logger = require('../services/logger');
@@ -46,6 +46,21 @@ function applyBusinessBillingFilter(query) {
   }
   return q;
 }
+// One view of the list: `category`, or read and unread mail. Spam Hold is a list of its own.
+function applyView(query, { category, is_read: isRead }) {
+  if (category === 'unread') return query.where('is_read', false);
+  if (category === 'starred') return query.where('is_starred', true);
+  if (category === 'business') return applyBusinessBillingFilter(query);
+  if (Object.hasOwn(LABEL_FILTERS, category)) return query.whereIn('classification', LABEL_FILTERS[category]);
+  if (category !== 'quarantine' && ['true', 'false'].includes(isRead)) return query.where('is_read', isRead === 'true');
+  return query;
+}
+// A word that stands for several labels: "customer" is scheduling mail too, and "billing" is the Business & Billing view.
+const inClasses = (classes) => `emails.classification IN (${classes.map((name) => `'${name}'`).join(', ')})`;
+const LABEL_GROUP_SEARCH_SQL = `CASE lower(btrim(?::text, '%'))
+  WHEN 'customer' THEN ${inClasses(LABEL_FILTERS.customer)} WHEN 'customers' THEN ${inClasses(LABEL_FILTERS.customer)}
+  WHEN 'billing' THEN ${inClasses(BUSINESS_BILLING_CLASSES)} AND LOWER(COALESCE(emails.from_address, '')) !~ '@github\\.com([>\\s]|$)'
+  ELSE false END`;
 // Spam Hold: mail held for the 8 PM sweep, and mail whose hold or release did not
 // finish. Staff must be able to find both.
 const SPAM_HOLD_ACTIONS = ['spam_quarantined', 'spam_quarantine_ambiguous', 'spam_reclass_retry'];
@@ -220,28 +235,26 @@ router.get('/oauth/status', async (req, res) => {
 router.get('/inbox', async (req, res) => {
   try {
     const { category, is_read, is_archived, page = 1, limit = 50 } = req.query;
-    const search = cleanSearchInput(req.query.search);
+    const { text: search, unread, starred, archived } = emailSearchWords(req.query.search);
+    const inArchive = archived || is_archived === 'true';
     const parsedLimit = Math.min(Math.max(parseInt(limit) || 50, 1), MAX_PAGE_LIMIT);
     const parsedPage = Math.max(parseInt(page) || 1, 1);
     const offset = (parsedPage - 1) * parsedLimit;
 
-    let query = category === 'quarantine'
+    const held = category === 'quarantine';
+    let query = held
       ? db('emails').whereIn('auto_action', SPAM_HOLD_ACTIONS)
-      : db('emails').where('is_archived', is_archived === 'true');
+      : db('emails').where('is_archived', inArchive);
     query = query.whereRaw(NOT_A_DRAFT_SQL);
-    if (category !== 'quarantine' && is_archived === 'true' && !search) query = query.whereRaw(PUT_AWAY_SQL);
+    if (!held && inArchive && !search) query = query.whereRaw(PUT_AWAY_SQL);
 
-    if (category === 'unread') query = query.where('is_read', false);
-    else if (category === 'starred') query = query.where('is_starred', true);
-    else if (category === 'business') query = applyBusinessBillingFilter(query);
-    else if (Object.hasOwn(LABEL_FILTERS, category)) query = query.whereIn('classification', LABEL_FILTERS[category]);
-    else if (category !== 'quarantine' && is_read === 'false') query = query.where('is_read', false);
-    else if (category !== 'quarantine' && is_read === 'true') query = query.where('is_read', true);
-
+    query = applyView(query, { category, is_read });
+    if (unread) query = query.where('is_read', false);
+    if (starred) query = query.where('is_starred', true);
     if (search) {
       query = applyListSearch(query, search, {
         textExprs: ['emails.subject', 'emails.from_name', 'emails.from_address', 'emails.to_address', 'emails.reply_to', 'emails.snippet'],
-        unitExistsSqls: [LABEL_SEARCH_SQL, 'emails.body_text ILIKE ?', HTML_WORDS_SQL],
+        unitExistsSqls: [LABEL_SEARCH_SQL, LABEL_GROUP_SEARCH_SQL, 'emails.body_text ILIKE ?', HTML_WORDS_SQL],
       });
     }
 
