@@ -7644,7 +7644,6 @@ module.exports = {
   reserviceFactLine,
   validateReserviceOffer,
   reserviceOfferSuppressed,
-  unansweredSameSenderTexts,
   isReserviceOfferPromise,
   namedReserviceLanesInText,
   reservicePromiseStillEligible,

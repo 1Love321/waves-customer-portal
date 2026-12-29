@@ -374,24 +374,48 @@ function matchesIssue(body, patterns) {
 const reportsServiceIssue = (body) => matchesIssue(body, SERVICE_ISSUE_RES);
 
 // A complaint, harm, a dispute, a legal threat or a cancellation gets no AI draft, in code: the prompt says so too, but a model can
-// miss it. An unanswered one from the last few days also holds the texts after it ("Hello?").
-const CANCEL_PLAN_RE = /\bcancel\w*\b.{0,30}\b(?:service|plan|account|membership|subscription|contract|everything)\b/i;
+// miss it. These are wider than PERSON_ONLY_RES and never change routing: a wrong match only costs staff a suggestion.
+const LIVING = "dogs?|cats?|pets?|pupp(?:y|ies)|kittens?|fish|koi|birds?|chickens?|horses?|bees|kids?|child(?:ren)?|toddler|son|daughter|baby|wife|husband|mom|mother|dad|father|grand\\w+|he|she|we|i|i'?m|me|us";
+const HARM = "sick|ill|vomit\\w*|throw(?:ing|s)? up|threw up|rash|itch\\w*|cough\\w*|wheez\\w*|headaches?|migraine|dizz\\w*|burn(?:s|ed|ing|t)?|swollen|swelling|bitten|stung|hurt|injur\\w*|letharg\\w*|limp\\w*|shak(?:ing|y)|drool\\w*|(?:acting|being) (?:weird|strange|funny|off|sluggish)|died|dead|dying|hospital|vet|er|poison\\w*|allergic reaction|asthma";
+const EXPOSED = "touch\\w*|got (?:in|into|on)|gotten into|play(?:ed|ing) (?:in|with)|walked (?:in|on|through)|step\\w* (?:in|on)|roll\\w* in|inhal\\w*|breath\\w*|ate|eat\\w*|chew\\w*|lick\\w*|drank|swallow\\w*";
+const PRODUCT = "bait|poison|pellets?|granules?|chemicals?|spray\\w*|stations?|traps?|fumes|treatment|product|powder|gel|residue";
+const HOLD_RES = [
+  `\\b(?:${LIVING})\\b.{0,50}\\b(?:${HARM})\\b`,
+  `\\b(?:${LIVING})\\b.{0,40}\\b(?:${EXPOSED})\\b.{0,40}\\b(?:${PRODUCT})\\b`,
+  // property
+  '\\b(?:lawn|grass|yard|plants?|flowers?|garden|trees?|shrubs?|hedges?|bushes|everything)\\b.{0,30}\\b(?:dead|dying|died|burn(?:ed|t)|brown|yellow|ruined|wilt\\w*)\\b',
+  '\\b(?:you|your|tech|technician|guy|truck|he|she|they)\\b.{0,30}\\b(?:hit|broke|damag\\w*|scratch\\w*|crack\\w*|stain\\w*|ruin\\w*|ran over|spill\\w*|flood\\w*|let (?:my|our|the) \\w+ out)\\b',
+  '\\b(?:stain|damage|crack|scratch|dent)(?:s|ed)?\\b.{0,30}\\b(?:from|on|to|in)\\s+(?:my|our|your|the)\\b',
+  // leaving
+  '\\bcancel(?:l?ing|l?ed)?[\\s!.]*$|\\bcancel\\w*\\b.{0,30}\\b(?:service|plan|account|membership|subscription|contract|everything|all)\\b',
+  "\\b(?:end|stop|discontinue|terminate|drop|pause|quit)\\b.{0,20}\\b(?:service|plan|account|membership|subscription|contract|coming|treatments|visits)\\b|\\baccount on hold\\b",
+  "\\b(?:switch(?:ing|ed)?|going|went|found|hired|signed)\\b.{0,20}\\b(?:another|different|other|new|someone else|competitor)\\b",
+  "\\b(?:no longer|don'?t|do not|won'?t|not)\\s+(?:\\w+\\s+)?(?:need|want|renew\\w*|come|continu\\w*)\\b.{0,20}\\b(?:service|you|back|anymore|again|plan|renew\\w*|continu\\w*)\\b|\\b(?:don'?t|do not|not)\\s+renew\\w*|\\b(?:i'?m|we'?re|i am|we are) done with\\b|\\bi walk\\b",
+  // money
+  "\\b(?:money back|reimburs\\w*|chargeback|dispute|owe me|scam\\w*|rip+[- ]?off|ripped off|waste of money|paying for (?:nothing|this)|never (?:agreed|authorized|approved|signed)|didn'?t (?:agree|authorize|approve))\\b",
+  "\\b(?:not|won'?t|refuse to|never)\\s+(?:be\\s+)?pay(?:ing)?\\b|\\b(?:billed|charged|charge|bill|invoice)\\b.{0,30}\\b(?:wrong|incorrect|never|again|mistake|too much)\\b|\\bstop charging\\b|\\bwhy (?:was|am|were|did|is)\\b.{0,20}\\b(?:charged?|billed)\\b|\\b(?:pay|paid|compensat\\w*)\\s+(?:me\\s+)?for (?:the|my|our)\\s+(?:gate|damage|repairs?|fence|plants?|vet)\\b",
+  // law, regulators, public complaint
+  "\\b(?:small claims|attorney|lawyer|lawsuit|suing|sue|legal action|bbb|better business|department of agriculture|health department|epa|police|harass\\w*|report(?:ing)? (?:you|this|your)|(?:bad|negative|1[- ]star|one[- ]star) review|leav(?:e|ing) a review)\\b",
+  // anger, or asking for someone in charge
+  "\\b(?:manager|supervisor|someone in charge|owner call|terrible|horrible|awful|pathetic|worst|useless|joke|ridiculous|suck\\w*|wtf|f\\W*ck\\w*|bullsh\\w*|furious|angry|fed up|sick of|tired of|rude|disrespect\\w*|unprofessional|scared|not (?:satisfied|good enough|acceptable)|nothing has changed|did nothing|(?:third|3rd|fourth|4th|second|2nd) time)\\b",
+  // no one came, or no one answered
+  "\\b(?:nobody|no one|stood me up|stood us up|supposed to (?:be|come|call)|waiting (?:all|since|for hours)|took (?:the|a) day off|when will someone|does anyone work|what are you going to do)\\b",
+].map((source) => new RegExp(source, 'i'));
+const ALL_HOLD_RES = [...PERSON_ONLY_RES, ...HOLD_RES];
 const HOLD_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
 function needsPerson(body, context, inboundPhone, now = Date.now()) {
-  const drafter = require('./sms-shadow-drafter');
-  const smsHistory = (Array.isArray(context?.smsHistory) ? context.smsHistory : [])
-    .filter((m) => m?.date && now - new Date(m.date).getTime() <= HOLD_LOOKBACK_MS);
-  return drafter.unansweredSameSenderTexts(body, { smsHistory }, inboundPhone)
-    .some((text) => {
-      // "Cancel Tuesday, can we do Friday instead?" moves one visit; it does not leave.
-      const movesVisit = REBOOK_RE.test(text) && !CANCEL_PLAN_RE.test(text);
-      return matchesIssue(text, PERSON_ONLY_RES)
-        || drafter.reserviceOfferSuppressed(movesVisit ? text.replace(/\bcancel\w*/gi, '') : text);
-    });
+  // A reply does not settle a complaint, and a household can write from two phones: any held text holds the customer for 3 days.
+  const recent = (context?.smsHistory || [])
+    .filter((m) => m.direction === 'inbound' && now - new Date(m.date).getTime() <= HOLD_LOOKBACK_MS)
+    .map((m) => m.body);
+  // "Cancel Tuesday, can we do Friday instead?" moves one visit; it does not leave.
+  const current = REBOOK_RE.test(body) ? String(body).replace(/\bcancel\w*(?=\s+(?:on\s+|my\s+|the\s+)?(?:visit|appointment|today|tomorrow|mon|tue|wed|thu|fri|sat|sun))/gi, '') : body;
+  return [current, ...recent].some((text) => matchesIssue(text, ALL_HOLD_RES))
+    || require('./sms-shadow-drafter').reserviceOfferSuppressed(current);
 }
 
 // "Thanks" needs no reply. "Yes" does when it answers something we asked.
-const ASKED_CUSTOMER_RE = /\?|\blet (?:me|us) know\b|\breply\b/i;
+const ASKED_CUSTOMER_RE = /\?|\blet (?:me|us) know\b|\breply\b|\bconfirm\b|\b(?:can|could|would) you\b/i;
 function noReplyNeeded(decision, recentSmsThread = []) {
   if (decision.intent !== 'no_reply_needed') return false;
   const lastFromUs = [...recentSmsThread].reverse().find((m) => m.direction === 'outbound');

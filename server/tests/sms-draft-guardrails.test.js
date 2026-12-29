@@ -29,6 +29,18 @@ describe('texts held for a person', () => {
     'This is ridiculous, worst company ever',
     'You will hear from my lawyer',
     'The ants are back and nobody called me',
+    'My dog got into the bait station',
+    'My toddler touched the granules, is that safe',
+    'I have a headache from the fumes',
+    'The lawn is burned where you sprayed',
+    'Your truck hit my mailbox',
+    'Please end my plan',
+    'We are switching to another company',
+    'I want my money back',
+    'I never agreed to that price',
+    'I will see you in small claims',
+    'I want to speak to a manager',
+    'You guys are a scam',
   ])('%s', (body) => {
     expect(_test.needsPerson(body, {}, PHONE)).toBe(true);
   });
@@ -42,15 +54,19 @@ describe('texts held for a person', () => {
     'The roaches are back',
     'No problem, late morning works',
     'What time will the tech be here?',
+    'Can the kids play outside after you treat?',
+    'I paid by Zelle, did you get it?',
+    'Would like to skip the inside this time',
   ])('drafts: %s', (body) => {
     expect(_test.needsPerson(body, {}, PHONE)).toBe(false);
   });
 
-  test('an unanswered complaint also holds the text after it, until someone replies or it is days old', () => {
+  test('a complaint holds the household for 3 days, from either phone and even after staff reply', () => {
     const complaint = inbound('Nobody showed up yesterday', 30);
     const reply = { direction: 'outbound', type: 'manual', status: 'delivered', toPhone: PHONE, body: 'Sorry, on it', date: new Date(Date.now() - 10 * 60000) };
     expect(_test.needsPerson('Hello?', { smsHistory: [complaint] }, PHONE)).toBe(true);
-    expect(_test.needsPerson('Hello?', { smsHistory: [reply, complaint] }, PHONE)).toBe(false);
+    expect(_test.needsPerson('Hello?', { smsHistory: [reply, complaint] }, PHONE)).toBe(true);
+    expect(_test.needsPerson('Hello?', { smsHistory: [{ ...complaint, fromPhone: '+19415550199' }] }, PHONE)).toBe(true);
     expect(_test.needsPerson('Hello?', { smsHistory: [inbound('Nobody showed up yesterday', 5 * 24 * 60)] }, PHONE)).toBe(false);
   });
 
@@ -69,6 +85,7 @@ describe('texts that need no reply', () => {
   test('thanks after a notice is skipped; yes to our question is not', () => {
     expect(_test.noReplyNeeded(decide('Thanks!'), sent('Your visit is done for today.'))).toBe(true);
     expect(_test.noReplyNeeded(decide('Yes'), sent('Does Tuesday at 9 work?'))).toBe(false);
+    expect(_test.noReplyNeeded(decide('Yes'), sent('Please confirm Tuesday.'))).toBe(false);
     expect(_test.noReplyNeeded(decide('Do you spray inside?'), sent('Your visit is done for today.'))).toBe(false);
   });
 });
@@ -113,6 +130,19 @@ describe('daily spend limit', () => {
     const next = await reserveDraft();
     expect(next).toEqual(expect.any(Function));
     next();
+  });
+
+  test('still stops after a day of drafts when the ledger records nothing', async () => {
+    spent({});
+    const now = new Date('2027-01-05T17:00:00Z');
+    let drafts = 0;
+    for (let i = 0; i < 100; i += 1) {
+      const release = await reserveDraft({ now });
+      if (release) { drafts += 1; release(); }
+    }
+    expect(drafts).toBeGreaterThan(20);
+    expect(drafts).toBeLessThanOrEqual(60);
+    (await reserveDraft({ now: new Date('2027-01-06T17:00:00Z') }))();
   });
 
   test('a call with no known price counts against the limit', async () => {

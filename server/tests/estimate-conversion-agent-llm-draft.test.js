@@ -45,7 +45,6 @@ jest.mock('../services/sms-shadow-drafter', () => ({
   // generateLlmReviewDraft also persists the already-booked callbacks' snapshot (round-18); none here.
   reserviceBookedSnapshot: jest.fn(() => ({})),
   // The hold for a person has its own suite against the real rules (sms-draft-guardrails.test.js).
-  unansweredSameSenderTexts: jest.fn((body) => [body]),
   reserviceOfferSuppressed: jest.fn(() => false),
 }));
 
