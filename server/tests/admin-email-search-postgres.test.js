@@ -26,6 +26,7 @@ jest.mock('../services/staff-oauth-state', () => ({}));
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 
 const express = require('express');
+const { etDateString, parseETDateTime } = require('../utils/datetime-et');
 
 jest.setTimeout(30000);
 (SKIP ? describe.skip : describe)('Email list on PostgreSQL', () => {
@@ -56,6 +57,7 @@ jest.setTimeout(30000);
       t.timestamp('received_at', { useTz: true }).defaultTo(database.fn.now());
       t.timestamp('draft_claimed_at', { useTz: true }).defaultTo(database.fn.now());
     });
+    await require('../models/migrations/20261229200000_emails_snoozed_until').up(database);
     await database.schema.createTable('email_attachments', (t) => { t.uuid('email_id'); t.text('filename'); t.timestamp('created_at', { useTz: true }).defaultTo(database.fn.now()); });
     await database.schema.createTable('scheduled_emails', (t) => { t.uuid('reply_email_id'); t.string('status'); });
     mockConn = database;
@@ -227,5 +229,36 @@ jest.setTimeout(30000);
     expect(await mark({ important: false })).toEqual([200, ['INBOX', 'Label_7']]);
     expect(mockModifyLabels).toHaveBeenLastCalledWith('flagged', [], ['IMPORTANT']);
     expect(await list({ search: 'important zebraflag' })).toEqual([]);
+  });
+
+  test('a snoozed email leaves the inbox until its time, then stands on top', async () => {
+    const [{ id }] = await database('emails').insert({ gmail_id: 'later', subject: 'zebranap', received_at: '2020-01-01T12:00:00Z' }).returning('id');
+    const snooze = async (until, emailId = id) => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/email/message/${emailId}/snooze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ until }) });
+      return [res.status, (await res.json()).snoozed_until];
+    };
+    const unread = async () => (await stats()).unread;
+    const morning = `${etDateString(new Date(Date.now() + 30 * 86400000))}T08:00`;
+    const morningIso = parseETDateTime(morning).toISOString();
+    const stats = async () => (await fetch(`http://127.0.0.1:${server.address().port}/email/stats`)).json();
+    expect((await stats()).snooze_back_in_ms).toBeNull();
+    const before = await unread();
+    for (const bad of [undefined, 'tomorrow', '2020-01-01T08:00', '2099-13-01T08:00']) expect((await snooze(bad))[0]).toBe(400);
+    expect(await snooze(morning)).toEqual([200, morningIso]);
+    expect(await list({ limit: 200 })).not.toContain('later');
+    expect(await unread()).toBe(before - 1);
+    // An open page sets its timer by this.
+    expect(Math.abs((await stats()).snooze_back_in_ms - (new Date(morningIso) - Date.now()))).toBeLessThan(60000);
+    expect(await list({ search: 'zebranap' })).toEqual(['later']);
+    expect(await list({ search: 'snoozed' })).toEqual(['later']);
+    // Its time has come: first in the list, though it is years old.
+    await database('emails').where({ id }).update({ snoozed_until: database.raw("now() + interval '0 seconds'") });
+    expect((await read({})).emails[0].gmail_id).toBe('later');
+    expect(await list({ search: 'snoozed' })).toEqual([]);
+    expect(await snooze(null)).toEqual([200, null]);
+    expect((await read({ limit: 200 })).emails.at(-1).gmail_id).toBe('later');
+    const [{ id: put }] = await database('emails').insert({ gmail_id: 'later-put-away', is_archived: true }).returning('id');
+    expect((await snooze(morning, put))[0]).toBe(404);
+    await database('emails').whereIn('id', [id, put]).del();
   });
 });
