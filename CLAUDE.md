@@ -17,6 +17,7 @@ Context for Claude Code sessions working on the waves-customer-portal monorepo.
   Managed `dev` checks readiness without migrating; `dev:migrate` is explicit.
 - Diagnose task-relevant startup failures. Report unrelated failures and
   continue independent authorized work; do not expand the task to fix them.
+- **Starting another chat:** give it this repository, or put [Adam's rules for any chat](docs/rules-for-any-chat.md) in its brief. A check stops one with neither.
 
 ## Project Overview
 
