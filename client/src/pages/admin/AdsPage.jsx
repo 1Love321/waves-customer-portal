@@ -354,6 +354,7 @@ const BUCKET_LABELS = {
   one_time_entry: "One-time entry",
   high_ticket_specialty: "High-ticket specialty",
   lawn_seasonal: "Lawn seasonal",
+  unknown: "No service named",
 };
 
 function ServiceBucketCard({ bucket }) {
@@ -391,7 +392,7 @@ function ServiceBucketCard({ bucket }) {
       {verdict && (
         <div className="waves-surface-tile p-3 text-ui-body text-ink-primary">{verdict}</div>
       )}
-      {b.services?.length > 0 && (
+      {b.bucket !== "unknown" && b.services?.length > 0 && (
         <div className="text-ui-body text-ink-secondary">Services: {b.services.join(", ")}</div>
       )}
     </UiCard>
