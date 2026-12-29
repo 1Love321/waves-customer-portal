@@ -6,6 +6,9 @@ import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EmailPage from "./EmailPage";
 import { clearEmailDrafts } from "../../lib/emailDrafts";
+import { _resetAdminReadCacheForTests } from "../../lib/adminReadCache";
+
+afterEach(_resetAdminReadCacheForTests);
 
 // Leaving the page sends a held email at once, as at the end of the undo wait.
 const skipUndo = () => fireEvent(window, new Event("pagehide"));
@@ -136,6 +139,43 @@ describe("Email workspace feedback and request ownership", () => {
     await screen.findByText(a.body_text);
     expect(reply).toHaveValue("Retain this reply");
     expect(calls("/thread/thread-a")).toHaveLength(2);
+  });
+
+  it("shows the time an email came, and its first two files by name", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T18:10:00Z") });
+    const mail = (id, received_at, attachment_names) => ({ ...a, id, subject: id, received_at, attachment_names });
+    overrides.set("/api/admin/email/inbox", () => response({ total: 3, emails: [
+      { ...mail("today", "2026-12-29T18:10:00Z", ["one.pdf", "two.pdf", "three.pdf"]), is_read: false },
+      mail("late yesterday", "2026-12-29T04:30:00Z", []),
+      mail("last year", "2025-12-03T17:00:00Z"),
+    ] }));
+    try {
+      mount();
+      const row = (subject) => screen.findByRole("button", { name: (name) => name.startsWith("Open email:") && name.includes(subject) });
+      expect(await row("today")).toHaveTextContent(/1:10 PM.*one\.pdf.*two\.pdf\+1$/);
+      expect(within(await row("today")).getByLabelText("Unread")).toBeInTheDocument();
+      expect(await row("late yesterday")).toHaveTextContent("Dec 28");
+      expect(await row("last year")).toHaveTextContent("12/3/25");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["waits", "fails"])("locks a reopened conversation while its new read %s", async (outcome) => {
+    overrides.set("/api/admin/email/thread/thread-a", () => response({ thread: [{ ...a, likeable: true }] }));
+    mount(); await open();
+    const like = () => screen.findByRole("button", { name: `Email a thumbs-up to ${a.from_address}` });
+    expect(await like()).toBeEnabled();
+    await open(b); await screen.findByText(b.body_text);
+    overrides.set("/api/admin/email/thread/thread-a", () => (outcome === "waits" ? new Promise(() => {}) : response({}, 503)));
+    await open();
+    if (outcome === "fails") await screen.findByText("The email conversation is unavailable.");
+    expect(await like()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
+    fireEvent.click(await like());
+    expect(calls("/like")).toHaveLength(0);
+    if (outcome === "waits") return;
+    overrides.set("/api/admin/email/thread/thread-a", () => response({ thread: [{ ...a, likeable: true }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(async () => expect(await like()).toBeEnabled());
   });
 
   it("retries a retained message after its channel reactivation refresh fails", async () => {

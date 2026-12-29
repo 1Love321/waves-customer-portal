@@ -1,5 +1,6 @@
 // admin-ui-standard: v1
 import { PayeeName } from "../../../components/admin/BrandLogo";
+import { HoldUntilFresh, PhoneListLoading } from "../../../hooks/usePhoneListReturn";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Paperclip, Star } from "lucide-react";
 import { Button, buttonStyles } from "../../../components/ui/Button";
@@ -12,6 +13,7 @@ import { Input } from "../../../components/ui/Input";
 import { Sheet, SheetBody, SheetHeader } from "../../../components/ui/Sheet";
 import { cn } from "../../../components/ui/cn";
 import { decodeHtmlEntities } from "../../../lib/decodeHtmlEntities";
+import { formatETListTime } from "../../../lib/timezone";
 import MobileListFilters from "../../../components/admin/MobileListFilters";
 import EmailLike from "./EmailLike";
 import MessageBody from "./MessageBody";
@@ -74,16 +76,16 @@ export function BlockedSenders({ mailbox }) {
       <Button onClick={handleBlock} loading={pendingAction === "block"} disabled={Boolean(pendingAction) || !blockInput.trim()}>Block</Button>
     </div>
     <div className="overflow-hidden rounded-md border-hairline border-zinc-200 bg-white">
-      {blockedState.loading ? <p className="m-0 min-h-40 p-6 text-ink-secondary" role="status">Loading blocked senders…</p>
-        : blockedState.error ? <ActionFeedback error onRetry={loadBlocked} className="min-h-40 p-6">Blocked senders are unavailable.</ActionFeedback>
-        : blocked.length === 0 ? <p className="m-0 p-8 text-center text-ink-secondary">No blocked senders</p>
+      {blockedState.error ? <ActionFeedback error onRetry={loadBlocked} className="min-h-40 p-6">Blocked senders are unavailable.</ActionFeedback>
+        : blockedState.empty ? <PhoneListLoading>Loading blocked senders…</PhoneListLoading>
+        : <HoldUntilFresh held={blockedState.held}>{blocked.length === 0 ? <p className="m-0 p-8 text-center text-ink-secondary">No blocked senders</p>
         : <ul className="m-0 list-none p-0">{blocked.map((entry) => <li key={entry.id} className="flex items-start justify-between gap-3 border-b-hairline border-zinc-200 p-4 last:border-b-0">
           <div className="min-w-0 break-words">
             <p className="m-0 font-medium">{entry.domain || entry.email_address}</p>
             <p className="m-0 mt-1 text-ui-caption text-ink-secondary">{entry.reason}{entry.blocked_count > 0 && ` · ${entry.blocked_count} emails caught`} <span className="u-nums">{timeAgo(entry.created_at)}</span></p>
           </div>
           <Button onClick={() => handleUnblock(entry.id)} disabled={Boolean(pendingAction)} loading={pendingAction === `unblock:${entry.id}`} className="shrink-0">Unblock</Button>
-        </li>)}</ul>}
+        </li>)}</ul>}</HoldUntilFresh>}
     </div>
   </section>;
 }
@@ -99,9 +101,15 @@ function scalarText(value) {
   return "";
 }
 
-function initials(sender) {
-  const words = String(sender || "").replace(/@.*/, "").match(/[\p{L}\p{N}]+/gu) || ["?"];
-  return `${words[0][0]}${words.length > 1 ? words[words.length - 1][0] : ""}`.toUpperCase();
+// The files on an email, by name: the first two, then how many more. Opening the email opens them.
+function FileChips({ names }) {
+  if (!names?.length) return null;
+  return <span className="mt-2 flex min-w-0 items-center gap-2 text-ui-caption text-ink-secondary">
+    {names.slice(0, 2).map((name, index) => <span key={`${index}-${name}`} className="flex min-w-0 max-w-[45%] items-center gap-1 rounded-full border-hairline border-zinc-300 bg-white px-3 py-1">
+      <Paperclip size={14} className="shrink-0" aria-hidden /><span className="sr-only">Attachment: </span><span className="truncate">{name}</span>
+    </span>)}
+    {names.length > 2 && <span className="shrink-0">+{names.length - 2}</span>}
+  </span>;
 }
 
 function StarButton({ email, mailbox, className }) {
@@ -121,22 +129,19 @@ function EmailMessageRow({ email, mailbox, editor, onOpen, conversationOpen }) {
   const categoryLabel = CATEGORY_LABELS[email.classification], autoAction = autoActionNote(email);
   const sender = email.from_name || email.from_address, waiting = draftNote(email, editor.drafts.replies);
   return (
-    <div className={cn("flex border-b-hairline border-zinc-200 last:border-b-0", isSelected ? "bg-zinc-100" : "bg-white hover:bg-zinc-50")}>
+    <div className={cn("relative flex border-b-hairline border-zinc-200 last:border-b-0", isSelected ? "bg-zinc-100" : "bg-white hover:bg-zinc-50")}>
       <button type="button" onClick={(event) => onOpen(event, email)} aria-expanded={expanded} aria-controls={expanded ? `email-conversation-${email.id}` : undefined}
-        className="u-focus-ring flex min-w-0 flex-1 appearance-none items-start gap-3 border-0 bg-transparent py-3 pl-4 pr-1 text-left text-ui-body">
+        className="u-focus-ring flex min-w-0 flex-1 appearance-none items-start border-0 bg-transparent px-4 py-3 text-left text-ui-body">
         <span className="sr-only">Open email:</span>
-        <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 font-medium text-ink-secondary">{initials(sender)}</span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn("min-w-0 flex-1 truncate", !email.is_read && "font-bold")}>
-              {!email.is_read && <span className="mr-2 inline-block h-2 w-2 rounded-full bg-zinc-900" aria-label="Unread" />}{sender}
-            </span>
-            <span className="u-nums shrink-0 text-ui-caption text-ink-secondary">{timeAgo(email.received_at)}</span>
+            <span className={cn("min-w-0 flex-1 truncate text-16", !email.is_read && "font-bold")}>{sender}</span>
+            <span className={cn("u-nums shrink-0 text-ui-caption", email.is_read ? "text-ink-secondary" : "font-bold text-ink-primary")}>{formatETListTime(email.received_at)}</span>
+            {!email.is_read && <span className="h-2 w-2 shrink-0 self-center rounded-full bg-[var(--waves-ocean)]" aria-label="Unread" />}
           </span>
-          <span className={cn("flex items-center gap-2", !email.is_read && "font-medium")}>
-            <span className="truncate">{email.subject || "(no subject)"}</span>{email.has_attachments && <Paperclip size={16} className="shrink-0" aria-label="Has attachments" />}
-          </span>
-          <span className="block truncate text-ink-secondary">{waiting && <span className="mr-2 font-medium text-ink-primary">{waiting}</span>}{decodeHtmlEntities(email.snippet)}</span>
+          <span className={cn("block truncate pr-8", !email.is_read && "font-bold")}>{email.subject || "(no subject)"}</span>
+          <span className="block truncate pr-8 text-ink-secondary">{waiting && <span className="mr-2 font-medium text-ink-primary">{waiting}</span>}{decodeHtmlEntities(email.snippet)}</span>
+          <FileChips names={email.attachment_names} />
           {(categoryLabel || extractedData?.vendor_name) && <span className="mt-1 flex flex-wrap items-center gap-2 text-ui-caption text-ink-secondary">
             {categoryLabel && <span className="rounded-sm border-hairline border-zinc-300 px-2">{categoryLabel}</span>}
             {extractedData?.vendor_name && <span><PayeeName of={extractedData.vendor_name} /></span>}
@@ -144,7 +149,7 @@ function EmailMessageRow({ email, mailbox, editor, onOpen, conversationOpen }) {
           {autoAction && <span className="mt-1 flex items-center gap-1 text-ui-caption text-ink-secondary">{autoAction.needsReview ? <AlertTriangle size={14} aria-hidden /> : <Check size={14} aria-hidden />}{autoAction.text}</span>}
         </span>
       </button>
-      <StarButton email={email} mailbox={mailbox} className="mr-1 mt-1 self-start" />
+      <StarButton email={email} mailbox={mailbox} className="absolute right-1 top-10" />
     </div>
   );
 }
@@ -249,13 +254,13 @@ function EmailHistory({ email, mailbox, onForward }) {
   return <>
     {threadState.loading && thread.length === 0 && <p className="m-0 min-h-32 text-ink-secondary" role="status">Loading conversation…</p>}
     {threadState.error && <ActionFeedback error onRetry={() => loadThread(email)}>The email conversation is unavailable.</ActionFeedback>}
-    <div role="region" aria-label="Email history" aria-busy={threadState.loading}>
+    <div role="region" aria-label="Email history" aria-busy={threadState.loading}><HoldUntilFresh held={Boolean(threadState.held)}>
       {!threadState.loading && !threadState.error && thread.length === 0 && <p className="m-0 p-4 text-ink-secondary">No messages in this conversation.</p>}
       {earlier > 0 && <Button variant="ghost" aria-expanded={showEarlier} onClick={() => setShowEarlier((shown) => !shown)} className="mb-2 w-full">
         {showEarlier ? "Hide earlier messages" : `${earlier} earlier ${earlier === 1 ? "message" : "messages"}`}
       </Button>}
       {(showEarlier ? thread : thread.slice(earlier)).map((message) => <ThreadMessage key={message.id} message={message} onDownload={handleDownloadAttachment} onForward={onForward} />)}
-    </div>
+    </HoldUntilFresh></div>
   </>;
 }
 
@@ -293,9 +298,8 @@ function LinkedEmailError({ mailbox, onBack }) {
 
 function EmailConversationPane({ active, mailbox, editor, selected, onBack }) {
   if (mailbox.messageState.error) return <LinkedEmailError mailbox={mailbox} onBack={onBack} />;
-  if (mailbox.messageState.loading && !selected) return <div role="status" className="min-h-48 rounded-md border-hairline border-zinc-200 bg-white p-6">Loading linked email…</div>;
   if (selected) return <EmailConversation active={active} mailbox={mailbox} editor={editor} onBack={onBack} />;
-  return <div className="hidden min-h-80 flex-col items-center justify-center rounded-md border-hairline border-zinc-200 bg-white p-8 text-center xl:flex">
+  return mailbox.messageState.loading ? <PhoneListLoading>Loading linked email…</PhoneListLoading> : <div className="hidden min-h-80 flex-col items-center justify-center rounded-md border-hairline border-zinc-200 bg-white p-8 text-center xl:flex">
     <h2 className="m-0 mb-2 text-18 font-medium leading-[1.35]">Choose an email</h2>
   </div>;
 }
@@ -362,7 +366,7 @@ export function EmailInbox({ active, mailbox, editor }) {
         <div className="space-y-3 border-b-hairline border-zinc-200 p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="m-0 text-18 font-medium leading-[1.35]">Inbox</h2>
-            <span className="u-nums text-ui-caption text-ink-secondary">{mailbox.inboxState.error || mailbox.inboxState.loading ? "—" : total} matching messages</span>
+            <span className="u-nums text-ui-caption text-ink-secondary">{mailbox.inboxState.error || mailbox.inboxState.held ? "—" : total} matching messages</span>
           </div>
           {!mobile && <div ref={searchRef}><SearchInput aria-label="Search emails" value={search} onChange={(event) => setSearch(event.target.value)} /></div>}
         </div>
@@ -377,15 +381,17 @@ function EmailInboxResults({ mailbox, editor, onOpen, conversationOpen }) {
   const { visibleEmails, total, page, setPage } = mailbox;
   return <>
     <div className="xl:max-h-[680px] xl:overflow-y-auto xl:overscroll-contain">
-      {mailbox.inboxState.loading ? <p className="m-0 min-h-48 p-6 text-ink-secondary" role="status">Loading inbox…</p>
-        : mailbox.inboxState.error ? <ActionFeedback error onRetry={mailbox.loadEmails} className="min-h-48 p-6">The email inbox is unavailable.</ActionFeedback>
-        : visibleEmails.length === 0 ? <p className="m-0 p-8 text-center text-ink-secondary">No emails found</p>
-        : visibleEmails.map((email) => <EmailMessageRow key={email.id} email={email} mailbox={mailbox} editor={editor} onOpen={onOpen} conversationOpen={conversationOpen} />)}
+      {mailbox.inboxState.error ? <ActionFeedback error onRetry={mailbox.loadEmails} className="min-h-48 p-6">The email inbox is unavailable.</ActionFeedback>
+        : mailbox.inboxState.empty ? <PhoneListLoading>Loading inbox…</PhoneListLoading>
+        : <HoldUntilFresh held={mailbox.inboxState.held}>
+          {visibleEmails.length === 0 && <p className="m-0 p-8 text-center text-ink-secondary">No emails found</p>}
+          {visibleEmails.map((email) => <EmailMessageRow key={email.id} email={email} mailbox={mailbox} editor={editor} onOpen={onOpen} conversationOpen={conversationOpen} />)}
+        </HoldUntilFresh>}
     </div>
     {total > 50 && <div className="grid grid-cols-2 gap-2 border-t-hairline border-zinc-200 p-3">
       <span className="u-nums col-span-2 text-center text-ui-caption text-ink-secondary">Page {page} of {Math.ceil(total / 50)}</span>
-      <Button variant="ghost" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1 || mailbox.inboxState.loading || mailbox.inboxState.error}>Previous</Button>
-      <Button variant="ghost" onClick={() => setPage((current) => current + 1)} disabled={page >= Math.ceil(total / 50) || mailbox.inboxState.loading || mailbox.inboxState.error}>Next</Button>
+      <Button variant="ghost" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1 || mailbox.inboxState.held || mailbox.inboxState.error}>Previous</Button>
+      <Button variant="ghost" onClick={() => setPage((current) => current + 1)} disabled={page >= Math.ceil(total / 50) || mailbox.inboxState.held || mailbox.inboxState.error}>Next</Button>
     </div>}
   </>;
 }
