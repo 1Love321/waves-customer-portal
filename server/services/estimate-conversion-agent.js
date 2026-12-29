@@ -687,7 +687,7 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
       // customer with a known city, and GATE_SMS_REAL_ANSWERS's rewritten
       // prompt would tell the model to offer times it was never given.
       // Same customer row + convention draftShadowReply uses.
-      city: customer?.city || null,
+      city: customer.city || null,
       // Live, sendable draft: an offer whose picker locates the job itself (a
       // visit, an estimate page, the customer's booking pin) may run with no
       // city (GATE_SMS_OFFERS_SCHEDULER; replay/backfill callers never pass this).
@@ -760,14 +760,14 @@ async function generateLlmReviewDraft({ customer, body, decision, estimate, esti
       context,
     }).promisedLanes || null;
     return {
-      reply: parsed.reply, model, promptVersion, passes, openTimesSnapshot: openTimesSnapshot ?? null, paymentStatusSnapshot: paymentStatusSnapshot ?? null, labelFactsSnapshot: labelFactsSnapshot ?? null,
+      reply: parsed.reply, model, promptVersion, passes, openTimesSnapshot, paymentStatusSnapshot, labelFactsSnapshot,
       intendedActions: Array.isArray(parsed.intended_actions) ? parsed.intended_actions : [],
-      factsGeneratedAt: factsGeneratedAt ?? null,
+      factsGeneratedAt,
       // Pre-push audit P1 (finding 2) — see draftShadowReply's identical
       // field (sms-shadow-drafter.js): the invoice this draft's Zelle fact
       // was built for, persisted onto the decision so the same send-time
       // recheck applies here.
-      zelleInvoiceId: zelleInvoiceId ?? null,
+      zelleInvoiceId,
       // Independent review finding (PR #5334): same send-time freshness
       // snapshot draftShadowReply persists — this lane shares the same
       // agentDecisionSendBlockReason choke point at send time.
