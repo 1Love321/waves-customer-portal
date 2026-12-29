@@ -78,6 +78,11 @@ Cloud sessions cannot read the rules on Adam's Mac, so the shared ones are writt
   - Say in one line what you need, why, and what it will make better. Ask for everything the job needs together, and only what it needs.
   - Keep working on the rest while you wait. If he says no, do not ask again for that job; say what you could not check.
   - Asking is your job; granting is his. Never go around a block, take a key in chat, or widen access without his yes.
+- **Fable, Astra and Neon are AI models Adam uses as advisors (owner 2026-12-28).** Fable is Anthropic's Claude Fable, Astra is OpenAI's GPT Astra, Neon is Google's Gemini Neon; the current versions are in `server/config/models.js`. When he names them:
+  - Run each one he named, on the same brief, without your own conclusion in it. Never ask who they are, and never answer in their place.
+  - Fable runs as a subagent. Astra and Neon run from Adam's Mac: in a cloud session, ask to connect to his computer (the `waves-customer-portal` folder) at the start of the job.
+  - Leave customer names, addresses and phone numbers out of the brief.
+  - Say which ones answered, where they disagree and what you checked yourself. If one could not run, say so and why.
 - **Always Adam's decision, even partway through a job:**
   - money or anything paid; prices and bills
   - staff pay, hiring and new duties
