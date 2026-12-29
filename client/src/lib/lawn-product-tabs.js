@@ -16,6 +16,8 @@ const onHandOf = (product) => (product.inventory_on_hand == null || product.inve
 // What the boxes add. A dye or a soil wetting agent is an adjuvant too, never this: it has its own card.
 const isSurfactant = (product) => /surfactant$/i.test(String(product?.name || '').trim());
 
+const isMixedIn = (product) => /^adjuvant$/i.test(String(product.category || '').trim());
+
 /** The tab a product is in. Whatever feeds or conditions the lawn, a soil wetting agent too, is with the fertilizers; what else goes in a tank is with the weed killers. */
 export function tabOf(product) {
   const category = String(product?.category || '').trim().toLowerCase();
@@ -32,7 +34,7 @@ export function stockState(product) {
 }
 
 /**
- * The products of one tab: this month's own first, in the program's order, then in stock, low and out. A lawn product nobody has ever counted
+ * The products of one tab: this month's own first, in the program's order, then in stock, low and out, with what is only mixed in after them. A lawn product nobody has ever counted
  * is not one we keep, so it is in the search only, until it is on the visit (`onIds`), and so is a surfactant. `monthIds`: the plan's and the
  * program's, in order.
  */
@@ -45,7 +47,7 @@ export function productsForTab(tab, { catalog, monthIds, onIds }) {
     return at < 0 ? month.length + ['', 'low', 'out'].indexOf(stockState(product)) : at;
   };
   return catalog.filter((product) => tabOf(product) === tab && (isSurfactant(product) ? on.has(idOf(product.id)) : shown(product)))
-    .sort((a, b) => place(a) - place(b) || String(a.name).localeCompare(String(b.name)));
+    .sort((a, b) => place(a) - place(b) || isMixedIn(a) - isMixedIn(b) || String(a.name).localeCompare(String(b.name)));
 }
 
 /** A product whose label takes a surfactant that is not already in it. */

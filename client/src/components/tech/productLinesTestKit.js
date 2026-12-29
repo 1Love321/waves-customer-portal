@@ -76,24 +76,26 @@ export function sprayBothTanks() {
 }
 
 // ── the lawn sheet's product tabs (LawnProductTabs.jsx) ──
-/** The names a tab shows, in order. */
-export const productNames = () => [...document.querySelectorAll('.tech-product-card .tech-visit-product-name')].map((el) => el.textContent);
-const cardNow = (name) => [...document.querySelectorAll('.tech-product-card')].find((el) => el.querySelector('.tech-visit-product-name').textContent === fieldName(name)) || null;
-/** The card of a product in whichever tab it is in (its tab stays open), or null. */
+/** The names a tab shows, top to bottom. */
+export const productNames = () => [...document.querySelectorAll('.tech-product-row-name')].map((el) => el.textContent);
+const cardNow = (name) => [...document.querySelectorAll('.tech-product-row')].find((el) => el.querySelector('.tech-product-row-name')?.textContent === fieldName(name)) || null;
+/** The row of a product in whichever tab it is in (its tab stays open, with all its products), or null. */
 export function productCard(name) {
   for (const tab of within(screen.getByRole('tablist', { name: 'Products' })).getAllByRole('tab')) {
     if (cardNow(name)) break;
     fireEvent.click(tab);
+    const load = !cardNow(name) && screen.queryByRole('button', { name: /^Load all / });
+    if (load) fireEvent.click(load);
   }
   return cardNow(name);
 }
 const cardTile = (name) => within(productCard(name)).getAllByRole('button')[0];
 export const tapCard = (name) => fireEvent.click(cardTile(name));
 export const surfactantBox = (name) => within(productCard(name)).queryByRole('checkbox');
-/** Whether the lawn visit has the product: its card is picked. */
+/** Whether the lawn visit has the product: its row is picked. */
 export const onLawnVisit = (name) => !!productCard(name) && cardTile(name).getAttribute('aria-pressed') === 'true';
-/** What a picked card says went down: "6.4 fl oz", or "How much?". */
-export const cardAmount = (name) => productCard(name).querySelector('.tech-product-card-amount').textContent;
+/** What a picked row says went down: "6.4 fl oz", or "How much?". */
+export const cardAmount = (name) => productCard(name).querySelector('.tech-product-row-amount').textContent;
 /** The block with a product's exact amount, in its tab. A spray's opens with Other on its tank's gallons. */
 export function amountBlock(name) {
   productCard(name);

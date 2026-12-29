@@ -21,8 +21,8 @@
 //     mode, an added one on its category's default.
 //     The products stand in four tabs (LawnProductTabs.jsx, owner 2026-12-28): Herbicide, Fungicide, Insecticide, Fertilizer. On a
 //     recurring lawn the month's own are first (the plan's rows and the context's `plannedProducts.addOns`, or its `monthProductIds`
-//     where no program is assigned), then what is in stock, low, out. A tap saves one and its amount is on its card; the plan's are on
-//     already. Every card has Order (QuickOrder.jsx), and the surfactant is a box on the products that take it.
+//     where no program is assigned), then what is in stock, low, out. A tap saves one and its amount is on its row; the plan's are on
+//     already. Every row has Order (QuickOrder.jsx), and the surfactant is a box on the products that take it.
 //     An add-on is seeded from its plan item and is never recorded as a skipped plan product.
 //     Nobody types an amount on a fast complete (owner 2026-10-05): a row with no
 //     plan quantity is figured from the catalog's rate per 1,000 sq ft times
@@ -2207,7 +2207,7 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   const { updateRow, addProduct } = products;
   const shown = useProductWarnings();
   const monthIds = monthIdsOf(ctx, gov);
-  // Whatever is planned or on the visit has its card, in the catalog or not.
+  // Whatever is planned or on the visit has its row, in the catalog or not.
   const listed = [...new Map([...uniquePlanned(ctx.planned).map((item) => catalogProductFor(item, catalog)), ...rows.map((row) => row.product), ...catalog].map((product) => [String(product.id).toLowerCase(), product])).values()];
   const surfactant = surfactantOf(catalog, monthIds);
   const taps = useProductTaps({ ctx, catalog, products, surfactant });

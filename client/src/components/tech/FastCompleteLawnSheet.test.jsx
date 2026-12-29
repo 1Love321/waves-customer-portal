@@ -2368,6 +2368,19 @@ describe('the plan\'s opt-in products', () => {
     test('a one-time lawn goes by stock and name', async () => {
       expect(await cards({ source: null, items: [], addOns: [] })).toEqual(['Ace Feed', 'Mid Feed', 'Zed Feed']);
     });
+
+    test('a tab opens on its first five and whatever is picked, and Load brings the others', async () => {
+      const feeds = [1, 2, 3, 4, 5, 6, 7].map((n) => counted(`bbbbbbbb-0000-4000-8000-0000000000d${n}`, `Feed ${n}`));
+      await openSheet({ request: makeRequest({ ctx: ONE_TIME() }), props: { catalog: feeds } });
+      fireEvent.click(screen.getByRole('tab', { name: 'Fertilizer' }));
+      const five = ['Feed 1', 'Feed 2', 'Feed 3', 'Feed 4', 'Feed 5'];
+      expect(productNames()).toEqual(five);
+      pickProduct('Feed 7');
+      expect(productNames()).toEqual([...five, 'Feed 7']);
+      fireEvent.click(screen.getByRole('button', { name: 'Load all 7' }));
+      expect(productNames()).toEqual([...five, 'Feed 6', 'Feed 7']);
+      expect(screen.queryByRole('button', { name: /^Load all/ })).toBeNull();
+    });
   });
 
   test('a product\'s note stays in sight when another tab is open', async () => {
@@ -2378,7 +2391,7 @@ describe('the plan\'s opt-in products', () => {
     expect(lawnNotes('Green Granules')).toEqual(['Granular product: apply on a spreader visit, not from the hose pass.']);
   });
 
-  test('a planned product the catalog does not list has its card, to take it off by', async () => {
+  test('a planned product the catalog does not list has its row, to take it off by', async () => {
     const ghost = { ...PLANNED[0], productId: 'aaaaaaaa-0000-4000-8000-000000000099', name: 'Ghost Spray' };
     await openSheet({ request: makeRequest({ ctx: context({ plannedProducts: { source: 'plan', items: [ghost] } }) }) });
     expect(onLawnVisit('Ghost Spray')).toBe(true);

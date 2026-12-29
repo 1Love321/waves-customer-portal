@@ -1085,29 +1085,30 @@ button.tech-brief-row:focus-visible { outline: 2px solid var(--tech-focus); outl
 .report-box .ui-action.report-answer { border: 1px solid var(--border-strong); background: var(--surface-primary); color: var(--text-primary); font-weight: 500; }
 .report-box .ui-action.report-answer[aria-pressed='true'] { border-color: var(--waves-ocean); background: var(--surface-active); font-weight: 700; }
 
-/* The lawn sheet's product tabs (LawnProductTabs.jsx, owner 2026-12-28): cards that slide, the surfactant box in a card's top right
-   corner, and Order under it. */
+/* The lawn sheet's product tabs (LawnProductTabs.jsx): one list with thin lines, as the lawn Brief shows its products. The surfactant box is
+   in a row's top right corner, and Order under it. */
 .tech-product-tabs { margin-top: 20px; }
 .tech-product-tabs [role="tablist"] { justify-content: space-between; gap: 0; }
 .tech-product-tabs [role="tab"] { min-height: 48px; padding-inline: 0; }
 .tech-product-tabs [role="tabpanel"] { padding-top: 12px; }
-.tech-product-cards { display: flex; gap: 8px; margin: 0 -3px; padding: 3px; }
-.tech-product-card { position: relative; display: flex; flex: 0 0 164px; flex-direction: column; gap: 6px; }
-.tech-product-card > .ui-action.tech-visit-action.tech-visit-product-tile { position: relative; flex: 1 0 auto; gap: 4px; min-height: 128px; padding: 12px; border-radius: 14px; }
-.tech-product-card .tech-visit-product-name { margin-top: 14px; font-size: 16px; }
-.tech-product-card > .ui-action.tech-visit-action.tech-visit-product-tile::before { position: absolute; right: 12px; bottom: 10px; }
-.tech-product-card-box { position: absolute; top: 0; right: 0; display: flex; box-sizing: border-box; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 88px; height: 50px; padding: 8px 10px 0 0; color: var(--tech-text); font-size: 14px; cursor: pointer; }
-.tech-product-card-box input { width: 22px; height: 22px; margin: 0; }
-.tech-product-card-box input:checked::after { top: 4px; left: 7px; }
-.tech-product-card--on .tech-visit-product-name { padding-right: 16px; }
-.tech-product-card-amount { font-size: 16px; font-weight: 600; }
-.tech-product-card-stock { display: block; color: var(--tech-error-text); }
-.tech-product-card--on .tech-product-card-box { --waves-ocean: #04395e; --surface-primary: #fff; color: #04395e; }
-.tech-product-card--on .tech-product-card-box input { border-color: #04395e; }
-.tech-product-card--on .tech-product-card-stock { color: inherit; }
-.tech-product-card--out .tech-visit-product-tile img { filter: grayscale(1); opacity: .45; }
-.tech-product-card--out:not(.tech-product-card--on) .tech-visit-product-name { color: var(--tech-muted); }
-.tech-product-card > .ui-action.tech-order-button:disabled { opacity: 1; color: var(--tech-text); }
+.tech-product-row { display: flex; }
+.tech-product-row + .tech-product-row { border-top: 1px solid var(--tech-border); }
+.tech-product-row--on { background: var(--surface-active); }
+.tech-product-row > .ui-action.tech-visit-action.tech-product-row-pick { flex: 1; gap: 12px; justify-content: flex-start; min-width: 0; padding: 10px 0 10px 12px; border: 0; border-radius: 0; background: transparent; color: var(--waves-ocean); font-size: 16px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal; }
+.tech-lawn-sheet .tech-product-row > .ui-action.tech-product-row-pick::before { content: none; }
+.tech-product-row--on .tech-product-row-name::before { content: "\2713"; margin-right: 6px; }
+.tech-product-row-picture { flex: none; width: 64px; height: 64px; }
+.tech-product-row-words { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.tech-product-row-amount { color: var(--tech-text); font-weight: 600; }
+.tech-product-row-stock { color: var(--tech-error-text); font-size: 14px; font-weight: 400; }
+.tech-product-row--out .tech-product-row-picture { filter: grayscale(1); opacity: .45; }
+.tech-product-row--out:not(.tech-product-row--on) .tech-product-row-name { color: var(--tech-muted); }
+.tech-product-row-side { display: flex; box-sizing: border-box; flex: none; flex-direction: column; align-items: stretch; justify-content: center; width: 120px; padding: 10px 12px; }
+.tech-product-row-box { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-top: -6px; font-size: 14px; cursor: pointer; }
+.tech-product-row-box input { width: 22px; height: 22px; margin: 0; }
+.tech-product-row-box input:checked::after { top: 4px; left: 7px; }
+.tech-product-row-side > .ui-action.tech-order-button { padding-inline: 4px; }
+.tech-product-row-side > .ui-action.tech-order-button:disabled { opacity: 1; color: var(--tech-text); }
 .tech-product-tabs .tech-spot-area, .tech-hand-amount { margin-top: 16px; }
 .tech-hand-amount > p { margin: 0; }
 .tech-hand-amount > .tech-one-amount { margin-top: 4px; }
