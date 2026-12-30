@@ -700,8 +700,7 @@ function CommercialProposalEditor() {
     if (data.familyRegistry) familyRegistryRef.current = data.familyRegistry;
     setCorrectiveWork((p.correctiveWork || []).map((w) => ({
       id: w.id || crypto.randomUUID(),
-      ...(w.service ? { service: w.service } : {}),
-      family: w.family,
+      service: w.service || undefined, family: w.family,
       ...(w.originalRequestedService ? { originalRequestedService: w.originalRequestedService } : {}),
       label: w.label || '',
       amount: w.amount ?? 0,
@@ -1286,8 +1285,7 @@ function CommercialProposalEditor() {
     const work = f.correctiveWork
       .map((w) => ({
         ...(w.id ? { id: w.id } : {}),
-        ...(w.service ? { service: w.service } : {}),
-        family: w.family,
+        service: w.service || undefined, family: w.family,
         ...(w.originalRequestedService ? { originalRequestedService: w.originalRequestedService } : {}),
         label: w.label.trim(),
         amount: Number(w.amount) || 0,
