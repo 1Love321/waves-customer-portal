@@ -330,7 +330,7 @@ postgres('telling the payer about a booked visit', () => {
     expect(JSON.stringify([mockEmail.mock.calls, mockText.mock.calls])).not.toMatch(/Apt/);
   });
 
-  test('a visit moved away and its old time booked again is told again', async () => {
+  test('a visit moved away, skipped or paid by the customer now: its old time booked again is told again', async () => {
     await book();
     await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-20' });
     await book();
@@ -338,6 +338,9 @@ postgres('telling the payer about a booked visit', () => {
     await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ status: 'skipped' });
     await book();
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([3, 3]);
+    await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ payer_id: null, self_pay_override: true });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([4, 4]);
   });
 
   test('a visit canceled and booked again is told again', async () => {
@@ -357,7 +360,7 @@ postgres('telling the payer about a booked visit', () => {
   test('never to the customer: an address or number that is also theirs is not used', async () => {
     await db('payers').where({ id: payer.id }).update({ ap_email: `${customerId}@EXAMPLE.invalid`, ap_phone: `941-555-${suffix}` });
     expect((await book()).body.warnings.join(' ')).toContain('they have no email or phone of their own');
-    await db('customers').where({ id: customerId }).update({ email: `jane${suffix}@gmail.com` });
+    await db('customers').where({ id: customerId }).update({ email: `jane${suffix}@gmail.com`, phone: `+1941554${suffix}`, secondary_phone: `(941) 555-${suffix}` });
     await db('payers').where({ id: payer.id }).update({ ap_email: `Ja.ne${suffix}+bills@googlemail.com` });
     expect((await book()).body.warnings.join(' ')).toContain('they have no email or phone of their own');
     expect(mockEmail).not.toHaveBeenCalled();

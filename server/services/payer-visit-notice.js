@@ -46,7 +46,10 @@ const sameInbox = (a, b) => a === b || (googleMailboxIdentity(a) !== null && goo
 
 // The payer's address on this channel, or '' when there is none to use. The customer's own never counts, however it was typed.
 function addressOf(channel, payer, customer) {
-  if (channel === 'text') return require('./messaging/validators/payer-recipient').payerTextNumber(payer, customer).to || '';
+  if (channel === 'text') {
+    const { to = '' } = require('./messaging/validators/payer-recipient').payerTextNumber(payer, customer);
+    return last10(to) === last10(customer.secondary_phone) ? '' : to;
+  }
   const email = clean(payer.ap_email).toLowerCase();
   return sameInbox(email, clean(customer.email).toLowerCase()) ? '' : email;
 }
@@ -137,6 +140,13 @@ function movedVisitAnswer(req, answer) {
   return { ...answer, warnings: [...(answer.warnings || []), `${NOT_TOLD}: their next visit moved instead.`] };
 }
 
+// What this visit's payer would be told now, or null when the customer pays.
+async function noticeOf(conn, visit, channel) {
+  const customer = await conn('customers').where({ id: visit.customer_id }).first();
+  const payer = await payerOf(conn, visit);
+  return payer && { visit, customer, payer, channel, to: addressOf(channel, payer, customer), facts: await factsOf({ visit, customer }, conn) };
+}
+
 /**
  * The unsent notice of this visit on this channel when it still says what was fixed at the booking, to the same address; else
  * null. Read before the send and again at the provider: the visit moved, was canceled or put on hold, the payer or their address
@@ -147,12 +157,9 @@ async function loadNotice(visitId, channel, conn = db) {
   const row = await conn(TABLE).where({ scheduled_service_id: visitId, channel }).whereNull('sent_at').first('payer_id', 'notice_key');
   const visit = row && await excludeHeld(conn('scheduled_services').where({ id: visitId }).whereIn('status', OPEN_STATUSES)).first();
   if (!visit) return null;
-  const customer = await conn('customers').where({ id: visit.customer_id }).first();
-  const payer = await payerOf(conn, visit);
-  if (!payer) return null;
-  const notice = { visit, customer, payer, channel, to: addressOf(channel, payer, customer), facts: await factsOf({ visit, customer }, conn), key: row.notice_key };
-  if (refusalOf({ ...notice, payerId: row.payer_id })) return null;
-  return wordsOf(notice) === row.notice_key.split(':')[0] ? notice : null;
+  const notice = await noticeOf(conn, visit, channel);
+  if (!notice || refusalOf({ ...notice, payerId: row.payer_id })) return null;
+  return wordsOf(notice) === row.notice_key.split(':')[0] ? { ...notice, key: row.notice_key } : null;
 }
 
 // "8:00 to 10:00 AM", "11:00 AM to 1:00 PM"; '' when the visit has no set time.
@@ -202,13 +209,16 @@ const emailPayload = ({ service, street, property, dateLabel, date, arrival }) =
 });
 
 // The same words to the same person are one notice, so a second tap, or Save again after a lost answer, never repeats it. A visit
-// booked again after the first was canceled or moved away is news, so each such one starts a new key.
+// booked again after the first was canceled, moved or given to another payer is news, so each such one starts a new key.
 async function claimKey(notice) {
   const words = wordsOf(notice);
-  const { scheduled_date: day, window_start: start } = notice.visit;
   const same = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where('n.notice_key', 'like', `${words}:%`)
-    .select('n.notice_key', db.raw('(v.status = ANY(?) AND v.scheduled_date = ?::date AND v.window_start IS NOT DISTINCT FROM ?::time) as stands', [OPEN_STATUSES, dateOnlyString(day), start]));
-  const key = same.find(({ stands }) => stands)?.notice_key || `${words}:${same.length}`;
+    .select('v.*', 'n.notice_key');
+  let key = `${words}:${same.length}`;
+  for (const { notice_key: used, ...visit } of same.filter((row) => OPEN_STATUSES.includes(row.status))) {
+    const other = await noticeOf(db, visit, notice.channel);
+    if (other && wordsOf(other) === words) key = used; // that booking still stands and says the same
+  }
   await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
   return key;
 }

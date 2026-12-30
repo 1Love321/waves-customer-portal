@@ -6,6 +6,6 @@
 - "Who pays?" is now "Bill to", the words the customer's page uses (Default Bill-To).
 - One notice a booking, for its first visit. It names the service (only by a name from our own list), day, street and city, and the arrival time only when the customer is told one too: further out than a day, that is the day alone. Never the price, the customer's name or number, the unit, notes, codes or a link.
 - Booked between 8 PM and 8 AM, the email goes at once and the text at 8 AM.
-- No price, a service name that is not on our list, or an address that may hold a code or unit: nothing goes out, and the office is told why.
+- A visit that will not bill them, a service name that is not on our list, or an address that may hold a code or unit: nothing goes out, and the office is told why.
 - A visit that is moved or canceled sends nothing: the office tells the payer.
 - Behind `GATE_PAYER_VISIT_NOTICE`.
