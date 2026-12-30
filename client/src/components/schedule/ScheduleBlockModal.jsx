@@ -99,6 +99,16 @@ function firstWindow(stop, technicianId, visits, date) {
   return [start, start + 30].map((at) => minsToHHMM(Math.min(at, 23 * 60 + 59)));
 }
 
+async function sendBlocks(apiUrl, path, failed, options = {}) {
+  const res = await fetch(`${apiUrl}/admin/schedule/blocks${path}`, {
+    ...options,
+    headers: { ...(options.body && { "Content-Type": "application/json" }), Authorization: `Bearer ${getAdminAuthToken()}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || failed);
+  return data;
+}
+
 function BlockFormButtons({ editing, saving, ready, onCancel }) {
   return (
     <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
@@ -157,11 +167,7 @@ export default function ScheduleBlockModal({
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch(`${apiUrl}/admin/schedule/blocks`, {
-          headers: { Authorization: `Bearer ${getAdminAuthToken()}` },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not load schedule blocks.");
+        const data = await sendBlocks(apiUrl, "", "Could not load schedule blocks.");
         if (!cancelled) {
           setBlocks(Array.isArray(data.blocks) ? data.blocks : []);
           if (Array.isArray(data.staff) && data.staff.length > 0) {
@@ -187,12 +193,8 @@ export default function ScheduleBlockModal({
     setSaving(true);
     setError("");
     try {
-      const res = await fetch(`${apiUrl}/admin/schedule/blocks${editing ? `/${editing.id}` : ""}`, {
+      await sendBlocks(apiUrl, editing ? `/${editing.id}` : "", "Could not save schedule block.", {
         method: editing ? "PUT" : "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getAdminAuthToken()}`,
-        },
         body: JSON.stringify({
           technician_id: technicianId,
           title: title.trim(),
@@ -203,8 +205,6 @@ export default function ScheduleBlockModal({
           notes: notes.trim() || null,
         }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save schedule block.");
       onChanged?.();
       fillForm(null);
       onClose?.();
@@ -225,12 +225,7 @@ export default function ScheduleBlockModal({
     setDeletingId(id);
     setError("");
     try {
-      const res = await fetch(`${apiUrl}/admin/schedule/blocks/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${getAdminAuthToken()}` },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not remove schedule block.");
+      await sendBlocks(apiUrl, `/${id}`, "Could not remove schedule block.", { method: "DELETE" });
       setBlocks((prev) => prev.filter((b) => b.id !== id));
       if (editing?.id === id) fillForm(null);
       onChanged?.();
