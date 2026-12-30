@@ -129,6 +129,7 @@ const FACTS = {
   '70506-537': { name: 'Floramite SC', sites: PLANTS, mixes: ['insecticide'], surfactant: 'ok', worksOn: ['Twospotted spider mites', 'Spruce spider mites', 'Southern red mites', 'Citrus red mites'] },
   '42750-320': { name: 'Bifenamite 2SC', sites: PLANTS, mixes: ['insecticide'] },
   '89442-59': { name: 'Hexamite 1AQ Select', sites: PLANTS, mixes: ANY },
+  '53883-310': { name: 'Quali-Pro Chlorothalonil 720 SFT', sites: PLANTS, mixes: ANY, surfactant: ONLY_IF_USED_BEFORE, fertilizer: ONLY_IF_USED_BEFORE, careful: { any: ONLY_IF_USED_BEFORE } },
   '62719-291': { name: 'Conserve SC', sites: LAWN_AND_PLANTS, mixes: ['insecticide'], worksOn: ['Caterpillars', 'Thrips', 'Leafminers', 'Bagworms', 'Armyworms'] },
   '100-1543': { name: 'Mainspring GNL', sites: PLANTS, mixes: ANY, surfactant: 'Label: no sticker. It keeps the product out of the leaf.', worksOn: ['Whiteflies', 'Aphids', 'Thrips', 'Caterpillars', 'Lace bugs', 'Leafminers'] },
   '83416-1': { name: 'Reliant Systemic Fungicide', sites: PLANTS, mixes: ANY, fertilizer: 'Label: some foliar fertilizers can burn plants in this mix.',
