@@ -1344,18 +1344,20 @@ function normalizeRow(row) {
     return v;
   };
   const cardsEnabled = require('./callback-cards').enabled();
+  const fulfillment = parse(row.fulfillment);
   return {
     ...row,
     // Display the deadline the queue judges — the staffed one, pushed out
     // to the end of an active snooze — without turning it into an editable
     // stated promise (due_at and callback_due_at keep the original times).
-    effective_due_at: effectiveDueAt(row, cardsEnabled),
+    // A booked visit's day comes first, as in overdueAt.
+    effective_due_at: fulfillment?.visit_due_at || effectiveDueAt(row, cardsEnabled),
     // A snooze is card policy: with the gate off the server ignores it, so
     // no reader sees a snooze the queue no longer honours.
     ...(row.snoozed_until !== undefined ? { snoozed_until: cardsEnabled ? row.snoozed_until : null } : {}),
     evidence: parse(row.evidence) || [],
     subject: parse(row.subject),
-    fulfillment: parse(row.fulfillment),
+    fulfillment,
     confidence: row.confidence == null ? null : Number(row.confidence),
   };
 }
@@ -4607,6 +4609,8 @@ async function applyHumanUpdate(conn, id, { action, description, due_at, note, r
       // for a card edited before callback cards existed that reviewed_at
       // is the only evidence boundary on record (obligationRenewedAt).
       // Other commitments keep the plain confirm.
+      // The portal stops following the visit of a promise a person has judged, so its booked day goes too.
+      patch.fulfillment = conn.raw(`CASE WHEN ${visitBookedSql('call_commitments')} THEN NULL ELSE fulfillment END`);
       patch.human_state = conn.raw("CASE WHEN kind = 'callback' AND party = 'waves' AND human_state = 'edited' THEN 'edited' ELSE 'confirmed' END");
       patch.reviewed_at = conn.raw("CASE WHEN kind = 'callback' AND party = 'waves' AND human_state = 'edited' THEN reviewed_at ELSE ? END", [patch.reviewed_at]);
       patch.reviewed_by = conn.raw("CASE WHEN kind = 'callback' AND party = 'waves' AND human_state = 'edited' THEN reviewed_by ELSE ? END", [patch.reviewed_by]);

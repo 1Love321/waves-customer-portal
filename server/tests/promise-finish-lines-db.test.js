@@ -18,15 +18,16 @@ const inDays = (n) => etDateString(addETDays(new Date(), n));
 
 maybeDescribe('what clears a promise (live Postgres)', () => {
   let db; let cc; let customer; let call;
-  const evidence = process.env.PROMISE_EVIDENCE_CLOSE;
+  const evidence = process.env.PROMISE_EVIDENCE_CLOSE; const ledger = process.env.GATE_CALL_COMMITMENTS;
 
   beforeAll(() => {
-    process.env.PROMISE_EVIDENCE_CLOSE = 'true';
+    process.env.PROMISE_EVIDENCE_CLOSE = 'true'; process.env.GATE_CALL_COMMITMENTS = 'true';
     db = require('../models/db');
     cc = require('../services/call-commitments');
   });
   afterAll(async () => {
     if (evidence === undefined) delete process.env.PROMISE_EVIDENCE_CLOSE; else process.env.PROMISE_EVIDENCE_CLOSE = evidence;
+    if (ledger === undefined) delete process.env.GATE_CALL_COMMITMENTS; else process.env.GATE_CALL_COMMITMENTS = ledger;
     await db.destroy();
   });
   beforeEach(async () => {
@@ -139,6 +140,51 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     await db('scheduled_services').where({ id: came.id }).update({ status: 'on_site', completed_at: null });
     expect(await cc.listSlotKeptCallIds(db)).toContain(call.id);
     expect(await judged(row)).toMatchObject({ status: 'open', fulfillment: { awaiting_visit: true, record_id: came.id } });
+  });
+
+  test("a technician's Done on a promise only the owner clears is a note: open, no bell, and once however often it runs", async () => {
+    const marked = require('../services/service-report/visit-promises');
+    const row = await promise('other', { description: 'Refund the July visit' });
+    const marks = [{ id: row.id, mark: 'done', version: marked.promiseVersion(row.description, row.reviewed_at) }];
+    for (let run = 0; run < 2; run += 1) {
+      const results = await marked.applyVisitPromiseMarks(db, { customerId: customer.id, marks, visitDate: inDays(0) });
+      expect(results).toEqual([{ id: row.id, mark: 'done', applied: true, stays_open: true }]);
+      expect(await marked.unsavedVisitPromiseMarks(db, { customerId: customer.id, marks, results })).toEqual([]);
+    }
+    const kept = await db('call_commitments').where({ id: row.id }).first();
+    expect([kept.status, kept.human_note.match(/marked by the technician/g).length]).toEqual(['open', 1]);
+    // The note did not save: the office hears about it.
+    expect(await marked.unsavedVisitPromiseMarks(db, { customerId: customer.id, marks, results: [{ id: row.id, mark: 'done', applied: false, stays_open: true }] })).toHaveLength(1);
+  });
+
+  test('the technician at the booked visit still sees the promise, and Partly keeps it open after the visit with its own date', async () => {
+    const marked = require('../services/service-report/visit-promises');
+    const row = await promise('technician_follow_up', { description: 'Check under the dishwasher' });
+    const booked = await visit();
+    expect((await judged(row)).fulfillment).toMatchObject({ awaiting_visit: true });
+    const { promises } = await marked.loadVisitPromises(db, { customerId: customer.id, forTechnician: true }).then((r) => (Array.isArray(r) ? { promises: r } : r));
+    expect(promises.map((p) => p.id)).toEqual([row.id]);
+    await marked.applyVisitPromiseMarks(db, { customerId: customer.id, visitDate: inDays(0), marks: [{ id: row.id, mark: 'partly', version: promises[0].version, stillLeft: 'the sink' }] });
+    await db('scheduled_services').where({ id: booked.id }).update({ status: 'completed', completed_at: new Date() });
+    const after = await judged(row);
+    expect([after.status, after.human_state, Boolean(after.fulfillment?.awaiting_visit)]).toEqual(['open', 'confirmed', false]);
+  });
+
+  test('a promise the office confirms goes back to its own date: the portal no longer follows its visit', async () => {
+    const row = await promise('schedule_visit');
+    await visit();
+    expect((await judged(row)).fulfillment).toMatchObject({ awaiting_visit: true });
+    await cc.applyHumanUpdate(db, row.id, { action: 'confirm' });
+    expect(await judged(row)).toMatchObject({ status: 'open', human_state: 'confirmed', fulfillment: null });
+  });
+
+  test("the call's details show the booked visit's day, as the list does", async () => {
+    const row = await promise('schedule_visit', { due_at: new Date(Date.now() - HOUR), due_basis: 'stated' });
+    await visit();
+    await judged(row);
+    const [shown] = await cc.listForCall(db, call.id);
+    expect(new Date(shown.effective_due_at).getTime()).toBe(endOf(inDays(2)));
+    expect(new Date((await listed(row)).effective_due_at).getTime()).toBe(endOf(inDays(2)));
   });
 
   test('a technician follow-up is kept by a call that reached them, even with a visit booked', async () => {
