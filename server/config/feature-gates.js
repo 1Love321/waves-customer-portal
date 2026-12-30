@@ -330,6 +330,7 @@
  *   GATE_GLASSES_COMMANDS=true (needs GATE_IB_PLATFORM; commands spoken into the glasses while the iPhone is locked, owner "yes" 2026-12-21, and "Yes." 2026-12-24 to the pass. It has a gate because it adds a way in without a staff sign-in and because a long answer is a paid model call: POST /api/glasses/command runs the words through the Intelligence Bar as spoken words, so every change is a confirm card, and the owner's iPhone holds a pass (services/glasses-pass.js) that opens the two glasses doors only and ends at sign-out, a password change, or a week without opening the app. Long answers share the $25 a month limit of voice-spend.js, with the last $2 kept for the short path. Read at call time via glassesCommandsLive(), strict 'true', dark by default; off = the doors answer 404 and no pass is given out. Kill: unset.)
  *   GATE_GLASSES_PRESS_FINISH=true (needs GATE_GLASSES_COMMANDS and GATE_IB_COMPLETE_VISIT; owner "Yes." 2026-12-28 to a double press that finishes a visit and sends the report and the bill: Waves reads the whole completion card aloud in the glasses and pressing twice within 15 seconds confirms it, with the iPhone locked. It has a gate because it messages the customer and can bill or charge a saved card. So does a photo label (GATE_IB_LABEL_PHOTO). Every other card, a card too long to read aloud and a product over its visit limit still wait on the phone. Read at call time via glassesPressFinishLive(), strict 'true', dark by default; off = no card takes a press. Kill: unset.)
  *   GATE_GLASSES_ANSWERS=true (needs GATE_GLASSES_COMMANDS; owner "Yes, add 3 through 8." 2026-12-28: his next stop, one customer's stop and the last visit are answered aloud in the glasses, in sentences made by code (services/glasses-answers.js). It has a gate because people nearby can hear a customer's name and visit. Codes, balances, prices, phone numbers and staff notes are never said. No new model call, inside the $25 monthly limit. Read at call time via glassesAnswersLive(), strict 'true', dark by default; off = those answers wait on the phone. Kill: unset.)
+ *   GATE_GLASSES_READING=true (needs GATE_GLASSES_COMMANDS; owner "Yes, build the reading aloud" 2026-12-29: a product's rate, mix and safety gear, the steps of a protocol visit and how to recognize a pest are read aloud in the glasses, in sentences made by code from the lookup (services/glasses-reading.js). It has a gate because a rate heard wrong can be mixed wrong: product, use and limits are always named, and an unclear question gets no rate. No new model call, inside the $25 monthly limit. Read at call time via glassesReadingLive(), strict 'true', dark by default; off = those answers wait on the phone. Kill: unset.)
  *   GATE_GLASSES_PHOTOS=true (needs GATE_GLASSES_COMMANDS and app 1.17; owner "Yes." 2026-12-28 to the locked iPhone sending glasses photos to his own open visits: POST /api/glasses/photo takes one JPEG with the glasses pass and puts it on the visit as the open page does, never on a finished visit or on another technician's. It has a gate because it adds something the pass can do. No model, no message, no charge. Read at call time via glassesPhotosLive(), strict 'true', dark by default; off = that door answers 404 and photos wait on the iPhone for the open page, as before. Kill: unset.)
  *   GATE_GLASSES_SOS=true (needs GATE_GLASSES_COMMANDS; owner "Yes, add 3 through 8." 2026-12-28: "SOS", "emergency" or "call 911" said into the glasses raises the same office bell alert as the SOS button on the phone (services/tech-sos-alert.js), and "cancel SOS" or "false alarm" closes the ones he raised by voice. Heard by code before any model, so no paid call and no monthly limit. The alert shows where the iPhone was when the app sent it (owner 2026-12-28). It has a gate because a misheard word rings the office. It calls, texts and emails nobody, never 911, and says so. Read at call time via glassesSosLive(), strict 'true', dark by default; off = the words go to the Intelligence Bar like any other. Kill: unset.)
  *   GATE_IB_ACCEPT_ESTIMATE=true (the Intelligence Bar's accept_estimate marks one sent or viewed estimate accepted from the bar, exactly as the estimate page's Mark accepted does (same handler, same conversion), always behind a confirm card that shows the service lines, the monthly bill before and after, the billing lane and tier, and every customer message; owner ruling 2026-10-07 Q5. Read at call time via ibAcceptEstimateLive(), strict 'true', dark by default; off = the tool is not offered and a forced call refuses, changing nothing.)
@@ -524,6 +525,7 @@
  *   GATE_ADS_NEGATIVES=true (owner plan A 2026-11-02: the owner's negative word list goes to Google Ads as phrase negatives on every linked campaign, each ads-advisor word arrives as one bell row with Add and Decline (3 a day at most), and every block can be undone on the Ads page; sends nothing to a customer and moves no money, but changes where the ads can show. Read at call time via adsNegativesLive(), strict 'true', dark by default; off = the /negatives routes answer 404, the bell rows serve no buttons, the advisor writes no rows, the 6 AM sync skips the step and no Google write runs.)
  *   GATE_GOOGLE_ADS_CONVERSION_ADJUSTMENTS=true (live Google Ads ConversionAdjustmentUploadService uploads for offline conversion RETRACTION on cancelled/refunded jobs and RESTATEMENT on one-time to recurring WaveGuard LTV upgrades; named instant kill switch for mutating Google Ads conversion data; strict 'true', read at call time via isGoogleAdsConversionAdjustmentsLive(), dark by default; off = dry-run preview returns the exact adjustment payload without calling Google Ads. Kill = unset.)
  *   GATE_ADS_HEALTH_ALERTS=shadow|true (owner 2026-11-05, "ALERT", after the Ad health card: every 2 hours one standing Leads bell for a person while an enabled Google Ads campaign cannot serve (Google's primary status Not eligible or Misconfigured, for a reason nobody chose: a pause or a date never counts) or an enabled ad in an enabled ad group of an enabled campaign is disapproved; it rings when a campaign or ad joins the set and closes itself at zero; plus one engineering row in Claude's queue while a live Google or Meta conversion upload failed on a try in the last 48 hours or Google's upload check reads Needs attention, retired at the first clean check. `shadow` = the same reads and one audit_log row (ads_health_alert.shadow) when the problems change, no alert; `true` = raise and close. Anything else = off: no query. Reads Google only; changes no ad or budget; sends nothing to a customer. Read at call time via adsHealthAlertsMode(). See services/ads/ads-health-alerts.js.)
+ *   GATE_LSA_GAP_FILL=shadow|true|restore (owner 2026-12-30 "The agent should have authority to change zip codes based on gaps we're trying to fill": the Local Services agent, once a day after the 5:10 AM sync, counts the open places of the next 14 days, Matt's first from Feb 1, and picks the areas and services that fill them. `shadow` = record it and have Google check the change without making it; `true` = also change the ad's ZIPs and services, from Jan 11, at most once a week, never over a change made by hand in the last 14 days; `restore` = put the owner's own ZIPs and services back. Anything else = off. Never changes the budget, bids, hours or on/off. See services/ads/lsa-gap-fill.js)
  *   GATE_LSA_LEAD_FEEDBACK=off|shadow|live (owner 2026-12-03, "build": deterministic Google Local Services Ads lead-quality feedback via LocalServicesLeadService.ProvideLeadFeedback inside server/services/ads/google-lsa-feedback.js, called from the hourly google-lsa-leads sync. `shadow` records booked-customer, 30-day duplicate, and explicit out-of-area geo-mismatch decisions in `lsa_lead_feedback` with zero Google Ads writes; `live` also submits decided ratings to Google (positive wins, 2h/24h/72h settle windows, max 5/run & 20/day, fresh `lead_feedback_submitted` read before each send, stop on first API error). `off`/unset = no queries, no writes, no API calls. Read at call time via lsaLeadFeedbackMode(). Kill = unset.)
  *   GATE_ESTIMATE_APPROVE_PREFERRED_TIME=true (owner 2026-11-23 "do all": under the time picker on a standard recurring estimate, a customer who cannot use any offered time can send a first-visit request: preferred days (Mon to Sat), morning, afternoon or either, and an optional note. It is a request, NOT an acceptance, and it is stateless: the estimate row is not written at all, no visit, invoice, card step, price change or customer text or email is made, and the only effect is ONE office bell (Schedule - book the first visit, with the days, the masked note and the estimate's expiry date), deduped open-only per estimate; the office books it with the existing accept-on-book from the estimate. Adds POST /api/estimates/:token/first-visit-request and estimate.acceptance.preferredTime ({ offered: true }) on GET /:token/data. The settle pass closes the bell once the estimate is no longer open. Read at call time via estimateApprovePreferredTimeLive(), strict `true`, dark by default; off = byte-identical estimate page and routes. Named risk: a request the office misses leaves the customer waiting; kill = unset.)
  *   GATE_ESTIMATE_SOFT_EXIT=true (customer soft exit on a sent estimate: reason-tagged decline, still-deciding signal, change request → service_requests row + admin bell; no customer comms; dev-open, prod dark)
@@ -2725,6 +2727,8 @@ const gates = {
   adsNegatives: process.env.GATE_ADS_NEGATIVES === 'true',
   // GATE_ADS_HEALTH_ALERTS (ads health alerts: a Google Ads serving and disapproval bell, upload faults to Claude's queue; dark). Boot-log entry only; the call-time reader is adsHealthAlertsMode().
   adsHealthAlerts: ['shadow', 'true'].includes(String(process.env.GATE_ADS_HEALTH_ALERTS || '').trim().toLowerCase()),
+  // GATE_LSA_GAP_FILL: read at CALL time via lsaGapFillMode(); this entry is for logGateStatus.
+  lsaGapFill: ['shadow', 'true', 'restore'].includes(process.env.GATE_LSA_GAP_FILL),
   // GATE_LSA_LEAD_FEEDBACK (LSA lead-quality feedback: off | shadow | live; dark). Boot-log entry only; call-time reader is lsaLeadFeedbackMode().
   lsaLeadFeedback: ['shadow', 'live'].includes(String(process.env.GATE_LSA_LEAD_FEEDBACK || '').trim().toLowerCase()),
 
@@ -4812,6 +4816,8 @@ const gates = {
   glassesPressFinish: process.env.GATE_GLASSES_PRESS_FINISH === 'true',
   // Stop answers said aloud. For logGateStatus only; the call-time reader is glassesAnswersLive() below.
   glassesAnswers: process.env.GATE_GLASSES_ANSWERS === 'true',
+  // Rates, steps and pest ID read aloud. For logGateStatus only; the call-time reader is glassesReadingLive() below.
+  glassesReading: process.env.GATE_GLASSES_READING === 'true',
   // A spoken SOS from the glasses. For logGateStatus only; the call-time reader is glassesSosLive() below.
   glassesSos: process.env.GATE_GLASSES_SOS === 'true',
   // Intelligence Bar move of a recurring-plan visit together with its later visits (gap #22): the card lists every
@@ -5566,6 +5572,11 @@ function glassesAnswersLive() {
   return process.env.GATE_GLASSES_ANSWERS === 'true' && glassesCommandsLive();
 }
 
+// GATE_GLASSES_READING read at CALL time: strict `=== 'true'`, dark. A rate heard wrong can be mixed wrong. Kill: unset.
+function glassesReadingLive() {
+  return process.env.GATE_GLASSES_READING === 'true' && glassesCommandsLive();
+}
+
 // GATE_GLASSES_PHOTOS read at CALL time: strict `=== 'true'`, dark. The locked iPhone puts a photo on an open visit. Kill: unset.
 function glassesPhotosLive() {
   return process.env.GATE_GLASSES_PHOTOS === 'true' && glassesCommandsLive();
@@ -6169,6 +6180,13 @@ function adsNegativesLive() {
 function adsHealthAlertsMode() {
   const value = String(process.env.GATE_ADS_HEALTH_ALERTS || '').trim().toLowerCase();
   return value === 'shadow' || value === 'true' ? value : 'off';
+}
+
+// GATE_LSA_GAP_FILL read at CALL time: 'shadow', 'true', 'restore' or 'off' (services/ads/lsa-gap-fill.js, owner 2026-12-30).
+// Exact values only. Unset is the kill: the ad then stays as it is at Google.
+function lsaGapFillMode() {
+  const value = process.env.GATE_LSA_GAP_FILL;
+  return ['shadow', 'true', 'restore'].includes(value) ? value : 'off';
 }
 
 
@@ -8245,6 +8263,7 @@ module.exports.glassesCommandsLive = glassesCommandsLive;
 // GATE_GLASSES_PRESS_FINISH reader, on its own line.
 module.exports.glassesPressFinishLive = glassesPressFinishLive;
 module.exports.glassesAnswersLive = glassesAnswersLive;
+module.exports.glassesReadingLive = glassesReadingLive;
 module.exports.glassesPhotosLive = glassesPhotosLive;
 module.exports.glassesSosLive = glassesSosLive;
 // GATE_IB_ACCEPT_ESTIMATE reader, on its own line.
@@ -8261,6 +8280,8 @@ module.exports.shortlinkLegacyExpireLive = shortlinkLegacyExpireLive;
 module.exports.adsNegativesLive = adsNegativesLive;
 // GATE_ADS_HEALTH_ALERTS reader, on its own line so gate PRs never conflict.
 module.exports.adsHealthAlertsMode = adsHealthAlertsMode;
+// GATE_LSA_GAP_FILL reader, on its own line so gate PRs never conflict.
+module.exports.lsaGapFillMode = lsaGapFillMode;
 // GATE_DUPLICATES_SAME_ADDRESS reader, on its own line.
 module.exports.duplicatesSameAddressLive = duplicatesSameAddressLive;
 // GATE_DUPLICATES_SAME_NAME reader, on its own line.
