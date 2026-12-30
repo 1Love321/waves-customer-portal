@@ -7,7 +7,7 @@
  *   audits    - checks on the agents that found a problem. One that passed is never here.
  *
  * Worked out from the records at each read, so nothing polls and no model runs. A question goes away by itself after two
- * weeks, or when the record is put right. An address heard one way and saved another is not asked here: the call review
+ * weeks, or when the record is put right. No list has a limit (owner "don't cap the daily questions"). An address heard one way and saved another is not asked here: the call review
  * cards already ask it.
  */
 const crypto = require('crypto');
@@ -19,7 +19,6 @@ const { whereNotSandboxCall, VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE } = r
 const { etDateString } = require('../utils/datetime-et');
 
 const SHOWS_MS = 14 * 86400 * 1000;
-const MAX_ROWS = 100;
 const ANSWERS = { questions: ['right', 'wrong'], audits: ['done'] };
 // The caller speaks for someone else's home. A spouse, a tenant or a buyer is the customer.
 const OUTSIDERS = ['employee', 'real_estate_agent', 'lender', 'other'];
@@ -43,7 +42,7 @@ async function mixedUpCallers(conn, since) {
         OR (coalesce(${x}->'caller'->>'relationship_to_property', 'unknown') = 'unknown'
           AND ${last10(`${x}->'secondary_contact'->>'phone_e164'`)} NOT IN ('', ${last10('c.phone')})
           AND NOT coalesce(${x}->'secondary_contact'->>'role', 'unknown') = ANY(?)))
-    ORDER BY c.id, cl.created_at DESC LIMIT ${MAX_ROWS}`, [since, [VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE], OUTSIDERS, HOUSEHOLD]);
+    ORDER BY c.id, cl.created_at DESC`, [since, [VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE], OUTSIDERS, HOUSEHOLD]);
   return rows.map((row) => ({
     key: `caller:${row.customer_id}`, kind: 'mixed_up_caller', title: 'Saved the caller\'s phone number on someone else\'s home',
     fact: `${nameOf(row)}, ${row.address_line1}`, customer_id: row.customer_id, at: row.at, refs: { customer_id: row.customer_id, call_id: row.call_id },
@@ -60,7 +59,7 @@ async function sharedAddresses(conn, since) {
       JOIN customers oc ON oc.id = o.customer_id
     WHERE p.source = 'call_pipeline' AND p.active AND p.created_at >= ? AND c.deleted_at IS NULL AND oc.deleted_at IS NULL
       AND (c.account_id = oc.account_id) IS NOT TRUE
-    ORDER BY p.id, o.created_at LIMIT ${MAX_ROWS}`, [since]);
+    ORDER BY p.id, o.created_at`, [since]);
   return rows.map((row) => ({
     key: `address:${row.property_id}`, kind: 'shared_address', title: `Saved an address ${nameOf({ first_name: row.other_first, last_name: row.other_last })} already has`,
     fact: `${nameOf(row)}, ${row.address_line1}`, customer_id: row.customer_id, at: row.at,
@@ -74,7 +73,7 @@ async function repeatedLeads(conn, since) {
     SELECT array_agg(id ORDER BY created_at, id) AS ids, max(customer_id::text) AS customer_id, max(created_at) AS at,
       json_agg(json_build_object('first_name', first_name, 'last_name', last_name) ORDER BY created_at, id) AS people
     FROM leads WHERE first_contact_channel = 'call' AND created_at >= ? AND deleted_at IS NULL AND status IS DISTINCT FROM 'duplicate' AND ${last10('phone')} <> ''
-    GROUP BY ${last10('phone')} HAVING count(*) > 1 ORDER BY max(created_at) DESC LIMIT ${MAX_ROWS}`, [since]);
+    GROUP BY ${last10('phone')} HAVING count(*) > 1 ORDER BY max(created_at) DESC`, [since]);
   return rows.map(({ ids, customer_id: customerId, at, people }) => ({
     key: `leads:${digest(ids.join())}`, kind: 'repeated_leads', title: `Made ${ids.length} leads for one phone number`,
     fact: [...new Set(people.map(nameOf))].join(', '), customer_id: customerId, at, refs: { lead_ids: ids },
@@ -98,7 +97,7 @@ const CALL_MISTAKES = {
 async function callMistakes(conn, since) {
   const rows = await whereNotSandboxCall(conn('ai_incidents as i').joinRaw('JOIN call_log cl ON cl.id::text = i.incident_key'), 'cl.source').leftJoin('customers as c', 'c.id', 'cl.customer_id')
     .where({ 'i.area': 'calls', 'i.disposition': 'confirmed_mistake' }).where('i.adjudicated_at', '>=', since).whereIn('i.failure_mode', Object.keys(CALL_MISTAKES))
-    .orderBy('i.adjudicated_at', 'desc').limit(MAX_ROWS)
+    .orderBy('i.adjudicated_at', 'desc')
     .select('i.id', 'i.failure_mode', 'cl.id as call_id', 'cl.created_at as at', 'c.id as customer_id', 'c.first_name', 'c.last_name');
   return rows.map((row) => ({
     key: `call:${row.id}`, kind: 'call_mistake', title: CALL_MISTAKES[row.failure_mode], fact: row.customer_id ? nameOf(row) : null,

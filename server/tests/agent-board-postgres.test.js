@@ -93,6 +93,11 @@ const SKIP = !process.env.DATABASE_URL;
     expect(await mine('repeated_leads')).toEqual([]);
   });
 
+  test('shows every question, however many there are', async () => {
+    await conn('leads').insert(Array.from({ length: 240 }, (_, i) => ({ first_name: 'Sample', phone: `+1555071${String(Math.floor(i / 2)).padStart(4, '0')}`, first_contact_channel: 'call', status: 'contacted', created_at: daysAgo(1) })));
+    expect(await mine('repeated_leads')).toHaveLength(120);
+  });
+
   test('a tap is saved with record ids and no names, changes no record, and does not come back', async () => {
     const ids = [await lead({ created_at: daysAgo(2) }), await lead()];
     const [{ key }] = await mine('repeated_leads');
