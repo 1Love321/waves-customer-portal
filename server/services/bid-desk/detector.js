@@ -52,8 +52,8 @@ const CHARLOTTE_DOMAIN = 'charlottecountyfl.gov';
 const MFMP_DOMAIN = 'dms.myflorida.com';
 // Portals that name the work in the subject and may leave out every bid word ("Ocala Housing Authority, FL - Lawn Care
 // and Grounds Maintenance Services"): our trade in the subject is enough. DemandStar is now Euna OpenBids and still mails
-// from demandstar.com; Bonfire is now Euna Procurement; Lee County posts on Ion Wave.
-const TITLE_PORTAL_DOMAINS = ['bonfirehub.com', 'demandstar.com', 'eunasolutions.com', 'ionwave.net', 'bidnetdirect.com', 'internationaleprocurement.com'];
+// from demandstar.com; Bonfire is now Euna Procurement; Lee County posts on Ion Wave; Charlotte County schools on Beacon Bid.
+const TITLE_PORTAL_DOMAINS = ['bonfirehub.com', 'demandstar.com', 'eunasolutions.com', 'ionwave.net', 'bidnetdirect.com', 'internationaleprocurement.com', 'beaconbid.com'];
 const PORTAL_DOMAINS = [...TITLE_PORTAL_DOMAINS, 'opengov.com', 'myflorida.com'];
 // The public agency portals the Bid Desk reads. spam-blocker treats each one as a government sender, so a model's spam
 // label never trashes or auto-blocks a bid notice (one VendorLink label blocked the portal, and its Gmail filter then

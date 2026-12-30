@@ -211,6 +211,34 @@ describe('the recurring pest visit with the Wrap-up on', () => {
     });
   });
 
+  test('labels that all say until dry leave no Re-entry box, and no minutes post', async () => {
+    const request = makeRequest({ seeds: { exteriorMinutes: 30, interiorMinutes: 120, labelTime: 'Once dry' } });
+    await openSheet(request);
+    await expandWrapUp();
+    await generate();
+    expect(screen.queryByText('Re-entry')).toBeNull();
+    const body = await send(request);
+    expect(body).not.toHaveProperty('reentryExteriorMinutes');
+    expect(body).not.toHaveProperty('reentryInteriorMinutes');
+  });
+
+  test('outside minutes set by hand win over labels read later, and stay on the screen', async () => {
+    const seeds = { exteriorMinutes: 30, interiorMinutes: 120 };
+    const request = makeRequest({ seeds });
+    await openSheet(request);
+    await expandWrapUp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Increase Outside by 5 minutes' }));
+    Object.assign(seeds, { labelTime: 'Once dry' });
+    const readsBefore = request.mock.calls.filter(([url]) => url.includes('reentry-defaults')).length;
+    pickProduct('Example Termite Bait Cartridge');
+    fireEvent.change(within(screen.getByRole('group', { name: 'Example Termite Bait Cartridge' })).getByLabelText('How much?'), { target: { value: '1' } });
+    await waitFor(() => expect(request.mock.calls.filter(([url]) => url.includes('reentry-defaults')).length).toBeGreaterThan(readsBefore));
+    expect((await screen.findByText('Inside', { selector: '.tech-wrapup-stepper-text' })).nextSibling.textContent).toBe('Once dry');
+    expect(screen.getByRole('button', { name: 'Increase Outside by 5 minutes' })).toBeTruthy();
+    await generate();
+    expect((await send(request)).reentryExteriorMinutes).toBe(35);
+  });
+
   test('picking another timing and back to Automatic posts no reviewTiming, as before', async () => {
     const request = makeRequest();
     await openSheet(request);
@@ -346,9 +374,8 @@ describe('the re-entry steppers are asked for with the same spray evidence the f
     await openSheet(request, TERMITE_SERVICE);
     await waitFor(() => expect(seedReads(request)).toEqual(['applicationsRecorded=0']));
     addProduct('Example Termite Bait Cartridge', '1');
-    await act(async () => { await Promise.resolve(); });
-    expect(seedReads(request)).toEqual(['applicationsRecorded=0']);
+    await waitFor(() => expect(seedReads(request).slice(1)).toEqual(['applicationsRecorded=0&products=bait%3Abait_placement']));
     addProduct('Taurus SC', '1');
-    await waitFor(() => expect(seedReads(request)).toEqual(['applicationsRecorded=0', 'applicationsRecorded=1']));
+    await waitFor(() => expect(seedReads(request).slice(2)).toEqual([expect.stringMatching(/^applicationsRecorded=1&products=bait%3Abait_placement%2C/)]));
   });
 });

@@ -8981,15 +8981,7 @@ async function completeScheduledService(completionInput, packetContext = null, l
             const noReentryTermiteVisit = !reentryApplicationsRecorded
               && getServiceLineConfig(svc.service_type).id === 'termite'
               && isTermiteNoReentryServiceType(svc.service_type);
-            let advisoryDefaultsForVisit = productReentryMin != null
-              ? {
-                ...lineAdvisoryDefaults,
-                exterior_reentry_min: Math.max(
-                  Number(lineAdvisoryDefaults?.exterior_reentry_min) || 0,
-                  productReentryMin,
-                ),
-              }
-              : lineAdvisoryDefaults;
+            let advisoryDefaultsForVisit = require('./reentry-label-seed').raiseToLabel(lineAdvisoryDefaults, productReentryMin);
             // Tech re-entry steppers (owner rule 2026-08-11): an adjusted
             // side overrides its computed default and carries the same
             // per-side reentry_adjusted marker the admin correction writes,
@@ -9022,7 +9014,7 @@ async function completeScheduledService(completionInput, packetContext = null, l
                     ? { exterior_reentry_min: Math.max(techExterior, productReentryMin || 0) }
                     : {}),
                   ...(techInterior !== undefined
-                    ? { interior_reentry_min: techInterior }
+                    ? { interior_reentry_min: Math.max(techInterior, productReentryMin || 0) }
                     : {}),
                   reentry_adjusted: {
                     exterior: techExterior !== undefined,
@@ -9083,7 +9075,7 @@ async function completeScheduledService(completionInput, packetContext = null, l
               applications: products || [],
               tracedExteriorZone,
             });
-            recordInsert.advisory = serializeJsonb(advisoryNormalized);
+            recordInsert.advisory = serializeJsonb(await require('./reentry-label-seed').withOnceDry(trx, { advisory: advisoryNormalized, products, serviceLine: reportServiceLine }));
             // Diff against the visit's PRE-normalization advisory (tech
             // override included) so a stepper adjustment alone doesn't log
             // as a scope normalization.

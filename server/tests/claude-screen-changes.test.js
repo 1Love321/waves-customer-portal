@@ -49,11 +49,23 @@ test('a blocked time and a hand-typed trip list the names their save reads, and 
   const trip = source('../services/tax-trips').match(/function tripRow\(\{([^}]*)\}/)[1].split(',').map((name) => name.trim()).sort();
   expect(row('PATCH /admin/tax/mileage/:id').fields).toEqual(trip);
   expect(row('POST /admin/bid-desk/:id/draft')).toBeUndefined();
+  expect(row('PUT /admin/agents/subscriptions/:id').fields).toEqual([...new Set([...source('../services/ai-subscriptions').matchAll(/body\?\.(\w+)/g)].map((match) => match[1]))].sort());
   const bid = source('../routes/admin-bid-desk');
   const asked = (schema) => [...bid.match(new RegExp(`const ${schema} = Joi\\.object\\(\\{([\\s\\S]*?)\\}\\)\\.unknown`))[1].matchAll(/(\w+): Joi/g)].map((match) => match[1]).sort();
   expect(row('PATCH /admin/bid-desk/:id/draft/answer').fields).toEqual(asked('answerSchema'));
   expect(row('POST /admin/bid-desk/:id/draft/approve').fields).toEqual(asked('approveSchema'));
 });
+
+test('a service entry can be fixed and removed, by the names its save reads', () => {
+  const endpoint = '/admin/equipment-maintenance/:id/records/:recordId';
+  const row = (method) => listed.find((one) => one.method === method && one.endpoint === endpoint);
+  const service = require('fs').readFileSync(require.resolve('../services/equipment-maintenance'), 'utf8');
+  const read = [...service.match(/const ENTRY_COLUMNS = \{([^}]*)\}/)[1].matchAll(/(\w+):/g)].map((match) => match[1]);
+  expect(row('PUT').fields).toEqual([...read, 'performedAt'].sort());
+  expect(row('DELETE')).toBeDefined();
+  expect(buildOpenWrites().find((one) => one.method === 'PUT' && one.endpoint === endpoint)).toEqual(row('PUT'));
+  expect(find(actor, { words: 'equipment maintenance records' }).changes.filter((one) => one.endpoint === endpoint).map((one) => one.method).sort()).toEqual(['DELETE', 'PUT']);
+}, 60000);
 
 test('a save the server answered, a refusal and an answer that never came are three different things', async () => {
   expect(await add()).toEqual({ changed: true, answer: { equipment: { id: 'e1' } } });

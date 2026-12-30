@@ -25,8 +25,12 @@ const NOT_A_FIELD = new Set(['hasOwnProperty', 'body', 'length', 'map', 'filter'
 // Names the scan cannot see: the handler hands the whole request, or its body, to a function that picks them.
 const BLOCK_FIELDS = ['technician_id', 'date', 'start_time', 'end_time', 'title', 'notes', 'reminder_minutes_before']; // blockInput, admin-schedule-blocks.js
 const BY_HAND = {
+  '/admin/agents/subscriptions/:id PUT': ['plan', 'account'], // label, ai-subscriptions.js
   '/admin/bid-desk/:id/draft/answer PATCH': ['read_id', 'item_id', 'value'], // answerSchema, admin-bid-desk.js
   '/admin/bid-desk/:id/draft/approve POST': ['packet'],
+  // The service reads these through its own list (ENTRY_COLUMNS, equipment-maintenance.js).
+  '/admin/equipment-maintenance/:id/records/:recordId PUT': ['taskName', 'performedAt', 'vendorName', 'vendorCost', 'partsCost', 'laborCost', 'milesAtService', 'hoursAtService',
+    'performedBy', 'description', 'maintenanceType', 'scheduleId', 'downtimeHours', 'followUpNeeded', 'followUpNotes', 'followUpDate', 'warrantyClaim'],
   '/admin/schedule/blocks POST': BLOCK_FIELDS,
   '/admin/schedule/blocks/:id PUT': BLOCK_FIELDS,
   '/admin/tax/mileage/:id PATCH': ['tripDate', 'startAddress', 'endAddress', 'distanceMiles', 'purpose', 'vehicleName', 'durationMinutes', 'notes'], // tripRow, tax-trips.js
