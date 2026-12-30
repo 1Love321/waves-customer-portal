@@ -431,11 +431,11 @@ function monthlyCommercialLine(row, { visits, gated, taxabilityMap }) {
   if (!(visits > 0) || row.manualFinalAnnual === 0 || (!gated && !(annual > 0))) return null;
   const family = programFamilyForService(key);
   const label = String(row.name || row.service).slice(0, 80);
-  const left = (PROGRAM_EXCLUSIONS[family] || []).map((line) => line.split(' — ')[0]).join('; ');
   return {
     service: family,
     label,
-    description: `${label}: ${visits} application${visits === 1 ? '' : 's'} per year.${left ? ` Not included: ${left}.` : ''}`.slice(0, 300),
+    // Only the service sold: signing and the customer page read this text to tell which services a proposal covers.
+    description: `${label}: ${visits} application${visits === 1 ? '' : 's'} per year.`,
     annual,
     unitPrice: gated ? null : Math.round((annual / 12) * 100) / 100,
     taxable: commercialTaxableDefault(key, row.taxable, { taxabilityMap }),

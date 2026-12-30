@@ -1038,7 +1038,7 @@ describe('commercial plans become monthly lines', () => {
     expect(draft.warnings).toEqual([]);
     expect(draft.programs).toBeNull();
     expect(draft.monthlyLines).toEqual([{
-      description: 'Commercial Lawn: 8 applications per year. Not included: Mowing, edging and trimming; Irrigation repair or adjustment; Sod replacement and landscaping; Tree and palm care.',
+      description: 'Commercial Lawn: 8 applications per year.',
       family: 'lawn', unitPrice: 141.11, taxable: false, needsPrice: false,
     }]);
     // Saved and loaded again, the line keeps its own tax rule: lawn work stays untaxed when the building use changes.
@@ -1046,6 +1046,12 @@ describe('commercial plans become monthly lines', () => {
     const saved = normalizeProposal({ estimate_data: { proposal: { enabled: true, buildings: [{ name: 'A', lineItems: [{ ...draft.monthlyLines[0], id: 'line-1' }] }] } } });
     expect(businessTaxRulesFor(saved)).toEqual({ 'line-1': false });
     expect(draft.customerResponsibilities.length).toBeGreaterThan(0);
+  });
+
+  test('a pest-only line reads as pest and nothing else, so the pest agreement can be signed', async () => {
+    const { proposalServiceFamilies } = require('../services/estimate-before-you-book');
+    const draft = await draftOf([{ ...pest, annualAfterDiscount: 1200 }]);
+    expect([...proposalServiceFamilies({ buildings: [{ lineItems: draft.monthlyLines }] })]).toEqual(['pest']);
   });
 
   test('several lines add up to the stored monthly total to the cent', async () => {
