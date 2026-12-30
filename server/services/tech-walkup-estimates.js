@@ -966,7 +966,8 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
-  const estimate = await database('estimates').where({ id: estimateId }).first();
+  // The row the checks below were made on, never a newer one.
+  const estimate = intake.client_scope ? intake.estimate : await database('estimates').where({ id: estimateId }).first();
   if (!estimate) throw new WalkupError(404, 'Estimate not found.', 'ESTIMATE_NOT_FOUND');
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');

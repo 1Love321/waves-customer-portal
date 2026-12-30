@@ -147,6 +147,9 @@ async function loadClientScope({ database = db, scopeId, technicianId, isAdmin =
   return { ...scopeFrom({ id: scopeId, customer, estimate }), ...(await sendRecords(database, estimate, who)) };
 }
 
+// A credit on one service is always typed by the office, and may be stored only with the prices.
+const credits = (from) => ({ serviceSpecificDiscounts: from?.serviceSpecificDiscounts, serviceSpecificCredits: from?.serviceSpecificCredits });
+
 // A price the office set by hand. A technician's save prices without it, so it would be lost without a word. A discount
 // from the Discounts list is not one: the save names it and the server reads its amount again.
 function officeSetPrice(data, fromList) {
@@ -154,7 +157,7 @@ function officeSetPrice(data, fromList) {
   const options = { ...data.engineRequest?.options };
   const engineInputs = { ...data.engineInputs }; // an AI draft keeps its price here
   // What the engine worked out, and the website's own record of its setup fee, are not prices the office typed.
-  const kept = { ...data, result: undefined, engineResult: undefined, setupFeeQuote: undefined, inputs, engineInputs, summary: { ...data.summary }, engineRequest: { ...data.engineRequest, options } };
+  const kept = { ...data, result: { ...credits(data.result), totals: credits(data.result?.totals) }, engineResult: { summary: credits(data.engineResult?.summary) }, setupFeeQuote: undefined, inputs, engineInputs, summary: { ...data.summary }, engineRequest: { ...data.engineRequest, options } };
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;
@@ -343,6 +346,15 @@ function sendAnswer({ status, json }) {
 }
 
 // A tap on Send. The same sender, claim and send record as the office's, with the technician's entry point.
+// The office takes it from here, so no phone sends it again. The bell reads the row as this send left it.
+async function handToOffice(database, id, technician, { uncertain, channels = {} }) {
+  const [estimate] = await database('estimates').where({ id }).update({
+    status: database.raw("CASE WHEN status = 'draft' THEN 'send_failed' ELSE status END"),
+    last_send_error: EARLIER_SEND[uncertain ? 0 : 1],
+  }).returning('*');
+  await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate, technician, channels }), id);
+}
+
 async function sendClientEstimate({ database = db, scopeId, technician, isAdmin = false, channel, attemptKey, body = {}, sendEstimate = null }) {
   if (!['sms', 'email', 'both'].includes(channel)) throw refuse(400, 'Channel must be sms, email, or both.', 'INVALID_CHANNEL');
   const { estimateMatchesConsentedRecipients } = require('./tech-walkup-estimates');
@@ -357,24 +369,26 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
     return require('./tech-walkup-estimates').sendWalkupEstimate({ database, intakeId: scope.walkup_intake_id, technician, isAdmin, channel, body, sendEstimate, onRoute: true });
   }
   const { executeEstimateSend } = require('../routes/admin-estimates');
-  const reply = await executeEstimateSend({
-    database,
-    estimateId: scope.estimate_id,
-    technicianId: technician.id,
-    sendFn: sendEstimate,
-    body: {
-      sendMethod: channel, idempotencyKey: attemptKey, expectedEditVersion,
-      ...(body.confirmedPalmCount !== undefined ? { confirmedPalmCount: body.confirmedPalmCount } : {}),
-    },
-    extraSendOptions: { techEstimateSend: {} },
-  });
-  const answer = sendAnswer(reply);
-  if ((!answer.sent || answer.uncertain) && !answer.replayed) {
-    // The office takes it from here, so the phone does not send it again. The bell reads the row as this send left it.
-    const [estimate] = await database('estimates').where({ id: scope.estimate_id })
-      .update({ last_send_error: EARLIER_SEND[answer.uncertain ? 0 : 1] }).returning('*');
-    await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate, technician, channels: answer.channels }), scope.estimate_id);
+  let answer;
+  try {
+    answer = sendAnswer(await executeEstimateSend({
+      database,
+      estimateId: scope.estimate_id,
+      technicianId: technician.id,
+      sendFn: sendEstimate,
+      body: {
+        sendMethod: channel, idempotencyKey: attemptKey, expectedEditVersion,
+        ...(body.confirmedPalmCount !== undefined ? { confirmedPalmCount: body.confirmedPalmCount } : {}),
+      },
+      extraSendOptions: { techEstimateSend: {} },
+    }));
+  } catch (err) {
+    // It stopped with no answer: one that may have reached the customer is the office's to check.
+    const row = await database('estimates').where({ id: scope.estimate_id }).first();
+    if (require('./tech-estimate-send').hasUncertainAttempt(row)) await handToOffice(database, row.id, technician, { uncertain: true });
+    throw err;
   }
+  if ((!answer.sent || answer.uncertain) && !answer.replayed) await handToOffice(database, scope.estimate_id, technician, answer);
   return answer;
 }
 

@@ -213,7 +213,25 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     delivered.mockResolvedValueOnce({ sent: false, channels: { sms: { ok: false, error: 'blocked' } } });
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: false });
     expect(mockBell.ringSendFailed).toHaveBeenCalledWith(expect.objectContaining({ channels: { sms: { ok: false, error: 'blocked' } } }));
+    expect(await stored(est.id)).toMatchObject({ status: 'send_failed', last_send_error: 'tech_send_not_sent' });
     // The office has it now, so a second try from the phone does not go.
+    delivered.mockClear();
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  test('a send that stopped with no answer goes to the office, and is not sent twice', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    delivered.mockImplementationOnce(async () => {
+      const { estimate_data: data } = await stored(est.id);
+      if (!data.manualSendAttempts?.length) throw new Error('fixture: no attempt was recorded');
+      // The process died before the result was written.
+      await trx('estimates').where({ id: est.id }).update({ status: 'draft', estimate_data: { ...data, manualSendAttempts: data.manualSendAttempts.map(({ result, ...entry }) => entry) } });
+      throw Object.assign(new Error('lost'), { code: 'LOST' });
+    });
+    const first = await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) }).catch((err) => err);
+    expect(mockBell.ringSendFailed).toHaveBeenCalledTimes(1);
+    expect(first.sent).not.toBe(true);
     delivered.mockClear();
     await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
     expect(delivered).not.toHaveBeenCalled();
@@ -521,6 +539,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
 
   test.each([
     ['services staff picked for a member discount', { inputs: { tierExtensionPick: { ticked: ['pest_control'], unticked: [] } } }],
+    ['a credit stored only with the prices', { result: { totals: { serviceSpecificDiscounts: [{ service: 'pest_control', amount: 25 }] } } }],
     ['a termite setup the office waived', { operatorTermiteTerms: { waiveSetup: true } }],
     ['a raise an AI draft carries', { inputs: undefined, engineRequest: undefined, engineInputs: { linePriceOverrides: { pest_control: { amount: 65, perVisit: 65 } } } }],
   ])("%s is the office's price", async (_label, set) => {
