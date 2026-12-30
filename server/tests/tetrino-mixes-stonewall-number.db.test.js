@@ -7,6 +7,8 @@ const { labelRainRuleFor } = require('../config/label-rain-rules');
 const { carrierFor } = require('../services/lawn-rounds-catchup');
 const engine = require('../services/waveguard-plan-engine');
 
+const SKIP = !process.env.DATABASE_URL;
+
 test('Stonewall 4FL reads the Barricade 4FL label by its own number', () => {
   expect(labelFacts(migration.EPA)).toMatchObject({ name: 'LESCO Stonewall 4FL', mixes: ['herbicide'] });
   expect(labelRainRuleFor({ epa_reg_number: migration.EPA }).waterIn.quote).toContain('at least 0.5 inch');
@@ -27,7 +29,7 @@ test('no lawn card, note or spot says Tetrino goes alone', () => {
   expect(said.filter((sentence) => /by itself|(applied|go(es)?) alone|own tank/i.test(sentence))).toEqual([]);
 });
 
-(process.env.DATABASE_URL ? describe : describe.skip)('the migration, through PostgreSQL', () => {
+(SKIP ? describe.skip : describe)('the migration, through PostgreSQL', () => {
   let db;
   let trx;
   const gates = async () => (await trx('lawn_protocol_products as p').join('lawn_protocol_windows as w', 'w.id', 'p.lawn_protocol_window_id').join('lawn_protocols as l', 'l.id', 'w.lawn_protocol_id')
