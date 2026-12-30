@@ -50,8 +50,8 @@ const { initScheduledJobs } = require('../services/scheduler');
 function registerCrons(gates = ['cronJobs', 'priceScanWeekly']) {
   isEnabled.mockImplementation((name) => gates.includes(name));
   initScheduledJobs();
-  const daily = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '0 6 * * *' && String(fn).includes('runPriceScanBody'));
-  const catchUp = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '20 * * * *' && String(fn).includes('decidePriceScanCatchUp'));
+  const daily = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '45 5 * * *' && String(fn).includes('runPriceScanBody'));
+  const catchUp = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '50 * * * *' && String(fn).includes('decidePriceScanCatchUp'));
   expect(daily).toHaveLength(1);
   expect(catchUp).toHaveLength(1);
   expect(daily[0][2]).toEqual({ timezone: 'America/New_York' });
