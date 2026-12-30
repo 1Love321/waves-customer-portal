@@ -17,7 +17,7 @@ const show = (errand, more = {}) => {
 const sent = () => adminFetch.mock.calls.map(([path, { method, body }]) => [method, path, JSON.parse(body)]);
 
 it('a store is added in one tap, and a refusal is said on its card', async () => {
-  adminFetch.mockRejectedValueOnce(new Error('It does not fit without making a visit late.')).mockResolvedValueOnce({ id: 'r' });
+  adminFetch.mockRejectedValueOnce(new Error('It does not fit in the next 7 days.')).mockResolvedValueOnce({ id: 'r' });
   const plan = show(store);
   const add = screen.getByRole('button', { name: 'Add stop: Stop at SiteOne (Sarasota)' });
   fireEvent.click(add);
@@ -43,7 +43,7 @@ it('gas is looked up only when asked for, and the picked station is what is sent
 
 it('an added stop says when, with Directions and Remove; with gas prices off or the store taken there is nothing to tap', async () => {
   adminFetch.mockResolvedValue({});
-  const plan = show({ ...gas, added: { id: 'r1', time: '13:05', destination: '27.4,-82.4', placeId: 'p-1' } });
+  const plan = show({ ...gas, added: { id: 'r1', date: '2099-01-02', time: '13:05', destination: '27.4,-82.4', placeId: 'p-1' } });
   expect(screen.getByText('1:05 PM')).toBeTruthy();
   expect(screen.getByRole('link', { name: /Directions/ }).getAttribute('href')).toContain('destination=27.4%2C-82.4&destination_place_id=p-1');
   fireEvent.click(screen.getByRole('button', { name: /Remove/ }));
@@ -56,4 +56,9 @@ it('an added stop says when, with Directions and Remove; with gas prices off or 
   show({ ...store, takenBy: 'Alex' });
   expect(screen.getByText('Alex has it')).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('a stop on a later day says which', () => {
+  show({ ...store, added: { id: 'r1', date: '2098-12-31', time: '07:45', destination: null, placeId: null } }, { date: '2098-12-30' });
+  expect(screen.getByText('Wed, Dec 31, 7:45 AM')).toBeTruthy();
 });
