@@ -11,7 +11,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const PAID_AHEAD_USD = 1;
 const ATTEMPTS = { anthropic: 3 }; // its SDK tries twice more by itself, unless the call has its own time limit, and each try can be billed
-const PAY_FOR_THEMSELVES = new Set(['ib_admin', 'ib_tools']);
+const PAY_FOR_THEMSELVES = new Set(['ib_admin', 'ib_tech', 'ib_tools']);
 const SHORT_PATH = new Set(['ib_voice_fast']); // reserves for itself, before there is a wallet to open
 
 const store = new AsyncLocalStorage();

@@ -165,11 +165,24 @@ async function tellLimitReached() {
     .catch((err) => logger.warn(`[glasses-commands] limit notice not saved (${err.code || err.name || 'error'})`));
 }
 
+/** A technician's bar saves nothing of its own and asks for no money. So the money is set aside here first, and the answer is
+ * kept, for the page to open and for his next words to follow. */
+async function askTechnicianBar(holder, body, wallet, ask) {
+  if (!await Spend.openWallet(wallet, null)) return null; // wallet.refused says why
+  const answered = await ask();
+  if (answered.status >= 400) return answered;
+  const taskId = await require('./intelligence-bar/tasks').keep({ actorId: holder.tech.id, sessionId: holder.passId, requestKey: body.request_key,
+    request: { prompt: body.prompt, context: 'tech', dictation_used: true }, response: answered.body })
+    .catch((err) => logger.warn(`[glasses-commands] answer not kept (${err.code || err.name || 'error'})`)); // he still hears it
+  return { ...answered, body: { ...answered.body, taskId } };
+}
+
 /** The words through the bar. A long answer pays for each step before it (voice-spend.js) and ends where the money does. */
 async function askBar(holder, body, wallet, spoken) {
   const { queryHandler } = require('../routes/admin-intelligence-bar');
   try {
-    const answered = await Wallet.within(wallet, () => answerOf(queryHandler, barRequest(holder, body, { ...spoken, spokenBudget: (taskId) => Spend.openWallet(wallet, taskId) })));
+    const ask = () => answerOf(queryHandler, barRequest(holder, body, { ...spoken, spokenBudget: (taskId) => Spend.openWallet(wallet, taskId) }));
+    const answered = await Wallet.within(wallet, () => (holder.tech.role === 'technician' ? askTechnicianBar(holder, body, wallet, ask) : ask()));
     if (!wallet.refused) return answered;
   } catch (err) {
     if (!wallet.refused) throw err;

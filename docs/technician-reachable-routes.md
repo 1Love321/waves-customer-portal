@@ -165,6 +165,11 @@ Allow-list buckets: session, own-visits, reports-read, estimates, own-time, own-
 | GET | `/api/admin/equipment/kit-keys` | admin-equipment |
 | GET | `/api/admin/equipment/tank-mixes` | admin-equipment |
 | GET | `/api/admin/feature-flags` | admin-feature-flags |
+| GET | `/api/admin/glasses/last` | admin-glasses |
+| DELETE | `/api/admin/glasses/pass` | admin-glasses |
+| POST | `/api/admin/glasses/pass` | admin-glasses |
+| GET | `/api/admin/glasses/passes` | admin-glasses |
+| DELETE | `/api/admin/glasses/passes/:id` | admin-glasses |
 | GET | `/api/admin/intelligence-bar/actions/:id` | admin-intelligence-bar |
 | POST | `/api/admin/intelligence-bar/cancel-action` | admin-intelligence-bar |
 | POST | `/api/admin/intelligence-bar/choose-product` | admin-intelligence-bar |
