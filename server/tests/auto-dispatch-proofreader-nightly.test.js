@@ -270,6 +270,8 @@ describe('checkMove', () => {
     expect(audit).toMatchObject({ why: 'model_unsure', reason: 'The day rule may be old.' });
     expect(audit).not.toHaveProperty('quote');
     expect((await check(runOf(), proofreaderOf({ ...answer, reason: 'x'.repeat(900) }))).audit.reason).toHaveLength(300);
+    const overridden = { verdict: 'unknown', why: 'record_incomplete', model_verdict: 'allow', reason: 'Nothing limits the day.' };
+    expect((await check(runOf(), proofreaderOf(overridden))).audit).not.toHaveProperty('reason');
   });
 
   test('hold: the visit stays, and the quote never reaches the audit', async () => {
