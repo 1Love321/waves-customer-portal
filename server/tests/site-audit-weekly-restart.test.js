@@ -54,8 +54,6 @@ describe('weekly site audit restart', () => {
 
   test('the Monday cron looks again each hour, one instance at a time', () => {
     const src = fs.readFileSync(path.join(__dirname, '../services/scheduler.js'), 'utf8');
-    const at = src.indexOf("cron.schedule('30 1-6 * * 1'");
-    expect(at).toBeGreaterThan(-1);
-    expect(src.slice(at, at + 500)).toContain("runExclusive('site-audit-weekly', () => require('./seo/site-auditor').runWeeklySiteAuditIfNeeded())");
+    expect(src).toMatch(/cron\.schedule\('30 1-6 \* \* 1', async \(\) => \{(?:(?!cron\.schedule)[\s\S])*runExclusive\('site-audit-weekly', \(\) => require\('\.\/seo\/site-auditor'\)\.runWeeklySiteAuditIfNeeded\(\)\)/);
   });
 });
