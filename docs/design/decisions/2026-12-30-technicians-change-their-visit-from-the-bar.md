@@ -6,7 +6,8 @@ And so for sensitive stuff, we just get admin notifications."
 Three actions join the technician's bar, each a card first and then the app's own save with the technician's sign-in:
 
 - **Cancel or skip** one visit of theirs. When a late-cancel fee can apply, the bar asks to charge or waive it before it shows
-  a card. The card says if the customer is texted. Ending a plan stays on Schedule.
+  a card. The card says if the customer is texted, and names what goes with the visit: a linked visit, an unpaid bill, an
+  inspection credit. If any of that or the fee changed by the tap, nothing is canceled. Ending a plan stays on Schedule.
 - **Change the price** of one open visit of theirs, with a reason. The rest of a plan keeps its price.
 - **Take a payment** for the whole amount owed: cash or a check (needs Can handle billing on Team), or the saved card for a
   visit of theirs finished today. Tap to Pay stays on the visit.

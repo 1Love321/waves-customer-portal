@@ -86,6 +86,23 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(asked).toEqual([]);
   });
 
+  test('the card names the linked visit and the bill a cancel takes along; one added after it needs a new card', async () => {
+    const linked = (over = {}) => trx('scheduled_services').insert({ customer_id: mine.customer_id, technician_id: TECH, parent_service_id: mine.id, source_action: 'ai_call_pipeline_followup',
+      scheduled_date: '2027-03-04', window_start: '10:00', service_type: 'Second Treatment', status: 'pending', customer_confirmed: false, ...over });
+    await linked();
+    const ask = { service_id: mine.id, action: 'cancel' };
+    const card = await run('cancel_my_visit', ask);
+    expect(words(card)).toContain('Also cancels the linked visit on 2027-03-04: Second Treatment');
+    expect(words(card)).toContain(`Voids the unpaid bill ${bill.invoice_number}`);
+    app['/card-hold?skip=1'] = [200, { skip: { eligible: true } }];
+    const voids = `Voids the unpaid bill ${bill.invoice_number}`;
+    expect((await run('cancel_my_visit', { ...ask, action: 'skip' })).also).toEqual([voids]); // a skip leaves a call's follow-up
+    await linked({ source_action: 'package_followup_auto', service_type: 'Package Visit 2' });
+    expect((await run('cancel_my_visit', { ...ask, action: 'skip' })).also).toEqual(['Also cancels the linked visit on 2027-03-04: Package Visit 2', voids]);
+    expect(await run('cancel_my_visit', { ...ask, confirmed: true, _verified_visit: card._version })).toMatchObject({ code: 'preview_changed' });
+    expect(asked).toEqual([]);
+  });
+
   test('a visit that changed since the card is not canceled, and a text that did not go out is said', async () => {
     const card = await run('cancel_my_visit', { service_id: mine.id, action: 'cancel' });
     const tap = { service_id: mine.id, action: 'cancel', confirmed: true, _verified_visit: card._version };
