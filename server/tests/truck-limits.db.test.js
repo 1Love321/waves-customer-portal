@@ -85,6 +85,8 @@ postgres('each truck on its own', () => {
     booked({ [alex]: { need: 30, held: 40 } });
     await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'usage', quantity: 15, unit: 'fl_oz', created_at: trx.raw('clock_timestamp()') });
     expect((await marks())[1]).toMatchObject({ amount: 25, low: false });
+    const [mine] = await require('../services/truck-limits').withOwnStock(alex, [await row()], trx);
+    expect(mine).toMatchObject({ inventory_on_hand: 25, low_stock_threshold: null }); // the cards judge low by these two
   });
 
   test('the office types a mark over the suggested one, and clears it again', async () => {
@@ -93,6 +95,8 @@ postgres('each truck on its own', () => {
     booked({ [alex]: { need: 48, held: 18 } });
     expect((await put({ truckLimits: [{ technicianId: alex, lowAt: 10 }] })).status).toBe(200);
     expect((await marks())[1]).toMatchObject({ typedLowAt: 10, suggestedLowAt: 48, lowAt: 10, low: false });
+    for (const mark of [{ technicianId: alex }, null]) expect((await put({ truckLimits: [mark] })).status).toBe(400);
+    expect((await marks())[1]).toMatchObject({ typedLowAt: 10 });
     expect((await put({ truckLimits: [{ technicianId: alex, lowAt: null }] })).status).toBe(200);
     expect((await marks())[1]).toMatchObject({ typedLowAt: null, lowAt: 48, low: true });
     expect((await put({ truckLimits: [{ technicianId: alex, lowAt: -1 }] })).status).toBe(400);
@@ -189,6 +193,37 @@ postgres('each truck on its own', () => {
     expect((await buildTruckCardsPayload()).counts.inStock).toBeGreaterThan(1);
   });
 
+  test('the backup product is picked by what is on the truck', async () => {
+    const { buildJobCard } = require('../services/job-card');
+    const ids = {};
+    for (const name of ['Gentrol IGR', 'Tekko Pro IGR']) {
+      const known = await trx('products_catalog').where({ name }).first('id');
+      const counted = { active: true, tech_selectable: true, inventory_unit: 'fl_oz', inventory_on_hand: 50 };
+      ids[name] = known ? known.id : await insert('products_catalog', { name, ...counted });
+      await trx('products_catalog').where({ id: ids[name] }).update(counted);
+    }
+    const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
+    const id = await insert('scheduled_services', { customer_id, technician_id: alex, service_type: 'German Cockroach Cleanout', service_key_snapshot: 'german_roach', scheduled_date: weekBounds().fromDate, status: 'confirmed' });
+    const selected = async () => {
+      const { products } = await buildJobCard(id, { dbh: trx, deps: { getHourly: async () => null, recordSprayRainShadow: async () => {} } });
+      return Object.keys(ids).filter((name) => products.some((product) => product.id === ids[name] && product.selected !== false && product.role !== 'conditional'));
+    };
+    expect(await selected()).toEqual(['Gentrol IGR']);
+    await start();
+    await moveBetweenTrucks(ids['Tekko Pro IGR'], { fromTechnicianId: sam, toTechnicianId: alex, quantity: 20 }, { actorId: sam });
+    expect(await selected()).toEqual(['Tekko Pro IGR']);
+  });
+
+  test("a lawn plan's short product names no company amount once there are two trucks", async () => {
+    const { resolveVisitProducts } = require('../services/job-card');
+    const block = { code: 'inventory_insufficient_stock', productId: product, productName: 'Sample', message: 'Sample requires 200 fl oz, but only 148 fl oz is on hand.' };
+    const buildPlan = async () => ({ propertyGate: { blocks: [block] }, mixCalculator: { items: [] } });
+    const said = async () => (await resolveVisitProducts({ facts: { serviceId: randomUUID(), isLawn: true, facts: {} }, protocols: {}, catalog: [], dbh: trx, deps: { buildPlan } })).blocks;
+    expect(await said()).toEqual([{ code: block.code, message: block.message, productId: product }]);
+    await start();
+    expect(await said()).toEqual([{ code: block.code, message: 'Sample: not enough on hand for this visit.', productId: product }]);
+  });
+
   test("a technician's forecast reads their own visits alone, before the limit", async () => {
     const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid`, waveguard_tier: 'Gold' });
     const lawn = (technician_id, window_start) => insert('scheduled_services', { customer_id, technician_id, service_type: 'Lawn Care', scheduled_date: weekBounds().fromDate, window_start, status: 'confirmed' });
@@ -219,6 +254,13 @@ postgres('each truck on its own', () => {
       expect(await picker()).toEqual([1, 1]);
       as('technician', sam);
       expect(await picker()).toEqual([1, 0]);
+      const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
+      const visit = await insert('scheduled_services', { customer_id, technician_id: alex, service_type: 'General Pest Control', service_key_snapshot: 'pest_general_quarterly', scheduled_date: weekBounds().fromDate, status: 'confirmed' });
+      as('technician', alex);
+      const sheet = await fetch(`http://127.0.0.1:${listening.address().port}/dispatch/${visit}/pest-recap/context`);
+      expect(sheet.status).toBe(200);
+      const { inventory_on_hand: signs, low_stock_threshold: low } = (await sheet.json()).products.find(({ id }) => id === product);
+      expect([signs, low]).toEqual([1, 1]);
       as('admin', sam);
       expect(await picker()).toEqual([148, 82]);
     } finally { await new Promise((resolve) => { listening.close(resolve); }); }
@@ -284,6 +326,8 @@ postgres('each truck on its own', () => {
       expect(noteOf(suggestedItems([part(alex)]).find(({ productId }) => productId === product))).toBe("18 fl oz left on Alex's truck, booked visits need 50 fl oz");
       expect(mine(alex).move).toBeUndefined();
       expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
+      const [both] = suggestedItems([part(alex), { items: [unassigned] }]).filter(({ productId }) => productId === product);
+      expect(noteOf(both)).toBe('160 fl oz left, booked visits need 190 fl oz');
     });
 
     test('a delivery already counted on a truck, but not named yet, is not there twice', async () => {

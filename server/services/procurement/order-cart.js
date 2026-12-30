@@ -118,8 +118,8 @@ const stockNote = (item) => {
 const moveNote = ({ move, unit, shortQty }) => move && (move.untilOrder || move.quantity < shortQty ? `${move.from} has ${amount(move.spare, unit)} to spare` : `or move ${amount(move.quantity, unit)} from ${move.from}`);
 const noteOf = (item) => [stockNote(item), moveNote(item), waitText(item.waitFor)].filter(Boolean).join(', ');
 
-// Two trucks short of one product: the row is about both.
-const bothTrucks = (had, item) => (had.truck && item.truck ? { truck: null, onHand: had.onHand + item.onHand, move: had.move || item.move } : {});
+// Two lists short of one product, one of them a truck's: the row is about all there is.
+const bothTrucks = (had, item) => (had.truck !== item.truck ? { truck: null, onHand: item.companyOnHand, move: had.move || item.move } : {});
 
 // The week's lists are per technician; the cart buys once, so what each list buys of a product adds up.
 function suggestedItems(groups) {

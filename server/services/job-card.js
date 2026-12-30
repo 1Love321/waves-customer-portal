@@ -1582,6 +1582,13 @@ function planBlocksOf({ plan, blocks }) {
   return (plan.propertyGate?.blocks || []).map((b) => ({ code: b.code || null, message: clean(b.message, 200), ...(b.productId ? { productId: b.productId } : {}) })).filter((b) => b.message);
 }
 
+// With two trucks a short product's block names no amount: the plan counts the company's stock.
+async function planBlocksOnTruck(loaded, dbh) {
+  const gate = loaded.plan?.propertyGate;
+  if (!gate?.blocks?.some(({ code }) => code === 'inventory_insufficient_stock') || !await require('./truck-split').splitTrucks(dbh)) return planBlocksOf(loaded);
+  return planBlocksOf({ ...loaded, plan: { ...loaded.plan, propertyGate: { ...gate, blocks: require('./truck-limits').withoutAmounts(gate.blocks) } } });
+}
+
 /**
  * The ordinance guard applied to ONE searched product: the property's
  * active N / P blackout windows with the plan engine's own predicates.
@@ -1669,7 +1676,7 @@ async function resolveVisitProducts({ facts, protocols, catalog, dbh = db, deps 
     // The plan's blocking conditions (ordinance blackout, calibration,
     // inventory, missing profile / area, PGR on stressed turf) ride along:
     // a blocked plan shows its products but no amounts.
-    const blocks = planBlocksOf(loaded);
+    const blocks = await planBlocksOnTruck(loaded, dbh);
     const structured = plan.protocol?.structured;
     const procedure = isServingProtocol(structured) && structured.grassTrack === gate.trackKey && structured.window ? {
       name: structured.name,
@@ -2696,14 +2703,14 @@ function visitProtocolSummary(primaryKey, { visit, note, addons, procedure }) {
 // `deps.once`: a batch of cards reads them, and the lawn plan's own tables, one time (utils/read-once.js).
 const readTables = (dbh, deps) => onceFor(deps)('tables', () => Promise.all([loadCatalog(dbh), loadRigCalibrations(dbh), loadRigSystems(dbh)]));
 
-// Once there are two trucks a card's stock is what is on its own technician's (truck-limits.js): the company's coming week says
-// nothing about one truck, so the truck's own low mark stands alone.
-async function linesOnTruck(cardLines, technicianId, dbh, readStock = require('./truck-limits').withOwnStock) {
-  const products = [...new Map(cardLines.map((line) => [line.product.id, line.product])).values()];
-  const onTruck = await readStock(technicianId, products, dbh);
-  if (onTruck === products) return cardLines;
-  const byId = new Map(onTruck.map((product) => [product.id, product]));
-  return cardLines.map((line) => ({ ...line, product: byId.get(line.product.id), outlook: null }));
+// Once there are two trucks a card's stock is what is on its own technician's (truck-limits.js), before any line is picked by it.
+// `outlook`: the company's coming week, which says nothing about one truck, so there the truck's own low mark stands alone.
+async function stockOnTruck(technicianId, catalog, { dbh, deps, stockOutlook = null }) {
+  const onTruck = await onceFor(deps)(`stock:${technicianId}`, async () => {
+    const rows = await (deps.withOwnStock || require('./truck-limits').withOwnStock)(technicianId, catalog, dbh);
+    return rows === catalog ? null : rows;
+  });
+  return { catalog: onTruck || catalog, outlook: (!onTruck && stockOutlook) || new Map() };
 }
 
 async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), includePricing = false, readinessOnly = false, selectedConditionalProductIds = [], stockOutlook } = {}) {
@@ -2713,12 +2720,13 @@ async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), 
 
   // The spray-check limits are judged from the appointment start.
   const serviceInstant = serviceDayInstant(facts.scheduledDate, now, facts.windowStart);
-  const [paragraph, [catalog, calibrations, systems], { isToday, hourly }, pestSizing] = await Promise.all([
+  const [paragraph, [companyCatalog, calibrations, systems], { isToday, hourly }, pestSizing] = await Promise.all([
     readinessOnly ? null : paragraphForVisit(facts),
     readTables(dbh, deps),
     forecastAt({ coords: facts.coords, scheduledDate: facts.scheduledDate, now, deps }),
     require('./pest-tank-sizing').pestSizingForCard(facts, dbh, { skip: readinessOnly }),
   ]);
+  const { catalog, outlook } = await stockOnTruck(facts.technicianId, companyCatalog, { dbh, deps, stockOutlook });
   const { visit, lines, blocks, addons, note, procedure, carrierGalPer1000, mixingOrder, bermudaMixingOrder, mixRequired, bermudaRequired, lawnGrass, structured } = await resolveVisitLines({ facts, protocols, catalog, dbh, deps, now, selectedConditionalProductIds });
   const tank = procedureCalibrationTank(calibrations, facts.rig, facts.technicianId, carrierGalPer1000, facts.serviceLine);
   const procedureEntries = [
@@ -2737,9 +2745,8 @@ async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), 
   const rainRules = rainRulesFor(products, (p) => sprayServicesForProduct(p, lines, procedureEntries, facts));
   const sprayCheck = buildSprayCheck({ products, hourly, now: serviceInstant, labelSources, rainRules });
   attachMixSprayVerdicts(procedureEntries, sprayCheck.verdicts);
-  const companyLines = [...reconcileMixRowLines(lines, procedureEntries), ...requiredMixRateLines(procedureEntries, catalog)]
-    .map((line) => ({ ...line, tankNeed: fullTankNeed(line, procedureEntries), outlook: stockOutlook?.get(String(line.product.id)) || null }));
-  const cardLines = await linesOnTruck(companyLines, facts.technicianId, dbh, deps.withOwnStock);
+  const cardLines = [...reconcileMixRowLines(lines, procedureEntries), ...requiredMixRateLines(procedureEntries, catalog)]
+    .map((line) => ({ ...line, tankNeed: fullTankNeed(line, procedureEntries), outlook: outlook.get(String(line.product.id)) || null }));
   if (isToday && products.length) {
     const names = new Map(products.map((p) => [p.id, p.name]));
     Promise.resolve()
@@ -2969,7 +2976,7 @@ async function mixForProduct(productId, gallons, { serviceId, equipmentSystemId 
   // closeout applies (manager approvals: off-protocol, unselected
   // conditional, PGR on stressed turf, label max rate, rotation) plus the
   // ordinance blackout — the search is not a way around the plan.
-  const planWide = plan ? planBlocksOf(plan) : [];
+  const planWide = plan ? await planBlocksOnTruck(plan, dbh) : [];
   const unselectedBase = planned ? null : unselectedBaseBlock(plan?.plan, product);
   const productBlocks = plan?.plan
     ? [
@@ -3992,7 +3999,7 @@ async function protocolLineForProduct(dbh, serviceId, svc, product, scheduledDat
   // one-product catalog would let a reverse-alias / first-two-word match
   // accept the wrong formulation ("Headway G" for Headway) and skip the
   // lawn plan on that false line.
-  const catalog = await loadCatalog(dbh);
+  const { catalog } = await stockOnTruck(svc.technician_id, await loadCatalog(dbh), { dbh, deps });
   // Every candidate whose lines name the product owns its rain rule (`owners`); the
   // first selected line governs the dose, else the first "if needed" one.
   const resolvedLines = candidates.map((c) => resolveProtocolLines(c.name, scheduledDate, protocols, catalog, { programKey: c.programKey || null, serviceKey: c.serviceKey || null, isFollowup: c.isFollowup === true }));

@@ -80,6 +80,7 @@ const techSeries = require('../services/tech-move-series');
 const smsTemplatesRouter = require('./admin-sms-templates');
 const logger = require('../services/logger');
 const { VISIT_NO_CUSTOMER_CODE, VISIT_NO_CUSTOMER_MESSAGE } = require('../services/invoice-helpers');
+const { closeoutStock } = require('../services/truck-limits');
 
 const { etDateString, addETDays, parseETDateTime, validScheduleDate, validCalendarDate, dateOnlyString } = require('../utils/datetime-et');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
@@ -4121,7 +4122,7 @@ router.get('/products/catalog', async (req, res, next) => {
       .orderBy('category')
       .orderBy('name');
     const isAdminRequest = req.techRole === 'admin';
-    const shown = isAdminRequest ? products : (await require('../services/truck-limits').withStockSigns(req.technicianId, products)).map(stripCatalogOwnerPricing);
+    const shown = isAdminRequest ? products : (await closeoutStock(req, { products })).products.map(stripCatalogOwnerPricing);
     res.json({ products: shown.map((product) => ({ ...product, dial_rates: dialRatesFor(product.name), spot_water: spotWater(product.name), treats: lawnTargets(product) })) });
   } catch (err) { next(err); }
 });
@@ -4232,7 +4233,7 @@ router.get('/:serviceId/pest-recap/context', async (req, res, next) => {
     ]);
     const safeHandoff = await stripRecentCommsIfReassigned(req, ctx, handoff);
     res.json({
-      ...ctx,
+      ...await closeoutStock(req, ctx),
       ...(taurusYearly ? { taurusYearly } : {}),
       ...topchoice,
       ...require('../services/closeout-handoff').phase1ContextField(),
@@ -5311,7 +5312,7 @@ router.get('/:serviceId/tree-shrub/fast-context', async (req, res, next) => {
     // 0-in-stock product through. The key exists only on a lawn or tree & shrub visit.
     res.json({
       enabled: true,
-      ...body,
+      ...await closeoutStock(req, body),
       ...require('../services/closeout-handoff').phase1ContextField(),
       ...await stripRecentCommsIfReassigned(req, body, await require('../services/closeout-handoff')
         .handoffContextField(db, body, 'tree_shrub', { includeRecentComms: true, techRole: req.techRole })),
@@ -5344,7 +5345,7 @@ router.get('/:serviceId/lawn-reservice/fast-context', async (req, res, next) => 
       .handoffContextField(db, body, 'lawn', { includeRecentComms: true, techRole: req.techRole }));
     res.json({
       enabled: true,
-      ...body,
+      ...await closeoutStock(req, body),
       ...require('../services/closeout-handoff').phase1ContextField(),
       ...(handoff.lastTechHandoff ? { lastTechHandoff: handoff.lastTechHandoff } : {}),
       ...(handoff.customerMessages ? { customerMessages: handoff.customerMessages } : {}),
@@ -5368,7 +5369,7 @@ async function sendShortFormContext(req, res, builder, otherType, line = 'termit
   const handoff = require('../services/closeout-handoff');
   res.json({
     enabled: true,
-    ...body,
+    ...await closeoutStock(req, body),
     ...handoff.phase1ContextField(),
     ...await stripRecentCommsIfReassigned(req, body, await handoff
       .handoffContextField(db, body, line, { includeRecentComms: true, techRole: req.techRole })),

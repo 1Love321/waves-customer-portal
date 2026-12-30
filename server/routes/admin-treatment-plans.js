@@ -8,6 +8,7 @@ const { stripKeysDeep, deepStripPriceTokens } = require('../services/protocol-re
 const db = require('../models/db');
 const { describeLine, ALTERNATE_ADDRESS_BLOCK } = require('../services/job-card');
 const { stampedDivergesSql } = require('../services/stamped-address');
+const { shortStockText, withoutAmounts } = require('../services/truck-limits');
 const Joi = require('joi');
 
 router.use(adminAuthenticate);
@@ -60,7 +61,7 @@ const TECHNICIAN_PLAN_OWNER_ONLY_KEYS = new Set([
 // block's planned quantity, an unmatched line's raw text (rates, prices). `message` stays for the completion form,
 // which reads these same lists.
 const NOTICE_DESCRIPTIONS = {
-  inventory_insufficient_stock: (notice) => `${notice.productName || 'A product'}: not enough on hand for this visit.`,
+  inventory_insufficient_stock: shortStockText,
   inventory_product_unmatched: (notice) => describeLine(notice.message),
 };
 const describeNotices = (notices) => (Array.isArray(notices)
@@ -83,13 +84,9 @@ async function addressNotice(serviceId) {
   }
 }
 
-// The same for a short product's message, which says the company's amount. The code stays: the completion form gates on it.
-const withoutCompanyAmount = (notices) => (Array.isArray(notices)
-  ? notices.map((notice) => (notice?.code === 'inventory_insufficient_stock' ? { ...notice, message: NOTICE_DESCRIPTIONS[notice.code](notice) } : notice))
-  : notices);
 function forTechnician(plan) {
   const stripped = deepStripPriceTokens(stripKeysDeep(plan, TECHNICIAN_PLAN_OWNER_ONLY_KEYS));
-  for (const part of [stripped?.propertyGate, stripped?.inventory]) if (part) part.blocks = withoutCompanyAmount(part.blocks);
+  for (const [part, key] of [[stripped?.propertyGate, 'blocks'], [stripped?.inventory, 'blocks'], [stripped?.protocol, 'blocked']]) if (part) part[key] = withoutAmounts(part[key]);
   return stripped;
 }
 

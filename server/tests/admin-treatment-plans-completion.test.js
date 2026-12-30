@@ -226,15 +226,16 @@ test.each([true, false])('a stock block and an unmatched line carry a descriptio
   const stock = { productId: 'p1', productName: 'Fixture Granule', code: 'inventory_insufficient_stock', severity: 'block', message: 'Fixture Granule requires 12.5 lb, but only 4 lb is on hand.' };
   const unmatched = { code: 'inventory_product_unmatched', severity: 'warning', message: 'Protocol line is not mapped to inventory: Fixture Liquid 0.5 fl oz per 1,000 ($1.91+$21.79)' };
   const blackout = { code: 'nitrogen_blackout', severity: 'block', message: 'Fixture County restricts nitrogen during this visit window.' };
-  buildPlanForService.mockResolvedValue({ propertyGate: { service: 'Lawn Care', blocks: [stock, blackout], warnings: [unmatched] }, protocol: { base: [], conditional: [] },
+  buildPlanForService.mockResolvedValue({ propertyGate: { service: 'Lawn Care', blocks: [stock, blackout], warnings: [unmatched] }, protocol: { base: [], conditional: [], blocked: [stock] },
     inventory: { status: 'blocked', blocks: [{ ...stock, inventory: { status: 'ok', onHand: 4, lowStockThreshold: 2, unit: 'lb' } }] } });
-  const { propertyGate, inventory } = (await run({ tech })).body.plan;
+  const { propertyGate, inventory, protocol } = (await run({ tech })).body.plan;
   expect(propertyGate.blocks[0].description).toBe('Fixture Granule: not enough on hand for this visit.');
   expect(propertyGate.warnings[0].description).toBe('Protocol line is not mapped to inventory: Fixture Liquid');
   expect(propertyGate.blocks[1]).not.toHaveProperty('description');
   const message = tech ? 'Fixture Granule: not enough on hand for this visit.' : stock.message;
   expect(propertyGate.blocks[0]).toMatchObject({ code: stock.code, message });
   expect(inventory.blocks[0]).toMatchObject({ code: stock.code, message });
+  expect(protocol.blocked[0]).toMatchObject({ code: stock.code, message });
   expect(inventory.blocks[0].inventory).toEqual({ status: 'ok', unit: 'lb', ...(!tech && { onHand: 4, lowStockThreshold: 2 }) });
   expect(propertyGate.warnings[0].message).toContain('Fixture Liquid 0.5 fl oz per 1,000');
 });

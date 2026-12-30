@@ -55,10 +55,16 @@ async function ownTruck(technicianId, products, conn = db) {
   return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
 }
 
-/** Catalog rows with the stock of that technician's truck in place of the company's. As they came with one truck, or no technician. */
+/**
+ * Catalog rows with the stock of that technician's truck in place of the company's. As they came with one truck, or no technician.
+ * The mark is there only when the truck is low: withMark has judged it, and the amount against the mark alone would say otherwise.
+ */
 async function withOwnStock(technicianId, products, conn = db) {
   const own = technicianId ? await ownTruck(technicianId, products, conn) : null;
-  return own ? products.map((product) => ({ ...product, inventory_on_hand: own.get(product.id).amount, low_stock_threshold: own.get(product.id).lowAt ?? null })) : products;
+  return own ? products.map((product) => {
+    const { amount, low, lowAt } = own.get(product.id);
+    return { ...product, inventory_on_hand: amount, low_stock_threshold: low ? lowAt : null };
+  }) : products;
 }
 
 /**
@@ -70,6 +76,18 @@ async function withStockSigns(technicianId, products, conn = db) {
   const any = ({ inventory_on_hand: onHand }) => (onHand == null ? null : Number(Number(onHand) > 0));
   return own ? products.map((product) => ({ ...product, inventory_on_hand: any(product), low_stock_threshold: Number(own.get(product.id).low) })) : products;
 }
+
+/** What a close-out form is sent, its products read by withStockSigns when a technician opened it. `context`: anything with `products`. */
+async function closeoutStock(req, context) {
+  if (req.techRole === 'admin' || !context.products?.length) return context;
+  return { ...context, products: await withStockSigns(req.technicianId, context.products) };
+}
+
+// A lawn plan's short product says the company's amount. Its code stays: the completion form gates on it.
+const shortStockText = (notice) => `${notice.productName || 'A product'}: not enough on hand for this visit.`;
+const withoutAmounts = (notices) => (Array.isArray(notices)
+  ? notices.map((notice) => (notice?.code === 'inventory_insufficient_stock' ? { ...notice, message: shortStockText(notice) } : notice))
+  : notices);
 
 const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
 
@@ -98,9 +116,11 @@ async function saveMarks(trx, product, marks, actorId) {
   if (marks === undefined) return;
   if (!Array.isArray(marks)) throw refuse('Send a list of low marks.');
   const { trucks = [] } = (await splitOf([product], trx)).get(product.id) || {};
-  for (const { technicianId, lowAt } of marks) {
+  for (const mark of marks) {
+    const { technicianId, lowAt } = mark || {};
     if (!trucks.some((truck) => truck.technicianId === technicianId)) throw refuse('Pick a truck that is in use.');
-    if (lowAt != null && !(Number.isFinite(Number(lowAt)) && Number(lowAt) >= 0)) throw refuse('A low mark must be zero or more.');
+    if (lowAt === undefined) throw refuse('Send a low mark, or null for the suggested one.');
+    if (lowAt !== null && !(Number.isFinite(Number(lowAt)) && Number(lowAt) >= 0)) throw refuse('A low mark must be zero or more.');
     if (lowAt != null && !product.inventory_unit) throw refuse('Set the stock unit first.');
     const key = { technician_id: technicianId, product_id: product.id };
     if (lowAt == null) await trx('truck_stock_limits').where(key).del();
@@ -111,4 +131,4 @@ async function saveMarks(trx, product, marks, actorId) {
   });
 }
 
-module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, withOwnStock, withStockSigns, saveMarks };
+module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, withOwnStock, withStockSigns, closeoutStock, shortStockText, withoutAmounts, saveMarks };
