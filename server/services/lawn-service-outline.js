@@ -20,7 +20,7 @@ const { currentRestrictionPolicy } = require('../config/irrigation-restrictions'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TEMPLATE_VERSION = 'mvp-1';
 const CONTENT_LIBRARY_VERSION = 'seed-v1';
-const V13_VISUAL_CONTENT_LIBRARY_VERSION = 'lawn-v13-visual-5';
+const V13_VISUAL_CONTENT_LIBRARY_VERSION = 'lawn-v13-visual-6';
 const PRODUCT_REGISTRY_VERSION = 'public-facts-v1';
 const PROTOCOL_VERSION = 'lawn-v4';
 const V13_PROTOCOL_VERSION = 'lawn-v13';
@@ -624,8 +624,8 @@ const V13_COPY = Object.freeze({
 
 // The treatment cards: the steps the year chart draws, in its order, plus the report.
 const V13_TREATMENT_CATEGORIES = Object.freeze([
-  { key: 'inspection', reason: 'A full walk at every visit: color, density, weeds, insects, disease, irrigation coverage, and thatch. July visits are inspection and spot treatment only.' },
-  { key: 'feeding', reason: 'Granular, polymer-coated slow-release nitrogen, usually with potassium. Never during the local summer limits on nitrogen and phosphorus.' },
+  { key: 'inspection', reason: 'A full walk at every visit: color, density, weeds, insects, disease, irrigation coverage, and thatch.' },
+  { key: 'feeding', reason: 'Granular, polymer-coated slow-release nitrogen, usually with potassium. During the local summer limits on nitrogen and phosphorus, the July feeding on a 12-visit plan is potassium only.' },
   { key: 'barrier', reason: 'A herbicide barrier at the soil surface that stops weed seeds as they sprout. It needs about 1/2 inch of rain or irrigation within 14 days to activate; your regular watering counts. Never on new sod or thin turf.' },
   { key: 'micros', reason: 'Iron and other micronutrients for color without forcing growth. They carry the lawn through the summer limits on nitrogen.' },
   { key: 'weeds', reason: 'Post-emergent herbicide on existing weeds only, by backpack sprayer, never across the whole lawn.' },
