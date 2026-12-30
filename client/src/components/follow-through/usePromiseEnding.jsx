@@ -14,6 +14,12 @@ const ASK = {
 };
 const needsAnswer = (action, row) => row.party !== 'customer' && !(action === 'fulfill' && row.fulfillment?.strength === 'association');
 
+// How this promise may end. A reschedule link has no Move: its worker sends it, and skips one a person edited.
+export function endingsFor(row, enabled = true) {
+  if (!enabled) return [];
+  return row.party === 'customer' || row.kind === 'send_reschedule_link' ? ['fulfill', 'dismiss'] : ['fulfill', 'move', 'dismiss'];
+}
+
 function MoveForm({ due, onMove }) {
   const [at, setAt] = useState(() => (new Date(due).getTime() > Date.now() ? etDatetimeLocalValue(due) : ''));
   const [told, setTold] = useState(false);

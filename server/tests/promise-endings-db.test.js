@@ -6,7 +6,8 @@ jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error
 
 const { randomUUID } = require('node:crypto');
 
-const maybeDescribe = process.env.DATABASE_URL ? describe : describe.skip;
+const SKIP = !process.env.DATABASE_URL;
+const maybeDescribe = SKIP ? describe.skip : describe;
 const HOUR = 60 * 60 * 1000;
 const hours = (due, from) => (due ? Math.round((new Date(due) - from) / HOUR) : null);
 

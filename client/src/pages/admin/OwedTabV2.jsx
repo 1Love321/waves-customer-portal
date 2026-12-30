@@ -17,7 +17,7 @@ import CallBridgeLink from "../../components/admin/CallBridgeLink";
 import { useCustomerSms } from "../../components/admin/customer360/CustomerSmsPanel";
 import AdminCommandHeader from "../../components/admin/AdminCommandHeader";
 import AdminFollowThroughCards from "../../components/admin/AdminFollowThroughCards";
-import { withPromiseEnding } from "../../components/follow-through/usePromiseEnding";
+import { endingsFor, withPromiseEnding } from "../../components/follow-through/usePromiseEnding";
 import { useCanAccessCalls } from "../../hooks/useStaffCallAccess";
 
 const KIND_LABEL = {
@@ -172,17 +172,17 @@ function PromiseButtons({ row, canCall, enabled, busy, on }) {
   // The number the caller asked to be reached on, else the one on the call.
   const phone = row.phone || phoneOf(row);
   const call = canCall && phone;
+  const endings = endingsFor(row, enabled);
   // A customer's conversation only sends to the number on file; any other number is texted by itself.
   const customer = { id: (row.phone_on_file && row.customer_id) || null, firstName: row.customer_first_name || "", lastName: row.customer_last_name || "", phone };
   return (
     <div className="flex md:flex-wrap gap-2 u-mobile-slider u-action-row">
       {call && <CallBridgeLink styledButton className={buttonStyles({ density: "comfortable" })} phone={phone} customerName={whoLabel(row)} customerIdHint={row.customer_id}>Call</CallBridgeLink>}
-      {enabled && <Button variant={call ? "row" : "primary"} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
+      {endings.includes("fulfill") && <Button variant={call ? "row" : "primary"} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
       {call && openMessages && <Button variant="row" onClick={() => openMessages(customer, { layout: "sheet" })}>Text</Button>}
       {canCall && <Button variant="row" onClick={() => on.openCall(row)}>Open call</Button>}
-      {enabled && (row.party === "customer"
-        ? <Button variant="ghost" disabled={busy} onClick={() => on.dismiss(row)}>Dismiss</Button>
-        : <><Button variant="row" disabled={busy} onClick={() => on.end("move")}>Move</Button><Button variant="ghost" disabled={busy} onClick={() => on.end("dismiss")}>Dismiss</Button></>)}
+      {endings.includes("move") && <Button variant="row" disabled={busy} onClick={() => on.end("move")}>Move</Button>}
+      {endings.includes("dismiss") && <Button variant="ghost" disabled={busy} onClick={() => on.dismiss(row)}>Dismiss</Button>}
     </div>
   );
 }
@@ -435,7 +435,7 @@ function OwedTabV2({ navigation, end }) {
   };
 
   const dismiss = async (row) => {
-    if (await confirm(`Dismiss “${row.description || KIND_LABEL[row.kind] || humanize(row.kind)}”?`, { confirmLabel: "Dismiss" })) act(row, { action: "dismiss" });
+    if (row.party !== "customer" || await confirm(`Dismiss “${row.description || KIND_LABEL[row.kind] || humanize(row.kind)}”?`, { confirmLabel: "Dismiss" })) end(row, "dismiss", act);
   };
 
   const openCall = (row) => {

@@ -24,6 +24,14 @@ describe('how a Waves promise ends', () => {
     }
   });
 
+  test('a new date with no offset is Eastern time', () => {
+    expect(read({ action: 'move', due_at: '2026-12-30T10:30', customer_told: true })).toMatchObject({ due_at: '2026-12-30T15:30:00.000Z' });
+  });
+
+  test('a promised reschedule link is not moved: the worker that sends it leaves an edited one alone', () => {
+    expect(() => read({ action: 'move', due_at: '2027-01-02T15:00:00.000Z', customer_told: true }, { party: 'waves', kind: 'send_reschedule_link' })).toThrow('A reschedule link is sent by itself and cannot be moved');
+  });
+
   test('done records how it was kept, and refuses a made-up way', () => {
     expect(read({ action: 'fulfill', ending: 'call' })).toMatchObject({ action: 'fulfill', ending: 'call' });
     expect(() => read({ action: 'fulfill', ending: 'magic' })).toThrow('Say how this promise was kept');

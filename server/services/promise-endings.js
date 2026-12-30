@@ -4,14 +4,18 @@
  * request through readEnding, so every screen follows one rule. A customer's own promise keeps the plain actions.
  */
 const { recordAuditEvent } = require('./audit-log');
+const { parseETDateTime } = require('../utils/datetime-et');
 
 const DONE_HOW = ['call', 'text', 'email', 'quote', 'visit'];
 const NOT_NEEDED = ['customer_declined', 'settled', 'duplicate', 'wrong_number'];
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 
-function readMove({ due_at: dueAt, customer_told: told }, now) {
-  const at = typeof dueAt === 'string' ? new Date(dueAt) : null;
+function readMove({ due_at: dueAt, customer_told: told }, kind, now) {
+  // Its own worker sends a promised reschedule link, and leaves alone one a person edited: moving it would stop the link.
+  if (kind === 'send_reschedule_link') refuse('A reschedule link is sent by itself and cannot be moved');
+  // A time with no offset is Eastern, as everywhere else on the ledger (parseDueAt).
+  const at = typeof dueAt === 'string' ? parseETDateTime(dueAt) : null;
   if (!at || Number.isNaN(at.getTime()) || at <= now) refuse('Pick a new date that has not passed');
   if (told !== true) refuse('Tell the customer the new date first');
   return { action: 'edit', due_at: at.toISOString(), due_type: 'deadline', moved: true };
@@ -21,7 +25,7 @@ function readMove({ due_at: dueAt, customer_told: told }, now) {
 function readEnding(body, promise, now = new Date()) {
   const { action, due_at, ending } = body || {};
   if (promise.party !== 'waves') return { action, due_at };
-  if (action === 'move') return readMove(body, now);
+  if (action === 'move') return readMove(body, promise.kind, now);
   if (action === 'dismiss' && !NOT_NEEDED.includes(ending)) refuse('Say why this promise is not needed');
   if (action === 'fulfill' && ending != null && !DONE_HOW.includes(ending)) refuse('Say how this promise was kept');
   return { action, due_at, ending: ['dismiss', 'fulfill'].includes(action) ? ending : null };

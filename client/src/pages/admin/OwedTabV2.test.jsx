@@ -387,6 +387,13 @@ describe("OwedTabV2", () => {
     expect(calls.find((c) => c.method === "PATCH").body).toEqual({ action: "move", due_at: "2099-01-05T15:00:00.000Z", customer_told: true });
   });
 
+  it("offers no Move on a reschedule link, which sends itself", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ commitments: [{ ...rows()[0], kind: "send_reschedule_link" }], overdue_implicit_days: 3, enabled: true }) })));
+    render(<OwedTabV2 />);
+    await screen.findByRole("button", { name: "Done" });
+    expect(screen.queryByRole("button", { name: "Move" })).not.toBeInTheDocument();
+  });
+
   it("lists what the portal closed on its own with the stored proof, and Reopen sends the reopen action at the row's version", async () => {
     autoClosedRows = [
       { id: "k1", kind: "send_estimate", party: "waves", status: "fulfilled", customer_id: "cust-1", customer_first_name: "Test", customer_last_name: "Customer",
