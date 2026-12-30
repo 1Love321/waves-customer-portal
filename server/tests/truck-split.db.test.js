@@ -175,10 +175,28 @@ postgres('stock split between two trucks', () => {
     expect(await open()).toEqual([missed[alex]]);
   });
 
+  test("a technician's own count goes into the total with the office's count, and an earlier visit closed later is not taken off twice", async () => {
+    await start();
+    await moveOver(50);
+    const used = new Date(Date.now() - 1000);
+    await recordTruckCount({ technicianId: alex, truckId: alexTruck, productId: product, quantity: 40, unit: 'fl oz', actor: { id: alex, role: 'technician' } }, trx);
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    await visit(alex, 10, { arrived: used });
+    expect([await amounts(), await total()]).toEqual([[40, 100, 0, 0], 140]);
+  });
+
+  test('an amount added to one truck is never a count, whatever its reason says', async () => {
+    await start();
+    await adjust({ technicianId: alex, movementType: 'correction', quantity: 5, reason: 'Physical count correction' });
+    expect([await amounts(), await total()]).toEqual([[5, 148, 0, 0], 153]);
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+  });
+
   test("a count sent after a truck stopped is refused: it never becomes the company's total", async () => {
     await start();
     await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
     await expect(adjust({ technicianId: alex, movementType: 'correction', setTotal: 20 })).rejects.toMatchObject({ statusCode: 409, code: 'trucks_changed' });
+    await expect(moveOver(5)).rejects.toMatchObject({ statusCode: 409, code: 'trucks_changed' });
     expect(await total()).toBe(148);
   });
 
@@ -259,6 +277,16 @@ postgres('stock split between two trucks', () => {
       expect([refused.status, (await refused.json()).code]).toEqual([409, 'restock_needs_truck']);
       await operations.attributeMovementTechnician(movement.id, sam, { trx, actorId: sam });
       expect(await history()).toHaveLength(2);
+    });
+
+    test('no form can set one number for the whole company while the stock is split', async () => {
+      as('admin', sam);
+      await start();
+      const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      expect((await send('PUT', `/${product}`, { inventoryOnHand: 20, inventoryOnHandBefore: 148 })).status).toBe(409);
+      expect((await send('POST', '', { name: `Sample ${randomUUID()}`, inventoryOnHand: 20, inventoryUnit: 'fl_oz' })).status).toBe(409);
+      expect((await send('PUT', `/${product}`, { lowStockThreshold: 9 })).status).toBe(200);
+      expect(await total()).toBe(148);
     });
 
     test('the office sees every truck; a technician is sent none of them and can change no stock', async () => {

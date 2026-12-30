@@ -55,15 +55,16 @@ function unnamedRestocks(conn, startedAt, productIds = null) {
 async function allCountedAt(productId, conn = db) {
   const counts = await recentCounts(conn, productId);
   if (!counts.length) return null;
-  const split = counts.some((count) => count.truckId) ? await splitTrucks(conn) : null;
+  const split = counts.some((count) => count.trucks) ? await splitTrucks(conn) : null;
   const newest = (split ? split.trucks.map((truck) => truck.technicianId) : [null]).map((technicianId) => countFor(counts, technicianId));
   return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));
 }
 
 function splitOne(product, { trucks, startedAt: since }, amounts, restocks) {
   const held = trucks.map(({ technicianId, name }) => {
-    const raw = product.inventory_unit ? amounts.get(`${technicianId}:${product.id}`) ?? null : 0;
-    return { technicianId, name, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
+    const { amount: known, countedAt } = amounts.get(`${technicianId}:${product.id}`) || {};
+    const raw = product.inventory_unit ? known ?? null : 0;
+    return { technicianId, name, countedAt, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
   });
   const parts = [...held.map((truck) => truck.raw), ...restocks.map((row) => convertInventoryQuantity(Number(row.quantity), row.unit, product.inventory_unit))];
   const unnamed = round4(parts.slice(held.length).reduce((sum, part) => sum + (part || 0), 0));
@@ -73,7 +74,7 @@ function splitOne(product, { trucks, startedAt: since }, amounts, restocks) {
 }
 
 /**
- * Map(product id -> { trucks: [{ technicianId, name, amount, raw, countIt }], since, unnamed, difference }), empty while
+ * Map(product id -> { trucks: [{ technicianId, name, countedAt, amount, raw, countIt }], since, unnamed, difference }), empty while
  * there is one truck. `amount` is what to show; `raw` goes below zero when more was used than the truck held. For the office only:
  * it names every truck. `products`: products_catalog rows { id, name, inventory_unit, inventory_on_hand }.
  */
@@ -83,7 +84,7 @@ async function splitOf(products, conn = db) {
   const { trucks, startedAt } = split;
   const amounts = await truckStock.amountsSinceStart({ technicianIds: trucks.map((truck) => truck.technicianId), products, startedAt }, conn);
   const restocks = await unnamedRestocks(conn, startedAt, products.map((product) => product.id));
-  const byTruck = new Map(amounts.map((row) => [`${row.technicianId}:${row.productId}`, row.amount]));
+  const byTruck = new Map(amounts.map((row) => [`${row.technicianId}:${row.productId}`, row]));
   return new Map(products.map((product) => [product.id, splitOne(product, split, byTruck, restocks.filter((row) => row.product_id === product.id))]));
 }
 

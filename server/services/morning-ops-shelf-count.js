@@ -9,6 +9,7 @@
  */
 const logger = require('./logger');
 const { isCountCorrection, countTime } = require('./inventory-count-guard');
+const { allCountedAt } = require('./truck-split');
 const { etDateString, etParts, addETDays, parseETDateTime } = require('../utils/datetime-et');
 const { plural, groupOf } = require('./morning-ops-audit-list-checks');
 
@@ -106,8 +107,9 @@ async function checkShelfCount(conn, nowDate) {
   const gapSince = addETDays(nowDate, -GAP_DAYS);
   const products = await mostUsed(conn, monday);
   const counts = await countsSince(conn, monday < gapSince ? monday : gapSince);
-  const countedThisWeek = new Set(counts.filter((row) => countTime(row) >= monday).map((row) => row.product_id));
-  const toCount = products.filter((product) => !countedThisWeek.has(product.id));
+  // With two trucks, once every truck is counted.
+  const countedAt = new Map(await Promise.all(products.map(async ({ id }) => [id, await allCountedAt(id, conn)])));
+  const toCount = products.filter(({ id }) => !(countedAt.get(id) >= monday));
   const counted = gapsOf(counts.filter((row) => countTime(row) >= gapSince));
   const gaps = counted.filter(isFarOff);
   logger.info(`[shelf-count] ${JSON.stringify({ to_count: toCount.length, counted: counted.length, far_off: gaps.length })}`);
