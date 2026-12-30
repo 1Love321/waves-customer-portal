@@ -16,9 +16,12 @@ const {
   offerFromSnapshot,
   extractSizeToken,
   mapAvailability,
+  variantsFromOptionCards,
   quantityToOz,
   verifyMatch,
   epaKey,
+  otherSizeOffers,
+  withOtherPacks,
 } = require('../extract');
 const { isUnavailable } = require('../compare');
 const { convertToOz } = require('../../product-costing');
@@ -480,7 +483,12 @@ function makeAdapter(config) {
     // (offerFromSnapshot enforces the size gate so a default variant can't be
     // reported as the requested pack).
     const offer = offerFromSnapshot(snapshot, { targetOz: targetOzOf(product) });
-    if (!offer || offer.price == null) return null;
+    const packs = otherSizeOffers([...(snapshot.variants || []), ...variantsFromOptionCards(snapshot.optionCardTexts)], targetOzOf(product)).map((other) => ({
+      price: other.price, currency: other.currency, availability: other.availability, name: snapshot.title || null, quantity: other.quantity,
+      source_url: page.url(), text: snapshot.bodyText || null, competing_same_size: other.competingSameSize, price_type: config.priceType || 'public',
+      vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id,
+    }));
+    if (!offer || offer.price == null) return withOtherPacks(null, packs);
 
     // When JSON-LD priced the offer but didn't state availability, fall back to the
     // DOM availability text — otherwise a sold-out page reports 'unknown' (which
@@ -501,7 +509,7 @@ function makeAdapter(config) {
       || extractSizeToken(name)
       || extractSizeToken(snapshot.title);
 
-    return {
+    return withOtherPacks({
       price: offer.price,
       currency: offer.currency || 'USD',
       availability,
@@ -519,7 +527,7 @@ function makeAdapter(config) {
       // from host/name/url; the two are independent).
       vendor_id: vendor.vendor_id || vendor.id,
       vendor: vendor.name || vendor.vendor_id || vendor.id,
-    };
+    }, packs);
   }
 
   const vendorLabelOf = (vendor) => (vendor && vendor.name) || config.key;

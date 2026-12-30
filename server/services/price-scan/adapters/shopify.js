@@ -8,7 +8,7 @@
 // reliable than scraping the DOM, so this adapter searches (/search?q=), picks the best
 // product link, then reads .js and size-matches via the shared pickVariantOffer.
 const { searchQuery, selectSearchCandidates, targetOzOf } = require('./base');
-const { pickVariantOffer, extractSizeToken, verifyMatch } = require('../extract');
+const { pickVariantOffer, otherSizeOffers, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct } = require('../extract');
 const { isUnavailable } = require('../compare');
 // Approved storefront hosts — the weekly scan navigates the server browser to this origin,
 // so the adapter MUST anchor the actual hostname to the allowlist before navigating. Shared
@@ -103,8 +103,7 @@ function sizeFromPageTitle(pageTitle, grams) {
 async function addPageTitleSize(page, data, productUrl, product, timeout) {
   const [only, ...more] = (data && data.variants) || [];
   if (!only || more.length || !targetOzOf(product) || packSizeOfVariant(data, only)) return;
-  const anySize = '1 lb'; // the size is what we are looking for, so only the name and registration decide here
-  if (!verifyMatch({ name: data.title, text: descriptionText(data), quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched) return;
+  if (!isSameProduct({ name: data.title, text: descriptionText(data) }, product)) return;
   await open(page, productUrl, timeout);
   const size = sizeFromPageTitle(await page.title(), only.weight);
   if (size) only.title = size;
@@ -237,6 +236,10 @@ function fallbackCandidate(data, productUrl, ctx) {
   };
 }
 
+// Of two pages without our size, the one that is our product: its other packs are worth keeping. Else the first.
+const isOurProduct = (page, product) => ((page && page.other_packs) || []).some((pack) => isSameProduct(pack, product));
+const betterFallback = (kept, page, product) => (!kept || (!isOurProduct(kept, product) && isOurProduct(page, product)) ? page : kept);
+
 // Tier of a size-matched candidate: 0 = failed verification, 1 = verified but unbuyable,
 // 2 = buyable name+size match lacking EPA confirmation, 3 = EPA-confirmed (or no EPA needed)
 // and buyable. A same-brand sibling that only passes name+size must not win when the product
@@ -284,9 +287,11 @@ async function fetchCandidate(page, vendor, product) {
       await addPageTitleSize(page, data, productUrl, product, timeout);
     } catch (e) { candidateError = e; }
     if (!data) continue;
-    const offer = targetOz ? pickVariantOffer(variantsFromShopify(data), { targetOz }) : null;
-    if (!offer) { fallback = fallback || fallbackCandidate(data, productUrl, ctx); continue; }
-    const cand = buildCandidate(data, offer, proofUrlOf(productUrl, offer), ctx);
+    const variants = variantsFromShopify(data);
+    const offer = targetOz ? pickVariantOffer(variants, { targetOz }) : null;
+    const packs = otherSizeOffers(variants, targetOz).map((other) => buildCandidate(data, other, proofUrlOf(productUrl, other), ctx));
+    if (!offer) { fallback = betterFallback(fallback, withOtherPacks(fallbackCandidate(data, productUrl, ctx), packs), product); continue; }
+    const cand = withOtherPacks(buildCandidate(data, offer, proofUrlOf(productUrl, offer), ctx), packs);
     const tier = verifyTier(cand, product);
     if (tier === 3) return cand;
     if (tier && !picks[tier]) picks[tier] = cand;

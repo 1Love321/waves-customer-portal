@@ -347,3 +347,22 @@ describe('candidateTier: one ranking for a scraped candidate', () => {
     expect([t.IDEAL, t.BUYABLE, t.UNBUYABLE, t.UNVERIFIED, t.NONE]).toEqual([0, 1, 2, 3, 4]);
   });
 });
+
+describe('a page that lists several pack sizes', () => {
+  const sizes = [{ size: '1 Pint', price: 25, availabilityRaw: 'InStock' }, { size: '1 Gallon', price: 90, availabilityRaw: 'InStock' }, { size: '2.5 Gallon', price: 180, availabilityRaw: 'OutOfStock' }];
+  const read = (variants, quantity) => makeShop({ magentoVariants: true }).fetchCandidate({
+    goto: async () => null, url: () => 'https://shop.example/zorvex', context: () => ({}),
+    evaluate: async (fn) => (fn.name === 'collectSnapshot' ? { title: 'Zorvex TC Insecticide', jsonLd: [], priceTexts: [], variants, bodyText: '' } : {}),
+  }, { ...vendor, url: 'https://shop.example/zorvex' }, { productName: 'Zorvex TC Insecticide', quantity });
+  const packsOf = (candidate) => candidate.other_packs.map((pack) => [pack.quantity, pack.price, pack.availability]);
+
+  test('gives our size, with the others beside it', async () => {
+    const found = await read(sizes, '1 gal');
+    expect([found.quantity, found.price]).toEqual(['1 Gallon', 90]);
+    expect(packsOf(found)).toEqual([['1 Pint', 25, 'in_stock'], ['2.5 Gallon', 180, 'out_of_stock']]);
+  });
+  test('gives the others when it does not have our size, and nothing when it lists no size', async () => {
+    expect(packsOf(await read(sizes, '55 gal'))).toHaveLength(3);
+    expect(await read([], '1 gal')).toBeNull();
+  });
+});

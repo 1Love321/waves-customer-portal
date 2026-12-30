@@ -482,6 +482,21 @@ function pickVariantOffer(variants, opts = {}) {
   return best && { ...best, competingSameSize: pool.length > 1, fromVariant: true };
 }
 
+// The same page's offers in every other pack size, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
+// smaller pack is worth keeping too.
+function otherSizeOffers(variants, targetOz) {
+  const isSame = (a, b) => Math.abs(a - b) / b <= 0.05;
+  const sizes = [];
+  for (const { size } of variants || []) {
+    const oz = quantityToOz(extractSizeToken(normalizeSizeLabel(size)));
+    if (oz && ![targetOz, ...sizes].some((known) => known && isSame(oz, known))) sizes.push(oz);
+  }
+  return sizes.map((oz) => pickVariantOffer(variants, { targetOz: oz })).filter(Boolean);
+}
+
+// A page's candidate with its other packs beside it. A page without our size still gives its other packs: it is then no match itself.
+const withOtherPacks = (candidate, packs) => (packs.length ? { ...(candidate || packs[0]), other_packs: packs } : candidate);
+
 // Pick the offer from a scraped snapshot { jsonLd, priceTexts, title,
 // availabilityText, variants }. Size-explicit VARIANTS first (authoritative per-size
 // pricing), then size-aware JSON-LD, then a DOM price ONLY when the JSON-LD carried NO
@@ -859,6 +874,12 @@ function verifyMatch(scraped = {}, expected = {}, opts = {}) {
   return { matched, signals, sizeKnown };
 }
 
+// Is this our product in whatever size it comes: only its name and registration decide.
+function isSameProduct({ name, text, competing_same_size: competingOffers }, product) {
+  const anySize = '1 lb';
+  return verifyMatch({ name, text, competingOffers, quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched;
+}
+
 module.exports = {
   AVAILABILITY,
   mapAvailability,
@@ -870,6 +891,8 @@ module.exports = {
   extractJsonLdOffer,
   extractDomPrice,
   pickVariantOffer,
+  otherSizeOffers,
+  withOtherPacks,
   variantsFromOptionCards,
   normalizeSizeLabel,
   offerFromSnapshot,
@@ -878,6 +901,7 @@ module.exports = {
   deriveNormalizedUnitPrice,
   tokenOverlap,
   verifyMatch,
+  isSameProduct,
   namesConflict,
   epaKey,
 };
