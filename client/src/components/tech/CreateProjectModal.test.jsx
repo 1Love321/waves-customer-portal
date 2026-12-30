@@ -1620,7 +1620,7 @@ describe('CreateProjectModal pre-treatment invoice-first completion', () => {
 
   it.each([
     ['an active dispute hold', () => jsonResponse({ holds: [{ id: 'hold-1', stops_charges: true, reason: 'dispute: synthetic' }] }), /BILLING HOLD: this customer disputed a bill/],
-    ['a failed hold lookup', () => Promise.reject(new TypeError('network down')), /Couldn't check for a billing hold — reload before charging/],
+    ['a failed hold lookup', () => Promise.reject(new TypeError('network down')), /Couldn't check for a billing hold. Reload before charging/],
   ])('the saved-card confirm names the billing hold (%s) before charging', async (_label, holdsReply, expected) => {
     const confirmSpy = vi.fn(() => false);
     vi.stubGlobal('confirm', confirmSpy);

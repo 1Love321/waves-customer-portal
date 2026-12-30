@@ -337,7 +337,7 @@ customer's message by this rule.
    A contract another company holds rings 3 months before it ends (`server/services/bid-desk/contracts.js`, `dedupeKey` `bid-desk:contract:<contract>:<end date>`, done-when
    `contract_asked`; owner 2026-12-30): once per end date, bell only, Monday to Saturday, 8 AM to 6 PM Eastern. It opens the contract and closes when its email goes out or the end date changes.
    Quoted SiteOne prices that are not held are one row (`server/services/price-scan/quote-alert.js`, `dedupeKey`
-   `siteone-quotes-not-honored`, done-when `quotes_honored`; owner 2026-12-30): checked daily with the 6 AM price scan, it names every
+   `siteone-quotes-not-honored`, done-when `quotes_honored`; owner 2026-12-30): checked daily with the 5:45 AM price scan, it names every
    item SiteOne's newest invoice or newer signed-in price puts above the rep's quote, also after the quote ended. It rings when an item
    joins or its price moves, and closes by itself when none is left.
    Saved prices that look wrong are one row (`server/services/price-scan/saved-prices.js`, `dedupeKey` `saved-prices-to-check`,

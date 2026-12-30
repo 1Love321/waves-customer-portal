@@ -71,17 +71,17 @@ const SINGLE_STOP_REASONS = new Set(['customer_noshow', 'gate_locked', CUSTOM_RE
 const ERROR_COPY = {
   noshow_route_scope: 'No-show moves apply to this stop only.',
   gate_route_scope: 'Gate-access moves apply to this stop only.',
-  target_not_later: 'Running late needs a time after the current window — pick a later slot.',
-  note_too_long: 'Note is too long — keep it under 200 characters.',
-  note_link_blocked: "Links can't go in the note — the text already includes the reschedule link.",
-  note_guard_blocked: 'That note would trip the SMS safety guard — avoid {braces} and the words null, undefined, or 1970.',
-  note_compliance_blocked: 'That wording isn’t allowed in customer texts — no "safe" claims (say "safe once dry — your technician confirms timing"), no EPA-approved, no fixed re-entry times.',
-  note_invalid: 'That note could not be sent — plain text only.',
+  target_not_later: 'Running late needs a time after the current window. Pick a later slot.',
+  note_too_long: 'Note is too long. Keep it under 200 characters.',
+  note_link_blocked: "Links can't go in the note. The text already includes the reschedule link.",
+  note_guard_blocked: 'That note would trip the SMS safety guard. Avoid {braces} and the words null, undefined, or 1970.',
+  note_compliance_blocked: 'That wording isn’t allowed in customer texts. No "safe" claims (say "safe once dry — your technician confirms timing"), no EPA-approved, no fixed re-entry times.',
+  note_invalid: 'That note could not be sent. Plain text only.',
   custom_route_scope: 'Custom messages apply to this stop only.',
-  custom_requires_note: 'Write the message — it becomes the front of the text.',
+  custom_requires_note: 'Write the message. It becomes the front of the text.',
   note_too_many_segments: 'That makes the text too long. Shorten it.',
-  custom_message_unavailable: 'The custom-message text template is turned off — use a preset reason.',
-  note_cap_unavailable: "Couldn't check the text's length just now — try again in a moment.",
+  custom_message_unavailable: 'The custom-message text template is turned off. Use a preset reason.',
+  note_cap_unavailable: "Couldn't check the text's length just now. Try again in a moment.",
 };
 
 // Mirrors of the server's note guards (rain-out.js sanitizeCustomerNote) —
@@ -319,7 +319,7 @@ function authHeaders() {
   };
 }
 
-const WARN_BOX = 'rounded-[14px] border border-solid border-[color:var(--waves-tint-warn-border,#FDE68A)] bg-warn-bg px-3 py-2 text-14 text-warn-fg';
+const WARN_WORDS = 'text-14 text-alert-fg';
 const ALERT_BOX = 'rounded-[14px] border border-solid border-red-200 bg-alert-bg px-3 py-2 text-14 text-alert-fg';
 
 // Whole hours from 6 AM to 10 PM. A picked hour outside them stays listed, so the field always shows what is booked.
@@ -901,15 +901,15 @@ export default function RainOutSheet({ service, initialReason, onClose, onDone, 
 
               {/* Advisory: RainOut.commit passes overlapAdvisory, so Move still books the overlap. */}
               {activeConflicts.length > 0 && selected && (
-                <div className={WARN_BOX}>
-                  {`⚠️ Overlaps ${conflictLabel(activeConflicts[0])}${activeConflicts.length > 1 ? ` and ${activeConflicts.length - 1} more` : ''}. Moving here double-books this time.`}
+                <div className={WARN_WORDS}>
+                  {`Overlaps ${conflictLabel(activeConflicts[0])}${activeConflicts.length > 1 ? ` and ${activeConflicts.length - 1} more` : ''}. Moving here double-books this time.`}
                 </div>
               )}
               {/* GATE_TECH_SHIFT_HOURS: the tapped stop's own picked hour, from the live check of a picked time first. */}
               {selected && activeSource?.shiftWarning && (
-                <div data-testid="quick-move-shift-warning" className={WARN_BOX}>{`⚠️ ${activeSource.shiftWarning} Shift hours alone do not block this move.`}</div>
+                <div data-testid="quick-move-shift-warning" className={WARN_WORDS}>{`${activeSource.shiftWarning} Shift hours alone do not block this move.`}</div>
               )}
-              <RouteShiftNotice rows={shiftRowsOf(activeSource)} formatTime={fmtTime} className={WARN_BOX} />
+              <RouteShiftNotice rows={shiftRowsOf(activeSource)} formatTime={fmtTime} className={WARN_WORDS} />
 
               {routeOffered && (
                 <ChoiceButtons label="Which stops to move" className="grid-cols-2" value={scope} onChange={setScope}

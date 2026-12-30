@@ -27,6 +27,7 @@ const { findCustomersAtAddress } = require('./customer-address-match');
 const { creditCreator } = require('./estimate-sold-by');
 const { hasPrimaryStreetNumber } = require('./estimator-engine/unit-scope-model');
 const { sameStreetAddress } = require('./estimator-engine/address-compare');
+const { estimateDataForReopen } = require('./property-lookup/county-photo-lawn');
 const {
   normalizeLeadWebhookPhone,
   resolveWalkupLeadSourceId,
@@ -954,7 +955,7 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   if (!estimate) throw new WalkupError(404, 'Estimate not found.', 'ESTIMATE_NOT_FOUND');
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');
-  const estData = parseStoredEstimateJson(estimate.estimate_data);
+  const estData = estimateDataForReopen(parseStoredEstimateJson(estimate.estimate_data));
   const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(intake) : null;
   const block = persistence.estimateReviseBlock(estimate, estData, now()) || (officeBlock && { message: officeBlock });
   // Nothing opens in the builder, so the office's own inputs and prices stay on the server.
