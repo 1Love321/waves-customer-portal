@@ -826,7 +826,9 @@ function CommercialProposalEditor() {
       // Monetary fills (programs/corrective) tracked separately — only they
       // justify clearing the synthesized building pricing (codex 1A-ii r2h).
       let monetaryFilled = 0;
-      let programsInstalled = false;
+      let recurringInstalled = false;
+      const monthlyLines = draft?.monthlyLines || [];
+      const recurringRows = [...(draft?.programs || []), ...monthlyLines];
       // ANY existing row in a section blocks its fill — rows exist only
       // because the operator added or loaded them, and content predicates
       // can't see field edits that leave no text (family/frequency/tax —
@@ -855,7 +857,7 @@ function CommercialProposalEditor() {
       // row then saves as nothing and the PUT recomputes the missing total
       // to ZERO.
       const monetaryInstallBlocked = hasAuthoredBuildingLines
-        || (draft?.programs?.length && live.programsState.length !== 0)
+        || (recurringRows.length && live.programsState.length !== 0)
         || (draft?.correctiveWork?.length && live.correctiveWork.length !== 0);
       if (draft?.programs?.length && !monetaryInstallBlocked) {
         setProgramsState(draft.programs.map((program) => ({
@@ -874,7 +876,22 @@ function CommercialProposalEditor() {
         })));
         filled += 1;
         monetaryFilled += 1;
-        programsInstalled = true;
+        recurringInstalled = true;
+      }
+      // A commercial plan bills monthly, so it comes back as monthly building lines. One marked needsPrice has only a
+      // rough price: it installs blank and Save waits for a typed one.
+      if (monthlyLines.length && !monetaryInstallBlocked) {
+        const lineItems = monthlyLines.map((line) => ({
+          ...emptyLine(taxUnderUse(line.taxable === true)),
+          description: line.description,
+          unitPrice: line.unitPrice ?? '',
+          needsPrice: line.needsPrice,
+        }));
+        setBuildings([{ ...emptyBuilding(0), lineItems }]);
+        buildingsEditedRef.current = true;
+        recurringInstalled = true;
+        filled += 1;
+        monetaryFilled += 1;
       }
       if (draft?.correctiveWork?.length && !monetaryInstallBlocked) {
         setCorrectiveWork(draft.correctiveWork.map((w) => ({
@@ -890,9 +907,9 @@ function CommercialProposalEditor() {
       }
       // Responsibilities derive from the generated programs' families —
       // installing them when programs were BLOCKED would describe scope the
-      // proposal doesn't carry (codex 1A-ii r3d). programsInstalled is set
-      // by the programs branch above.
-      if (draft?.customerResponsibilities?.length && !live.responsibilitiesText.trim() && programsInstalled) {
+      // proposal doesn't carry (codex 1A-ii r3d). recurringInstalled is set
+      // by the two branches above.
+      if (draft?.customerResponsibilities?.length && !live.responsibilitiesText.trim() && recurringInstalled) {
         setResponsibilitiesText(draft.customerResponsibilities.join('\n'));
         // MERGE over any persisted provenance, never replace (pre-push
         // codex r14b) — this map is the proposal's own record of what
@@ -915,7 +932,7 @@ function CommercialProposalEditor() {
         // building lines describe the same charges and would double-count
         // on save (codex 1A-ii r2g). Authored/edited/persisted lines never
         // reach here (the guards above), so clearing is safe.
-        if (monetaryFilled > 0
+        if (monetaryFilled > 0 && !monthlyLines.length
           && !(live.loadedAuthored || buildingsEditedRef.current || persistedBuildingsRef.current)) {
           setBuildings([emptyBuilding(0, taxUnderUse(familyRule('other')))]);
         }
@@ -923,9 +940,9 @@ function CommercialProposalEditor() {
         // Partial generation still surfaces the programs warning.
         if (draft?.warnings?.length) setError(draft.warnings.join(' '));
       } else if (draft?.warnings?.length) setError(draft.warnings.join(' '));
-      else if (draft?.programs?.length && hasAuthoredBuildingLines) {
-        setError('Programs were not generated: this proposal already has building line items. Clear them first to switch to generated programs.');
-      } else if ((draft?.programs?.length || draft?.correctiveWork?.length) && monetaryInstallBlocked) {
+      else if (recurringRows.length && hasAuthoredBuildingLines) {
+        setError('Nothing was generated: this proposal already has line items. Clear them first.');
+      } else if ((recurringRows.length || draft?.correctiveWork?.length) && monetaryInstallBlocked) {
         setError('Programs and corrective work were not generated: those sections already have rows. Generation replaces both monetary sections together — remove the started rows first.');
       } else setError('Nothing to generate — the estimate has no derivable sections this proposal is missing.');
     } catch (e) {
@@ -1376,6 +1393,12 @@ function CommercialProposalEditor() {
         const incompleteProgram = formRef.current.programsState.find((row) => !programRowIsPriced(row));
         if (incompleteProgram) {
           setError(`Program “${incompleteProgram.label?.trim() || '(unnamed)'}” needs a name, a per-application price of at least $0.01, and a whole-number frequency (1–52) — fix or remove it.`);
+          return false;
+        }
+        // A generated line whose price was only a rough number came in blank; $0 must never save in its place.
+        const unpriced = formRef.current.buildings.flatMap((b) => b.lineItems).find((l) => l.needsPrice && !(Number(l.unitPrice) > 0));
+        if (unpriced) {
+          setError(`Type the monthly price for “${unpriced.description.split(':')[0]}”.`);
           return false;
         }
         const payload = buildPayload();
