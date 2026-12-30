@@ -98,12 +98,12 @@ export function tankRateOf(product, { visitId, serviceLine, method, dimension })
  * from last time, stands until then.
  */
 export function atSprayedGallons(row) {
-  const dose = row.gallonRate && row.totalAmount === '' ? gallonsDose(row) : null;
+  const dose = row.gallonRate && !row.ownMix && row.totalAmount === '' ? gallonsDose(row) : null;
   return dose ? { ...row, totalAmount: dose.amount, amountUnit: dose.unit } : row;
 }
 
 /** What Complete waits for on such a row with no amount. */
-export const sprayAsk = (row) => (row.gallonRate ? `Pick how many gallons of ${row.name} you sprayed.` : `Enter the amount for ${row.name}.`);
+export const sprayAsk = (row) => (row.gallonRate && !row.ownMix ? `Pick how many gallons of ${row.name} you sprayed.` : `Enter the amount for ${row.name}.`);
 
 /** A spray around the home with no rule and no rate typed: the technician reads its label. */
 export const needsLabel = (row, method) => !(Number(row.rateInput ?? row.mixRate) > 0) && !!aroundHome(row, method)?.checkLabel;
@@ -129,6 +129,7 @@ export function gallonsPatch(row, each, patch) {
     gallonsOther: !!row.gallonsOther,
     ...patch,
     amountTyped: false,
+    workedGallons: null,
     mixRate: String(each.amount),
     totalAmount: amount ? String(amount) : '',
     amountUnit: unit,

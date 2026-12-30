@@ -58,10 +58,10 @@ test('a tab counts what is picked in it, and a product just added opens its own 
   expect(cards()).toContain('Taurus');
 });
 
-test('Other opens the exact amount of a spray and of the surfactant in its tank', () => {
+test('a spray shows its amount; Other opens the surfactant\'s in its tank', () => {
   render(sheet({ rows: [ROWS[0], { ...ROWS[1], gallonsOther: true }, ROWS[2]] }));
   expect(within(screen.getByRole('group', { name: CROSS.name })).getAllByLabelText('How much?')).toHaveLength(2);
-  expect(within(screen.getByRole('group', { name: TAURUS.name })).queryByLabelText('How much?')).toBeNull();
+  expect(within(screen.getByRole('group', { name: TAURUS.name })).getAllByLabelText('How much?')).toHaveLength(1);
 });
 
 test('on a computer the visit’s products stay a list, with no tabs', () => {
@@ -69,4 +69,14 @@ test('on a computer the visit’s products stay a list, with no tabs', () => {
   render(sheet());
   expect(screen.queryByRole('tab')).toBeNull();
   expect(screen.getByRole('group', { name: SURF.name })).toBeTruthy();
+});
+
+test('two products in one tank: each amount goes by its product, under them one Different mix, and a missing amount is asked for', () => {
+  const mixed = (productId, name, extra) => ({ ...ROWS[0], productId, name, product: { name }, sharedTank: true, tapGallons: true, mixRate: '1', plannedGallons: null, sprayedGallons: '', totalAmount: '', methodInput: 'spot_treatment', ...extra });
+  render(sheet({ rows: [mixed('m1', 'Antapex', { ownMix: true, totalAmount: '4' }), mixed('m2', 'Gentrol IGR', { ownMix: true })] }));
+  expect(screen.getByLabelText('Antapex', { selector: 'input' }).value).toBe('4');
+  expect(screen.getByLabelText('Gentrol', { selector: 'input' }).value).toBe('');
+  expect(screen.getAllByRole('switch', { name: /^Different mix/ })).toHaveLength(1);
+  expect(within(screen.getByRole('group', { name: 'Gentrol IGR' })).getByText('How much?')).toBeTruthy();
+  expect(screen.queryByText('Same tank')).toBeNull();
 });
