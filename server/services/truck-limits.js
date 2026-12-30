@@ -119,7 +119,7 @@ async function saveMarks(trx, product, marks, actorId) {
   for (const mark of marks) {
     const { technicianId, lowAt } = mark || {};
     if (!trucks.some((truck) => truck.technicianId === technicianId)) throw refuse('Pick a truck that is in use.');
-    if (lowAt === undefined) throw refuse('Send a low mark, or null for the suggested one.');
+    // Only a null clears one: a limit left out of the request is refused.
     if (lowAt !== null && !(Number.isFinite(Number(lowAt)) && Number(lowAt) >= 0)) throw refuse('A low mark must be zero or more.');
     if (lowAt != null && !product.inventory_unit) throw refuse('Set the stock unit first.');
     const key = { technician_id: technicianId, product_id: product.id };
