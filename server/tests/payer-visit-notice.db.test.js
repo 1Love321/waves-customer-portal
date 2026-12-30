@@ -134,7 +134,7 @@ postgres('telling the payer about a booked visit', () => {
   });
 
   test('a code or a stray unit in the address or service name: nothing is said, and the office is told to look', async () => {
-    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34', '1200 Sample Lane - key under mat', '1200 Sample Lane - gate: BLUE', '1200 Sample Lane key on walk', '1200 Sample Lane spare key']) {
+    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34', '1200 Sample Lane - key under mat', '1200 Sample Lane - gate: BLUE', '1200 Sample Lane key on walk', '1200 Sample Lane spare key', '1200 Sample St key on walk', '1200 Sample St gate code Ridge', '1200 Gate code Ridge']) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
@@ -252,6 +252,9 @@ postgres('telling the payer about a booked visit', () => {
   test('saved twice, one after the other or at once: told once each way', async () => {
     await book();
     await book();
+    const [{ scheduled_service_id: spare }] = await notices();
+    await db('scheduled_services').where({ id: spare }).update({ status: 'cancelled' });
+    await book(); // the other one still stands
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([1, 1]);
     await Promise.all([book({ windowStart: '14:00' }), book({ windowStart: '14:00' })]);
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
@@ -266,10 +269,12 @@ postgres('telling the payer about a booked visit', () => {
 
   test('a failed look-up of what the customer was told: the day alone; a city that is not one of ours is left out', async () => {
     const failed = jest.spyOn(require('../services/time-promise'), 'loadTimeDisplay').mockImplementation(async (_conn, rows) => new Map(rows.map((row) => [row.id, { showHour: true, failed: true }])));
-    await db('customers').where({ id: customerId }).update({ city: 'Bradenton gate BLUE' });
-    await book();
+    for (const [i, city] of ['Bradenton gate BLUE', 'Bradenton #4411', 'Bradenton (941) 555-0100'].entries()) {
+      await db('customers').where({ id: customerId }).update({ city });
+      await book({ windowStart: `${10 + i}:00` });
+      expect(mockEmail.mock.calls[i][0].text).toContain('Property: 1200 Sample Lane\n');
+    }
     failed.mockRestore();
-    expect(words().text).toContain('Property: 1200 Sample Lane\n');
     expect(`${words().text} ${mockText.mock.calls[0][1]}`).not.toMatch(/Arrival|arriving|BLUE/);
   });
 

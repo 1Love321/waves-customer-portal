@@ -15,7 +15,7 @@ const logger = require('./logger');
 const { fitAction } = require('./admin-alert-names');
 const { excludeHeld } = require('./visit-hold');
 const { isRecognizedSwflTown } = require('./address-validation/shared-resolver');
-const { isWithinSendWindowET, nextSendWindowOpenET } = require('./messaging/send-window');
+const { nextSendWindowOpenET } = require('./messaging/send-window');
 const { etDateString, dateOnlyString, sameDayWindowElapsed } = require('../utils/datetime-et');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
 const { STREET_SPLIT_SUFFIXES, splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
@@ -62,11 +62,13 @@ function billsPayer(visit, customer) {
 // The street is typed text, and what follows it can be a unit, a code or "key under mat". Only a plain street line is ever said:
 // a house number, a name of one to four words, a street type, a direction. Every number after the first is part of the road's name.
 const TYPES = new Set([...STREET_SPLIT_SUFFIXES, 'bend', 'crescent', 'isle', 'square', 'view']);
-const FULL_TYPES = new Set(['street', 'avenue', 'ave', 'road', 'rd', 'drive', 'dr', 'boulevard', 'blvd', 'lane', 'ln', 'court', 'ct', 'circle', 'cir']);
+const FULL_TYPES = new Set(['street', 'st', 'avenue', 'ave', 'road', 'rd', 'drive', 'dr', 'boulevard', 'blvd', 'lane', 'ln', 'court', 'ct', 'circle', 'cir',
+  'way', 'place', 'pl', 'terrace', 'ter', 'trail', 'trl', 'parkway', 'pkwy', 'highway', 'hwy', 'loop', 'lp']);
+const ACCESS_WORD = /\b(code|combo|pin|keypad|lockbox|passcode|password)\b/i;
 const DIRECTION = /^(n|s|e|w|ne|nw|se|sw|north|south|east|west)\.?$/i;
 function isPlainStreet(street) {
   const [, road] = street.match(/^\d+[A-Z]?\s+(.+)$/i) || [];
-  if (!road) return false;
+  if (!road || ACCESS_WORD.test(road)) return false;
   const words = road
     .replace(/\b(state road|county road|us highway|us hwy|highway|hwy|sr|cr|us)[\s-]*\d{1,3}\b/gi, 'Numbered Road')
     .replace(/\b\d{1,3}(st|nd|rd|th)\b/gi, 'Numbered').split(/\s+/);
@@ -168,7 +170,7 @@ async function factsOf({ visit, customer }, conn = db) {
   return {
     service: listed ? service : '',
     street,
-    property: isRecognizedSwflTown(home.city) ? `${street}, ${clean(home.city)}` : street,
+    property: /^[a-z .'-]+$/i.test(clean(home.city)) && isRecognizedSwflTown(home.city) ? `${street}, ${clean(home.city)}` : street,
     dateLabel: visit.is_recurring ? 'First visit' : 'Date',
     date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
       .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
@@ -190,11 +192,10 @@ const emailPayload = ({ service, street, property, dateLabel, date, arrival }) =
 // booked again after the first was canceled or moved away is news, so each such one starts a new key.
 async function claimKey(notice) {
   const words = wordsOf(notice);
-  const { count } = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id')
-    .where('n.notice_key', 'like', `${words}:%`)
-    .whereRaw("(v.status = 'cancelled' OR v.scheduled_date <> ?::date OR v.window_start IS DISTINCT FROM ?::time)", [dateOnlyString(notice.visit.scheduled_date), notice.visit.window_start])
-    .count('* as count').first();
-  const key = `${words}:${count}`;
+  const { scheduled_date: day, window_start: start } = notice.visit;
+  const same = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where('n.notice_key', 'like', `${words}:%`)
+    .select('n.notice_key', db.raw("(v.status <> 'cancelled' AND v.scheduled_date = ?::date AND v.window_start IS NOT DISTINCT FROM ?::time) as stands", [dateOnlyString(day), start]));
+  const key = same.find(({ stands }) => stands)?.notice_key || `${words}:${same.length}`;
   await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
   return key;
 }
@@ -221,7 +222,7 @@ async function sendEmail(notice, key) {
   return result?.sent === true;
 }
 
-// Sent by the save, not by hand, so it keeps to 8 AM to 8 PM, whatever the shared window's own gate says. The visit rides in
+// Sent by the save, not by hand, so it keeps to 8 AM to 8 PM, whatever the shared window's own gate says (send-window.js ALWAYS_IN_WINDOW). The visit rides in
 // metadata: `appointmentId` would record the arrival time as promised to the customer.
 function sendText(notice, key, scheduledSmsLogId) {
   const { visit, customer, to, facts } = notice;
@@ -232,9 +233,7 @@ function sendText(notice, key, scheduledSmsLogId) {
       ...(scheduledSmsLogId ? { scheduled_sms_log_id: scheduledSmsLogId } : {}), // how the queue finds its own delivery
     },
     providerPreSendCheck: async ({ dbi }) => {
-      if (!await stillStands(notice, dbi)) return { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' };
-      if (isWithinSendWindowET()) return { ok: true };
-      return { ok: false, code: 'QUIET_HOURS_HOLD', reason: 'outside 8 AM to 8 PM', retryable: true, deferred: true, nextAllowedAt: nextSendWindowOpenET().toISOString() };
+      return await stillStands(notice, dbi) ? { ok: true } : { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' };
     },
   });
 }
