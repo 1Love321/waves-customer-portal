@@ -186,7 +186,7 @@ function GroupHomes({ group }) {
   if (!(group.homes?.length > 1)) return null;
   return (
     <section aria-label="Homes on this estimate" className="rounded-[14px] border border-[var(--border-subtle)] p-3.5 text-14 space-y-2">
-      <div className="font-medium text-[var(--text-primary)]">{group.homes.length} homes go together</div>
+      <div className="font-medium text-[var(--text-primary)]">Sending {group.homes.length} homes</div>
       {group.homes.map((home) => (
         <div key={home.id}>
           <div className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{home.address}</div>
@@ -217,7 +217,7 @@ function askedCheck(err) {
 function SendChecks({ checks, disabled, onChange }) {
   return (
     <>
-      <WalkupSendWarningAck warning={checks.review} label="I checked this price" acknowledged={checks.reviewed} disabled={disabled} onChange={(reviewed) => onChange({ reviewed })} />
+      <WalkupSendWarningAck warning={checks.review} label="I checked the sizes and prices" acknowledged={checks.reviewed} disabled={disabled} onChange={(reviewed) => onChange({ reviewed })} />
       {checks.palmsAsked && (
         <div className="space-y-2">
           <ActionFeedback error>{checks.palmsAsked}</ActionFeedback>

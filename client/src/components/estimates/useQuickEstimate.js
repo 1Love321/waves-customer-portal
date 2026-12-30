@@ -176,7 +176,7 @@ export default function useQuickEstimate(tool) {
     const before = given;
     const saidWhy = tool.form.manualDiscountInternalReason;
     const name = tool.discounts.find((row) => row.discount_key === key)?.name;
-    const reason = key && tool.everyDiscountNeedsReason ? await tool.ask(`Why ${name}?`, { input: 'Reason', confirmLabel: 'Add' }) : '';
+    const reason = key && tool.everyDiscountNeedsReason ? await tool.ask(`Why give ${name}?`, { input: 'Reason', confirmLabel: before ? 'Change' : 'Add' }) : '';
     if (reason === null) return;
     tool.applyDiscount(key || '', reason);
     edits.setRemoved(!key && before ? { label: tool.form.manualDiscountLabel || 'Discount', undo: () => tool.applyDiscount(before, saidWhy) } : null);

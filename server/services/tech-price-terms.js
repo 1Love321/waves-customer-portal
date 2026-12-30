@@ -271,7 +271,7 @@ async function recordPriceChanges(trx, { before, estimate, technician, removalRe
   const why = text(removalReason, REASON_MAX);
   if (changes.some((change) => change.removed) && !why) {
     const taken = changes.filter((change) => change.removed).map((change) => change.text).join(', ');
-    throw refuse(409, `Enter a reason for the price change: ${taken}.`, 'PRICE_CHANGE_REASON_REQUIRED');
+    throw refuse(409, `Why did the price change? ${taken[0].toUpperCase()}${taken.slice(1)}.`, 'PRICE_CHANGE_REASON_REQUIRED');
   }
   if (dryRun) return;
   await tellOwner(trx, { before, estimate, technician, changes: changes.map((change) => ({ ...change, reason: change.reason || why })) });

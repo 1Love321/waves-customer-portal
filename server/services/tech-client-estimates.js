@@ -241,8 +241,8 @@ async function presentGroup(database, estimate, who) {
   return {
     group: {
       homes: homes.map((home) => {
-        const { id, address, status, monthlyTotal, oneTimeTotal, oneTimeInstead } = estimateRow(home);
-        return { id, address, status, monthlyTotal, oneTimeTotal, oneTimeInstead };
+        const { id, address, status, createdAt, sentAt, monthlyTotal, oneTimeTotal, oneTimeInstead } = estimateRow(home);
+        return { id, address, status, createdAt, sentAt, monthlyTotal, oneTimeTotal, oneTimeInstead };
       }),
       versions: groupVersions(homes),
     },
@@ -315,7 +315,7 @@ async function assertClientSendable({ database, scope, technician, isAdmin, body
 }
 
 // The office's screens name their own next step. A technician checks the same thing on the estimate itself.
-const AI_DRAFT_CHECK = 'This price was worked out from a call or the website. Check the sizes and prices before you send it.';
+const AI_DRAFT_CHECK = 'This price came from a call or the website. Check it before you send it.';
 function reviewMessage(error, estimate) {
   const data = dataOf(estimate);
   if (data.estimatorEngine?.lane !== 'yellow') return error;

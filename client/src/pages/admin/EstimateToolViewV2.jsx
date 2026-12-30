@@ -2177,7 +2177,7 @@ function FirstVisitDiscountControl({
       data-testid="first-visit-discount-control"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PanelTitle className="mb-0">First-Visit-Only Discount (optional, admin)</PanelTitle>
+        <PanelTitle className="mb-0">First-Visit-Only Discount (optional)</PanelTitle>
         <div className="u-scroll-strip flex gap-2 [&>*]:shrink-0 [&>*]:whitespace-nowrap -m-1 p-1 max-md:grow max-md:[&:not(:has(>button:nth-child(3)))]:grid max-md:[&:not(:has(>button:nth-child(3)))]:grid-cols-2">
           <Button onClick={() => onApplyPreset("50", "$50 off first visit")}>$50 off first visit</Button>
           <Button onClick={() => onApplyPreset("50", "$50 off setup")}>$50 off setup</Button>

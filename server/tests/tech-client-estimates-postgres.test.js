@@ -422,7 +422,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const expectedEditVersion = await versionOf(est.id);
     const refused = await send(`estimate-${est.id}`, { expectedEditVersion }).catch((err) => err);
     expect(refused).toMatchObject({ status: 409, code: 'ENGINE_REVIEW_REQUIRED' });
-    expect(refused.message).toMatch(/Check the sizes and prices/);
+    expect(refused.message).toMatch(/came from a call or the website/);
     expect(refused.message).not.toMatch(/unsure|Draft Review/);
     expect(delivered).not.toHaveBeenCalled();
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id), acknowledgeEngineReview: true })).toMatchObject({ sent: true });
@@ -457,7 +457,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const scopeId = `estimate-${est.id}`;
     const { group } = (await call(`/intakes/${scopeId}`)).body;
     expect(group.homes).toHaveLength(2);
-    expect(group.homes).toEqual(expect.arrayContaining([expect.objectContaining({ id: other.id, address: '99 Other Street', monthlyTotal: 59 })]));
+    expect(group.homes).toEqual(expect.arrayContaining([expect.objectContaining({ id: other.id, address: '99 Other Street', status: 'draft', createdAt: expect.any(String), monthlyTotal: 59 })]));
     const expectedEditVersion = await versionOf(est.id);
     await expect(send(scopeId, { expectedEditVersion })).rejects.toMatchObject({ code: 'ESTIMATE_REVIEW_STALE' });
     await trx('estimates').where({ id: other.id }).update({ monthly_total: 99 });

@@ -210,7 +210,7 @@ describe('EstimateTalkPanel', () => {
     await screen.findByText('$100.00');
     const give = () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); fireEvent.click(screen.getByRole('button', { name: /^Senior Discount/ })); };
     give();
-    await waitFor(() => expect(ask).toHaveBeenCalledWith('Why Senior Discount?', expect.objectContaining({ input: 'Reason' })));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('Why give Senior Discount?', { input: 'Reason', confirmLabel: 'Add' }));
     expect(applyDiscount).not.toHaveBeenCalled();
     give();
     await waitFor(() => expect(applyDiscount).toHaveBeenCalledWith('senior', 'Showed ID'));

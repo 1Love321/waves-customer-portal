@@ -129,7 +129,7 @@ describe('TechWalkupEstimatePage', () => {
     const fetchMock = answers([200, { ok: true, sent: true, channels: { sms: { ok: true } } }]);
     vi.stubGlobal('fetch', fetchMock);
     await openSend();
-    expect(await screen.findByText('2 homes go together')).toBeInTheDocument();
+    expect(await screen.findByText('Sending 2 homes')).toBeInTheDocument();
     expect(screen.getByText('99 Other Street')).toBeInTheDocument();
     expect(screen.getByText(/1,800.* one time/)).toBeInTheDocument();
     fireEvent.click(textButton());
@@ -150,7 +150,7 @@ describe('TechWalkupEstimatePage', () => {
     fireEvent.click(textButton());
     await screen.findByText('Check the sizes and prices before you send it.');
     expect(textButton()).toBeDisabled();
-    fireEvent.click(screen.getByRole('switch', { name: 'I checked this price' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'I checked the sizes and prices' }));
     fireEvent.click(textButton());
     const palms = await screen.findByLabelText('Palms counted');
     expect(textButton()).toBeDisabled();

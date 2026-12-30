@@ -682,7 +682,7 @@ function callerBody(rawBody, isAdmin, priceTerms) {
 }
 
 function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
-  const { isAdmin = false, leadIdForCreate = undefined, isRevise = false, priceTerms = null } = opts;
+  const { isAdmin = false, leadIdForCreate, isRevise = false, priceTerms = null } = opts;
   const effectiveCustomerId = resolveEffectiveCustomerForScope(intake, opts);
   const raw = callerBody(rawBody, isAdmin, priceTerms);
   const {
