@@ -5495,8 +5495,10 @@ router.get('/:lawnFastServiceId/lawn-fast/context', async (req, res, next) => {
     if (!serviceId) return;
     const tetrinoScout = tetrinoScoutRequest(req);
     if (tetrinoScout === null) return res.status(400).json({ error: 'Check the May scouting fields and try again.', code: 'tetrino_scout_invalid' });
+    // `finished=1`: the products of a visit already finished, so its status and the form it was finished on hold nothing back.
+    const finished = req.query?.finished === '1' && (await require('../services/visit-late-products').readLateProducts(serviceId)).line === 'lawn';
     // The new-sod holds go only to a sheet that sends `sodAware=1` (it understands `newSod`).
-    const ctx = await require('../services/lawn-fast-complete').buildLawnFastContext(serviceId, { technicianId: req.technicianId, ...(sodAwareRequest(req) ? { sodAware: true } : {}), ...(tetrinoScout ? { tetrinoScout } : {}), ...(confirmedChinchNymphsRequest(req) ? { confirmedChinchNymphs: true } : {}) });
+    const ctx = await require('../services/lawn-fast-complete').buildLawnFastContext(serviceId, { technicianId: req.technicianId, ...(finished ? { finished } : {}), ...(sodAwareRequest(req) ? { sodAware: true } : {}), ...(tetrinoScout ? { tetrinoScout } : {}), ...(confirmedChinchNymphsRequest(req) ? { confirmedChinchNymphs: true } : {}) });
     if (!ctx.ok) return res.status(recapStatusForReason(ctx.reason)).json({ error: ctx.reason, code: ctx.reason });
     const { ok, ...body } = ctx;
     // /complete takes a lawn visit's stock below zero instead of refusing (the same rule), so the sheet lets a

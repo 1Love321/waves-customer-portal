@@ -664,8 +664,13 @@ postgres('products saved on a finished visit', () => {
       const saved = await record(f);
       return withoutLateLines(await mockPg('service_products').where({ service_record_id: saved.id }), saved.structured_notes).map((row) => row.product_id);
     };
+    // The lawn report's own copy of what came off the shelf keeps the products it had, at their amounts now.
+    const { id: recordId, structured_notes: { inventoryDeductions } } = await record(f);
+    await mockPg('lawn_protocol_service_completions').insert({ service_record_id: recordId, scheduled_service_id: f.serviceId, customer_id: f.customerId, metadata: JSON.stringify({ inventoryDeductions }) });
+    const shelf = async () => (await mockPg('lawn_protocol_service_completions').where({ service_record_id: recordId }).first()).metadata.inventoryDeductions.map((entry) => [entry.productId, num(entry.amount)]);
     await save(f, { products: [line(f, 'late', 4)] });
     expect(await reported()).toEqual([f.productIds.first]);
+    expect(await shelf()).toEqual([[f.productIds.first, 3]]);
     expect((await record(f)).pdf_storage_key).toBe('kept.pdf');
     // Taken off and put on again, it is still not on the report; the products it was read with stay marked meanwhile.
     await save(f, { removed: [(await readLateProducts(f.serviceId)).products.find((row) => row.productId === f.productIds.late).id] });
@@ -680,6 +685,8 @@ postgres('products saved on a finished visit', () => {
     expect(await reported()).toEqual([f.productIds.first]);
     const [first] = (await readLateProducts(f.serviceId)).products.filter((row) => row.productId === f.productIds.first);
     await save(f, { products: [{ id: first.id, productId: first.productId, totalAmount: 5 }] });
+    expect(await shelf()).toEqual([[f.productIds.first, 5]]);
+    await mockPg('lawn_protocol_service_completions').where({ service_record_id: recordId }).del();
     const { joinedReportPdfSignature } = require('../services/service-report/pdf-storage');
     expect((await record(f)).pdf_storage_key).toBeNull();
     expect(joinedReportPdfSignature(await record(f))).toBe('-lp1');

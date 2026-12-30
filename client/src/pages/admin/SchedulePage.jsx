@@ -30,6 +30,7 @@ import {
   StationZoomStack,
 } from "../../components/StationMarkingControls";
 import BigJobDurationWarning from "../../components/schedule/BigJobDurationWarning";
+import LateProducts from "../../components/schedule/LateProducts";
 import { initialEditableServiceNotes, ScheduleAppointmentNoteField } from "../../components/schedule/ScheduleAppointmentNoteField";
 import OnSiteContactFields, { changedOnSitePatch, normalizeOnSiteDraft, onSiteContactPayload, savedServiceContactsOf } from "../../components/schedule/OnSiteContactFields";
 import PropertyServiceAreas from "../../components/tech/PropertyServiceAreas";
@@ -5973,6 +5974,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                 </div>{" "}
               </div>{" "}
             </section>{" "}
+            <LateProducts service={service} place="window" boxStyle={{ ...sectionStyle, order: 1 }} titleStyle={sectionTitleStyle} />
             <section style={{ ...sectionStyle, order: 3 }}>
               {" "}
               <h2 data-editor-section="time" tabIndex={-1} style={sectionTitleStyle}>Date and time</h2>{" "}

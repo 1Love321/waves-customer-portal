@@ -532,10 +532,11 @@ async function saveRecord(trx, visit, changes, saveKey) {
     structured_notes: JSON.stringify(structuredNotes), ...(reprint ? { pdf_storage_key: null } : {}),
   });
   record.structured_notes = structuredNotes;
-  // The lawn report counts what came off the shelf from its own copy, which never holds a product added later.
+  // The lawn report counts what came off the shelf from its own copy, which never holds a product added later (an add-on's line of it stays).
   const late = new Set(structuredNotes.lateProductIds || []);
+  const addOns = new Set((await linesOf(trx, record.id)).filter((row) => row.area_addon_key).map((row) => row.id));
   await trx('lawn_protocol_service_completions').where({ service_record_id: record.id }).whereRaw("metadata->'inventoryDeductions' IS NOT NULL").update({
-    metadata: trx.raw("jsonb_set(metadata, '{inventoryDeductions}', ?::jsonb)", [JSON.stringify(structuredNotes.inventoryDeductions.filter((entry) => !late.has(entry?.productId)))]),
+    metadata: trx.raw("jsonb_set(metadata, '{inventoryDeductions}', ?::jsonb)", [JSON.stringify(structuredNotes.inventoryDeductions.filter((entry) => !late.has(entry?.productId) || addOns.has(entry?.serviceProductId)))]),
   });
   await require('./lawn-protocol-completion').syncLateProductActuals(trx, { serviceRecord: record, saved: changes.map(({ saved }) => saved).filter(Boolean) });
   await require('./audit-log').recordAuditEvent({
