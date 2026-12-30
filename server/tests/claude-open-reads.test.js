@@ -51,6 +51,18 @@ test('AI spend, models and draft scores are open; the price pull is not', () => 
   expect(isPlainRead({ signals: ['outside_service:llm-cost', 'write:insert'], unresolved: [] })).toBe(false);
 });
 
+test('Margins and Price check are open; a write or another outside service would shut them, and no other screen gets their pass', () => {
+  const open = new Set(listed.map(entry => entry.endpoint));
+  const [margins, priceCheck] = ['/admin/job-costs/margins', '/admin/job-costs/margins/price-check'];
+  expect([margins, priceCheck].filter(screen => !open.has(screen))).toEqual([]);
+  expect(open.has('/admin/job-costs/margins/customers')).toBe(false);
+  const seen = { signals: ['write:transaction', 'outside_service:twilio'], unresolved: ['services/x.js#mystery'] };
+  expect(isPlainRead(seen, margins)).toBe(true);
+  expect(isPlainRead(seen, '/admin/job-costs/margins/customers')).toBe(false);
+  expect(isPlainRead({ ...seen, signals: ['write:insert'] }, margins)).toBe(false);
+  expect(isPlainRead({ ...seen, signals: ['outside_service:stripe'] }, priceCheck)).toBe(false);
+});
+
 test('sign-in, credential and file paths are never listed', () => {
   expect(extra.length).toBeGreaterThan(200);
   expect(listed.filter(entry => rules.denyReason(entry.endpoint))).toEqual([]);

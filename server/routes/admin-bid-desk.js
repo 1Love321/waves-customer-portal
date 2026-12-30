@@ -8,6 +8,7 @@ const checklist = require('../services/bid-desk/checklist');
 const { TYPES: SOLICITATION_TYPES } = require('../models/migrations/20261023130000_bid_desk_checklist');
 const { daysLeft } = require('../services/bid-desk/rules');
 const { tradesOf } = require('../services/bid-desk/trades');
+const { listSites } = require('../services/bid-desk/sites');
 const { loadBidPacketReadiness } = require('../services/bid-desk/packet-readiness');
 const { parseETDateTime, validCalendarDate, etParts, etWallClockOccurrences } = require('../utils/datetime-et');
 const { closeDoneAlerts } = require('../services/bid-desk/close-alerts');
@@ -216,6 +217,15 @@ router.get('/', async (req, res, next) => {
     });
   } catch (err) {
     return next(err);
+  }
+});
+
+// The bid sites, and whether we are signed up (Bids > Sites). Registered before '/:id'.
+router.get('/sites', async (req, res, next) => {
+  try {
+    res.json({ sites: await listSites() });
+  } catch (err) {
+    next(err);
   }
 });
 

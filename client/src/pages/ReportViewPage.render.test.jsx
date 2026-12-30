@@ -2049,3 +2049,42 @@ describe('print (Codex r2 on #6088)', () => {
     expect(within(cell).getByText('Owner estimate')).toBeInTheDocument();
   });
 });
+
+describe('ReportViewPage — outside is ready once dry when every label says so', () => {
+  const at = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
+  const interior = { key: 'interior', label: 'Interior', readyAt: at(114), waitMinutes: 120, statusAtGeneratedAt: 'counting_down' };
+  const reportWith = (exterior) => ({
+    ...pestReportV2,
+    dynamicContext: { reentry: { generatedAt: at(0), displayTimezone: 'America/New_York', targets: [exterior, interior] } },
+  });
+
+  it('gives no outside time, keeps the inside time, and never says lawn', async () => {
+    const { container } = renderReport(reportWith({ key: 'exterior', label: 'Exterior', untilDry: true, statusAtGeneratedAt: 'pending' }));
+    await screen.findByText('What we found and did');
+    const card = container.querySelector('#re-entry');
+    expect(within(card).getByText('Ready once dry')).toBeInTheDocument();
+    expect(within(card).getByText(/^Ready in 1 hr 5\d min$/)).toBeInTheDocument();
+    expect(card.textContent).not.toMatch(/lawn/i);
+  });
+
+  it('once dry everywhere is said one time, with the precaution', async () => {
+    const dry = (key, label) => ({ key, label, untilDry: true, statusAtGeneratedAt: 'pending' });
+    const report = reportWith(dry('exterior', 'Exterior'));
+    report.dynamicContext.reentry.targets = [dry('exterior', 'Exterior'), dry('interior', 'Interior')];
+    Object.assign(report.dynamicContext.reentry, { customerSummary: 'Exterior and interior ready once dry.', petAdvisory: 'Keep people and pets off treated areas until sprays have dried.' });
+    const { container } = renderReport(report);
+    await screen.findByText('What we found and did');
+    const card = container.querySelector('#re-entry');
+    expect(card.textContent.match(/once dry/gi)).toHaveLength(1);
+    expect(card.textContent).not.toMatch(/Status|Treatment area type/);
+    expect(card).toHaveTextContent('Keep people and pets off treated areas until sprays have dried.');
+  });
+
+  it('a report already sent with an outside time keeps it', async () => {
+    const { container } = renderReport(reportWith({ key: 'exterior', label: 'Exterior', readyAt: at(24.5), waitMinutes: 30, statusAtGeneratedAt: 'counting_down' }));
+    await screen.findByText('What we found and did');
+    const card = container.querySelector('#re-entry');
+    expect(within(card).queryByText('Ready once dry')).toBeNull();
+    expect(within(card).getByText(/^Ready in 24 min/)).toBeInTheDocument();
+  });
+});

@@ -8,14 +8,16 @@ import { useAdminDialogs } from "../../hooks/useAdminDialogs";
 import { hasLeaveGuards } from "../../lib/navigation-guard";
 import BidDeskPage from "./BidDeskPage";
 import BidKitPage from "./BidKitPage";
+import BidSitesPage from "./BidSitesPage";
 import BuilderProspectsPage from "./BuilderProspectsPage";
 import RestaurantProspectsPage from "./RestaurantProspectsPage";
 
-// One menu entry, four tabs. The tab lives in the URL (?tab=, none = Open) and so does the tab's own second row (?view=,
+// One menu entry, five tabs. The tab lives in the URL (?tab=, none = Open) and so does the tab's own second row (?view=,
 // none = its first view), so a link or a reload lands on the same view.
 const TABS = [
   { key: "desk", label: "Open", param: null, Page: BidDeskPage, views: [] },
   { key: "kit", label: "Kit", param: "kit", Page: BidKitPage, views: [{ key: "checklist", label: "Checklist" }, { key: "facts", label: "Facts" }] },
+  { key: "sites", label: "Sites", param: "sites", Page: BidSitesPage, views: [] },
   { key: "builders", label: "Builders", param: "builders", Page: BuilderProspectsPage, views: [{ key: "pool", label: "Pools" }, { key: "home", label: "Homes" }, { key: "customers", label: "Customers" }] },
   { key: "restaurants", label: "Restaurants", param: "restaurants", Page: RestaurantProspectsPage, views: [{ key: "30", label: "30 days" }, { key: "90", label: "90 days" }] },
 ];
@@ -51,7 +53,7 @@ export default function BidsPage() {
           activeKey={active.key}
           onSectionChange={(key) => key !== active.key && go({ tab: TABS.find((tab) => tab.key === key).param, view: null })}
           ariaLabel="Bids view"
-          navGridClassName="grid-cols-2 lg:grid-cols-4"
+          navGridClassName="grid-cols-2 lg:grid-cols-5"
           secondarySections={active.views}
           secondaryActiveKey={view}
           onSecondaryChange={(key) => key !== view && go({ view: key === active.views[0].key ? null : key })}
