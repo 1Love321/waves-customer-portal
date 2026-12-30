@@ -12,6 +12,7 @@ const { ibFullAccess } = require('../services/intelligence-bar/ib-access');
 const { etDateString, parseETDateTime } = require('../utils/datetime-et');
 const { validDateOnly } = require('../utils/date-only');
 const AgentChecks = require('../services/agent-checks');
+const AgentBoard = require('../services/agent-board');
 const AiCredits = require('../services/ai-credits');
 const AiSubscriptions = require('../services/ai-subscriptions');
 const ApprovalsBell = require('../services/intelligence-bar/approvals-bell');
@@ -65,6 +66,25 @@ router.post('/checks/:id/done', ownerOnly, async (req, res, next) => {
     if (!(await AgentChecks.putAway(req.technicianId, req.params.id))) return res.status(404).json({ error: 'That one is not open anymore.' });
     await ApprovalsBell.settle(req.technicianId);
     return res.json({ done: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Teaching questions, and audits that found a problem (services/agent-board.js). His login only.
+router.get('/board', ownerOnly, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await AgentBoard.list(req.technicianId));
+  } catch (err) {
+    next(err);
+  }
+});
+router.post('/board/answer', ownerOnly, async (req, res, next) => {
+  try {
+    if (!(await AgentBoard.answer(req.technicianId, req.body))) return res.status(404).json({ error: 'That one is not open anymore.' });
+    await ApprovalsBell.settle(req.technicianId);
+    return res.json({ saved: true });
   } catch (err) {
     return next(err);
   }
