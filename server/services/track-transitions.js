@@ -465,18 +465,16 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
     return;
   }
   if (!row || row.visit_id) return;
-  const textFailed = kind === 'en_route' && smsOutcome === 'retry';
   const { siblingIds, linkedIds } = await syncSameDrivewaySiblings(row, kind, {
-    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed,
+    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed: kind === 'en_route' && smsOutcome === 'retry',
   });
   if (!siblingIds.length) return;
   result.sameDrivewaySiblingsMoved = siblingIds.length;
-  // After a failed text each sibling made its own try, tracker link and named people included.
-  if (kind === 'en_route' && !textFailed) await settleQuietSiblings(row, linkedIds, result._enRouteCtx);
+  if (kind === 'en_route') await settleQuietSiblings(row, linkedIds, result._enRouteCtx, smsOutcome);
 }
 
 // After siblings were marked En route quietly behind `row`.
-async function settleQuietSiblings(row, linkedIds, ctx) {
+async function settleQuietSiblings(row, linkedIds, ctx, smsOutcome) {
   // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.
   try {
     await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
@@ -484,8 +482,10 @@ async function settleQuietSiblings(row, linkedIds, ctx) {
     logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
   }
   if (!ctx) return;
-  // The people named for a linked job alone were not on the customer's one text: each still gets their own.
-  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: true });
+  // The people named for a linked job alone were not on the customer's one text: each still gets their own. When that text
+  // was stopped (settings, or nobody to text), only an on-site contact does, as for the first job.
+  const told = ['sent', 'covered'].includes(smsOutcome);
+  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: told });
 }
 
 /**

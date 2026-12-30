@@ -501,6 +501,13 @@ describe('a job shown beside the one it is linked with', () => {
     expect(services[2].driveFromPrevMin).toBe(driveMin(C, B));
   });
 
+  it('uses the linked job\'s pin when the first one has none', () => {
+    const services = day();
+    Object.assign(services[0], { lat: null, lng: null });
+    attachDriveLegs(services);
+    expect(services[2].driveFromPrevMin).toBe(driveMin(A, B));
+  });
+
   it('is on its own when the first job is not on the day any more', () => {
     const services = day().slice(1);
     attachDriveLegs(services);

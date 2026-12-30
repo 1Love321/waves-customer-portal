@@ -547,15 +547,25 @@ postgres('one text for a run of homes', () => {
         expect(toldOnTheWay()).not.toContain(BOB);
       });
 
-      test('an on-the-way text that failed gets one more try from the other job, and none after that one arrived', async () => {
+      test('when the on-the-way text fails the other job waits for its own En route, which texts once; arrival marks both', async () => {
         const rows = await pair();
         sendCustomerMessage.mockImplementationOnce(async () => ({ sent: false, blocked: false, code: 'PROVIDER_FAILURE' }));
         await enRoute(rows[0]);
+        expect(await states(rows)).toEqual(['en_route', 'scheduled']);
+        await enRoute(rows[1]); await enRoute(rows[0]);
         expect(await states(rows)).toEqual(['en_route', 'en_route']);
         expect(sentFor()).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
-        expect(setTechJobStatus).toHaveBeenLastCalledWith({ tech_id: tech, status: 'en_route', current_job_id: rows[1].id }); // its tracker link works
-        await enRoute(rows[1]); await enRoute(rows[0]);
-        expect(sentFor()).toHaveLength(2);
+        await onSite(rows[0]);
+        expect([await states(rows), sentFor('tech_arrived')]).toEqual([['on_property', 'on_property'], [rows[0].id]]);
+      });
+
+      test('a customer who turned the text off: nobody named on a call is told either', async () => {
+        const rows = await pair();
+        await mockPg('notification_prefs').insert({ customer_id: rows.customer.id, tech_en_route: false }).onConflict('customer_id').merge();
+        await name(rows[1], BOB);
+        await withGates(['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS'], () => enRoute(rows[0]));
+        expect(await states(rows)).toEqual(['en_route', 'en_route']);
+        expect(toldOnTheWay()).toEqual([]);
       });
 
       test("the assistant's En route card names the linked job it moves, and a link made after the card needs a new one", async () => {
