@@ -23,7 +23,7 @@ const { endOfETDayAfterDays } = require('../../utils/datetime-et');
 
 const MAX_PAGES = 100;
 const MAX_BYTES = 20 * 1024 * 1024;
-const MAX_EMAILS = 6;
+const MAX_EMAILS = 10;
 const MAX_EMAIL_CHARS = 20000;
 const MAX_ASKS = 60;
 const DRAFT_DAYS = 30;
@@ -36,8 +36,8 @@ const SERVICES = {
   tree_shrub: { row: 'commercial_tree_shrub', name: 'Commercial Tree & Shrub', visits: 6, size: null },
   pest: { row: 'commercial_pest', name: 'Commercial Pest Control', visits: 12, size: 'building_sqft', ask: { pest: {} } },
   mosquito: { row: 'commercial_mosquito', name: 'Commercial Mosquito', visits: 9, size: 'lot_sqft', ask: { mosquito: {} } },
-  termite: { row: 'commercial_termite_bait', name: 'Commercial Termite Bait Monitoring', visits: 4, size: 'building_sqft', ask: { termite: {} } },
-  rodent: { row: 'commercial_rodent_bait', name: 'Commercial Rodent Bait Stations', visits: 4, size: 'building_sqft', ask: { rodentBait: {} } },
+  termite_bait_monitoring: { row: 'commercial_termite_bait', name: 'Commercial Termite Bait Monitoring', visits: 4, size: 'building_sqft', ask: { termite: {} } },
+  rodent_bait_stations: { row: 'commercial_rodent_bait', name: 'Commercial Rodent Bait Stations', visits: 4, size: 'building_sqft', ask: { rodentBait: {} } },
 };
 
 const text = { type: ['string', 'null'] };
@@ -49,6 +49,7 @@ const READ_SCHEMA = object({
   property_address: text,
   homes: count, buildings: count, turf_sqft: count, building_sqft: count, lot_sqft: count,
   services: { type: 'array', items: object({ service: { type: 'string', enum: Object.keys(SERVICES) }, visits_per_year: count }) },
+  other_work: { type: 'array', items: { type: 'string' } },
   not_our_work: { type: 'array', items: { type: 'string' } },
   asks: { type: 'array', items: object({ ask: { type: 'string' }, quote: { type: 'string' }, where: { type: 'string' } }) },
   open_questions: { type: 'array', items: { type: 'string' } },
@@ -60,7 +61,8 @@ const SYSTEM = [
   'Report only what is written. A number that is not written is null: never estimate, convert from a home count, or add up a guess.',
   'client_name: the community, business or agency the work is for, not the manager who wrote. property_address: the work site, with city, state and ZIP when written.',
   'turf_sqft: the lawn area to be treated. Convert acres to square feet (1 acre is 43,560). building_sqft: floor area. lot_sqft: total land.',
-  'services: only work the buyer asks for. lawn is fertilizer, weed control and lawn insect treatment. Mowing, irrigation, mulch, trimming and landscaping are not our work: list them in not_our_work.',
+  'services: only repeating programs the buyer asks for. lawn is fertilizer, weed control and lawn insect treatment. Mowing, irrigation, mulch, trimming and landscaping are not our work: list them in not_our_work.',
+  'other_work: pest, termite, rodent, lawn or tree work the buyer asks for that is not one of those repeating programs, such as one-time work, termite pre-treatment or trenching, rodent trapping or sealing. Never list it in services.',
   'visits_per_year: only when the buyer states how often.',
   'asks: every thing the bidder must include, answer, sign, attach, meet or do, one line each, in plain words, most important first. quote is the buyer\'s exact words. where is the file name and page, or "email".',
   'open_questions: facts we need for a price or an answer that the documents do not give.',
@@ -75,11 +77,13 @@ const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 async function bidMail(conn, bidId) {
   const linked = conn('bid_opportunity_emails').where({ bid_id: bidId }).select('email_id');
   const [emails, files] = await Promise.all([
-    conn('emails').whereIn('id', linked).orderBy('received_at', 'desc').limit(MAX_EMAILS).select('id', 'subject', 'body_text', 'received_at'),
+    conn('emails').whereIn('id', linked).orderBy('received_at', 'desc').select('id', 'subject', 'body_text', 'received_at'),
     conn('email_attachments as a').join('emails as e', 'e.id', 'a.email_id').whereIn('e.id', linked).orderBy([{ column: 'e.received_at' }, { column: 'a.filename' }])
       .select('a.filename', 'a.mime_type', 'a.size_bytes', 'a.gmail_attachment_id', 'e.gmail_id'),
   ]);
-  return { emails: emails.reverse(), files };
+  const read = emails.slice(0, MAX_EMAILS);
+  const cut = read.filter((email) => clip(email.body_text, Infinity).length > MAX_EMAIL_CHARS).length;
+  return { emails: read.reverse(), unreadEmails: emails.length - read.length + cut, files };
 }
 
 const isPdf = (file) => /pdf/i.test(file.mime_type || '') || /\.pdf$/i.test(file.filename || '');
@@ -160,8 +164,9 @@ function estimateRow(bid, read) {
         propertyProfile: { units: positive(read.homes), buildings: positive(read.buildings), footprintSqft: positive(read.building_sqft) },
         openQuestions: [
           ...(rows.some((row) => /_bait$/.test(row.service)) ? ['Station setup is a separate one-time price. Add it to the proposal.'] : []),
-          ...read.open_questions.map((line) => clip(line, 300)),
+          ...(read.other_work.length ? [`Also asked for. Add it by hand: ${read.other_work.map((line) => clip(line, 120)).join('; ')}.`] : []),
           ...(read.not_our_work.length ? [`They also ask for work we do not do: ${read.not_our_work.map((line) => clip(line, 80)).join(', ')}.`] : []),
+          ...read.open_questions.map((line) => clip(line, 300)),
         ].slice(0, 12),
         researchedAt: new Date().toISOString(),
       },
@@ -205,7 +210,7 @@ async function draftProposal(bidId, { getAttachment = require('../email/gmail-cl
   inFlight.add(bidId);
   try {
     assertDraftable(await db('bid_opportunities').where({ id: bidId }).first());
-    const { emails, files } = await bidMail(db, bidId);
+    const { emails, unreadEmails, files } = await bidMail(db, bidId);
     const { documents, skipped, pages } = await readablePdfs(files, getAttachment);
     if (!documents.length && !emails.some((email) => clip(email.body_text, 1))) throw refuse(422, 'There is nothing to read on this bid.');
     const read = await readRequest({ emails, documents });
@@ -213,8 +218,9 @@ async function draftProposal(bidId, { getAttachment = require('../email/gmail-cl
     logger.info(`[bid-draft] read ${emails.length} emails, ${documents.length} files, ${pages} pages; ${asks} asks, ${skipped.length} files not read`);
     const added = `Draft made. ${asks} ${asks === 1 ? 'line' : 'lines'} added to the checklist.`;
     const more = left > 0 ? ` ${left} more did not fit. Read the files for the rest.` : '';
+    const mail = unreadEmails ? ` ${unreadEmails} ${unreadEmails === 1 ? 'email' : 'emails'} not read in full. Read by hand.` : '';
     const unread = skipped.length ? ` Not read, open by hand: ${skipped.join(', ')}.` : '';
-    return { estimateId, message: `${added}${more}${unread}` };
+    return { estimateId, message: `${added}${more}${mail}${unread}` };
   } finally {
     inFlight.delete(bidId);
   }

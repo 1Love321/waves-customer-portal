@@ -63,7 +63,7 @@ Progress is `checked / required`: ticked required lines out of required lines.
 - links a new commercial draft, unpriced, that the send gate refuses until a person prices and saves it;
 - gives each service the buyer asked for a row marked for review, so "Generate from estimate" shows a rough number and a person types the price. The engine prices a row only from a size the buyer wrote and at our usual visit count;
 - adds what the buyer asked for as custom checklist lines (`source_text` = the buyer's words, then the file and page);
-- keeps the AI's summary and open questions on the staff-only research card. Work we do not do, such as mowing, is named there.
+- keeps the AI's summary and open questions on the staff-only research card. Work we do not do, such as mowing, is named there. So is one-time work (termite pre-treatment, trapping, sealing), which a person adds by hand.
 
 It reads a bid once and sends nothing.
 

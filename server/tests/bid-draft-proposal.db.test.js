@@ -25,7 +25,7 @@ jest.setTimeout(60000);
 const READ = {
   summary: 'Lawn treatment for a 40-home community.', client_name: 'Sample Lakes HOA', property_address: '100 Sample Way, Sampletown, FL 34200',
   homes: 40, buildings: null, turf_sqft: 30000, building_sqft: null, lot_sqft: null,
-  services: [{ service: 'lawn', visits_per_year: null }, { service: 'pest', visits_per_year: 4 }], not_our_work: ['Mowing'],
+  services: [{ service: 'lawn', visits_per_year: null }, { service: 'pest', visits_per_year: 4 }], other_work: ['Termite pre-treatment'], not_our_work: ['Mowing'],
   asks: [{ ask: 'Send proof of insurance.', quote: 'Vendor shall furnish a certificate of insurance.', where: 'rfp.pdf, page 2' }],
   open_questions: ['Who gives gate access?'],
 };
@@ -65,6 +65,9 @@ describeDb('draft proposal from a bid (PostgreSQL)', () => {
     expect(draft.warnings.join(' ')).toMatch(/rough number/);
     expect(JSON.stringify(draft)).not.toContain('40-home community'); // the AI's words stay on the staff card
 
+    const card = (typeof estimate.estimate_data === 'string' ? JSON.parse(estimate.estimate_data) : estimate.estimate_data).commercialProspect;
+    expect(card.openQuestions).toEqual(['Also asked for. Add it by hand: Termite pre-treatment.', 'They also ask for work we do not do: Mowing.', 'Who gives gate access?']);
+
     const [line] = await mockTrx('bid_checklist_items').where({ bid_id: bid.id });
     expect(line).toMatchObject({ label: 'Send proof of insurance.', section: 'custom', source_text: 'Vendor shall furnish a certificate of insurance. (rfp.pdf, page 2)' });
     expect(mockDispatch.mock.calls[0][1].documents).toHaveLength(1);
@@ -82,6 +85,13 @@ describeDb('draft proposal from a bid (PostgreSQL)', () => {
     mockDispatch.mockResolvedValue({ ok: true, json: { ...READ, asks: Array.from({ length: 63 }, (_, n) => ({ ...READ.asks[0], ask: `Ask ${n}` })) } });
     const bid = await makeBid();
     expect((await draftProposal(bid.id)).message).toBe('Draft made. 60 lines added to the checklist. 3 more did not fit. Read the files for the rest.');
+  });
+
+  test('says when an email was not read in full', async () => {
+    const bid = await makeBid();
+    const linked = mockTrx('bid_opportunity_emails').where({ bid_id: bid.id }).select('email_id');
+    await mockTrx('emails').whereIn('id', linked).update({ body_text: 'a'.repeat(20001) });
+    expect((await draftProposal(bid.id)).message).toContain('1 email not read in full. Read by hand.');
   });
 
   test('pays for no second read, and none before the bid is marked Bid', async () => {
