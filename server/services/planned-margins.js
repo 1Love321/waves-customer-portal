@@ -11,11 +11,12 @@
  */
 const { addETDays, etDateString } = require('../utils/datetime-et');
 const pricingEngine = require('./pricing-engine');
+const { NEW_TERMITE_BAIT_OFFER } = require('./pricing-engine/new-termite-bait-offer');
 const jobCosting = require('./job-costing');
 const { resolveConfiguredLaborRate } = require('./labor-rate');
 const { LAWN_ROUNDS_9, ROUNDS_PER_YEAR, roundStart } = require('./lawn-rounds');
 const { PLANNED_DRIVE_MINUTES, quotedProducts } = require('./planned-costs');
-const { costLineFromUsage, usageOncePerPackage } = require('./product-costing');
+const { costLineWithBlockWeight, usageOncePerPackage } = require('./product-costing');
 const { readUsageRows } = require('./tech-scorecard-siteone-use');
 const { SNAPSHOT_PROGRAM_LB_PER_1000 } = require('./tree-shrub-completion-defaults');
 const treeShrubYear = require('../../shared/tree-shrub-year.json');
@@ -50,8 +51,8 @@ const SERVICES = [
   { key: 'tree_shrub', name: 'Tree and shrub, 6 visits', booked: 'Bi-Monthly Tree & Shrub Care Service', services: { treeShrub: { offerFourAndSix: true } }, products: treeShrubProducts },
   { key: 'mosquito', name: 'Monthly mosquito', booked: 'Monthly Mosquito Control Service', services: { mosquito: { tier: 'monthly12' } }, list: 'Mosquito Treatment - Monthly Plan', area: 'lot' },
   { key: 'rodent_bait', name: 'Rodent bait stations', booked: 'Quarterly Rodent Bait Station Service', services: { rodentBait: {} }, list: 'Rodent Bait', area: 'home' },
-  { key: 'termite_bait', name: 'Termite bait stations', booked: 'Termite Bait Station Service', services: { termiteBait: {} }, products: termiteBaitProducts },
-  { key: 'german_roach', name: 'German roach, 2 visits', booked: 'Cockroach Treatment Service', services: { germanRoach: {} }, list: 'German Roach Cleanout', area: 'home', trips: 2 },
+  { key: 'termite_bait', name: 'Termite bait stations, yearly', booked: 'Termite Bait Station Service', services: { termiteBait: NEW_TERMITE_BAIT_OFFER }, products: termiteBaitProducts },
+  { key: 'cockroach', name: 'Cockroach, 2 visits', booked: 'Cockroach Treatment Service', services: { germanRoach: {} }, list: 'Cockroach Treatment', area: 'home', trips: 2 },
   { key: 'flea', name: 'Flea, 2 visits', booked: 'Flea Control Service', services: { flea: {} }, list: 'Flea Treatment', area: 'home', trips: 2 },
   { key: 'wdo', name: 'WDO inspection', booked: 'WDO Inspection Service', services: { wdo: {} }, products: () => [] },
 ];
@@ -74,7 +75,7 @@ const round = (value, places = 2) => Math.round(value * 10 ** places) / 10 ** pl
 
 /** One planned product for a visit. `cost` is null when the catalog cannot price that amount. */
 function priced(row, areaSqFt = 0, times = 1) {
-  const { cost, source, usageAmount } = costLineFromUsage(row, areaSqFt);
+  const { cost, source, usageAmount } = costLineWithBlockWeight(row, areaSqFt);
   return { id: row.product_id, name: row.product_name, amount: usageAmount && round(usageAmount * times, 4), unit: row.usage_unit, cost: source ? cost * times : null };
 }
 
@@ -84,8 +85,11 @@ const named = (catalog, amounts) => amounts.map(([name, amount, unit]) => {
   return priced({ ...product, product_id: id, product_name: name, usage_amount: amount, usage_unit: unit });
 });
 
-function listedProducts({ list, area, trips = 1 }, { usage }) {
-  return usage.filter((row) => row.service_type === list).map((row) => priced(row, HOME[area], usageOncePerPackage(row) ? 1 : trips));
+/** Bait counted in blocks is for one station; an amount in grams is for the house (its note says so). */
+const timesOf = (row, trips, stations = 1) => (usageOncePerPackage(row) ? 1 : trips) * (/^blocks?$/.test(row.usage_unit || '') ? stations : 1);
+
+function listedProducts({ list, area, trips = 1 }, { usage, line }) {
+  return usage.filter((row) => row.service_type === list).map((row) => priced(row, HOME[area], timesOf(row, trips, line.stations)));
 }
 
 /** The year's Snapshot rounds spread over its visits. Palm food is left out with the palms. */
@@ -165,7 +169,7 @@ async function plannedLawn(service, price, context) {
 }
 
 function plannedJob(service, { line, price }, context) {
-  const items = service.list ? listedProducts(service, context) : service.products({ ...context, line });
+  const items = service.list ? listedProducts(service, { ...context, line }) : service.products({ ...context, line });
   if (service.list && !items.length) return { waiting: 'No product list' };
   const minutes = minutesOfTrips(service);
   const waiting = missingFrom({ minutes, products: items });
@@ -224,4 +228,4 @@ function madeOf(own) {
 /** The services list of the screen: each goal beside its own visits. */
 const besideMade = (planned, byName) => planned.map(({ booked, ...service }) => ({ ...service, made: madeOf(byName[booked]) }));
 
-module.exports = { SERVICES, besideMade, plannedServices, spotSpray };
+module.exports = { besideMade, plannedServices, spotSpray };

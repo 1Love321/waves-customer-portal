@@ -11,9 +11,12 @@ const { spotSpray } = require('./planned-margins');
 const featureGates = require('../config/feature-gates');
 const logger = require('./logger');
 
-/** `cards` are the visits of the protocol that the list is for. */
+// On the pest card, but not on every visit: Gentrol is for a problem inside, Taurus for the quarterly visit.
+const [GENTROL, TAURUS] = ['Gentrol IGR', 'Taurus SC'];
+/** `cards` are the visits of the protocol that the list is for. `all`: a visit uses every mix of its card, but for the `except` of a list. */
 const WATCHED = [
-  { key: 'pest', name: 'pest', cards: [1], lists: ['Quarterly Pest Control', 'Bi-Monthly Pest Control', 'Monthly Pest Control'] },
+  { key: 'pest', name: 'pest', cards: [1], all: true, lists: ['Quarterly Pest Control', 'Bi-Monthly Pest Control', 'Monthly Pest Control'],
+    except: { 'Quarterly Pest Control': [GENTROL], 'Bi-Monthly Pest Control': [GENTROL, TAURUS], 'Monthly Pest Control': [GENTROL, TAURUS] } },
   { key: 'mosquito', name: 'mosquito', cards: [1, 6, 7], lists: ['Mosquito Treatment - Monthly Plan', 'Mosquito Treatment - Seasonal Plan'] },
   { key: 'cockroach', name: 'cockroach', cards: [1], lists: ['Cockroach Treatment', 'German Roach Cleanout'] },
   { key: 'flea', name: 'flea', cards: [1], lists: ['Flea Treatment'] },
@@ -24,21 +27,21 @@ const NOT_A_CHEMICAL = /glue board/i; // the cards name glue boards in a step, w
 const plain = (name) => String(name).toLowerCase().trim();
 
 /** What a home visit of one card uses: `main` must be on the list, and nothing outside `any` may be. */
-function productsOf(card) {
+function productsOf(card, all) {
   const mixes = (card.mixRates || []).filter((mix) => !COMMERCIAL.test(mix.where));
   const mixed = mixes.map((mix) => mix.product);
   const hints = Object.entries(card.lineMeta || {}).filter(([line]) => !COMMERCIAL.test(line)).map(([line, meta]) => ({ line, names: meta.catalogProductHints || [] }));
   const steps = card.primary.split('\n');
   const primary = hints.filter(({ line }) => steps.includes(line)).flatMap(({ names }) => names).filter((name) => mixed.includes(name));
-  const main = card.completionDefaultProducts || (primary.length ? primary : mixed);
+  const main = card.completionDefaultProducts || (primary.length && !all ? primary : mixed);
   return { main, any: [...mixed, ...mixes.map((mix) => mix.generic), ...hints.flatMap(({ names }) => names), ...main].filter(Boolean) };
 }
 
 /** The first product the cards and one list do not share: `{ missing }` from the list, or `{ extra }` on it. */
-function differenceOf(cards, listed) {
-  const own = cards.map(productsOf);
+function differenceOf(cards, listed, { all = false, except = [] } = {}) {
+  const own = cards.map((card) => productsOf(card, all));
   const [on, allowed] = [listed, own.flatMap(({ any }) => any)].map((names) => new Set(names.map(plain)));
-  const missing = own.flatMap(({ main }) => main).find((name) => !on.has(plain(name)));
+  const missing = own.flatMap(({ main }) => main).find((name) => !on.has(plain(name)) && !except.includes(name));
   const extra = listed.find((name) => !allowed.has(plain(name)) && !NOT_A_CHEMICAL.test(name));
   return missing || extra ? { missing, extra } : null;
 }
@@ -58,9 +61,10 @@ async function protocolListDifferences(db) {
   const usage = await readUsageRows(db);
   const listed = (list) => usage.filter((row) => row.service_type === list).map((row) => row.product_name);
   return [
-    ...WATCHED.map(({ key, name, cards, lists }) => {
+    ...WATCHED.map(({ key, name, cards, lists, all, except = {} }) => {
       const used = protocols[key].visits.filter(({ visit }) => cards.includes(visit));
-      return { key, name, difference: lists.map(listed).filter((names) => names.length).map((names) => differenceOf(used, names)).find(Boolean) || null };
+      return { key, name, difference: lists.map((list) => [listed(list), except[list]]).filter(([names]) => names.length)
+        .map(([names, left]) => differenceOf(used, names, { all, except: left })).find(Boolean) || null };
     }),
     { key: 'lawn_spots', name: 'lawn spot spray', difference: spotDifference() },
   ];

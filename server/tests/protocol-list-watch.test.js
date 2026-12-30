@@ -37,6 +37,16 @@ it('names the product the protocol uses and the list does not, and the one it no
   expect(await differing()).toEqual({ rodent: { missing: 'Tomcat Bait Chunx with Bromethalin', extra: 'Contrac Blox' } });
 });
 
+it('wants every mix of the pest visit on its list, Taurus on the quarterly one only', async () => {
+  const without = (name) => SAME.filter((row) => row.service_type !== 'Quarterly Pest Control' || row.product_name !== name);
+  mockUsage = without('LESCO 90/10 Nonionic Surfactant');
+  expect(await differing()).toEqual({ pest: { missing: 'LESCO 90/10 Nonionic Surfactant', extra: undefined } });
+  mockUsage = without('Taurus SC');
+  expect(await differing()).toEqual({ pest: { missing: 'Taurus SC', extra: undefined } });
+  mockUsage = [...SAME, ...list('Monthly Pest Control', 'LESCO Crosscheck Plus', 'Atticus Antapex WSG', 'LESCO 90/10 Nonionic Surfactant')];
+  expect(await differing()).toEqual({});
+});
+
 it('sees a product swapped only in the protocol', () => {
   const card = (product) => ({ primary: 'Spray', mixRates: [{ product, where: 'Outside' }], lineMeta: { Spray: { catalogProductHints: [product] } } });
   expect(differenceOf([card('Old spray')], ['Old spray'])).toBeNull();

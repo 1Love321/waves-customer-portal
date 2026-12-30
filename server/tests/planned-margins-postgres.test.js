@@ -115,15 +115,33 @@ postgres('planned margins (live Postgres)', () => {
   });
 
   it('uses a product marked once a job on the first of two visits only', async () => {
-    await trx('service_product_usage').where({ service_type: 'German Roach Cleanout' }).del();
+    await trx('service_product_usage').where({ service_type: 'Cockroach Treatment' }).del();
     const [once, each] = [await idOf(MICROS), await idOf('Taurus SC')];
     await trx('service_product_usage').insert([
-      { service_type: 'German Roach Cleanout', product_id: once, usage_amount: 2, usage_unit: 'fl_oz', notes: '[usage:once_per_package]' },
-      { service_type: 'German Roach Cleanout', product_id: each, usage_amount: 2, usage_unit: 'fl_oz' },
+      { service_type: 'Cockroach Treatment', product_id: once, usage_amount: 2, usage_unit: 'fl_oz', notes: '[usage:once_per_package]' },
+      { service_type: 'Cockroach Treatment', product_id: each, usage_amount: 2, usage_unit: 'fl_oz' },
     ]);
-    const { items, should } = await plan('german_roach');
+    const { items, should } = await plan('cockroach');
     expect(new Map(items.map(({ id, amount }) => [id, amount]))).toEqual(new Map([[once, 2], [each, 4]]));
     expect(should).toMatchObject({ minutes: 75, driveMinutes: 20 });
+  });
+
+  it('counts bait blocks for every station of the quote, by the weight of a block', async () => {
+    const product_id = await idOf('Taurus SC'); // any product: its package becomes 320 oz of 1 oz blocks
+    await trx('products_catalog').where({ id: product_id }).update({ unit_size_oz: 320, unit_weight_oz: 1, container_size: '20 lb' });
+    await trx('service_product_usage').where({ service_type: 'Rodent Bait' }).del();
+    await trx('service_product_usage').insert({ service_type: 'Rodent Bait', product_id, usage_amount: 6, usage_unit: 'blocks' });
+    expect((await plan('rodent_bait')).items).toEqual([expect.objectContaining({ amount: 30, cost: expect.closeTo(3, 6) })]); // 5 stations
+  });
+
+  it('prices termite bait as the yearly plan a new quote sells, with a year of cartridges', async () => {
+    const name = 'Trelona Compressed Termite Bait Cartridges';
+    await trx('products_catalog').where({ name }).update({ name: 'Other cartridges' });
+    await trx('products_catalog').insert({ name, cost_per_unit: 7, cost_unit: 'each' });
+    const { should, items } = await plan('termite_bait');
+    expect(should.price).toBeGreaterThan(200); // the yearly fee, never a quarter of it
+    expect(items).toEqual([expect.objectContaining({ unit: 'cartridges', cost: expect.closeTo(items[0].amount * 7, 1) })]);
+    expect(items[0].amount).toBeGreaterThan(5);
   });
 
   it('gives no figure where a price or a list is missing', async () => {
@@ -134,6 +152,15 @@ postgres('planned margins (live Postgres)', () => {
     await trx('service_product_usage').where({ service_type: 'Quarterly Pest Control' }).del();
     expect((await plan('pest_quarterly')).waiting).toBe('No product list');
     expect((await plan('bee_wasp')).waiting).toBe('No price for Wasp-Freeze');
+  });
+
+  it('counts a visit booked under an older name of the same service', async () => {
+    await visits(6, 100);
+    await visits(3, 100, 'Pest Control');
+    await visits(2, 100, 'Quarterly Pest Control');
+    await trx('scheduled_services').where({ service_type: 'Pest Control' }).update({ recurring_pattern: 'quarterly' });
+    await visits(4, 100, 'Pest Control'); // no schedule: it could be any plan, so it is on none
+    expect((await row('pest_quarterly')).made.visits).toBe(11);
   });
 
   it('counts the visits billed $0 in what was made', async () => {

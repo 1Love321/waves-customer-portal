@@ -49,7 +49,7 @@ function Costs({ should, made }) {
   );
 }
 
-const amountOf = ({ amount, unit }) => `${amount.toLocaleString("en-US", { maximumFractionDigits: 3 })} ${unit.replace("_", " ")}${unit === "tube" && amount !== 1 ? "s" : ""}`;
+const amountOf = ({ amount, unit }) => `${amount.toLocaleString("en-US", { maximumFractionDigits: 3 })} ${(unit || "").replace("_", " ")}${unit === "tube" && amount !== 1 ? "s" : ""}`;
 
 // A plan's product, so its cost stands under Should.
 const Product = ({ product }) => (
@@ -92,7 +92,7 @@ function Months({ months, target }) {
 }
 
 function Made({ made, target }) {
-  if (enough(made) && made.marginPct != null) return <Percent value={made.marginPct} target={target} />;
+  if (enough(made)) return made.marginPct == null ? <span className="text-14 font-normal text-alert-fg">No bill</span> : <Percent value={made.marginPct} target={target} />;
   return <span className="text-14 font-normal text-ink-secondary">{made?.visits ? "Few visits" : "No visits"}</span>;
 }
 

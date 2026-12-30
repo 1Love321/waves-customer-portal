@@ -8,6 +8,8 @@
 - Should never reads a visit (`server/services/planned-margins.js`; a test changes the visits and expects the same goals). A price match or a price change moves it at once.
 - Lawn follows a product swapped in the program by itself, month by month. Pest, mosquito, roach, flea and rodent bait read the stored amounts for one visit, because their protocol cards give a strength and not how much a visit uses. A second copy of those amounts beside each card would be one more thing to drift, so `protocol-list-watch.js` raises a staff alert when a card and its list name different products.
 - The sample home has no trees or palms: how many a usual home has is not on file. So tree and shrub counts no palm food.
+- Termite bait is the yearly plan a new quote sells since 2026-12-02, not the quarterly program older customers keep. Cockroach is the one treatment sold to homes since 2026-12-27.
+- Made counts a visit under its service's name today, so the 2026 renames lose none.
 - A product that lasts the whole job is counted once in a two-visit job.
 - A service with a missing fact says which one, in red, and shows no figure. An unknown is never $0.
 - Visits billed $0, and visits with no products or no time, are counted in the opened row beside the figure they affect. Under 10 visits, Made says "Few visits".

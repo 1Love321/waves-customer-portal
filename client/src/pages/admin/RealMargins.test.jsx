@@ -71,6 +71,52 @@ it("opens the free visits to their costs", async () => {
   expect(screen.getByRole("link", { name: "Price match" })).toHaveAttribute("href", "/admin/inventory?tab=price-match");
 });
 
+/** The free visits with the products and months of the sample lawn visits. */
+const freeWith = (change = (product) => product, lines) => {
+  const { productLines, months, noProducts, noTime } = fixture.services.find(({ key }) => key === "lawn");
+  const [returns] = fixture.free;
+  adminFetch.mockImplementation(() => answer({ ...fixture, free: [{ ...returns, months, noProducts, noTime, productLines: lines || productLines.map(change) }] }));
+  show();
+};
+
+it("says what is out of date, and what cost $0, on a product of the free visits", async () => {
+  freeWith((product) => ({ ...product, stale: true, previousPrice: null }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Free return visits/ }));
+  expect(screen.getByText("$30.00 for 50 lb, out of date, checked Dec 2")).toHaveClass("text-alert-fg");
+  expect(screen.getByRole("link", { name: /Sample spray/ })).toHaveTextContent("No price");
+  expect(screen.getByText("4 of 10 uses cost $0")).toHaveClass("text-alert-fg");
+  expect(screen.getByRole("link", { name: /Sample spray/ })).toHaveAttribute("href", "/admin/inventory?tab=products&productId=sample-spray");
+  expect(screen.getAllByText("Where the costs come from")[0].closest("div").parentElement).not.toHaveTextContent("Missing");
+});
+
+it("shows the five costliest products of the free visits, then the rest on Load", async () => {
+  freeWith(undefined, Array.from({ length: 7 }, (_, i) => ({ ...fixture.services[1].productLines[0], id: `p${i}`, name: `Sample feed ${i}` })));
+  fireEvent.click(await screen.findByRole("button", { name: /^Free return visits/ }));
+  expect(screen.getAllByRole("link", { name: /Sample feed/ })).toHaveLength(5);
+  fireEvent.click(screen.getByRole("button", { name: "Load" }));
+  expect(screen.getAllByRole("link", { name: /Sample feed/ })).toHaveLength(7);
+});
+
+it("opens a month of the free visits to its own costs and products", async () => {
+  freeWith();
+  fireEvent.click(await screen.findByRole("button", { name: /^Free return visits/ }));
+  const month = screen.getByRole("button", { name: /^December ?10 visits/ });
+  expect(screen.queryByText("8 of 10 trips tracked")).not.toBeInTheDocument();
+  fireEvent.click(month);
+  expect(screen.getByText("8 of 10 trips tracked")).toBeInTheDocument();
+  expect(screen.getByText("200 lb")).toBeInTheDocument();
+});
+
+it("says No bill, not Few visits, where enough visits billed nothing", async () => {
+  const [pest] = fixture.planned;
+  adminFetch.mockImplementation(() => answer({ ...fixture, planned: [{ ...pest, items: [{ ...pest.items[0], unit: null }], made: { ...pest.made, price: 0, unbilled: 40, marginPct: null } }] }));
+  show();
+  const row = await screen.findByRole("button", { name: /^Quarterly pest/ });
+  expect(row).toHaveTextContent("No bill");
+  fireEvent.click(row);
+  expect(screen.getByText("1.25")).toBeInTheDocument();
+});
+
 it("reads twelve months, and three when asked", async () => {
   show();
   await screen.findByRole("group", { name: "Margin before office" });
