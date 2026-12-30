@@ -252,6 +252,13 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     await intake({ typed_by_tech: false, send_count: 3 });
     await expect(send(scopeId, { expectedEditVersion })).rejects.toMatchObject({ code: 'SEND_CAP_REACHED' });
     expect(delivered).not.toHaveBeenCalled();
+    // The office's limits hold on a colleague's walk-up quote, not on their own.
+    await trx('estimates').where({ id: est.id }).update({ onetime_total: 1500 });
+    const version = { expectedEditVersion: await versionOf(est.id) };
+    await intake({ send_count: 0 });
+    await expect(send(scopeId, version)).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    await intake({ technician_id: mockStaff.id });
+    expect(await send(scopeId, version)).toMatchObject({ sent: true });
   });
 
   test("a note to the customer never replaces the office's hidden note, or shows it", async () => {
@@ -403,6 +410,18 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote(2000, ['TERMITE_BAIT']) });
     expect(saved.status).toBe(200);
     expect((await trx('tech_estimates').where({ estimate_id: est.id }).first()).office_first_reasons).toContain('termite');
+    const undone = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote() });
+    expect(undone.status).toBe(200);
+    expect((await trx('tech_estimates').where({ estimate_id: est.id }).first()).office_first_reasons).toEqual([]);
+  });
+
+  test('a one-time choice over $1,000 on the customer page is one the office sends', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { show_one_time_option: true });
+    const price = jest.spyOn(require('../routes/estimate-public'), 'oneTimeChoiceAmountForEstimate').mockReturnValue(1200);
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    price.mockReturnValue(320);
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: true });
+    price.mockRestore();
   });
 
   test('one that ran out is not sent, before the nightly job marks it', async () => {
