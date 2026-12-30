@@ -1017,7 +1017,6 @@ describe('products', () => {
 
   test('Different rate on and off again with nothing entered keeps the plan\'s own pounds, not the catalog\'s', async () => {
     await openSheet({ request: makeRequest({ ctx: plannedOne('granular_broadcast', { productId: P_GRANULE, name: 'Green Granules', amount: 20, amountUnit: 'lb' }) }), props: { catalog: RATED } });
-    tapCard('Green Granules');
     const was = cardAmount('Green Granules');
     const box = () => screen.getByRole('switch', { name: 'Different rate: Green Granules' });
     fireEvent.click(box());

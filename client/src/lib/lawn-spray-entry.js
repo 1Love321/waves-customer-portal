@@ -223,10 +223,10 @@ export function entryRecord(row) {
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
     const amount = { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount };
-    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), treatedSqft: tankKeyOf(row) ? (row.tankEntry === 'sqft' && row.treatedSqft) || '' : sqft?.value || '' };
+    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), treatedSqft: (tankKeyOf(row) ? row.tankEntry === 'sqft' && row.treatedSqft : sqft?.value) || '' };
   }
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
-  return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };
+  return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT) };
 }
 
 /** A row of a draft from before the last entry won: an amount and a size it was given apart stay as they were. */
