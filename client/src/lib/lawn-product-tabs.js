@@ -120,7 +120,7 @@ const USUAL_WATER = 2;
 const isSpread = (row) => normalizeApplicationMethod(row.method) === 'granular_broadcast';
 
 function waterOf(row) {
-  if (Number(row.plannedCarrierGalPer1000) > 0) return Number(row.plannedCarrierGalPer1000);
+  if (!row.carrierAssumed && Number(row.plannedCarrierGalPer1000) > 0) return Number(row.plannedCarrierGalPer1000);
   const sites = Array.isArray(row.product?.use_site_rates) ? row.product.use_site_rates : [];
   return Number(sites.find((site) => site?.serviceLines?.includes('lawn') && site.carrierGalPer1000 > 0)?.carrierGalPer1000) || null;
 }

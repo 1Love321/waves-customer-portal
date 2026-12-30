@@ -91,6 +91,9 @@ describe('working out the other two', () => {
     const [A, B] = [picked('A', 1), picked('B', 2)];
     expect(stampEntries([A, B], [{ ...A, method: 'spot_treatment' }, B])[0].sprayedGallons).toBe(4);
     expect(stampEntries([A, B], [A, { ...B, method: 'spot_treatment' }])[1].sprayedGallons).toBe(4);
+    // The gallons picked before the square feet are no part of them.
+    const [stale, area] = [{ ...A, entered: 'sqft', treatedSqft: '1500' }, { ...B, entered: 'sqft', treatedSqft: '1500', sprayedGallons: '' }];
+    expect(stampEntries([stale, area], [{ ...stale, method: 'spot_treatment' }, area])[0].treatedSqft).toBe('1500');
     const typed = { ...A, tankEntry: 'gallons', sprayedGallons: '10.4', gallonsOther: true };
     expect(mixOn({ row: typed, shown: {} })).toMatchObject({ sprayedGallons: '10.4', gallonsOther: true, treatedSqft: '' });
   });

@@ -79,7 +79,8 @@ export function stampEntries(before, after) {
   const gone = before.filter((row) => tankKeyOf(row) && sizeEntered(row) && movedFrom(row));
   const arrived = (row) => { const was = sameProduct(before, row); return !!was && tankKeyOf(was) !== tankKeyOf(row); };
   // One tap on a tank's gallons is entered on each of its products in turn: the same number is not a later one.
-  const isSameSize = (one, other) => sizeEntered(one) && entryKind(one) === entryKind(other) && ['treatedSqft', 'sprayedGallons'].every((key) => String(one[key] ?? '') === String(other[key] ?? ''));
+  const isSameSize = (one, other) => sizeEntered(one) && entryKind(one) === entryKind(other)
+    && String(entryKind(one) === 'sqft' ? one.treatedSqft : one.sprayedGallons) === String(entryKind(one) === 'sqft' ? other.treatedSqft : other.sprayedGallons);
   const replaced = (row) => !row.ownMix && before.some((other) => other.productId !== row.productId && tankKeyOf(other) === tankKeyOf(sameProduct(before, row))
     && (other.enteredSeq || 0) > (row.enteredSeq || 0) && !isSameSize(row, other));
   return withWayBack(before, after, rows.map((row) => {

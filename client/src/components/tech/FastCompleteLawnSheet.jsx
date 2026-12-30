@@ -1001,6 +1001,7 @@ const plannedSurfactantFields = (planned, mixed) => ({
   plannedConcentrationPct: positiveNumber(planned?.concentrationPct),
   // The water its rate goes down in: this visit's own mix sheet, else the program's.
   plannedCarrierGalPer1000: positiveNumber(mixed?.carrier) || positiveNumber(planned?.carrierGalPer1000),
+  carrierAssumed: !positiveNumber(mixed?.carrier) && !!planned?.carrierAssumed,
 });
 
 // What goes in each gallon of a spot spray: its rate per 1,000 sq ft over the water it goes down in, else the strength it is kept at
@@ -1115,7 +1116,7 @@ const plannedRows = (ctx, catalog) => rowsForPlanned(splitHeldPlanned(uniquePlan
 
 function withVoiceAmountFlags(row, patch) {
   const hasAmt = patch ? ('totalAmount' in patch && patch.totalAmount !== '' && patch.totalAmount != null) : (row.totalAmount !== '' && row.totalAmount != null);
-  return hasAmt ? { ...row, ...(patch || {}), fromPlan: false, rateChanged: true, amountPicked: true, amountEntered: true } : { ...row, ...(patch || {}), fromPlan: false };
+  return hasAmt ? { ...row, ...(patch || {}), fromPlan: false, rateChanged: true, amountPicked: true, amountEntered: true, amountCarried: false, tankSize: null } : { ...row, ...(patch || {}), fromPlan: false };
 }
 
 // The scouting decision's one product: Arena for chinch bugs, Tetrino after it or for grubs. It takes the place of the last

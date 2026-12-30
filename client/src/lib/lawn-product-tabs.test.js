@@ -102,4 +102,6 @@ test('products of one tank take the most water any of them calls for; spots, the
   expect(inSharedWater(rows).map((item) => item.plannedCarrierGalPer1000)).toEqual([2, 2, 1, 3, 2, undefined]);
   // The usual 2 is for the amounts only: it is not a rate anyone has on file.
   expect(inSharedWater(rows).map((item) => item.waterKnown)).toEqual([true, true, true, true, false, undefined]);
+  // The usual water the server fills in for a surfactant is nobody's rate.
+  expect(inSharedWater([{ ...rows[0], plannedCarrierGalPer1000: 2, carrierAssumed: true, product: { ...rows[0].product, use_site_rates: null } }])[0]).toMatchObject({ plannedCarrierGalPer1000: 2, waterKnown: false });
 });
