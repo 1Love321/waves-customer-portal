@@ -313,7 +313,7 @@ it("opens one guide at a time, and the plant ones where plants are treated", asy
   expect(within(card("Guides")).getByText("Under 10 gallons left in the 110 gallon rig: spray it out before topping off.")).toBeVisible();
   expect(within(card("Guides")).getByText(/^FlowZone #1 is for turf herbicides only\. Plain water rinse will not clear/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Jar test" }));
-  expect(within(card("Guides")).getByText("A jar test proves physical mixing only — not plant safety or label legality.")).toBeVisible();
+  expect(within(card("Guides")).getByText("A jar test proves physical mixing only, not plant safety or label legality.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Palms and beds" }));
   type("Palm canopy (ft)", "12");
   type("Beds (sq ft)", "400");

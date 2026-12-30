@@ -340,7 +340,7 @@ function CalendarLine({ line, muted }) {
           {line.name}
         </span>
         {line.detail && (
-          <span className="text-ink-tertiary"> — {line.detail}</span>
+          <span className="text-ink-tertiary"> · {line.detail}</span>
         )}
         {line.description && (
           <div className="text-14 text-ink-tertiary italic">
@@ -410,7 +410,7 @@ function CurrentVisitCardV2({ visit, isLawnTrack, pricingRestricted, description
         <div>
           {" "}
           <div className="text-14 font-medium tracking-label uppercase text-ink-primary">
-            VISIT {visit.visit} — {visitTabMeta(visit).headingMonth.toUpperCase()}
+            VISIT {visit.visit} · {visitTabMeta(visit).headingMonth.toUpperCase()}
           </div>{" "}
         </div>{" "}
         <TierDotsV2
@@ -768,7 +768,7 @@ export function ProtocolMixCard({
           <div>
             {" "}
             <div className="text-14 font-medium tracking-label uppercase text-ink-primary">
-              VISIT {plan.visit?.visit} — {plan.month?.toUpperCase()}
+              VISIT {plan.visit?.visit} · {plan.month?.toUpperCase()}
             </div>{" "}
           </div>{" "}
           <div className="flex gap-2 flex-wrap">
