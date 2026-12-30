@@ -150,9 +150,13 @@ function isPreDispatchRejection(status, data, isRetry) {
 const WITHOUT_PDF = { canAttachPdf: false, pdfWarning: "The email now goes without the estimate PDF." };
 
 // A reload for the PDF or the channel takes everything the server says now, new warnings included. It keeps the
-// offered assessment, whose switch staff may have turned off, what is known about the PDF, and the grouped properties
-// staff reviewed: the server refuses the send when those changed.
-const reloaded = ({ canAttachPdf, pdfWarning, photoAssessmentOffer, groupVersions }, next) => ({ ...next, canAttachPdf, pdfWarning, photoAssessmentOffer, groupVersions });
+// offered assessment, whose switch staff may have turned off, and what is known about the PDF.
+const reloaded = ({ canAttachPdf, pdfWarning, photoAssessmentOffer }, next) => ({ ...next, canAttachPdf, pdfWarning, photoAssessmentOffer });
+
+// No reload swaps in another property of the group: the server refuses the send when one changed since staff opened it.
+// This estimate's own version moves with a yard photo edit made here; `stale` guards it.
+const withReviewedGroup = (shown, next, id) => (shown?.groupVersions && next.groupVersions
+  ? { ...next, groupVersions: { ...shown.groupVersions, [id]: next.groupVersions[id] } } : next);
 
 function classifySendResponse(response, parsed, isRetry) {
   const { data } = parsed;
@@ -385,7 +389,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         if (!controller.signal.aborted) {
           const whole = readWhole.current; readWhole.current = false;
           if (!whole) setPickedMethod((picked) => picked || method); // the channel on screen, never a new default
-          setPreview((shown) => (whole ? parsed.data : reloaded(shown, parsed.data))); setOpenedVersion((version) => version || parsed.data.editVersion);
+          setPreview((shown) => withReviewedGroup(shown, whole ? parsed.data : reloaded(shown, parsed.data), request.id)); setOpenedVersion((version) => version || parsed.data.editVersion);
           setSmsDraft((prev) => (smsEditedNow.current ? prev : (parsed.data?.messages?.sms || "")));
           setPreviewReady(true); setPreviewLoading(false);
         }
