@@ -1,0 +1,289 @@
+/**
+ * "Email and text payer" on New Appointment (owner 2026-12-30, GATE_PAYER_VISIT_NOTICE): the person who pays for a visit is
+ * told once, when it is booked. It goes to the payer's AP email and AP phone, whichever they have, and never to the customer.
+ * It never carries a price, the customer's name or number, notes, codes or a link.
+ *
+ * askForPayerNotice writes the ask with the booking, in its transaction (payer_visit_notices, one row a booking and channel,
+ * on its first visit). sendPayerVisitNotice sends them after the save. A payer reached by neither rings a bell
+ * (PAYER_NOT_TOLD_KIND); nothing is sent again, because nobody can tell whether an unclear one arrived.
+ *
+ * Moved and canceled visits send nothing: the office tells the payer.
+ */
+const crypto = require('node:crypto');
+const db = require('../models/db');
+const logger = require('./logger');
+const { fitAction } = require('./admin-alert-names');
+const { excludeHeld } = require('./visit-hold');
+const { etDateString, dateOnlyString } = require('../utils/datetime-et');
+const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
+const { splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
+const { PAYER_VISIT_NOTICE_CATEGORY } = require('../constants/email-replay-exclusions');
+
+const TABLE = 'payer_visit_notices';
+const TEMPLATE_KEY = 'payer.visit_booked';
+const PURPOSE = 'payer_visit_notice';
+const DEFERRED_ENTRY_POINT = 'payer_visit_notice_deferred';
+const OPEN_STATUSES = ['pending', 'confirmed', 'en_route', 'on_site'];
+
+const gateLive = () => require('../config/feature-gates').payerVisitNoticeLive();
+const clean = (value) => String(value ?? '').trim();
+const last10 = (value) => clean(value).replace(/\D/g, '').slice(-10);
+
+// Who pays for this visit, by the rule its invoice will use; null when the customer does. A failed read throws.
+async function payerOf(conn, visit) {
+  const payers = require('./payer');
+  const { payerId } = await payers.resolveForInvoice({ database: conn, customerId: visit.customer_id, scheduledServiceId: visit.id, throwOnError: true });
+  return payerId ? payers.getPayer(payerId, conn) : null;
+}
+
+const NOT_TOLD = 'The payer was not told about this visit';
+
+// The payer's address on this channel, or '' when there is none to use. The customer's own never counts, however it was typed.
+function addressOf(channel, payer, customer) {
+  if (channel === 'text') return require('./messaging/validators/payer-recipient').payerTextNumber(payer, customer).to || '';
+  const email = clean(payer.ap_email).toLowerCase();
+  return email === clean(customer.email).toLowerCase() ? '' : email;
+}
+
+// Does this visit's completion bill the payer? The shared prediction decides: a free, fully discounted or unpriced one does not.
+function billsPayer(visit, customer) {
+  const lane = require('./billing-lane');
+  const { kind, amount } = lane.predictCompletionBilling({
+    lane: lane.resolveBillingLane(customer).mode, billingMode: customer.billing_mode, payerBilled: true,
+    estimatedPrice: visit.estimated_price, primaryLinePrice: visit.primary_line_price,
+    monthlyRate: customer.monthly_rate, perApplicationFee: customer.per_application_fee,
+    isRecurring: visit.is_recurring === true, isCallback: visit.is_callback === true, serviceType: visit.service_type,
+  });
+  return kind === 'payer' && Number(amount) > 0;
+}
+
+// Typed text that may hold a code or a unit the parser could not take off never leaves the office. Each part is read alone, so a
+// "Gate Rd" beside a service name is not mistaken for one.
+const UNIT_LEFT = /#|\b(apt|apartment|unit|ste|suite|bldg|building)\b|\b(lot|spc|space|floor)\s*\d/i;
+function plainEnough({ service, street, property }) {
+  const { redactFreeTextAccessCodes } = require('./technician-visit-scope');
+  const road = street.replace(/^\d+[A-Za-z]?\s+/, '');
+  if (!service || road === street || UNIT_LEFT.test(road)) return false;
+  return [service, road, property.slice(street.length)].every((part) => !/\d{4,}/.test(part) && redactFreeTextAccessCodes(part) === part);
+}
+
+// Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
+function refusalOf({ visit, customer, payer, facts, payerId, to }) {
+  if (!payer || String(payer.id) !== String(payerId)) return `${NOT_TOLD}: who pays changed while you were booking.`;
+  if (dateOnlyString(visit.scheduled_date) < etDateString()) return `${NOT_TOLD}: its date has passed.`;
+  if (!billsPayer(visit, customer)) return `${NOT_TOLD}: it has no price, so no bill goes to them.`;
+  if (!plainEnough(facts)) return `${NOT_TOLD}: check the address and service name.`;
+  return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
+}
+
+// What is said and to whom, as one hash.
+const wordsOf = ({ visit, customer, channel, to, facts }) => crypto.createHash('sha256')
+  .update(JSON.stringify([channel, to, customer.id, dateOnlyString(visit.scheduled_date), facts])).digest('hex');
+
+/**
+ * In the booking's transaction. The form sends the id of the payer it showed, never an address. Only a signed-in admin's own
+ * request counts: a booking another tool makes has no techRole. What will be said, and to whom, is fixed here (notice_key), so a
+ * change made before it goes out stops it. Whatever goes wrong here goes to `warnings`; the booking stands.
+ */
+async function askForPayerNotice(trx, { req, visit, warnings }) {
+  const payerId = req.body.notifyPayerId;
+  if (!payerId || req.techRole !== 'admin' || !gateLive()) return;
+  try {
+    await trx.transaction(async (savepoint) => {
+      const customer = await savepoint('customers').where({ id: visit.customer_id }).first();
+      const payer = await payerOf(savepoint, visit);
+      const facts = await factsOf({ visit, customer }, savepoint);
+      const notices = payer ? ['email', 'text'].map((channel) => ({ visit, customer, facts, channel, to: addressOf(channel, payer, customer) })).filter(({ to }) => to) : [];
+      const refusal = refusalOf({ visit, customer, payer, facts, payerId, to: notices.length });
+      if (refusal) warnings.push(refusal);
+      else await savepoint(TABLE).insert(notices.map((notice) => ({ scheduled_service_id: visit.id, channel: notice.channel, payer_id: payer.id, notice_key: wordsOf(notice) })));
+    });
+  } catch (err) {
+    logger.error(`[payer-visit-notice] ask for visit ${visit.id} not saved: ${err.code || err.name}`);
+    warnings.push(`${NOT_TOLD}.`);
+  }
+}
+
+// A booking answered by moving a plan visit creates nothing, so there is nothing to tell the payer about on its own.
+function movedVisitAnswer(req, answer) {
+  if (!req.body.notifyPayerId || !gateLive()) return answer;
+  return { ...answer, warnings: [...(answer.warnings || []), `${NOT_TOLD}: their next visit moved instead.`] };
+}
+
+/**
+ * The unsent notice of this visit on this channel when it still says what was fixed at the booking, to the same address; else
+ * null. Read before the send and again at the provider: the visit moved, was canceled or put on hold, the payer or their address
+ * changed, or the gate went off, and it does not go.
+ */
+async function loadNotice(visitId, channel, conn = db) {
+  if (!gateLive() || !visitId) return null;
+  const row = await conn(TABLE).where({ scheduled_service_id: visitId, channel }).whereNull('sent_at').first('payer_id', 'notice_key');
+  const visit = row && await excludeHeld(conn('scheduled_services').where({ id: visitId }).whereIn('status', OPEN_STATUSES)).first();
+  if (!visit) return null;
+  const customer = await conn('customers').where({ id: visit.customer_id }).first();
+  const payer = await payerOf(conn, visit);
+  if (!payer) return null;
+  const notice = { visit, customer, payer, channel, to: addressOf(channel, payer, customer), facts: await factsOf({ visit, customer }, conn), key: row.notice_key };
+  if (refusalOf({ ...notice, payerId: row.payer_id })) return null;
+  return wordsOf(notice) === row.notice_key.split(':')[0] ? notice : null;
+}
+
+// "8:00 to 10:00 AM", "11:00 AM to 1:00 PM"; '' when the visit has no set time.
+function arrivalText(start) {
+  const range = arrivalWindowRange(start);
+  if (!range) return '';
+  const [from, to] = formatSmsTimeRange(range).split(' - ');
+  return `${from.slice(-2) === to.slice(-2) ? from.slice(0, -3) : from} to ${to}`;
+}
+
+// "1200 Sample Lane" from "1200 Sample Lane Apt 4" and "Apt 4, 1200 Sample Lane": a unit can hold a code, so none is named.
+const streetOf = (line) => splitStreetLineUnit(splitUnitFirstLine(line)?.rest || line).street;
+
+// The visit's facts as the payer reads them: the service name exactly as stored, the home as the technician's stop shows it.
+async function factsOf({ visit, customer }, conn = db) {
+  const { line1, city } = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
+  const start = await require('./reservation-arrival').arrivalStartForService(conn, visit);
+  const street = streetOf(clean(line1));
+  return {
+    service: clean(visit.service_type),
+    street,
+    property: [street, city].map(clean).filter(Boolean).join(', '),
+    dateLabel: visit.is_recurring ? 'First visit' : 'Date',
+    date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
+      .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
+    arrival: arrivalText(start),
+  };
+}
+
+const textBody = ({ service, street, dateLabel, date, arrival }) => `Hello! Waves booked ${service} at ${street}. `
+  + `${dateLabel}: ${date}${arrival && `, arriving ${arrival}`}. The bill comes to you. Questions? Reply here.`;
+
+const emailPayload = ({ service, street, property, dateLabel, date, arrival }) => ({
+  street, service_name: service, property, arrival,
+  first_visit: dateLabel === 'First visit' ? date : '', visit_date: dateLabel === 'Date' ? date : '',
+});
+
+// The same words to the same person are one notice, so a second tap, or Save again after a lost answer, never repeats it. A visit
+// canceled and then booked again is news, so each canceled one starts a new key.
+async function claimKey(notice) {
+  const words = wordsOf(notice);
+  const { count } = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id')
+    .where('n.notice_key', 'like', `${words}:%`).where('v.status', 'cancelled').count('* as count').first();
+  const key = `${words}:${count}`;
+  await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
+  return key;
+}
+
+async function sendEmail({ visit, payer, to, facts }, key) {
+  const result = await require('./email-template-library').sendTemplate({
+    templateKey: TEMPLATE_KEY, to, payload: emailPayload(facts), recipientType: 'payer', recipientId: String(payer.id),
+    triggerEventId: `${PURPOSE}:${visit.id}`, idempotencyKey: `${PURPOSE}:${key}`, suppressProviderErrorLog: true,
+    categories: [PAYER_VISIT_NOTICE_CATEGORY],
+    withProviderHandoff: async (dispatch) => {
+      await dispatch(undefined, async () => { // the last step before the request
+        if (!await loadNotice(visit.id, 'email')) throw Object.assign(new Error('the visit or its payer changed'), { providerBoundaryBlocked: true });
+      });
+      return { ok: true };
+    },
+  });
+  return result?.sent === true;
+}
+
+// Sent by the save, not by hand, so the 8 AM to 8 PM window holds it. The visit rides in metadata: `appointmentId` would record
+// the arrival time as promised to the customer.
+const sendText = ({ visit, customer, to, facts }, key, scheduledSmsLogId) => require('./messaging/send-customer-message').sendCustomerMessage({
+  to, body: textBody(facts), channel: 'sms', audience: 'customer', purpose: PURPOSE, customerId: customer.id, entryPoint: PURPOSE,
+  metadata: {
+    original_message_type: PURPOSE, notificationEventKey: `${PURPOSE}:${key}`, payer_visit_id: visit.id,
+    ...(scheduledSmsLogId ? { scheduled_sms_log_id: scheduledSmsLogId } : {}), // how the queue finds its own delivery
+  },
+  providerPreSendCheck: async ({ dbi }) => (await loadNotice(visit.id, 'text', dbi) ? { ok: true } : { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' }),
+});
+
+const accepted = (outcome) => outcome?.sent === true && outcome.deliveryOutcome === 'accepted';
+const markSent = (visitId, channel) => db(TABLE).where({ scheduled_service_id: visitId, channel }).update({ sent_at: db.fn.now() });
+
+// Booked at night: the text waits on the scheduled-text queue for the window to open, and the bell waits half an hour more.
+async function holdText({ visit, customer, to, facts }, nextAllowedAt) {
+  const at = new Date(nextAllowedAt);
+  await db.transaction(async (trx) => {
+    await trx('sms_log').insert({
+      customer_id: customer.id, direction: 'outbound', from_phone: require('../config/twilio-numbers').getOutboundNumber(), to_phone: to,
+      message_body: textBody(facts), status: 'scheduled', scheduled_for: at, message_type: PURPOSE,
+      metadata: JSON.stringify({ entry_point: DEFERRED_ENTRY_POINT, requires_registered_dispatch: true, replay_purpose: PURPOSE, original_message_type: PURPOSE, payer_visit_id: visit.id }),
+    });
+    await trx(TABLE).where({ scheduled_service_id: visit.id, channel: 'text' }).update({ due_at: new Date(at.getTime() + 30 * 60000) });
+  });
+}
+
+/** messaging/deferred-replay-registry.js: the held text when the window opens, read and checked again, under the same key. */
+async function replayHeldText({ payer_visit_id: visitId, scheduled_sms_log_id: scheduledSmsLogId }) {
+  const notSent = (code, retryable) => ({ sent: false, blocked: true, deliveryOutcome: 'not_sent', code, reason: code, retryable });
+  let notice;
+  try {
+    notice = await loadNotice(visitId, 'text');
+  } catch (err) {
+    logger.warn(`[payer-visit-notice] visit ${visitId} held text not re-read: ${err.code || err.name}`);
+    return notSent('PAYER_VISIT_NOTICE_CHECK_FAILED', true);
+  }
+  if (!notice) return notSent('PAYER_VISIT_NOTICE_CHANGED', false);
+  const outcome = await sendText(notice, notice.key, scheduledSmsLogId);
+  if (accepted(outcome)) await markSent(visitId, 'text');
+  return outcome;
+}
+
+async function sendOn(channel, visitId) {
+  try {
+    const notice = await loadNotice(visitId, channel);
+    if (!notice) return;
+    const key = await claimKey(notice);
+    const outcome = channel === 'email' ? null : await sendText(notice, key);
+    if (outcome?.code === 'QUIET_HOURS_HOLD' && outcome.nextAllowedAt) await holdText(notice, outcome.nextAllowedAt);
+    if (outcome ? accepted(outcome) : await sendEmail(notice, key)) await markSent(visitId, channel);
+  } catch (err) {
+    logger.warn(`[payer-visit-notice] visit ${visitId} ${channel} not sent: ${err.code || err.name || 'error'}`); // never the address
+  }
+}
+
+/** After the booking is saved. One channel failing never stops the other; a payer reached by neither rings the bell. */
+const sendPayerVisitNotice = (visitId) => Promise.all(['email', 'text'].map((channel) => sendOn(channel, visitId)));
+
+/** messaging/validators/payer-recipient.js, at the pipeline and again at the provider: is `to` this notice's payer? */
+async function isNoticePhone({ to, customerId, metadata }, conn) {
+  const notice = await loadNotice(metadata?.payer_visit_id, 'text', conn);
+  return notice !== null && String(notice.customer.id) === String(customerId) && last10(notice.to) === last10(to);
+}
+
+// Asked for, two minutes past due and not known to have reached the payer either way, while they still pay for it. A second save
+// of the same booking is told by the first one's notice.
+async function loadNotTold() {
+  const visits = await excludeHeld(db('scheduled_services as v'), 'v')
+    .whereIn('v.status', OPEN_STATUSES).where('v.scheduled_date', '>=', etDateString())
+    .whereRaw(`EXISTS (SELECT 1 FROM ${TABLE} n WHERE n.scheduled_service_id = v.id)`)
+    .whereRaw(`NOT EXISTS (SELECT 1 FROM ${TABLE} n WHERE n.scheduled_service_id = v.id AND n.due_at >= now() - interval '2 minutes')`)
+    .whereRaw(`NOT EXISTS (SELECT 1 FROM ${TABLE} s JOIN ${TABLE} own ON own.scheduled_service_id = v.id
+      WHERE s.sent_at IS NOT NULL AND (s.scheduled_service_id = v.id OR s.notice_key = own.notice_key))`)
+    .select('v.id', 'v.customer_id', db.raw("to_char(v.scheduled_date, 'YYYY-MM-DD') as day"),
+      db.raw(`(SELECT min(n.payer_id) FROM ${TABLE} n WHERE n.scheduled_service_id = v.id) as payer_id`));
+  const rows = [];
+  for (const visit of visits) {
+    const payer = await payerOf(db, visit);
+    if (payer && String(payer.id) === String(visit.payer_id)) rows.push({ ...visit, display_name: payer.display_name });
+  }
+  return rows.map((row) => ({
+    id: String(row.id),
+    metadata: { customerId: row.customer_id, scheduledServiceId: String(row.id), dueDate: row.day },
+    spec: {
+      area: 'Schedule', severity: 'needs-you', who: 'person', doneWhen: 'payer_told',
+      action: fitAction('Schedule', row.display_name, [(who) => `tell ${who} about a booked visit`, () => 'tell a payer about a booked visit']),
+      why: 'They pay for it, and their notice may not have gone out.',
+      link: `/admin/schedule?date=${row.day}&appointment=${row.id}`, subject: { type: 'visit', id: String(row.id) },
+    },
+  }));
+}
+
+const PAYER_NOT_TOLD_KIND = {
+  prefix: 'payer-not-told:', category: 'schedule', load: loadNotTold, done: 'The payer was told, or the visit is over or canceled',
+};
+
+module.exports = { askForPayerNotice, movedVisitAnswer, sendPayerVisitNotice, replayHeldText, isNoticePhone, PAYER_NOT_TOLD_KIND, PURPOSE, TEMPLATE_KEY };

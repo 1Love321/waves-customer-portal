@@ -2830,7 +2830,7 @@ export default function CreateAppointmentModal({ defaultDate, defaultWindowStart
     adminFetch(`/admin/schedule/card-request-availability?customerId=${encodeURIComponent(cardCustomerId || '')}`)
       .then(r => {
         if (cancelled) return;
-        setCardLinkAvailable(!!r?.enabled); setCardAnswer({ customerId: cardCustomerId, required: r?.cardRequired === true, payer: r?.payer });
+        setCardLinkAvailable(!!r?.enabled); setCardAnswer({ customerId: cardCustomerId, required: r?.cardRequired === true, payer: r?.payer, payerNotice: r?.payerNotice });
         setInPersonAvailable(!!r?.enabled && r?.inPerson === true); setOnsiteAutoTextsEnabled(r?.onsiteContactAutoTextsEnabled === true);
         setOwnVisits(ownVisitKinds(r));
       })
@@ -5063,7 +5063,7 @@ export default function CreateAppointmentModal({ defaultDate, defaultWindowStart
               wdoExpectedPrice: wdoExpectedPriceFor(group.lines),
             }),
             // The office ticked "Customer asked for this time" (a set time). Absent unless true.
-            ...askedTimeCreateFields(customerAskedTime), ...bookingPayer.bodyFields,
+            ...askedTimeCreateFields(customerAskedTime), ...bookingPayer.bodyFields, ...bookingPayer.notice.ask(createdGroupKeysRef.current.size),
             // Staff-saved "Customer's words": rides only the first group whose
             // primary line is a pest/lawn re-service (the server stamps the
             // primary row and decides the source itself).
