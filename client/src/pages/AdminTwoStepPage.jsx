@@ -14,7 +14,7 @@ import {
   startGoogleSignIn,
 } from '../native/wavesAdminGoogleSignIn';
 import { refetchFlags } from '../hooks/useFeatureFlag';
-import { SwitchRow } from '../components/ui/FormParts';
+import { Switch } from '../components/ui/Switch';
 import { UiSurface } from '../components/ui/UiSurface';
 import { useAdminDialogs } from '../hooks/useAdminDialogs';
 
@@ -160,7 +160,11 @@ function RecoveryCodesCard({ codes, onDone }) {
         <button type="button" onClick={download} style={outlineButton}>Download</button>
       </div>
       {notice && <p role="status" style={{ color: AUTH.muted, fontSize: 14, margin: '10px 0 0' }}>{notice}</p>}
-      <div style={{ marginTop: 16 }}><SwitchRow label="I saved these codes" checked={saved} onChange={setSaved} /></div>
+      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 16, color: AUTH.text, fontSize: 14, minHeight: 48, cursor: 'pointer' }}>
+        I saved these codes
+        {/* This page has its own dark colours, which the shared switch does not follow. */}
+        <Switch aria-label="I saved these codes" checked={saved} onChange={setSaved} style={{ backgroundColor: saved ? '#0a7ebd' : '#71717a' }} />
+      </label>
       <button type="button" disabled={!saved} onClick={onDone} style={{ ...primaryButton(false), opacity: saved ? 1 : 0.5, cursor: saved ? 'pointer' : 'not-allowed' }}>
         Done
       </button>

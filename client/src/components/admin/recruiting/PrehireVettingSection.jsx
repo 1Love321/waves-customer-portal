@@ -117,7 +117,7 @@ function PrehireCheckRow({ meta, entry, saving, onSave }) {
         </div>
       )}
       {editing && (
-        <form onSubmit={saveMeta} className="grid gap-2 pl-[26px] sm:grid-cols-[8rem_1fr_auto] sm:items-end">
+        <form onSubmit={saveMeta} className="grid gap-2 sm:grid-cols-[8rem_1fr_auto] sm:items-end">
           <Field label="Initials">
             <Input aria-label={`${meta.label} initials`} value={initials} onChange={(e) => setInitials(e.target.value)} maxLength={10} disabled={saving} />
           </Field>
