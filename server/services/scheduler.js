@@ -3538,10 +3538,9 @@ function initScheduledJobs() {
       });
       if (lockRes?.skipped === true && lockRes.reason !== 'lease_held') {
         const { recordJobStart, recordJobEnd } = require('../utils/cron-lock');
-        const startedAt = Date.now();
         const error = new Error(`bid-desk-intake tick skipped: ${lockRes.reason || 'no_connection'}`);
         await recordJobStart('bid-desk-intake').catch(() => {});
-        await recordJobEnd('bid-desk-intake', startedAt, error).catch(() => {});
+        await recordJobEnd('bid-desk-intake', Date.now(), error).catch(() => {});
         throw error;
       }
     } catch (err) {
