@@ -275,7 +275,7 @@ describe('AgentEstimatePage canonical send flow and blocked Add photo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send', exact: true }));
     await screen.findByText(/SMS suppressed/);
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(await screen.findByText(/Estimate send failed — sms: SMS suppressed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Estimate send failed: sms: SMS suppressed/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Estimate sent\.$/i)).not.toBeInTheDocument();
 
     // 2. Partial failure marks sent and restricts retry dialog to only the failed channel (email).
@@ -299,7 +299,7 @@ describe('AgentEstimatePage canonical send flow and blocked Add photo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send', exact: true }));
     await screen.findByText(/Email bounced/);
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(await screen.findByText(/Estimate sent with an issue — email: Email bounced/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Estimate sent with an issue: email: Email bounced/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Review & retry send/i }));
     expect(await screen.findByRole('switch', { name: 'Text', exact: true })).toBeDisabled();
