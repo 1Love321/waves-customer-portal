@@ -40,13 +40,10 @@ jest.mock('../services/price-scan/weekly-scan', () => ({
   runWeeklyScan: jest.fn(),
 }));
 
-jest.mock('../services/price-scan/quote-alert', () => ({ tellBrokenQuotes: jest.fn(async () => 0) }));
-
 const cron = require('../utils/scheduled-cron');
 const { runExclusive } = require('../utils/cron-lock');
 const { isEnabled } = require('../config/feature-gates');
 const { runWeeklyScan } = require('../services/price-scan/weekly-scan');
-const { tellBrokenQuotes } = require('../services/price-scan/quote-alert');
 const logger = require('../services/logger');
 const { initScheduledJobs } = require('../services/scheduler');
 
@@ -78,7 +75,6 @@ describe('the daily tick', () => {
     const { daily } = registerCrons();
     await daily();
     expect(runExclusive).toHaveBeenCalledWith('price-scan-weekly', expect.any(Function));
-    expect(tellBrokenQuotes).toHaveBeenCalledTimes(1); // every day, whatever the scan itself finds
     expect(logger.error).not.toHaveBeenCalled();
   });
 

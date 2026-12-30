@@ -480,13 +480,15 @@ function throwIfScanFailed(result) {
 
 // Run one scan. Returns a summary; never throws. deps are injectable for tests:
 //   { db, scanMany, createDraft, keepPrices, selectSpecs, scrapableVendors, vendorByName, specs,
-//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday }   (day, monday: scheduledRun)
+//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes }   (day, monday: scheduledRun)
 async function runWeeklyScan(opts = {}) {
   const db = opts.db || dbModule;
   const scanMany = opts.scanMany || runScanMany;
   const create = opts.createDraft || createDraft;
   const resolveVendor = opts.vendorByName || vendorByName;
   const limit = opts.limit || DEFAULT_LIMIT;
+  // The daily run only: a scan started by hand is for new prices.
+  if (opts.day) await (opts.tellBrokenQuotes || require('./quote-alert').tellBrokenQuotes)({ conn: db });
 
   const siteone = await resolveVendor(db, 'SiteOne');
   if (!siteone) {

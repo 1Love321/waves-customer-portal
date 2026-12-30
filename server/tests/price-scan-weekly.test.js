@@ -392,6 +392,16 @@ test('a rerun after midnight still belongs to the day before; only Monday\'s run
   expect(['2027-01-04T10:20:00Z', '2027-01-05T11:00:00Z', '2027-01-06T11:00:00Z'].map(note)).toEqual([false, false, false]);
 });
 
+test('the scheduled run checks the quoted prices every day, also when the scan itself cannot run; one by hand does not', async () => {
+  const { scheduledRun } = require('../services/price-scan/weekly-scan');
+  const tellBrokenQuotes = jest.fn(async () => 1);
+  const run = (extra) => runWeeklyScan({ db: {}, vendorByName: async () => null, tellBrokenQuotes, ...extra });
+  expect(await run()).toMatchObject({ reason: 'vendors_missing' });
+  expect(tellBrokenQuotes).not.toHaveBeenCalled();
+  expect(await run(scheduledRun())).toMatchObject({ reason: 'vendors_missing' });
+  expect(tellBrokenQuotes).toHaveBeenCalledTimes(1);
+});
+
 describe('the Monday note', () => {
   const product = { id: '1', name: 'A' };
   const specs = [{ product, vendors: VENDORS, spend: 5000 }];
