@@ -107,7 +107,7 @@ export default function CreateTab({ showFeedback, onCreated, onCancel, onTyped, 
           label="Visible to technicians"
           detail="Leave off if it shows vendor prices."
           checked={visibleToTechs}
-          onChange={setVisibleToTechs}
+          onChange={(on) => { setVisibleToTechs(on); onTyped?.(); }}
         />
 
         <Field label="Article">
