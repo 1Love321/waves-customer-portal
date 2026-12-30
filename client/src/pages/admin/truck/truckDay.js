@@ -108,7 +108,7 @@ export const CHARGED = new Set(['flowzone_battery', 'milwaukee_batteries']);
 const LOW_GAS_PERCENT = 25;
 
 // Where to stop on the way: gas when it is low, then each store with an order waiting. `added`: this technician's stop for it, once
-// they chose one, which stays until it is done or removed, visits left or not. `takenBy`: someone else already has that store that day. One that is done is not said again.
+// they chose one, which stays until it is done or removed, visits left or not. `takenBy`: someone else already has that store. One that is done is not said again.
 function errandsOf({ stops, pickups, gas, addedStops = [], technicianId }) {
   const mine = addedStops.filter((stop) => stop.technicianId === technicianId);
   const theirs = addedStops.filter((stop) => stop.technicianId !== technicianId && stop.stopKey !== 'gas');

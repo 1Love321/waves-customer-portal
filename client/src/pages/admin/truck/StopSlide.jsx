@@ -1,11 +1,13 @@
 // admin-ui-standard: v1
 // Gas, or a store with an order waiting. The technician chooses whether it becomes a stop (owner 2026-12-24): the server puts it where
-// it adds the least driving and makes no visit late. Once added it says when, with Directions and Remove.
+// it adds the least driving and nobody is reached later, a store's on the next day with room. Once added it says when, with Directions
+// and Remove.
 import { useState } from 'react';
 import { Fuel } from 'lucide-react';
 import { BrandLogo } from '../../../components/admin/BrandLogo';
 import { Button, CloseButton, Dialog, DialogBody, DialogHeader, DialogTitle, buttonStyles, useUiDensity } from '../../../components/ui';
 import { Slide } from '../../../components/schedule/SlideRow';
+import { formatETDateOnly } from '../../../lib/timezone';
 import { adminFetch } from '../../../utils/admin-fetch';
 
 const post = (path, body) => adminFetch(path, { method: 'POST', body: JSON.stringify(body) });
@@ -14,6 +16,8 @@ function clockText(time) {
   const [hour, minute] = time.split(':').map(Number);
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
+// The day too when it is not the one on screen.
+const addedNote = ({ date, time }, shown) => [date !== shown && formatETDateOnly(date, { weekday: 'short', month: 'short', day: 'numeric' }), clockText(time)].filter(Boolean).join(', ');
 const directions = ({ destination, placeId }) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}${placeId ? `&destination_place_id=${encodeURIComponent(placeId)}` : ''}`;
 
 function errandName({ gas, store, title }) {
@@ -107,7 +111,7 @@ export default function StopSlide({ errand, technicianId, plan }) {
   const canAdd = stopKey === 'gas' ? plan.gasPrices : Boolean(stopKey) && !takenBy;
   const picture = stopKey === 'gas' ? <Fuel size={44} aria-hidden="true" /> : <BrandLogo name={store?.name || 'SiteOne'} website={store?.website} size="lg" />;
   return (
-    <Slide picture={picture} name={name} error={step.error} note={added ? clockText(added.time) : takenBy && `${takenBy} has it`}>
+    <Slide picture={picture} name={name} error={step.error} note={added ? addedNote(added, plan.date) : takenBy && `${takenBy} has it`}>
       {added && <AddedActions added={added} name={name} step={step} onChange={plan.onChange} />}
       {!added && canAdd && <AddAction errand={errand} name={name} technicianId={technicianId} plan={plan} step={step} />}
     </Slide>
