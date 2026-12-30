@@ -19,6 +19,7 @@
 // Context, visit identity and the catalog come from GET
 // /admin/dispatch/:id/termite-treatment/fast-context. The sheet itself is shared
 // with the termite inspection (FastCompleteTermiteParts.jsx).
+import HomeQuestions from './HomeQuestions';
 import React, { useCallback, useId, useMemo } from 'react';
 import { amountText, productUnits } from '../../lib/fast-complete-products';
 import {
@@ -150,6 +151,7 @@ function TreatmentForm(props) {
     >
       <ProductsSection products={products} form={form} locked={locked} setField={setField} picker={picker} />
       <ChoiceChips title="Notice posted?" choices={NOTICE_CHOICES} value={form.notice} locked={locked} onPick={(value) => setField('notice', value)} />
+      <HomeQuestions ask="slab" locked={locked} />
     </TermiteVisitForm>
   );
 }

@@ -12,6 +12,7 @@
 // be tapped off. Whether traps were set or checked is worked out, not asked, and the
 // tech rates no activity level (owner 2026-12-24). One box counts the Victor traps taken from
 // inventory, below zero when some go back (owner 2026-12-24: "do minus on it, -3").
+import HomeQuestions from './HomeQuestions';
 import React, { useContext, useEffect, useId, useRef } from 'react';
 import {
   RODENT_TRAPPING_TYPE, countText, countsAsked, countsWithMap, readTrappingNote, trapEntries, trapVisitFor, trappingFindings, trapsUsedLabel,
@@ -113,6 +114,7 @@ function TrappingForm(props) {
         <TrapCounts items={countsAsked(visit, traps)} counts={form.counts} locked={locked} onChange={(key, value) => setCount(key, countText(value))} />
         {usedLabel && <TrapsUsed label={usedLabel} text={form.counts.used || ''} locked={locked} onChange={(value) => setCount('used', trapsUsedText(value))} />}
       </Card>
+      <HomeQuestions ask="attic" locked={locked} />
     </TermiteVisitForm>
   );
 }

@@ -31,7 +31,7 @@ export function useCustomerFromNote({ enabled, note, value: shown, service, setF
   };
 }
 
-function TalkLine({ label, value, locked, children }) {
+export function TalkLine({ label, value, locked, children }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (

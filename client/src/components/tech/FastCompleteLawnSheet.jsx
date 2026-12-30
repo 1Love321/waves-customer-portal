@@ -92,6 +92,7 @@
 // (HandoffHeldView).
 import { atVisitRate, visitRate, visitRateIn } from '../../lib/visit-rates';
 import useVisitPicks from './useVisitPicks';
+import HomeQuestions from './HomeQuestions';
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import AdminLink from '../admin/AdminLink';
 import useIsMobile from '../../hooks/useIsMobile';
@@ -2121,6 +2122,7 @@ function LawnFastForm({ service, request, troubleAnchor, catalog, ctx, propertyA
           />
           <TreatmentZoneMapSection eligible={service.traceEligible !== false} traced={traced} hasCurrent={ctx.hasCurrentTreatmentZone} hasPrior={ctx.hasPriorTreatmentZone} reusableOutline={ctx.reusableOutline} outlineReuse={outlineReuse} disabled={locked || dictationPending} onOpen={openTracer} />
           <TreatmentAddonsSection check={addonCheck} locked={locked} />
+          <HomeQuestions ask="gate" locked={locked} />
           <VisitCustomer value={form.customerHome} locked={locked} onChange={(value) => { setField('customerHome', value); service?.driveway?.onCustomerHomeChange?.(value); }} />
           <CloseoutExtras wrapUp={wrapUp} optional={[tipsAvailable, blog.available, form.blogPost]} clip={{ service, request, locked }}>
             {tipsAvailable && <TipSection quiet library={tips} tipId={form.tipId} customTip={form.customTip} locked={locked} onPick={tipBlog.pickTip} mic={{ serviceId, onPendingChange: dictating.tip }} />}
