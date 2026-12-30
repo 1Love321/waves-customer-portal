@@ -299,6 +299,13 @@ describe('5. Ronstar (oxadiazon) is blocked on lawns', () => {
     expect(await prohibited.lawnProhibitedProductBlocks(database, [{ productName: 'Ronstar G' }], { propertyType: 'commercial' })).toEqual([]);
   });
 
+  test.each(['LESCO Manicure 6FL Contact Fungicide', 'Quali-Pro Chlorothalonil 720 SFT'])('%s is flagged on a home lawn and allowed on commercial turf (owner 2026-12-30: "No home lawns")', (name) => {
+    const block = prohibited.lawnProhibitedProductBlock({ name }, { propertyType: 'single_family' });
+    expect(block.message).toBe(`${name} contains chlorothalonil. The label says it is not for use on home lawns. Do not use it on a lawn visit.`);
+    expect(prohibited.lawnProhibitedProductFinding(block).message).toContain('chlorothalonil is not for use on home lawns');
+    expect(prohibited.lawnProhibitedProductBlock({ name }, { propertyType: 'commercial' })).toBeNull();
+  });
+
   test('the closeout check reads the catalog rows of the submitted ids and any free-text name', async () => {
     const database = () => ({ whereIn: () => ({ select: async () => [{ id: 'r1', name: 'Ronstar G', active_ingredient: 'Oxadiazon' }, { id: 'd1', name: 'Dylox 6.2 G Granular Insecticide' }] }) });
     const blocks = await prohibited.lawnProhibitedProductBlocks(database, [{ productId: 'r1' }, { productId: 'd1' }, { productName: 'ronstar from the truck' }]);

@@ -2380,14 +2380,14 @@
       "A free property walk to find the problem and recommend a plan. Booked when the call could not name the service.",
       "No product is applied or logged on an assessment. A treatment sold on the spot is done and logged on its own visit (owner pick D13, 2026-11-25).",
       "Log: outcome, customer interest, call-back date if not sold, problem found, site limits, photos.",
-      "Bring a flashlight, phone, hand lens and a specimen jar. Closed shoes; gloves for an attic hatch or meter box."
+      "Bring the iPad, charged, with the estimate started. No light, hand lens or gloves: this is a sales visit."
     ],
     "visits": [
       {
         "visit": 1,
         "month": "Any",
-        "primary": "Waves Assessment (about 30 minutes, no product)\nBefore the door: read the call note and the named problem; open the draft estimate\nAsk: what did you see, and where; since when; pets, children, a well, pond or canal on the lot\nWalk outside, clockwise from the front door. Pest: trails, droppings, webs, nests, entry gaps, mulch on the wall, branches on the roof, standing water\nOutside walk, lawn and plants: grass type, weeds, thin or brown areas, irrigation; shrubs and palms: scale, whitefly, frond color\nRecord site limits: water within 15 ft (fresh) or 60 ft (canal or bay), pool cage, lanai, eave height, locked gate, dog, edible garden\nTake 4 to 8 photos: the front of the home, each problem, each site limit\nFinish the estimate on the phone; show the recommended plan, then one alternative. Never write or say a price not on the estimate\nAsk for the booking. Yes: book the first visit before leaving. No: set the call-back date",
-        "secondary": "Inside only where the customer reports a problem: kitchen, baths, garage; attic hatch for rodents. Flashlight only\nSold and wants treatment today: call the office to book the sold service on this visit, then treat from that service's card and log there\nNobody home: use the no-show choice on the sheet",
+        "primary": "Waves Assessment (about 30 minutes, no product)\nBefore the door: read the call note and the named problem; open the draft estimate\nAsk: what did you see, and where; since when; pets, children, a well, pond or canal on the lot\nWalk outside, clockwise from the front door. Pest: trails, droppings, webs, nests, entry gaps, mulch on the wall, branches on the roof, standing water\nOutside walk, lawn and plants: grass type, weeds, thin or brown areas, irrigation; shrubs and palms: scale, whitefly, frond color\nRecord site limits: water within 15 ft (fresh) or 60 ft (canal or bay), pool cage, lanai, eave height, locked gate, dog, edible garden\nTake 4 to 8 photos: the front of the home, each problem, each site limit\nFinish the estimate on the iPad; show the recommended plan, then one alternative. Never write or say a price not on the estimate\nAsk for the booking. Yes: book the first visit before leaving. No: set the call-back date",
+        "secondary": "Inside only where the customer reports a problem: kitchen, baths, garage. Rats or termites: offer the $75 inspection\nSold and wants treatment today: call the office to book the sold service on this visit, then treat from that service's card and log there\nNobody home: use the no-show choice on the sheet",
         "material_cost": "inspection",
         "labor_cost": "inspection",
         "tiers": {
@@ -2426,7 +2426,7 @@
             "scope": "exterior",
             "treatmentApplied": false
           },
-          "Finish the estimate on the phone; show the recommended plan, then one alternative. Never write or say a price not on the estimate": {
+          "Finish the estimate on the iPad; show the recommended plan, then one alternative. Never write or say a price not on the estimate": {
             "scope": "exterior",
             "treatmentApplied": false
           },
@@ -2434,7 +2434,7 @@
             "scope": "exterior",
             "treatmentApplied": false
           },
-          "Inside only where the customer reports a problem: kitchen, baths, garage; attic hatch for rodents. Flashlight only": {
+          "Inside only where the customer reports a problem: kitchen, baths, garage. Rats or termites: offer the $75 inspection": {
             "scope": "interior",
             "treatmentApplied": false
           },
@@ -4903,7 +4903,7 @@
         "month": "Any",
         "visit_type": "Real-Estate WDO Inspection (Form FDACS-13645)",
         "stepsOnly": true,
-        "primary": "Real-Estate WDO Inspection (Form FDACS-13645)\nInspect foundation, plumbing penetrations, garage, attic access, windows, bath traps, expansion joints, moisture\nDocument swarmers, wings, mud tubes, damaged wood, conducive conditions, evidence of prior treatment, and inaccessible areas on Florida WDO Inspection Report form FDACS-13645\nCollect wide and close-up photos of findings, inaccessible zones, and posted inspection notice",
+        "primary": "Real-Estate WDO Inspection (Form FDACS-13645)\nInspect foundation, plumbing penetrations, garage, attic access, windows, bath traps, expansion joints, moisture\nDocument swarmers, wings, mud tubes, damaged wood, conducive conditions, evidence of prior treatment, and inaccessible areas on Florida WDO Inspection Report form FDACS-13645. Exit holes go under both evidence and damage\nCollect wide and close-up photos of findings, inaccessible zones, and posted inspection notice",
         "secondary": "If active activity or damage is found, prepare a separate bait, liquid, foam, or Bora-Care estimate after the inspection\nDo not state any warranty or guarantee on Form FDACS-13645\nEscalate active structural findings immediately",
         "material_cost": "0.00",
         "labor_cost": "inspection",
