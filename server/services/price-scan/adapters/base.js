@@ -514,9 +514,7 @@ function makeAdapter(config) {
     return withOtherPacks({
       price: offer.price,
       currency: offer.currency || 'USD',
-      availability,
-      name,
-      quantity,
+      availability, name, quantity,
       // Several same-size JSON-LD offers, the winner chosen by price: a page-body EPA alone then verifies nothing,
       // as it might belong to another product on the page.
       competing_same_size: !!offer.competingSameSize,
