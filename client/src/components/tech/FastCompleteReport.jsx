@@ -204,7 +204,7 @@ function useStagedPhotoAiDraft({ serviceId, request, photos, enabled, onUpdate, 
       const captions = Array.isArray(answer?.captions) ? answer.captions : [];
       if (await applyBlankAiCaptions({ serviceId, request, staged, captions, onUpdate })) onChanged?.();
     } catch {
-      setDescribeError('Photo AI unavailable — type captions manually below each photo.');
+      setDescribeError('Photo AI unavailable. Type captions manually below each photo.');
     } finally {
       inFlightRef.current = false;
       setDescribing(false);

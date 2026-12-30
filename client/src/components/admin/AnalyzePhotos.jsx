@@ -50,7 +50,7 @@ function selectionProblem(selected, fixedCustomerId) {
   // guess.
   const owners = new Set(selected.map((p) => p.customerId || null));
   return !fixedCustomerId && owners.size > 1
-    ? "Selected photos belong to different customers — pick photos from one customer."
+    ? "Selected photos belong to different customers. Pick photos from one customer."
     : "";
 }
 

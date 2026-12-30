@@ -313,10 +313,10 @@ it('updates costing eligibility when tax pushes the combined first invoice over 
   };
   saved.projectCosting = { revenueYears: 1, rows: [{ category: 'labor', description: 'Synthetic cost', quantity: 1, unit: 'hour', unitCost: 10, occurrences: 1 }] };
   mount(); await screen.findByText('$95,999,990.00');
-  fireEvent.change(screen.getByLabelText('Tax rate (%) — taxable lines only'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Tax rate (%), taxable lines only'), { target: { value: '7' } });
   expect(screen.queryByText('$95,999,990.00')).not.toBeInTheDocument();
   expect(screen.getByText(/combined acceptance invoice/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Tax rate (%) — taxable lines only'), { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText('Tax rate (%), taxable lines only'), { target: { value: '0' } });
   expect(screen.getByText('$95,999,990.00')).toBeInTheDocument();
 });
 

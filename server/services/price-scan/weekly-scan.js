@@ -49,13 +49,13 @@ function countPack({ siteone_quantity: listed, container_size: catalog }) {
 const DEFAULT_LIMIT = Number(process.env.PRICE_SCAN_MAX_PRODUCTS) || 25;
 const DAILY_LIMIT = 10;
 const FIRST_DAY = new Date('2026-01-05T17:00:00Z'); // days are counted from here
-const RUN_HOUR = 6; // the daily check starts at 6am Eastern
+const RUN_MINUTE = 5 * 60 + 45; // the daily check starts at 5:45am Eastern (scheduler.js)
 
 // What the scheduled check runs as: the day it belongs to, and whether it carries the Monday note. A rerun after midnight still
 // belongs to the day before, so it checks what that day's run missed and Tuesday's own run sends no second note.
 function scheduledRun(now = new Date()) {
-  const { hour } = etParts(now);
-  const day = hour < RUN_HOUR ? addETDays(now, -1) : now;
+  const { hour, minute } = etParts(now);
+  const day = hour * 60 + minute < RUN_MINUTE ? addETDays(now, -1) : now;
   // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
   const { savedSpecs, checkSavedPrices } = require('./saved-prices');
   return {

@@ -378,7 +378,7 @@ function OwedTabV2({ navigation, end }) {
       setState((s) => ({
         ...s,
         status: "error",
-        error: isRateLimitError(err) ? "You're going too fast — try again in a few seconds." : (err.message || "Could not load the owed queue."),
+        error: isRateLimitError(err) ? "You're going too fast. Try again in a few seconds." : (err.message || "Could not load the owed queue."),
       }));
     }
   }, [party, query]);
@@ -402,7 +402,7 @@ function OwedTabV2({ navigation, end }) {
       setState((s) => ({ ...s, rows: [...s.rows, ...(body.commitments || [])], hasMore: body.has_more === true, nextOffset: body.next_offset ?? null, loadedPages: s.loadedPages + 1 }));
     } catch (err) {
       if (seq !== requestSeq.current) return;
-      setState((s) => ({ ...s, error: isRateLimitError(err) ? "You're going too fast — try again in a few seconds." : (err.message || "Could not load more of the owed queue.") }));
+      setState((s) => ({ ...s, error: isRateLimitError(err) ? "You're going too fast. Try again in a few seconds." : (err.message || "Could not load more of the owed queue.") }));
     } finally {
       setLoadingMore(false);
     }
@@ -504,7 +504,7 @@ function OwedTabV2({ navigation, end }) {
               {hint && (
                 <div className="text-ink-secondary">
                   Possibly kept: {humanize(hint.kind)}{hint.matched_at ? ` on ${fmtWhen(hint.matched_at)}` : ""}
-                  <span className="text-ink-tertiary"> · {humanize(hint.basis)} — confirm with Done</span>
+                  <span className="text-ink-tertiary"> · {humanize(hint.basis)}, confirm with Done</span>
                 </div>
               )}
               <VisitBooked row={row} /><OwnerOnly row={row} /><PromiseButtons row={row} canCall={canOpenCall} enabled={state.enabled} busy={busyId === row.id} on={{ end: (action) => end(row, action, act), openCall, dismiss }} />
