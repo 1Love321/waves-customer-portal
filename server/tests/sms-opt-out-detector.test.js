@@ -186,4 +186,64 @@ describe('SMS opt-out detector', () => {
   ])('ordinary sentences and third-party/caller wrong-number notes are not opt_out: %s', (body) => {
     expect(detectSmsOptCommand(body)).toEqual({ action: null });
   });
+
+  // Owner 2026-12-30: "Yes, treat plain refusals like STOP".
+  test.each([
+    "I don't want these texts",
+    'I dont want these texts',
+    'I don\u2019t want any more text messages from you',
+    'I do not want to receive texts',
+    'We do not wish to receive these messages',
+    'I no longer want your texts, thanks',
+    "I told you I don't want these texts",
+    "I don't want to be contacted",
+    "I don't want you texting me",
+    "Please don't send me messages about pest control",
+    "Don't send me any more texts",
+    'Stop sending me these messages',
+    'I asked you to stop sending me texts',
+    'Can you stop sending me texts?',
+    'Enough. Stop with the messages',
+    'Not interested in receiving texts',
+    'Please opt me out',
+    'I want to opt out of these texts',
+    'Leave me alone',
+    'Lose my number',
+    'Delete my number please',
+    'Stop bothering me',
+    'Please remove my number from your system',
+    'Remove me from your database',
+    'Official notification to cancel all services and remove my information from your database',
+    "I don't want texts or calls",
+  ])('a plain refusal is opt_out: %s', (body) => {
+    expect(detectSmsOptCommand(body)).toMatchObject({ action: 'opt_out', reason: 'opt_out_natural_language' });
+  });
+
+  test.each([
+    "I don't want to miss these texts",
+    "I don't want texts at night",
+    "I don't want texts before 8am",
+    "I don't want texts from you on Sundays",
+    "I don't want messages going to my husband",
+    "Don't send texts to my wife",
+    "Don't send me messages about Friday's visit",
+    "My tenant said you don't send texts",
+    "You don't send me texts anymore",
+    'Why did you stop sending me texts?',
+    "Please don't stop sending me texts",
+    "If you don't want to get messages like this let me know",
+    "I'm not saying I don't want texts",
+    "I don't want these texts on my work line, please text me on this one",
+    "I don't want the mosquito service",
+    "I don't want to be home for the spraying",
+    'Please opt me out of autopay',
+    'Remove my card information from your system',
+    'Please remove my wasp nest from the roof',
+    'Delete my number and use 555-0100',
+    'Please leave my gate alone',
+    'Loved "Your visit is set for 9 AM. Reply STOP to opt out."',
+    'Liked "Reply STOP to opt out of texts"',
+  ])('words that are not a refusal of all our texts stay with the office: %s', (body) => {
+    expect(detectSmsOptCommand(body)).toEqual({ action: null });
+  });
 });
