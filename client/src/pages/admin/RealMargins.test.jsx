@@ -24,7 +24,7 @@ it("shows both margins and what makes them unsure on the closed row", async () =
   const pest = list.getByRole("button", { name: /^Pest/ });
   expect(pest).toHaveTextContent("40 visits, $4,000 billed6 of 40 without products82%68%");
   expect(list.getByRole("button", { name: /^Mosquito/ })).toHaveTextContent("Mosquito3 visits, $300 billedToo few visits");
-  expect(list.getByText("No data yet")).toBeInTheDocument();
+  expect(list.getByText("No costed visits")).toBeInTheDocument();
   expect(list.getAllByRole("button").map((button) => button.textContent.match(/^[A-Z][a-z]+/)[0])).toEqual(["Pest", "Lawn", "Mosquito"]);
 });
 

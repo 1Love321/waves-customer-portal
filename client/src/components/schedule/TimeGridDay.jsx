@@ -1507,12 +1507,12 @@ function BulkActionBar({ count, defaultDate, selectedServices, onMove, onUnassig
         />
       </label>
       <div className="u-scroll-strip flex min-w-0 flex-1 gap-2 [&>button]:shrink-0 [&>button]:min-h-11">
-        <Button density="comfortable" onClick={() => onMove(targetDate)} disabled={busy || !targetDate || targetDate === defaultDate}>Apply</Button>
+        <Button density="comfortable" onClick={() => onMove(targetDate)} disabled={busy || !targetDate || targetDate === defaultDate}>Move</Button>
         <Button density="comfortable" onClick={onUnassign} disabled={busy}>Unassign all</Button>
         {separate && (
           <Button density="comfortable" onClick={onSeparate} disabled={busy} title="Split this service out of its visit">Separate</Button>
         )}
-        <Button variant="ghost" density="comfortable" onClick={onClear} disabled={busy}>Clear</Button>
+        <Button variant="ghost" density="comfortable" onClick={onClear} disabled={busy}>Deselect</Button>
       </div>
       {(bulkConflicts.conflictCount > 0 || bulkConflicts.truncated) && (
         <span className="basis-full text-14 text-alert-fg">

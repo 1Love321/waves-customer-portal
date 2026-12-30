@@ -7,8 +7,8 @@
 // variant's size (variant.title), price (in cents), and stock (available). That's more
 // reliable than scraping the DOM, so this adapter searches (/search?q=), picks the best
 // product link, then reads .js and size-matches via the shared pickVariantOffer.
-const { searchQuery, selectSearchCandidates, targetOzOf } = require('./base');
-const { pickVariantOffer, extractSizeToken, verifyMatch } = require('../extract');
+const { searchQuery, selectSearchCandidates, targetOzOf, vendorIds } = require('./base');
+const { pickVariantOffer, packsOfVariants, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct, isOurProduct } = require('../extract');
 const { isUnavailable } = require('../compare');
 // Approved storefront hosts — the weekly scan navigates the server browser to this origin,
 // so the adapter MUST anchor the actual hostname to the allowlist before navigating. Shared
@@ -103,8 +103,7 @@ function sizeFromPageTitle(pageTitle, grams) {
 async function addPageTitleSize(page, data, productUrl, product, timeout) {
   const [only, ...more] = (data && data.variants) || [];
   if (!only || more.length || !targetOzOf(product) || packSizeOfVariant(data, only)) return;
-  const anySize = '1 lb'; // the size is what we are looking for, so only the name and registration decide here
-  if (!verifyMatch({ name: data.title, text: descriptionText(data), quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched) return;
+  if (!isSameProduct({ name: data.title, text: descriptionText(data) }, product)) return;
   await open(page, productUrl, timeout);
   const size = sizeFromPageTitle(await page.title(), only.weight);
   if (size) only.title = size;
@@ -218,7 +217,7 @@ function buildCandidate(data, offer, proofUrl, ctx) {
     // The description as text, so a body EPA reg can corroborate the match (distinguishing
     // same-brand siblings, e.g. Bifen I/T vs Bifen XTS).
     text: descriptionText(data),
-    competing_same_size: !!offer.competingSameSize, price_type: 'public', vendor_id: ctx.vid, vendor: ctx.vname,
+    competing_same_size: !!offer.competingSameSize, price_type: 'public', ...ctx,
     special_freight: specialFreightFromShopify(data), // hazardous/oversize/truck tag: priced as an estimate
     weight_lb: grams > 0 ? grams / 453.592 : null,
   };
@@ -233,9 +232,12 @@ function fallbackCandidate(data, productUrl, ctx) {
     price: Number(first.price) / 100, currency: 'USD',
     availability: first.available === false ? 'out_of_stock' : 'unknown',
     name: data.title || null, quantity: extractSizeToken(data.title) || null,
-    source_url: productUrl, price_type: 'public', vendor_id: ctx.vid, vendor: ctx.vname,
+    source_url: productUrl, price_type: 'public', ...ctx,
   };
 }
+
+// Of two pages without our size, the one that is our product: its other packs are worth keeping. Else the first.
+const betterFallback = (kept, page, product) => (!kept || (!isOurProduct(kept, product) && isOurProduct(page, product)) ? page : kept);
 
 // Tier of a size-matched candidate: 0 = failed verification, 1 = verified but unbuyable,
 // 2 = buyable name+size match lacking EPA confirmation, 3 = EPA-confirmed (or no EPA needed)
@@ -247,8 +249,6 @@ function verifyTier(cand, product) {
   if (isUnavailable(cand)) return 1;
   return (!product.epaReg || verdict.signals.epa) ? 3 : 2;
 }
-
-const vendorIds = (vendor) => ({ vid: vendor.vendor_id || vendor.id, vname: vendor.name || vendor.vendor_id || vendor.id });
 
 // Proof link points at the PRICED variant, not the page default — on a multi-variant product
 // the matched size is often not the default, so the review queue must open the exact variant
@@ -284,9 +284,11 @@ async function fetchCandidate(page, vendor, product) {
       await addPageTitleSize(page, data, productUrl, product, timeout);
     } catch (e) { candidateError = e; }
     if (!data) continue;
-    const offer = targetOz ? pickVariantOffer(variantsFromShopify(data), { targetOz }) : null;
-    if (!offer) { fallback = fallback || fallbackCandidate(data, productUrl, ctx); continue; }
-    const cand = buildCandidate(data, offer, proofUrlOf(productUrl, offer), ctx);
+    const variants = variantsFromShopify(data);
+    const offer = targetOz ? pickVariantOffer(variants, { targetOz }) : null;
+    const packs = packsOfVariants(variants).map((other) => buildCandidate(data, other, proofUrlOf(productUrl, other), ctx));
+    if (!offer) { fallback = betterFallback(fallback, withOtherPacks(null, packs) || fallbackCandidate(data, productUrl, ctx), product); continue; }
+    const cand = withOtherPacks(buildCandidate(data, offer, proofUrlOf(productUrl, offer), ctx), packs);
     const tier = verifyTier(cand, product);
     if (tier === 3) return cand;
     if (tier && !picks[tier]) picks[tier] = cand;
