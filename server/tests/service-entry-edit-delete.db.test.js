@@ -186,6 +186,24 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect((await readings(one))[0]).toBe(33900);
   });
 
+  test('undoing entries never takes the miles below what stood before them all', async () => {
+    const one = await setup();
+    const typo = await log(one, { milesAtService: 339000 });
+    const next = await log(one, { milesAtService: 33100 });
+    await edit(one, typo, { milesAtService: 32000 });
+    expect((await readings(one))[0]).toBe(33100);
+    await remove(one, next);
+    expect((await readings(one))[0]).toBe(33000);
+  });
+
+  test('a corrected old hour reading leaves a new engine\'s hours alone', async () => {
+    const one = await setup();
+    const old = await log(one, { hoursAtService: 100 });
+    await log(one, { hoursAtService: 5 });
+    await edit(one, old, { hoursAtService: 101 });
+    expect((await readings(one))[1]).toBe(5);
+  });
+
   test('an entry logged without miles gets its own count back when a newer one goes', async () => {
     const one = await setup();
     const first = await log(one, {});
