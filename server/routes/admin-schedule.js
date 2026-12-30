@@ -1892,6 +1892,13 @@ async function attachLinkedJobs(rows) {
   } catch (err) { logger.warn(`[admin-schedule] linked jobs read failed (${err.code || err.name || 'error'})`); }
 }
 
+// The display-only order of the day and week feeds. The links are read first: linked jobs at one home sit together.
+// `rawRows`: where the coordinates are, when the feed's own rows do not carry them.
+async function orderFeedStops(rows, lists, rawRows) {
+  await attachLinkedJobs(rows);
+  lists.forEach((services) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(services, rawRows));
+}
+
 async function attachScheduleFeedExtras(req, rows) {
   await attachOfficeToldFields(req, rows);
   await attachPrepaidYearEnds(rows);
@@ -8061,8 +8068,7 @@ router.get('/', async (req, res, next) => {
     // order badge can break a window-start tie by drive-time proximity to
     // the previous stop, instead of booking order. Nothing is written to the DB: `enriched` (and every response field built
     // from it) keeps its DB-query order; only `displayOrder` is added. Linked jobs are read first: they sit together.
-    await attachLinkedJobs(enriched);
-    Object.values(byTech).forEach((tech) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(tech.services));
+    await orderFeedStops(enriched, Object.values(byTech).map((tech) => tech.services));
 
     // Pre-fetch reminder/block/start-point inputs BEFORE the final auth recheck
     // (all awaits stay before applyTechScheduleFeedRecheck; drive legs and
@@ -8604,8 +8610,7 @@ router.get('/week', async (req, res, next) => {
       });
     }
 
-    await attachLinkedJobs(days.flatMap((day) => day.services)); // then the day feed's display-only order; coordinates from the raw rows
-    days.forEach((day) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices));
+    await orderFeedStops(days.flatMap((day) => day.services), days.map((day) => day.services), allServices);
 
     // Attach the office-point rain chance to each day (number|null). The NWS outlook covers ~7 days; later dates stay null.
     try {
