@@ -1736,7 +1736,7 @@ function techEstimateChecked(s) {
   if (status === 'declined') return 'Estimate was declined';
   if (status === 'expired') return 'Estimate expired';
   // Sent before the bell rang is why it rang: the technician tapped Send again on one the customer has.
-  const sentAgain = !(e.sent_at && s.row?.created_at) || new Date(e.sent_at) > new Date(s.row.created_at);
+  const sentAgain = !(e.sent_at && s.bellAt) || new Date(e.sent_at) > s.bellAt;
   return sentAgain && (e.sent_at || RELEASED_STATUSES.has(status)) ? 'Estimate was sent' : null;
 }
 

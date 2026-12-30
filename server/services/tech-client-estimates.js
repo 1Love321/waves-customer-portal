@@ -151,7 +151,8 @@ function officeSetPrice(data, fromList) {
   const inputs = { ...data.inputs };
   const options = { ...data.engineRequest?.options };
   const engineInputs = { ...data.engineInputs }; // an AI draft keeps its price here
-  const kept = { inputs, engineInputs, engineRequest: { ...data.engineRequest, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
+  // What the engine worked out, and the website's own record of its setup fee, are not prices the office typed.
+  const kept = { ...data, result: undefined, engineResult: undefined, setupFeeQuote: undefined, inputs, engineInputs, engineRequest: { ...data.engineRequest, options } };
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;

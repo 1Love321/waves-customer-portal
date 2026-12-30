@@ -42,7 +42,7 @@ function estimateRow(row, now = new Date()) {
 }
 
 async function listOwnEstimates(technicianId, { now = new Date() } = {}) {
-  const routeCustomers = () => technicianCustomerIdsSubquery({ techRole: 'technician', technicianId }, db);
+  const routeCustomers = () => db('customers').whereNull('deleted_at').whereIn('id', technicianCustomerIdsSubquery({ techRole: 'technician', technicianId }, db)).select('id');
   const rows = await db('estimates as e')
     .leftJoin('tech_walkup_intakes as w', (join) => join.on('w.estimate_id', 'e.id').andOnVal('w.technician_id', technicianId).andOnNull('w.revoked_at'))
     .leftJoin('tech_estimates as t', (join) => join.on('t.estimate_id', 'e.id').andOnVal('t.technician_id', technicianId))

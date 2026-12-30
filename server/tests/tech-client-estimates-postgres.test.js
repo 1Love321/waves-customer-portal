@@ -333,14 +333,6 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(listed.every((row) => row.token === null && row.editIntakeId === null)).toBe(true);
   });
 
-  test('the office bell for one the customer already has stays until it goes out again', () => {
-    const { classify } = require('../services/admin-alert-relevance');
-    const row = { category: 'estimate', created_at: new Date('2026-12-30T15:00:00Z'), metadata: { dedupeKey: 'tech-estimate-office-first:e:1', estimateId: 'e', doneWhen: 'estimate_sent_or_closed' } };
-    const answer = (sentAt) => classify(row).rule({ meta: row.metadata, row, refs: { estimateId: 'e' }, estimate: { status: 'sent', sent_at: new Date(sentAt) } });
-    expect(answer('2026-12-29T15:00:00Z')).toBeNull();
-    expect(answer('2026-12-30T16:00:00Z')).toBe('Estimate was sent');
-  });
-
   test('exactly $1,000 one time is still theirs to send', async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId, { onetime_total: 1000 });
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: true });
@@ -428,6 +420,13 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(delivered).not.toHaveBeenCalled();
   });
 
+  test('an archived customer is off the list', async () => {
+    const { customerId } = await client(mockStaff);
+    await officeEstimate(customerId);
+    await trx('customers').where({ id: customerId }).update({ deleted_at: new Date() });
+    expect((await call('/mine')).body).toEqual([]);
+  });
+
   test("a customer's own checkout in progress is not a quote to open", async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId, { source: 'one_tap_purchase' });
     expect((await call('/mine')).body).toEqual([]);
@@ -472,6 +471,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
 
   test.each([
     ['services staff picked for a member discount', { inputs: { tierExtensionPick: { ticked: ['pest_control'], unticked: [] } } }],
+    ['a termite setup the office waived', { operatorTermiteTerms: { waiveSetup: true } }],
     ['a raise an AI draft carries', { inputs: undefined, engineRequest: undefined, engineInputs: { linePriceOverrides: { pest_control: { amount: 65, perVisit: 65 } } } }],
   ])("%s is the office's price", async (_label, set) => {
     const data = { ...quote(), ...set };

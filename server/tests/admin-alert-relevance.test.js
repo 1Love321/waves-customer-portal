@@ -2610,6 +2610,17 @@ describe('customer-contact classes', () => {
         expect(sent).toMatchObject({ done_by: 'relevance', resolution: 'Estimate was sent' });
         expect(draft.done_at ?? null).toBeNull();
       });
+
+      test('a bell to send it again stays until it is sent after the bell', async () => {
+        const again = heldBell();
+        mockTables.notifications = [again];
+        mockTables.estimates = [held({ status: 'sent', sent_at: new Date(new Date(again.created_at).getTime() - 60000) })];
+        await runAdminAlertRelevanceSweep({ now: NOW_AFTER });
+        expect(again.done_at ?? null).toBeNull();
+        mockTables.estimates[0].sent_at = new Date(new Date(again.created_at).getTime() + 60000);
+        await runAdminAlertRelevanceSweep({ now: NOW_AFTER });
+        expect(again).toMatchObject({ done_by: 'relevance', resolution: 'Estimate was sent' });
+      });
     });
 
     describe('text-note bells close once answered AND a visit is done (owner 2026-11-02, option B)', () => {
