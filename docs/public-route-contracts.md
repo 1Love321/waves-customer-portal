@@ -6481,6 +6481,9 @@ Manatee home also reads the county's building drawing and a free roof outline;
 the lengths (`termiteBaitWalls`) stay on the server's cached lookup and are
 never in this response or the lead. Gate off: no request. The same for a
 detached Sarasota home with `GATE_TERMITE_SARASOTA_WALLS` (live, 2026-12-28).
+With `GATE_COUNTY_PHOTO_LAWN` on (dark, 2026-12-30) staff lookups may save a
+suggested lawn size read from a county photo (`countyPhotoLawn`). This route
+never makes that read, and the size is never in this response or the lead.
 Also accepts an OPTIONAL `prefill_lead_id` + `prefill_token` pair — the
 lead-prefill HMAC below — which, when valid, makes the lead capture UPDATE
 that existing open call-pipeline lead instead of inserting a new row; the
