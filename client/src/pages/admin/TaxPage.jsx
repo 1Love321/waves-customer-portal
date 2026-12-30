@@ -45,7 +45,7 @@ import { taxSlides } from "./tax-slides";
 import ReturnTab from "./tax/ReturnTab";
 import SalesTaxTab from "./tax/SalesTaxTab";
 import Form1099Tab from "./tax/Form1099Tab";
-import { EditEquipment, EditTrip } from "./tax/TaxRecordDialogs";
+import { EditEquipment, EditExpense, EditTrip } from "./tax/TaxRecordDialogs";
 import { holdReloadWhileSending } from "../../lib/reloadHolds";
 import KeptRows from "../../components/admin/KeptRows";
 import KeptRoom from "../../components/KeptRoom";
@@ -1268,7 +1268,7 @@ export function ExpensesTab() {
               key={e.id}
               label={<PayeeName of={e.vendorName || e.description}>{e.description}</PayeeName>}
               facts={[...new Set([fmtD(e.expenseDate), e.vendorName, e.categoryName])].filter((fact) => fact !== e.description)}
-              right={<RowValue>{fmtM(e.amount)}</RowValue>}
+              right={<div className="text-right"><RowValue>{fmtM(e.amount)}</RowValue><div><EditExpense expense={e} categories={categories} disabled={!!pendingAction || !read.fresh} onSaved={load} /></div></div>}
             />
           ))}
         </MoneySectionCard>
