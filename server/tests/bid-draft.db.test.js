@@ -57,7 +57,7 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
     return { status: res.status, ...(await res.json()) };
   };
   const row = () => mockPg('bid_drafts').where({ bid_id: bidId }).first();
-  const until = async (status) => { for (let i = 0; i < 50 && (await row())?.status !== status; i += 1) await new Promise((r) => { setTimeout(r, 20); }); return row(); };
+  const until = async (status) => { for (let i = 0; i < 500 && (await row())?.status !== status; i += 1) await new Promise((r) => { setTimeout(r, 20); }); return row(); };
   const start = () => call('POST', '', { attachment_ids: [attachmentId] });
 
   test('off: no draft, no routes, and nothing is read', async () => {

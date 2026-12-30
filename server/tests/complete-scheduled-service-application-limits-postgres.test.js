@@ -227,8 +227,10 @@ postgres('closeout: a hard product count limit flags, never refuses', () => {
     try {
       const arena = await mockPg('products_catalog').where({ name: 'Arena 50 WDG' }).first();
       expect(await mockPg('product_limits').where({ product_id: arena.id, limit_type: 'annual_max_apps' })).toHaveLength(0);
-      const year = new Date().getFullYear();
-      for (const date of [`${year}-02-02`, `${year}-03-02`]) {
+      // Two days of this Eastern calendar year in its other half, so the 56-day spacing is not what this test is about.
+      const [year, month] = etDateString().split('-');
+      const days = Number(month) > 6 ? ['02-02', '03-02'] : ['10-02', '11-02'];
+      for (const date of days.map((day) => `${year}-${day}`)) {
         const [past] = await mockPg('scheduled_services').insert({ customer_id: f.customerId, property_id: f.propertyId, scheduled_date: date, service_type: 'Lawn fixture', status: 'completed' }).returning('*');
         const [rec] = await mockPg('service_records').insert({ customer_id: f.customerId, scheduled_service_id: past.id, service_date: date, service_type: 'Lawn fixture' }).returning('*');
         await mockPg('property_application_history').insert({ customer_id: f.customerId, product_id: arena.id, application_date: date, application_rate: 0.29, rate_unit: 'oz', service_record_id: rec.id });

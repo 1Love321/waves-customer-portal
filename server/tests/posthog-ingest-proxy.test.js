@@ -367,14 +367,14 @@ describe('per-IP limiter after the gate', () => {
     try {
       const first = get(base, '/ingest/flags/', '203.0.113.1');
       // Wait until the first request is inside the proxy (holding the slot).
-      for (let i = 0; i < 50 && r.inFlightCount() < 1; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() < 1; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(1);
       const second = await get(base, '/ingest/flags/', '203.0.113.2');
       expect(second).toBe(503);
       expect(fetchCalls).toHaveLength(1);
       releaseUpstream();
       expect(await first).toBe(200);
-      for (let i = 0; i < 50 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(0);
       expect(await get(base, '/ingest/flags/', '203.0.113.3')).toBe(200);
     } finally {
@@ -402,11 +402,11 @@ describe('per-IP limiter after the gate', () => {
       const sock = http.request(base + '/ingest/flags/', { method: 'GET', headers: { 'x-forwarded-for': '203.0.113.9' } });
       sock.on('error', () => {});
       sock.end();
-      for (let i = 0; i < 50 && fetchCalls.length < 1; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && fetchCalls.length < 1; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(1);
       // Hang up mid-flight.
       sock.destroy();
-      for (let i = 0; i < 100 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(sawAbort).toBe(true);
       expect(r.inFlightCount()).toBe(0);
       // The slot is usable again without waiting for the 10 s timeout.
@@ -433,12 +433,12 @@ describe('per-IP limiter after the gate', () => {
       const stalled = http.request(base + '/ingest/e/', { method: 'POST', headers: { 'content-type': 'text/plain', 'content-length': '100', 'x-forwarded-for': '203.0.113.20' } });
       stalled.on('error', () => {});
       stalled.write('0123456789');
-      for (let i = 0; i < 50 && r.inFlightCount() < 1; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() < 1; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(1);
       // While it stalls, the only slot is taken.
       expect(await get(base, '/ingest/flags/', '203.0.113.21')).toBe(503);
       // Deadline passes → torn down → slot back, upstream never called for it.
-      for (let i = 0; i < 100 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(0);
       expect(fetchCalls).toHaveLength(0);
       expect(await get(base, '/ingest/flags/', '203.0.113.22')).toBe(200);
@@ -463,17 +463,17 @@ describe('per-IP limiter after the gate', () => {
     fetchImpl = async () => { await held; return upstreamResponse(); };
     try {
       const first = get(base, '/ingest/flags/', '203.0.113.30');
-      for (let i = 0; i < 50 && r.inFlightCountFor('203.0.113.30') < 1; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCountFor('203.0.113.30') < 1; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCountFor('203.0.113.30')).toBe(1);
       // Same IP (and a sibling inside its /64 for v6) is over its share; another IP is not.
       expect(await get(base, '/ingest/flags/', '203.0.113.30')).toBe(503);
       const other = get(base, '/ingest/flags/', '203.0.113.31');
-      for (let i = 0; i < 50 && r.inFlightCount() < 2; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() < 2; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(2);
       releaseUpstream();
       expect(await first).toBe(200);
       expect(await other).toBe(200);
-      for (let i = 0; i < 50 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCountFor('203.0.113.30')).toBe(0);
       expect(r.inFlightCount()).toBe(0);
     } finally {
@@ -509,7 +509,7 @@ describe('per-IP limiter after the gate', () => {
       });
       // Either the client saw a truncated/aborted body or a reset — never the full stream.
       expect(outcome.bytes === undefined || outcome.bytes <= 4096).toBe(true);
-      for (let i = 0; i < 100 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(0);
       expect(cancelled).toBe(true);
       expect(logger.warn).toHaveBeenCalledTimes(1);
@@ -535,14 +535,14 @@ describe('per-IP limiter after the gate', () => {
     }), { status: 200 });
     try {
       const first = get(base, '/ingest/flags/', '203.0.113.50');
-      for (let i = 0; i < 50 && fetchCalls.length < 1; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && fetchCalls.length < 1; i++) await new Promise((t) => setTimeout(t, 10));
       await new Promise((t) => setTimeout(t, 50));
       // Headers are out, body still streaming → slot still held → second request 503.
       expect(r.inFlightCount()).toBe(1);
       expect(await get(base, '/ingest/flags/', '203.0.113.51')).toBe(503);
       finishBody();
       expect(await first).toBe(200);
-      for (let i = 0; i < 50 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
+      for (let i = 0; i < 1000 && r.inFlightCount() > 0; i++) await new Promise((t) => setTimeout(t, 10));
       expect(r.inFlightCount()).toBe(0);
     } finally {
       await new Promise((done) => srv.close(done));

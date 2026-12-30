@@ -2001,7 +2001,7 @@ postgres('visit completion packet records on PostgreSQL', () => {
         { customer_id: fixture.customerId, address_line1: '2 Fixture Way', city: 'Fixture City', zip: '34201', is_primary: false },
       ]).returning('*');
       const [priorVisit] = await mockPg('scheduled_services').insert({ customer_id: fixture.customerId, property_id: propertyA.id,
-        service_id: fixture.catalogId, service_type: 'Fixture General Pest Control', scheduled_date: etDateString(addETDays(new Date(), -3)),
+        service_id: fixture.catalogId, service_type: 'Fixture General Pest Control', scheduled_date: etDateString(), // the cap is for one calendar year
         window_start: '09:00', window_end: '10:00', status: 'completed', estimated_price: 60 }).returning('*');
       extra.push(priorVisit.id);
       const [priorRecord] = await mockPg('service_records').insert({ customer_id: fixture.customerId, scheduled_service_id: priorVisit.id,
