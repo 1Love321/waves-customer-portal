@@ -2925,9 +2925,8 @@ describe('weed spots and the spot area', () => {
     fireEvent.click(gallons().getByRole('button', { name: 'Other' }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Gallons sprayed' }), { target: { value: '12' } });
     await analyzeAndComplete();
-    // 3 oz on 5,000 sq ft is 0.6 oz, 17.01 g, for each 1,000.
-    expect(sentProduct(P_LEAD).rate).toBeCloseTo(17.01, 1);
-    expect(sentProduct(P_LEAD).rateUnit).toBe('g');
+    // 3 oz on 5,000 sq ft is 0.6 oz for each 1,000: in the program's own unit, not the grams on the sheet, as the year's limits add it up.
+    expect(sentProduct(P_LEAD)).toMatchObject({ amountUnit: 'g', rate: 0.6, rateUnit: 'oz' });
     expect(sentProduct(P_LEAD).areaValue).toBeUndefined();
   });
   test('Different mix on a spot spray nobody gave a size: the whole lawn it opened at is not recorded as its area', async () => {

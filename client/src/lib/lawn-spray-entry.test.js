@@ -67,11 +67,11 @@ describe('working out the other two', () => {
     expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: [], gallons: 0.25, estimatedSqft: 125 });
   });
 
-  test('worked-out feet past the lawn are past the rate however little; only offered gallons have room for their rounding', () => {
+  test('worked-out feet past the lawn are past the rate however little; picked or typed gallons alike', () => {
     const feet = { areaWorked: true, treatedSqft: 5200 };
     expect(isPastRate({ ...feet, tankEntry: 'gallons', gallonsOther: true }, 5000)).toBe(true);
     expect(isPastRate({ ...feet, tankEntry: 'amount' }, 5000)).toBe(true);
-    expect(isPastRate({ ...feet, tankEntry: 'gallons' }, 5000)).toBe(false);
+    expect(isPastRate({ ...feet, tankEntry: 'gallons' }, 5000)).toBe(true);
     expect(isPastRate({ ...feet, tankEntry: 'amount', treatedSqft: 5000.0000001 }, 5000)).toBe(false);
   });
 
@@ -92,10 +92,17 @@ describe('working out the other two', () => {
     expect(mixOn({ row: typed, shown: {} })).toMatchObject({ sprayedGallons: '10.4', gallonsOther: true, treatedSqft: '' });
   });
 
+  test('a product added to a different mix stays in it when the first one leaves', () => {
+    const A = row('A', 'herbicide', { ownMix: true, entered: 'gallons', enteredSeq: 1, sprayedGallons: 4 });
+    const both = stampEntries([A], [A, row('B', 'herbicide')]);
+    expect(both[1].ownMix).toBe(true);
+    expect(stampEntries(both, [both[1]])[0].ownMix).toBe(true);
+  });
+
   test('an older draft with an amount and a size entered apart keeps both', () => {
     const old = row('A', 'herbicide', { ...water, totalAmount: '8', amountEntered: true, treatedSqft: '1500' });
     expect(one(fromDraft(old))).toMatchObject({ totalAmount: '8', treatedSqft: '1500', tankEntry: 'mix' });
-    for (const plain of [{ ...old, entered: 'amount' }, { ...old, treatedSqft: '' }, { ...old, amountEntered: false }]) expect(fromDraft(plain)).toBe(plain);
+    for (const plain of [{ ...old, entered: 'amount' }, { ...old, treatedSqft: '' }, { ...old, treatedSqft: '', sprayedGallons: 4 }, { ...old, amountEntered: false }]) expect(fromDraft(plain)).toBe(plain);
   });
 
   test('two amounts said for one tank that disagree on its size are a mix of their own, with no square feet', () => {

@@ -12,7 +12,7 @@ const NO_AMOUNT = { totalAmount: '', amountPicked: false, amountEntered: false, 
 const NO_SIZE = { treatedSqft: '', sprayedGallons: '', gallonsOther: false };
 // Amounts said for several products of one tank agree on its size within this, or they are a mix of their own.
 const SAME_SIZE = 1.1;
-// Gallons are offered to the nearest quarter, so the whole lawn's can come out a little over it.
+// Gallons are offered to the nearest quarter, so the whole lawn's can come out a little over it: nothing to say about that.
 const OVER_LAWN = 1.05;
 
 const rounded = (value, parts) => Math.round(value * parts) / parts;
@@ -88,6 +88,8 @@ export function stampEntries(before, after) {
     if (arrived(row) && entryKind(row)) {
       return mates.some(entryKind) || !key || replaced(row) ? { ...row, ...NO_AMOUNT, ...NO_SIZE, entered: '', ownMix: false } : { ...row, ownMix: false };
     }
+    // A product that joins a mix of its own is in it, whoever leaves later.
+    if (mates.some((other) => other.ownMix) && !row.ownMix && (!sameProduct(before, row) || arrived(row))) return { ...row, ownMix: true };
     const left = latest(gone.filter((other) => key && tankKeyOf(other) === key));
     return left && (!entryKind(row) || (left.enteredSeq || 0) > (row.enteredSeq || 0)) ? { ...row, ...numbersOf(left) } : row;
   }));
@@ -180,11 +182,8 @@ export function tankGallons(row, asEntered) {
   return gallons && gallons !== asEntered ? rounded(gallons, 100) : gallons;
 }
 
-// Only the gallons offered are rounded: any other worked-out feet past the lawn's own are really past it.
-const isOffered = (row) => row.tankEntry === 'gallons' && !row.gallonsOther;
-
 /** Whether worked-out square feet are more than the lawn has, so it got more than the normal rate. */
-export const isPastRate = (row, lawnSqft) => !!row.areaWorked && lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (isOffered(row) ? OVER_LAWN : 1.0001);
+export const isPastRate = (row, lawnSqft) => !!row.areaWorked && lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * 1.0001;
 
 /** Whether the square feet are enough over the lawn's to say so. */
 const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
@@ -240,8 +239,11 @@ export function mixOff({ row, gallons, sqft, strong }) {
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT) };
 }
 
+// Gallons picked for the whole lawn were kept with the amount they came to: nobody typed that one.
+const isPickedOnly = (row) => !/spot/.test(row.method || '') && !row.gallonsOther && !has(row.treatedSqft);
+
 /** A row of a draft from before the last entry won: an amount and a size it was given apart stay as they were. */
-export const fromDraft = (row) => (!row.entered && row.amountEntered && (has(row.treatedSqft) || saidGallons(row)) ? { ...row, ownMix: true } : row);
+export const fromDraft = (row) => (!row.entered && row.amountEntered && (has(row.treatedSqft) || saidGallons(row)) && !isPickedOnly(row) ? { ...row, ownMix: true } : row);
 
 /** The product that keeps a tank's size when the one its amount was entered on (`gone`) leaves it, or null. A surfactant only when it is alone. */
 export function heirOf(rows, gone) {

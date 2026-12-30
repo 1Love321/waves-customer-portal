@@ -1060,10 +1060,11 @@ function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
   const strengths = new Map(spotted(mixed).map((row) => [row.productId, strengthOf(row)]));
   const entered = withEntries(mixed, (row) => strengths.get(row.productId));
   const sized = withLawnGallons(withTankGallons(spotted(entered.map((row) => atTreatedSize(row, lawnSqft, wholeLawn)))), lawnSqft);
-  // Past the whole lawn it went down at more than its rate: the amount and the lawn's own square feet say how much, a spot spray's too.
+  // Past the whole lawn it went down at more than its rate, by as much, in the unit its rate is recorded in: the year's limits add them up.
   const overRate = (row) => {
-    const shown = inUsageUnit(row);
-    return surfactantSpotPlan(row) ? row.derivedRate : { ...rateWorkedOut(shown, lawnSqft), unit: shown.amountUnit };
+    const normal = row.derivedRate || (!row.spotExempt && areaStrengthOf(row));
+    if (!normal || /gal/i.test(String(normal.unit).split('/')[1] || '')) return row.derivedRate;
+    return { rate: Number(((normal.rate * treatedSqftOf(row)) / lawnSqft).toFixed(3)), unit: rateUnitForRecord(normal.unit) || normal.unit };
   };
   return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (isPastRate(row, lawnSqft) ? { ...row, derivedRate: overRate(row), rateChanged: true } : row));
 }
