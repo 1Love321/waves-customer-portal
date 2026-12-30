@@ -49,7 +49,7 @@ function countPack({ siteone_quantity: listed, container_size: catalog }) {
 const DEFAULT_LIMIT = Number(process.env.PRICE_SCAN_MAX_PRODUCTS) || 25;
 const DAILY_LIMIT = 10;
 const FIRST_DAY = new Date('2026-01-05T17:00:00Z'); // days are counted from here
-const RUN_HOUR = 6; // the daily check starts at 6am Eastern
+const RUN_HOUR = 5; // the daily check starts at 5:45am Eastern (scheduler.js)
 
 // What the scheduled check runs as: the day it belongs to, and whether it carries the Monday note. A rerun after midnight still
 // belongs to the day before, so it checks what that day's run missed and Tuesday's own run sends no second note.

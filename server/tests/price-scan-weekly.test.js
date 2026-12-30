@@ -395,12 +395,12 @@ test('a rerun after midnight still belongs to the day before; only Monday\'s run
   const ranked = Array.from({ length: 47 }, (_, i) => i);
   const share = (iso) => dayShare(ranked, scheduledRun(new Date(iso)).day);
   // Eastern time: 6am is 11:00Z in winter, 10:00Z in summer.
-  expect(share('2027-02-02T10:20:00Z')).toEqual(share('2027-02-01T11:00:00Z')); // 5:20am Tuesday, Monday's rerun
-  expect(share('2027-02-02T11:00:00Z')).not.toEqual(share('2027-02-01T11:00:00Z'));
-  expect(share('2027-03-14T10:00:00Z')).not.toEqual(share('2027-03-13T11:00:00Z')); // the clocks go forward at 2am that day
+  expect(share('2027-02-02T09:50:00Z')).toEqual(share('2027-02-01T10:45:00Z')); // 4:50am Tuesday, Monday's rerun
+  expect(share('2027-02-02T10:45:00Z')).not.toEqual(share('2027-02-01T10:45:00Z'));
+  expect(share('2027-03-14T09:45:00Z')).not.toEqual(share('2027-03-13T10:45:00Z')); // the clocks go forward at 2am that day
   const note = (iso) => scheduledRun(new Date(iso)).monday;
-  expect(['2027-01-04T11:00:00Z', '2027-01-05T10:20:00Z', '2027-07-05T10:00:00Z'].map(note)).toEqual([true, true, true]);
-  expect(['2027-01-04T10:20:00Z', '2027-01-05T11:00:00Z', '2027-01-06T11:00:00Z'].map(note)).toEqual([false, false, false]);
+  expect(['2027-01-04T10:45:00Z', '2027-01-05T09:50:00Z', '2027-07-05T09:45:00Z'].map(note)).toEqual([true, true, true]);
+  expect(['2027-01-04T09:50:00Z', '2027-01-05T10:45:00Z', '2027-01-06T10:45:00Z'].map(note)).toEqual([false, false, false]);
 });
 
 test('the scheduled run checks the quoted prices every day, also when the scan itself cannot run; one by hand does not', async () => {

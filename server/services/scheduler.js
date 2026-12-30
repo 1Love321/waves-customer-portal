@@ -2923,7 +2923,10 @@ function initScheduledJobs() {
   // Scans the ten top-spend products, and a share of the others (all of them over four days), for a
   // cheaper competitor per-unit price and stages a
   // price-match draft for the SiteOne rep in /admin/price-match. Never auto-sends.
-  // Every day 6:00am ET (owner 2026-12-28; Mondays before). The job keeps its name: job_health rows are read by it.
+  // Every day (owner 2026-12-28; Mondays before). The job keeps its name: job_health rows are read by it.
+  // 5:45am ET: a scan takes about 30 minutes and the hourly release (release-live.yml, minute 21) restarts the server
+  // between about :26 and :45. The 6:00am run and its :20 rerun were both cut off on 2026-12-30.
+  // Moving it to another hour: RUN_HOUR in weekly-scan.js too.
   // =========================================================================
   // The lock body, shared by the daily tick and the catch-up rerun below. A scan a
   // deploy interrupted, or that mostly hit fetch failures, throws here so job_health
@@ -2934,7 +2937,7 @@ function initScheduledJobs() {
     logger.info(`[price-scan] cron run: ${JSON.stringify(result)}`);
     throwIfScanFailed(result);
   };
-  cron.schedule('0 6 * * *', async () => {
+  cron.schedule('45 5 * * *', async () => {
     if (!isEnabled('priceScanWeekly')) return;
     logger.info('Running: Daily vendor price scan');
     try {
@@ -2988,7 +2991,7 @@ function initScheduledJobs() {
     }
   }, { timezone: 'America/New_York' });
 
-  // Catch-up: hourly at :20, same gates as the daily tick. Reruns the scan when the
+  // Catch-up: hourly at :50 (after the release, see above), same gates as the daily tick. Reruns the scan when the
   // job_health row shows a failed run in the last 24 h, or a run that started 3+ h ago
   // and never finished — at most three failed attempts in a row. The per-match draft
   // dedup keeps a rerun from re-staging an ask already sitting in the queue.
@@ -2996,7 +2999,7 @@ function initScheduledJobs() {
   // retry lock (the deploy-kill-retry pattern): the scan lock only stops overlap, so a
   // tick that waited for a slot while another instance finished the rerun would
   // otherwise start a second scan from a stale row.
-  cron.schedule('20 * * * *', async () => {
+  cron.schedule('50 * * * *', async () => {
     if (!isEnabled('priceScanWeekly')) return;
     try {
       const { decidePriceScanCatchUp, JOB_NAME } = require('./price-scan/catch-up');
@@ -3019,7 +3022,7 @@ function initScheduledJobs() {
   // Re-runs the pricing engine across the full track×size×tier grid against
   // LIVE DB config and raises/resolves one dashboard alert on ladder
   // violations or material-budget drift vs live inventory COGS. Read-only.
-  // Monday 6:30am ET (after the 6:00am vendor price scan refreshes catalog prices).
+  // Monday 6:30am ET (after the 5:45am vendor price scan refreshes catalog prices).
   // =========================================================================
   cron.schedule('30 6 * * 1', async () => {
     if (!isEnabled('lawnPricingInvariantSweep')) return;
@@ -3041,7 +3044,7 @@ function initScheduledJobs() {
   // DAILY INVENTORY COST-SPIKE & MARGIN WATCHDOG (gated: cronJobs AND GATE_INVENTORY_MARGIN_WATCHDOG)
   // Read-only one-way alert for >10% approved vendor cost spikes, <35% modeled
   // service gross margins, and missing/broken material COGS mappings. Never
-  // mutates retail prices. Daily 6:35am ET (after the 6:00am price scan).
+  // mutates retail prices. Daily 6:35am ET (after the 5:45am price scan).
   // =========================================================================
   cron.schedule('35 6 * * *', async () => {
     if (!require('../config/feature-gates').inventoryMarginWatchdogLive?.()) return;
