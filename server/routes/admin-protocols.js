@@ -2580,9 +2580,12 @@ router.get('/by-month/product', async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// A program opened from a visit (`scheduledServiceId`) goes by that visit's own lawn, as its tank sheet does.
+const requestGrass = async (req, track) => sheetGrass(track, await loadVisitForPlan(db, req.query.scheduledServiceId, (q) => technicianCurrentVisitFilter(req, q)));
+
 // The shared program as a Bahia lawn reads it: under its own name, with what stays off it first in the notes.
-function programForTrack(requested, program) {
-  if (!isBahiaGrass(requested)) return program;
+function programForGrass(grass, program) {
+  if (grass !== 'bahia') return program;
   const bahia = require('../config/grass-notes').programOnBahia(program);
   return { ...bahia, notes: [bahia.safety_rules[0], ...bahia.notes] };
 }
@@ -2607,7 +2610,7 @@ router.get('/programs', async (req, res, next) => {
     const resolvedTrack = plannedLawnTrack(TRACK_MAP[track] || track);
     const lawn = lawnProtocols();
     if (resolvedTrack && lawn[resolvedTrack]) {
-      return res.json(protocolCatalogForViewer(req, { track: programForTrack(resolvedTrack === 'bahia' ? null : track, lawn[resolvedTrack]) }));
+      return res.json(protocolCatalogForViewer(req, { track: programForGrass(resolvedTrack !== 'bahia' && await requestGrass(req, track), lawn[resolvedTrack]) }));
     }
 
     // Return summary of all tracks
@@ -2647,8 +2650,9 @@ router.get('/programs/:track/visit/:num', async (req, res, next) => {
 
     const VISIT_TRACK_MAP = { A_St_Aug_Sun: 'st_augustine', B_St_Aug_Shade: 'st_augustine', C1_Bermuda: 'bermuda', C2_Zoysia: 'zoysia', D_Bahia: 'bahia' };
     const resolvedVisitTrack = plannedLawnTrack(VISIT_TRACK_MAP[track] || track);
-    const trackData = lawnProtocols()[resolvedVisitTrack];
-    if (!trackData) return res.status(404).json({ error: 'Track not found' });
+    const shared = lawnProtocols()[resolvedVisitTrack];
+    if (!shared) return res.status(404).json({ error: 'Track not found' });
+    const trackData = programForGrass(resolvedVisitTrack !== 'bahia' && await sheetGrass(track), shared);
 
     const visit = trackData.visits.find(v => v.visit === parseInt(num));
     res.json(protocolCatalogForViewer(req, { visit, trackName: trackData.name, notes: trackData.notes }));

@@ -70,6 +70,9 @@ postgres('sizes on file for a new estimate', () => {
     await property({ is_primary: true });
     await turf({ track_key: 'D' });
     expect((await load({ customerId, address: HOME_LINE })).grassType).toBe('bahia');
+    // A grass somebody recorded outranks the old code.
+    await db('customer_turf_profiles').where({ customer_id: customerId }).update({ grass_type: 'st_augustine' });
+    expect((await load({ customerId, address: HOME_LINE })).grassType).toBe('st_augustine');
   });
 
   it('does not take a size nobody recorded as a lawn: it can be the house', async () => {

@@ -7822,7 +7822,7 @@ export function ProtocolPanel({ service, onClose, dayServices, onOpenDetails, in
       const visitMonth = protocolMonthForService(service);
       const results = await Promise.allSettled([
         isLawn && trackKey
-          ? adminFetch(`/admin/protocols/programs?track=${trackKey}`)
+          ? adminFetch(`/admin/protocols/programs?track=${trackKey}${service.id ? `&scheduledServiceId=${encodeURIComponent(service.id)}` : ""}`)
           : Promise.resolve(null),
         isLawn && trackKey && lawnSqft
           ? adminFetch(

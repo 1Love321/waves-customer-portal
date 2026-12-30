@@ -10,6 +10,7 @@ const { isCommercialProperty } = require('./pricing-engine/commercial-helpers');
 const { deriveTotals, stampPestCurveVersion } = require('./estimator-engine/draft-builder');
 const { computeMembershipContext } = require('./estimate-membership-context');
 const { normalizeGrassType, resolveTrackKey } = require('./lawn-grass-context');
+const { isPlainBahiaName } = require('./lawn-program');
 const { resolveCustomerQualifyingEvidence, loadOwnedRecurringServiceKeys } = require('./waveguard-existing-services');
 const { normalizedEstimateStreet, normalizedStampedStreet } = require('./estimate-property-linkage');
 const { resolveVisitPropertyScope, sameResolvedProperty, customerHasOnlyPrimaryPremises } = require('./service-report/visit-property-scope');
@@ -77,10 +78,12 @@ async function loadPriorDims(trx, { customerId, scope, address, cachedLookup }) 
   if (cachedLookup && address && cachedLookup.address === address) mergeDims(prior, cachedLookup.dims);
   return prior;
 }
+// A text that names Bahia with another grass has no track: the office scopes it.
+const quotedGrass = (text) => { const grass = normalizeGrassType(text); return grass === 'bahia' && !isPlainBahiaName(text) ? null : grass; };
 function resolveLawnTrack(prop, pTurf, pCust, isPrimary) {
-  if (prop?.lawn_type) return resolveTrackKey(null, normalizeGrassType(prop.lawn_type));
+  if (prop?.lawn_type) return resolveTrackKey(null, quotedGrass(prop.lawn_type));
   if (!isPrimary) return null;
-  return resolveTrackKey(pTurf?.track_key, normalizeGrassType(pTurf?.grass_type || pCust?.lawn_type));
+  return resolveTrackKey(pTurf?.track_key, quotedGrass(pTurf?.grass_type || pCust?.lawn_type));
 }
 async function resolveDims(trx, { customer, property, scope, address, isPrimary, cachedLookup }) {
   const [prior, turf] = await Promise.all([loadPriorDims(trx, { customerId: customer.id, scope, address, cachedLookup }), isPrimary ? trx('customer_turf_profiles').where({ customer_id: customer.id, active: true }).first('lawn_sqft', 'grass_type', 'track_key').catch(() => null) : Promise.resolve(null)]);

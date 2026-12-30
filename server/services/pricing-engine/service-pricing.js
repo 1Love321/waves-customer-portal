@@ -2148,9 +2148,8 @@ function matchGrassTrack(grassType) {
 // A new lawn plan reads the plain names for Bahia as Bahia. The exact names only: a text that names anything else too still parks for
 // review. New plans only (the engine stamps legacyBahiaLawnPrice false on them): a saved quote, and the one-time anchor, which carries no
 // such stamp, read the grass as they always did.
-const BAHIA_PLAN_NAMES = new Set(['DBAHIA', 'BAHIAGRASS', 'ARGENTINE', 'ARGENTINEBAHIA', 'ARGENTINEBAHIAGRASS', 'PENSACOLA', 'PENSACOLABAHIA', 'PENSACOLABAHIAGRASS']);
 function lawnPlanTrack(grassType, options) {
-  const named = options.legacyBahiaLawnPrice === false && BAHIA_PLAN_NAMES.has(String(grassType || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  const named = options.legacyBahiaLawnPrice === false && require('../lawn-program').isPlainBahiaName(grassType);
   return named ? 'bahia' : matchGrassTrack(grassType);
 }
 

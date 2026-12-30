@@ -22,7 +22,7 @@ const pricedGrass = (grass) => (KNOWN_TRACK_GRASS.has(grass) ? grass : null);
 const firstSize = (max, ...values) => values.map(Number).find((n) => Number.isInteger(n) && n > 0 && n <= max) || null;
 
 // An older profile can name Bahia only by its track ('D').
-const profileGrass = (turf) => (recordedGrassNamesBahia(turf, null) ? 'bahia' : turf?.grass_type);
+const profileGrass = (turf) => turf?.grass_type || (recordedGrassNamesBahia(turf, null) ? 'bahia' : null);
 
 // The turf profile belongs to the customer's own home, never a second property. A move keeps the same rows and stamps
 // the preferences (customer-address-fanout.js), so after one only a value confirmed since describes this home: the

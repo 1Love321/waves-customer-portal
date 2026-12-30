@@ -104,6 +104,9 @@ function isBahiaGrass(value) {
   const { GRASS_TYPE_ALIASES } = require('./pricing-engine/constants');
   return (GRASS_TYPE_ALIASES.bahia || []).some((alias) => squash(alias) === squash(text));
 }
+// Whether a text names Bahia and nothing else. "Bahia / Paspalum" does not: a price or a draft quote from it waits for the office.
+const PLAIN_BAHIA_NAMES = new Set(['D', 'DBAHIA', ...['', 'ARGENTINE', 'PENSACOLA'].flatMap((kind) => [`${kind}BAHIA`, `${kind}BAHIAGRASS`]), 'ARGENTINE', 'PENSACOLA']);
+const isPlainBahiaName = (value) => PLAIN_BAHIA_NAMES.has(squash(value ?? ''));
 function lawnV13AnyGrassTrack() {
   return featureGates.lawnV13Live?.() === true ? LAWN_V13_ANY_GRASS_TRACK : null;
 }
@@ -258,4 +261,4 @@ function unknownCadenceWarning(unknownCadence) {
   };
 }
 
-module.exports = { BAHIA_TRACK, isBahiaGrass, plannedLawnTrack, lawnV13NoBahiaProgram, bahiaHasNoProgram, lawnTrackKnowledgeLines, lawnTrackNames, lawnProtocols, LAWN_V13_VERSION, LAWN_V13_ANY_GRASS_TRACK, lawnV13AnyGrassTrack, isServingProtocol, visitProtocolQuery, visitForCadence, unknownCadenceWarning, roundStepForPlan, isWeedSpotName, isWeedSpotRow, isAsNeededRow, visitForRound, visitWithSpotLines };
+module.exports = { BAHIA_TRACK, isBahiaGrass, isPlainBahiaName, plannedLawnTrack, lawnV13NoBahiaProgram, bahiaHasNoProgram, lawnTrackKnowledgeLines, lawnTrackNames, lawnProtocols, LAWN_V13_VERSION, LAWN_V13_ANY_GRASS_TRACK, lawnV13AnyGrassTrack, isServingProtocol, visitProtocolQuery, visitForCadence, unknownCadenceWarning, roundStepForPlan, isWeedSpotName, isWeedSpotRow, isAsNeededRow, visitForRound, visitWithSpotLines };
