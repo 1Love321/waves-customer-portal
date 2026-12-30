@@ -4404,13 +4404,13 @@ function initScheduledJobs() {
     } catch (err) { logger.error(`Backlink outreach drafter failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
-  // WEEKLY MONDAY 1:30AM — Full site technical audit
-  cron.schedule('30 1 * * 1', async () => {
+  // WEEKLY MONDAY 1:30AM — Full site technical audit. The hourly ticks to 6:30AM
+  // start it over when a release cut it short; otherwise they do nothing.
+  cron.schedule('30 1-6 * * 1', async () => {
     if (!isEnabled('seoIntelligence')) return;
     logger.info('Running: Site-wide technical audit');
     try {
-      const SiteAuditor = require('./seo/site-auditor');
-      await SiteAuditor.runSiteAudit();
+      await runExclusive('site-audit-weekly', () => require('./seo/site-auditor').runWeeklySiteAuditIfNeeded());
     } catch (err) { logger.error(`Site audit failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 

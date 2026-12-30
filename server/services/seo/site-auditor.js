@@ -130,6 +130,9 @@ function buildSiteAuditPages(sitemapUrls, servicePages, blogPages, siteUrl, clas
   return Array.from(pageMap.values());
 }
 
+// Covers Monday's 1:30-6:30 AM ticks without reaching the week before.
+const WEEKLY_AUDIT_WINDOW_MS = 12 * 60 * 60 * 1000;
+
 class SiteAuditor {
   async discoverUrlsFromSitemaps(siteUrl) {
     const roots = [
@@ -263,6 +266,25 @@ class SiteAuditor {
     return visibleText.includes('page not found') &&
       visibleText.includes('waves pest control') &&
       /(requested page|does not exist|could not find|couldn't find|go back|return home)/i.test(visibleText);
+  }
+
+  /**
+   * Weekly audit tick. The cron looks hourly on Monday morning; this starts an
+   * audit only when that morning has no finished one and none still crawling.
+   * A portal release kills a crawl partway (2026-12-21, 2026-12-28), and the
+   * next tick starts it over. A 'running' row with no recent heartbeat is dead.
+   */
+  async runWeeklySiteAuditIfNeeded({ now = new Date() } = {}) {
+    const { _internals: { staleCutoff } } = require('./seo-pipeline-runs');
+    const { domain } = siteUrlForAudit();
+    const covered = await db('seo_site_audit_runs')
+      .where('domain', domain)
+      .where('run_date', '>=', new Date(now.getTime() - WEEKLY_AUDIT_WINDOW_MS))
+      .where((q) => q.where('status', 'completed')
+        .orWhere((r) => r.where('status', 'running').where('updated_at', '>=', staleCutoff(now))))
+      .first('id', 'status');
+    if (covered) return { skipped: true, reason: covered.status };
+    return this.runSiteAudit();
   }
 
   /**
