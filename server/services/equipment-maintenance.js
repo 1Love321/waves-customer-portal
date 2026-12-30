@@ -8,6 +8,7 @@ const db = require('../models/db');
 const logger = require('./logger');
 const { v4: uuidv4 } = require('uuid');
 const { etDateString, etYearStart, etCalendarDaysUntil, etCalendarDayOf, addETDays, parseETDateTime } = require('../utils/datetime-et');
+const { recordAuditEvent } = require('./audit-log');
 const { truckUse, oneTruck } = require('./vehicle-mileage');
 const { addDateOnlyDays, addMonthsSameDay, validDateOnly } = require('../utils/date-only');
 
@@ -261,6 +262,103 @@ async function recordMaintenance({
     logger.error(`${tag} Error:`, err);
     throw err;
   }
+}
+
+// ─── Edit and delete a service entry ────────────────────────────
+// The entry's columns by the name the form sends. An edit saves only the names it was sent.
+const ENTRY_COLUMNS = {
+  scheduleId: 'schedule_id', maintenanceType: 'maintenance_type', taskName: 'task_name', description: 'description',
+  performedBy: 'performed_by', vendorName: 'vendor_name', milesAtService: 'miles_at_service', hoursAtService: 'hours_at_service',
+  partsCost: 'parts_cost', laborCost: 'labor_cost', vendorCost: 'vendor_cost', downtimeHours: 'downtime_hours',
+  followUpNeeded: 'follow_up_needed', followUpNotes: 'follow_up_notes', followUpDate: 'follow_up_date', warrantyClaim: 'warranty_claim',
+};
+const refuse = (message, statusCode = 400) => { throw Object.assign(new Error(message), { isOperational: true, statusCode }); };
+
+function entryChanges(entry, body) {
+  const sent = Object.keys(ENTRY_COLUMNS).filter((key) => body[key] !== undefined);
+  const changes = Object.fromEntries(sent.map((key) => [ENTRY_COLUMNS[key], body[key]]));
+  if (changes.task_name !== undefined && !String(changes.task_name || '').trim()) refuse('Task is required');
+  if (body.performedAt) {
+    const { day, at } = serviceDay(body.performedAt);
+    // The same day keeps the clock time it was logged with.
+    if (day !== etCalendarDayOf(entry.performed_at)) changes.performed_at = at;
+  }
+  const after = { ...entry, ...changes };
+  changes.total_cost = ['parts_cost', 'labor_cost', 'vendor_cost'].reduce((sum, key) => sum + (parseFloat(after[key]) || 0), 0);
+  changes.equipment_was_down = Number(after.downtime_hours) > 0;
+  if (Boolean(after.warranty_claim) !== Boolean(entry.warranty_claim)) changes.warranty_claim_status = after.warranty_claim ? 'submitted' : null;
+  return changes;
+}
+
+// The task's last-done and next-due points, counted again from the newest entry left on it.
+// `day` is the latest day the changed entry stood on: a task done after that is not its doing.
+// With no entry left, the task is due from that day.
+async function recountSchedule(trx, scheduleId, day) {
+  const schedule = await trx('maintenance_schedules').where({ id: scheduleId }).forUpdate().first();
+  if (!schedule || (schedule.last_performed_at && etCalendarDayOf(schedule.last_performed_at) > day)) return;
+  const equipment = await trx('equipment').where({ id: schedule.equipment_id }).first();
+  const newest = await trx('maintenance_records').where({ schedule_id: scheduleId }).orderBy([{ column: 'performed_at', order: 'desc' }, { column: 'created_at', order: 'desc' }]).first();
+  const updates = { last_performed_at: null, last_performed_by: null, last_performed_miles: null, last_performed_hours: null, next_due_at: day, next_due_miles: null, next_due_hours: null };
+  if (newest) {
+    // An entry logged without a reading counted from the one on file that day: keep that count.
+    const counted = schedule.last_performed_at && new Date(schedule.last_performed_at).getTime() === new Date(newest.performed_at).getTime() ? schedule : {};
+    Object.assign(updates, { next_due_at: schedule.next_due_at, last_performed_at: newest.performed_at, last_performed_by: newest.performed_by },
+      nextDueAfter(schedule, etCalendarDayOf(newest.performed_at), equipment, {
+        miles: newest.miles_at_service || counted.last_performed_miles, hours: newest.hours_at_service || counted.last_performed_hours,
+      }));
+  }
+  updates.is_overdue = dueStateOf({ ...equipment, ...schedule, ...updates }).isOverdue;
+  await trx('maintenance_schedules').where({ id: scheduleId }).update({ ...updates, updated_at: trx.fn.now() });
+  if (newest && !updates.is_overdue) {
+    await trx('maintenance_alerts').where({ schedule_id: scheduleId }).whereIn('status', ['new', 'acknowledged'])
+      .update({ status: 'resolved', resolved_at: trx.fn.now(), resolved_by: 'system', updated_at: trx.fn.now() });
+  }
+}
+
+// The hours out of use that came with the entry. Logging one stores them with no length of its own
+// (start and end are the same moment); downtime entered by hand is left alone.
+async function saveEntryDowntime(trx, entry, hours) {
+  const own = () => trx('equipment_downtime_log').where({ maintenance_record_id: entry.id }).whereRaw('started_at = ended_at');
+  if (!(hours > 0)) return own().del();
+  if (await own().update({ duration_hours: hours, reason: entry.task_name, updated_at: trx.fn.now() })) return undefined;
+  return trx('equipment_downtime_log').insert({
+    id: uuidv4(), equipment_id: entry.equipment_id, maintenance_record_id: entry.id, reason: entry.task_name,
+    started_at: entry.performed_at, ended_at: entry.performed_at, duration_hours: hours,
+  });
+}
+
+const auditEntry = (trx, action, entry, actorId, metadata) => recordAuditEvent({
+  actor_type: 'admin', actor_id: actorId || null, action, resource_type: 'maintenance_records', resource_id: entry.id,
+  metadata: { equipment_id: entry.equipment_id, ...metadata }, critical: true, trx,
+});
+const lockEntry = async (trx, equipmentId, entryId) => await trx('maintenance_records').where({ id: entryId, equipment_id: equipmentId }).forUpdate().first()
+  || refuse('That service entry is gone. Reload the list.', 404);
+
+async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
+  return db.transaction(async (trx) => {
+    const entry = await lockEntry(trx, equipmentId, entryId);
+    const changes = entryChanges(entry, body);
+    if (changes.schedule_id && !(await trx('maintenance_schedules').where({ id: changes.schedule_id, equipment_id: equipmentId }).first('id'))) refuse('That schedule belongs to another item');
+    const [saved] = await trx('maintenance_records').where({ id: entryId }).update({ ...changes, updated_at: trx.fn.now() }).returning('*');
+    if (Number(saved.downtime_hours) !== Number(entry.downtime_hours)) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
+    const moved = ['schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service'].some((key) => String(saved[key]) !== String(entry[key]));
+    const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
+    if (moved) for (const id of new Set([entry.schedule_id, saved.schedule_id].filter(Boolean))) await recountSchedule(trx, id, day);
+    const before = Object.fromEntries(Object.keys(changes).map((key) => [key, entry[key]]));
+    await auditEntry(trx, 'service_entry_edited', entry, actorId, { before, after: changes });
+    return saved;
+  });
+}
+
+async function deleteMaintenance({ equipmentId, entryId, actorId }) {
+  return db.transaction(async (trx) => {
+    const entry = await lockEntry(trx, equipmentId, entryId);
+    await saveEntryDowntime(trx, entry, 0);
+    await trx('maintenance_records').where({ id: entryId }).del();
+    if (entry.schedule_id) await recountSchedule(trx, entry.schedule_id, etCalendarDayOf(entry.performed_at));
+    // The whole entry stays in the audit log, so a wrong delete can be put back.
+    await auditEntry(trx, 'service_entry_deleted', entry, actorId, { before: entry });
+  });
 }
 
 // ─── Cost of Ownership ──────────────────────────────────────────
@@ -590,6 +688,8 @@ async function checkWarrantyExpirations() {
 module.exports = {
   checkMaintenanceDue,
   recordMaintenance,
+  updateMaintenance,
+  deleteMaintenance,
   costOfOwnership,
   generateMaintenanceAlert,
   getFleetOverview,
