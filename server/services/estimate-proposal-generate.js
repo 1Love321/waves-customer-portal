@@ -453,6 +453,45 @@ function settleMonthlyLines(lines, storedMonthly) {
   return [...lines.slice(0, -1), { ...last, unitPrice: Math.round(last.unitPrice * 100 + off) / 100 }];
 }
 
+// Why the generated rows cannot stand beside the estimate's stored totals, or null when they agree.
+function storedTotalConflict(recurring, storedAnnual, storedMonthly) {
+  // A line a person still has to price has no total to reconcile yet.
+  const priced = recurring.some((row) => row.needsPrice) ? [] : recurring;
+  const generatedAnnual = Math.round(priced.reduce((acc, p) => acc + p.annual, 0) * 100) / 100;
+  // Reconcile against the estimate's authoritative annual total when one is
+  // stored — a plan-level credit the rows don't carry would otherwise save a
+  // programs total that contradicts what acceptance charges.
+  // Reconcile whenever the stored column is NON-NULL — including an
+  // explicit zero (quote-required/manual-review estimates are deliberately
+  // zeroed, and generating positive programs for them would invoice
+  // blocked prices — codex 1A-ii r2c).
+  if (priced.length && storedAnnual !== null) {
+    // EXACT integer-cent agreement — the save overwrites the authoritative
+    // annual_total, so even a one-cent drift silently changes customer
+    // pricing (pre-push codex P0).
+    if (Math.round(generatedAnnual * 100) !== Math.round(storedAnnual * 100)) {
+      return `the priced services sum to $${generatedAnnual.toFixed(2)}/yr but the estimate's annual total is $${storedAnnual.toFixed(2)} (a plan-level discount, manual adjustment, or quote-required hold the rows don't carry).`;
+    }
+  }
+  // annual_total is NULLABLE — when it is null the monthly_total column is
+  // the remaining recurring authority: reconcile the generated monthly
+  // equivalent against it, exact cent (codex 1A-ii r2j).
+  if (priced.length && storedAnnual === null && storedMonthly !== null) {
+    const generatedMonthly = Math.round((generatedAnnual / 12) * 100) / 100;
+    if (Math.round(generatedMonthly * 100) !== Math.round(storedMonthly * 100)) {
+      return `the priced services average $${generatedMonthly.toFixed(2)}/mo but the estimate's monthly total is $${storedMonthly.toFixed(2)}.`;
+    }
+  }
+  // A positive stored recurring total (annual OR monthly) with NOTHING
+  // representable must fail loudly — otherwise a corrective-only draft
+  // could save alone and the PUT would rewrite the totals to zero (codex
+  // 1A-ii r2h/r2j).
+  if (!recurring.length && (storedAnnual > 0 || storedMonthly > 0)) {
+    return 'the estimate carries a recurring total but no representable recurring services were found.';
+  }
+  return null;
+}
+
 const priceToType = ({ label, annual }) => `Type the monthly price for ${label}.${annual > 0
   ? ` The rough number is $${(annual / 12).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} a month. Check it first.` : ''}`;
 
@@ -748,48 +787,14 @@ function derivePrograms(estimateData, estimate = {}, taxabilityMap = null) {
     return fail('some services bill monthly and some per application, and one proposal cannot carry both.');
   }
   const recurring = [...programs, ...monthlyLines];
-  // A line a person still has to price has no total to reconcile yet.
-  const priced = recurring.some((row) => row.needsPrice) ? [] : recurring;
   if (programs.length > 10) {
     // The PUT caps proposals at 10 programs — truncating monetary lines is
     // never acceptable, so generation refuses instead (pre-push codex P0).
     return fail(`the estimate has ${programs.length} priced services and proposals are limited to 10 programs.`);
   }
-  // Reconcile against the estimate's authoritative annual total when one is
-  // stored — a plan-level credit the rows don't carry would otherwise save a
-  // programs total that contradicts what acceptance charges.
-  // Reconcile whenever the stored column is NON-NULL — including an
-  // explicit zero (quote-required/manual-review estimates are deliberately
-  // zeroed, and generating positive programs for them would invoice
-  // blocked prices — codex 1A-ii r2c).
-  const storedAnnual = num(estimate.annual_total);
-  if (priced.length && storedAnnual !== null) {
-    const generatedAnnual = Math.round(priced.reduce((acc, p) => acc + p.annual, 0) * 100) / 100;
-    // EXACT integer-cent agreement — the save overwrites the authoritative
-    // annual_total, so even a one-cent drift silently changes customer
-    // pricing (pre-push codex P0).
-    if (Math.round(generatedAnnual * 100) !== Math.round(storedAnnual * 100)) {
-      return fail(`the priced services sum to $${generatedAnnual.toFixed(2)}/yr but the estimate's annual total is $${storedAnnual.toFixed(2)} (a plan-level discount, manual adjustment, or quote-required hold the rows don't carry).`);
-    }
-  }
-  // annual_total is NULLABLE — when it is null the monthly_total column is
-  // the remaining recurring authority: reconcile the generated monthly
-  // equivalent against it, exact cent (codex 1A-ii r2j).
   const storedMonthly = num(estimate.monthly_total);
-  if (priced.length && storedAnnual === null && storedMonthly !== null) {
-    const generatedAnnual = Math.round(priced.reduce((acc, p) => acc + p.annual, 0) * 100) / 100;
-    const generatedMonthly = Math.round((generatedAnnual / 12) * 100) / 100;
-    if (Math.round(generatedMonthly * 100) !== Math.round(storedMonthly * 100)) {
-      return fail(`the priced services average $${generatedMonthly.toFixed(2)}/mo but the estimate's monthly total is $${storedMonthly.toFixed(2)}.`);
-    }
-  }
-  // A positive stored recurring total (annual OR monthly) with NOTHING
-  // representable must fail loudly — otherwise a corrective-only draft
-  // could save alone and the PUT would rewrite the totals to zero (codex
-  // 1A-ii r2h/r2j).
-  if (!recurring.length && (storedAnnual > 0 || storedMonthly > 0)) {
-    return fail('the estimate carries a recurring total but no representable recurring services were found.');
-  }
+  const conflict = storedTotalConflict(recurring, num(estimate.annual_total), storedMonthly);
+  if (conflict) return fail(conflict);
   const settled = settleMonthlyLines(monthlyLines, storedMonthly);
   if (!settled) return fail(`the monthly prices do not add up to the estimate's $${storedMonthly.toFixed(2)}/mo.`);
   return { programs: programs.length ? programs : null, monthlyLines: settled, warning: null };

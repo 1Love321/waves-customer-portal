@@ -105,7 +105,7 @@ function normalizeLineItem(raw = {}) {
     quantity,
     ...(Object.hasOwn(PROPOSAL_UNITS, raw.unit) ? { unit: raw.unit } : {}),
     // Which service a generated line is for: its tax rule and its customer responsibilities follow it.
-    ...(PROGRAM_FAMILIES.includes(raw.family) ? { family: raw.family } : {}),
+    family: PROGRAM_FAMILIES.find((family) => family === raw.family),
     unitPrice,
     frequency,
     // A one-time line priced per application (an area add-on) reads "Per application", as on the estimate page. It stays a
