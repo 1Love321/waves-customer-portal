@@ -223,7 +223,7 @@ export function useWrapUp({ gate, submission, service, request, base, applicatio
   const setReview = (checked) => (checked || !firstAsk
     ? setChoice((prev) => ({ ...prev, requestReview: checked, reviewOptOutReason: null }))
     : void runLocked(async () => {
-      const reason = await pickFirstAskOptOutReasonAsync(review.optOutReasons, (text) => confirm(text, { title: 'Turn off first review ask?', confirmLabel: 'OK', cancelLabel: 'Cancel' }));
+      const reason = await pickFirstAskOptOutReasonAsync(review.optOutReasons, (text, labels) => confirm(text, { title: 'Turn off first review ask?', ...labels }));
       if (aliveRef.current) setChoice((prev) => ({ ...prev, requestReview: !reason, reviewOptOutReason: reason || null }));
     }));
   const hint = completionReviewHint({ willReview, effectiveSendSms: sendSms, reviewTiming: choice.reviewTiming, reviewCustomAt: choice.reviewCustomAt, preview: review.preview, previewStatus: review.previewStatus, reviewAwaitsPayment: billing.reviewAwaitsPayment }).text;
@@ -261,6 +261,7 @@ export function useWrapUp({ gate, submission, service, request, base, applicatio
     // What the section draws.
     view: {
       choice,
+      paysNow: billing.canSkipCardCharge && choice.skipCardCharge,
       set: (key) => (value) => setChoice((prev) => ({ ...prev, [key]: value })),
       setReview,
       reviewLabel: reviewBoxLabel({ reviewSuppressionReason: suppression, firstAsk, lateCloseAskKept, willReview, reviewedOn: review.alreadyReviewed?.reviewedOn }),

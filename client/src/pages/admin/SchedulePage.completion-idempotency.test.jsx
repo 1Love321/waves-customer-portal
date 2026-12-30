@@ -35,8 +35,8 @@ describe("completion reconcile prompt", () => {
     });
     expect(text).toContain("8 traps");
     expect(text).toContain("records 6");
-    expect(text).toContain("OK — complete anyway");
-    expect(text).toContain("Cancel — go back");
+    expect(text).toContain("complete it anyway, the recorded values win");
+    expect(text).toContain("go back and fix the fields");
   });
 
   it("ignores every other error", () => {

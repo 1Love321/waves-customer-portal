@@ -54,7 +54,7 @@ it('reassigns every selected visit', async () => {
   fireEvent.click(header());
   fireEvent.change(screen.getByDisplayValue('Choose action…'), { target: { value: 'reassign' } });
   fireEvent.change(screen.getByDisplayValue('Unassign'), { target: { value: 't1' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reassign' }));
   const posts = () => fetch.mock.calls.filter(([url]) => String(url).includes('bulk-action')).map(([, init]) => JSON.parse(init.body));
   await waitFor(() => expect(posts()).toEqual([{ action: 'reassign', serviceIds: ['qa-0', 'qa-1'], payload: { technicianId: 't1' } }]));
 });

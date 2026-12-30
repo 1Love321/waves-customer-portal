@@ -59,10 +59,10 @@ it('disables bulk Apply when a refresh fails, then recovers on retry', async () 
   load.mockResolvedValueOnce(failure);
   view.rerender(<ScheduleListView refreshKey={1} />);
   await screen.findByRole('alert');
-  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel visits' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await screen.findByText('Synthetic Alpha');
-  expect(screen.getByRole('button', { name: 'Apply' })).not.toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel visits' })).not.toBeDisabled();
 });
 
 it('still drops a saved row whose selection metadata cannot be verified', async () => {

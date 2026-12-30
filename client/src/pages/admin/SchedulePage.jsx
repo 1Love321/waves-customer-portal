@@ -177,6 +177,7 @@ import {
   reviewPreviewSubmitVerdict,
   reviewScheduledForOf,
 } from "../../lib/completion-review-timing";
+import { RECONCILE_LABELS, SEND_AS_IS_LABELS } from "../../lib/completionQuestionLabels";
 import { completionInvoicePrediction, isCallbackVisit } from "../../lib/completion-invoice-prediction";
 import { FullFormNotBilledNote } from "../../components/schedule/InspectionNotBilledNote";
 import { sprayEvidence, sprayProductFromSelection } from "../../lib/spray-evidence";
@@ -1204,7 +1205,7 @@ export function completionReconcilePrompt(error) {
   if (error?.code !== "report_reconcile") return null;
   const lead = String(error?.message || "").trim()
     || "The report disagrees with the recorded values.";
-  return `${lead}\n\nOK — complete anyway (the recorded values stay authoritative on the report).\nCancel — go back to fix the fields or regenerate the AI report.`;
+  return `${lead}\n\nIf you complete it anyway, the recorded values win on the report. To change it, go back and fix the fields or regenerate the AI report.`;
 }
 
 // Whether the notes still carry a generated report's titles: the two-section
@@ -1243,13 +1244,13 @@ export const PHOTO_DESCRIPTION_OPEN_ALERT = "Save or cancel the photo descriptio
 export function completionPromiseMarksPrompt(error) {
   if (error?.code !== "promise_marks_changed") return null;
   const lead = String(error?.message || "").trim();
-  return `${lead}\n\nOK — send as is.\nCancel — go back.`;
+  return lead;
 }
 
 // A dismissed question can lead to the next reason. Leaving the visit ends the sequence.
 async function chooseFirstAskReason(reasons, ask) {
-  for (const [message, code] of firstAskOptOutChoices(reasons)) {
-    const approved = await ask(message, { confirmLabel: "OK" });
+  for (const [message, code, labels] of firstAskOptOutChoices(reasons)) {
+    const approved = await ask(message, labels);
     if (approved === null) return undefined;
     if (approved) return code;
   }
@@ -1259,7 +1260,7 @@ async function chooseFirstAskReason(reasons, ask) {
 export function completionReportRulesPrompt(error) {
   if (error?.code !== "report_rules_review") return null;
   const lead = String(error?.message || "").trim();
-  return `Heads-up on your edits:\n${lead}\n\nOK — send as is.\nCancel — go back and edit the report.`;
+  return `Heads-up on your edits:\n${lead}`;
 }
 
 const DEFAULT_PEST_RATING_SCALE = ["none", "very low", "low", "moderate", "elevated", "high"];
@@ -18455,17 +18456,17 @@ export function CompletionPanel({
     const reconcileText = completionReconcilePrompt(e);
     if (reconcileText) {
       setSubmitting(false);
-      if (await ask(reconcileText, { confirmLabel: "OK" })) {
+      if (await ask(reconcileText, RECONCILE_LABELS)) {
         return handleSubmit(true, { rulesConfirmed });
       }
       return;
     }
-    // Edit heads-up (409, key preserved): never blocks — OK sends the
-    // report as is, Cancel goes back to edit it.
+    // Edit heads-up (409, key preserved): never blocks — Send as is sends the
+    // report unchanged, Go back returns to it.
     const rulesText = completionReportRulesPrompt(e);
     if (rulesText) {
       setSubmitting(false);
-      if (await ask(rulesText, { confirmLabel: "OK" })) {
+      if (await ask(rulesText, SEND_AS_IS_LABELS)) {
         return handleSubmit(reconcileConfirmed, { rulesConfirmed: true });
       }
       return;
