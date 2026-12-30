@@ -1235,7 +1235,8 @@ function rigNeutralItems(items, equipment) {
 // can be the customer's other property). Only a sheet with no visit goes by the track asked for.
 async function sheetGrass(track, visit) {
   const grass = visit ? await require('../services/job-card-lawn-grass').visitGrassType(visit.id, db) : track;
-  return isBahiaGrass(grass) ? 'bahia' : null;
+  // Its main grass: "St. Augustine with Bahia patches" is a St. Augustine lawn.
+  return require('../services/lawn-grass-context').normalizeGrassType(grass) === 'bahia' ? 'bahia' : null;
 }
 const notOnBahiaWarnings = (lawnGrass, items) => (lawnGrass !== 'bahia' ? [] : items.flatMap(({ product }) => {
   const note = product && require('../config/grass-notes').grassNotes(product.name)?.bahia;

@@ -141,6 +141,21 @@ describe('what naming Bahia does not change', () => {
   });
 });
 
+describe('the written instructions in the library', () => {
+  const protocols = require('../config/protocols.json');
+  const { resolveServiceProtocol } = require('../services/protocol-service-library');
+  const sop = (grass) => resolveServiceProtocol({ id: 'x', service_key: 'lawn_care_monthly', name: 'Lawn Care', category: 'lawn_care' }, protocols, { month: '4', grass });
+  test('asked for a Bahia lawn, they are headed Bahia, warn first, and their PDF link keeps the grass', () => {
+    process.env.GATE_LAWN_V13 = 'true';
+    const [bahia, plain] = [sop('bahia'), sop('st_augustine')];
+    expect(bahia.program.name).toMatch(/\(Bahia\)$/);
+    expect(bahia.program.safety_rules[0]).toMatch(/^Celsius WG and Blindside: Not on Bahia\./);
+    expect(bahia.pdfUrl).toContain('grass=bahia');
+    expect(bahia.step).toEqual(plain.step);
+    expect(JSON.stringify(plain)).not.toMatch(/Not on Bahia|grass=/);
+  });
+});
+
 describe('estimate pricing cache key (F)', () => {
   test('the gate state is part of the key, so unsetting it takes effect on the next read', () => {
     const estimate = { id: 'est-1', updated_at: '2026-10-06T12:00:00Z' };

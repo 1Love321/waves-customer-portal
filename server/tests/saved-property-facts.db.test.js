@@ -66,6 +66,9 @@ postgres('sizes on file for a new estimate', () => {
   });
 
   it('reads a profile that names Bahia only by its old track code, before the older customer text', async () => {
+    // Bahia named with another grass is a mixed lawn: the office picks.
+    await db('customers').where({ id: customerId }).update({ lawn_type: 'Bahia / Paspalum' });
+    expect((await load({ customerId, address: HOME_LINE })).grassType).toBeNull();
     await db('customers').where({ id: customerId }).update({ lawn_type: 'St. Augustine' });
     await property({ is_primary: true });
     await turf({ track_key: 'D' });

@@ -44,6 +44,14 @@ test.each(['bahia', 'D_Bahia'])('%s: the shared program under its own name, with
   expect(JSON.stringify(plain)).not.toContain('Not on Bahia');
 });
 
+test('asked for by an older lawn text, a St. Augustine lawn with Bahia patches is not named Bahia', async () => {
+  for (const name of GATES) process.env[name] = 'true';
+  const res = { json: jest.fn(), status: jest.fn(() => res) };
+  const { handle } = router.stack.find((layer) => /visit\/:/.test(layer.route?.path || '') && layer.route.methods.get).route.stack[0];
+  await handle({ params: { track: 'St. Augustine with Bahia patches', num: '3' }, query: {}, techRole: 'admin' }, res, (err) => { throw err; });
+  expect(JSON.stringify(res.json.mock.calls)).not.toContain('Not on Bahia');
+});
+
 test('one visit of the program carries the same Bahia name and note; a St. Augustine one does not', async () => {
   for (const name of GATES) process.env[name] = 'true';
   const { handle } = router.stack.find((layer) => /visit\/:/.test(layer.route?.path || '') && layer.route.methods.get).route.stack[0];

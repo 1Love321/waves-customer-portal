@@ -13,7 +13,7 @@
  * so we do NOT synthesize legacy A/B/C1/C2/D codes here.
  */
 const db = require('./../models/db');
-const { isBahiaGrass } = require('./lawn-program');
+const { isBahiaGrass, isPlainBahiaName } = require('./lawn-program');
 
 const GRASS_TYPE_LABELS = {
   st_augustine: 'St. Augustine',
@@ -65,6 +65,13 @@ function normalizeGrassType(raw) {
   if (isBahiaGrass(key)) return 'bahia';
   if (/\bmix(ed)?\b/.test(key)) return 'mixed';
   return null;
+}
+
+// The grass a new quote may price from. A text read as Bahia that names something else too ("Bahia / Paspalum") is a mixed lawn, which no
+// track prices, so the office scopes it.
+function quotedGrassType(raw) {
+  const grass = normalizeGrassType(raw);
+  return grass === 'bahia' && !isPlainBahiaName(raw) ? 'mixed' : grass;
 }
 
 // The turf-profile irrigation_type is a 4-value enum; some sinks (e.g.
@@ -157,6 +164,7 @@ async function loadCustomerGrassContext(customerId, knex = db, { strict = false 
 }
 
 module.exports = {
+  quotedGrassType,
   GRASS_TYPE_LABELS,
   GRASS_SOURCE,
   KNOWN_TRACK_GRASS,

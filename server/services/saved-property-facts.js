@@ -11,7 +11,7 @@ const logger = require('./logger');
 const { estimateSavedSizesLive } = require('../config/feature-gates');
 const { canonicalAddressMatches } = require('./outline-reuse');
 const { grassConfirmedAfterMove, lawnSqftConfirmedAfterMove } = require('./irrigation-schedule-confirmation');
-const { KNOWN_TRACK_GRASS, normalizeGrassType, recordedGrassNamesBahia } = require('./lawn-grass-context');
+const { KNOWN_TRACK_GRASS, quotedGrassType, recordedGrassNamesBahia } = require('./lawn-grass-context');
 const { reviewedAreas, sameCustomerAddress, savedPalmSizes } = require('./property-service-areas');
 
 const MAX_AREA_SQFT = 1000000;
@@ -54,7 +54,7 @@ function palmsOf(property, columns) {
 
 function factsOf(property, { turf, columns }) {
   const reviewed = reviewedAreas(property);
-  const grass = [turf.grass_type, ...columns.map((row) => normalizeGrassType(row.lawn_type))].find((value) => value);
+  const grass = [turf.grass_type, ...columns.map((row) => quotedGrassType(row.lawn_type))].find((value) => value);
   return {
     // A home's property_sqft with no turf profile size may be an old HOUSE size (scripts/repair-house-sqft-in-lawn-mirror.js),
     // so there it does not count. A second property has no turf profile: its own column is the lawn.

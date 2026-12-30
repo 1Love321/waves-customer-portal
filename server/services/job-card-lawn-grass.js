@@ -46,7 +46,9 @@ async function loadLawnGrass({ customerId, serviceId = null, lawnSqft }, dbh) {
     const visitGrass = await visitGrassProfile({ serviceId, customerId }, dbh);
     const { otherGrasses, cultivar = null } = visitGrass;
     // The visit's own lawn first: a record that names Bahia only by its track must not be read from older customer text.
-    const grassType = visitGrass.grassType || grass.grassType || grass.trackKey || DEFAULT_GRASS;
+    // A visit whose own lawn has no grass on file may be at another property, so the customer's Bahia is not claimed for it.
+    const customerGrass = grass.grassType || grass.trackKey;
+    const grassType = visitGrass.grassType || (serviceId && customerGrass === 'bahia' ? null : customerGrass) || DEFAULT_GRASS;
     return { ...lawnGrassState({ lawnSqft }), otherGrasses, cultivar, speedzone: speedzoneOnStAugustine(cultivar), grassType, grassLabel: grassTypeLabel(grassType), lawnSqft: lawnSqft || null };
   } catch (err) {
     logger.warn(`[job-card] grass and lawn size unavailable: ${err.message}`);

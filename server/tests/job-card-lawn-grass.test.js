@@ -52,6 +52,16 @@ describe('loadLawnGrass', () => {
     expect(require('../config/grass-notes').withGrassNotes([{ name: 'Celsius WG' }], grass)[0].grassNote).toMatch(/^Not on Bahia\./);
   });
 
+  test.each([[{ is_primary: false }, 'st_augustine'], [null, 'bahia']])('a Bahia customer, visit at %j: the card reads %s', async (home, expected) => {
+    // A second property with no grass on file is not claimed as Bahia; with no visit to go by, the customer's own lawn is.
+    const visit2 = { id: 'v2', customer_id: 'c1', property_id: 'p2', service_type: 'Lawn Care' };
+    const spy = jest.spyOn(require('../services/lawn-product-grass-warnings'), 'loadVisitGrassProfile').mockResolvedValue({ grassType: null, otherGrasses: [] });
+    try {
+      const dbh = dbWith({ customer_turf_profiles: { grass_type: 'bahia' }, customers: {}, scheduled_services: visit2 });
+      expect(await loadLawnGrass({ ...visit, serviceId: home && 'v2', lawnSqft: 4200 }, dbh)).toMatchObject({ grassType: expected });
+    } finally { spy.mockRestore(); }
+  });
+
   test('no grass on file reads St. Augustine, beside the size the plan figured', async () => {
     expect(await loadLawnGrass({ ...visit, lawnSqft: 18500 }, dbWith({}))).toMatchObject({ state: 'saved', title: null, grassType: 'st_augustine', grassLabel: 'St. Augustine', lawnSqft: 18500 });
   });
