@@ -1155,9 +1155,7 @@ button.tech-brief-row:focus-visible { outline: 2px solid var(--tech-focus); outl
 }
 .tech-product-tabs .tech-spot-area, .tech-hand-amount { margin-top: 16px; }
 .tech-hand-amount > p { margin: 0; }
-.tech-tank-mix { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 8px; font-size: 16px; cursor: pointer; }
-.tech-tank-mix input { width: 24px; height: 24px; margin: 0; }
-.tech-tank-mix input:checked::after { top: 5px; left: 8px; }
+.tech-tank-mix { margin-top: 8px; }
 /* Worked-out square feet are an answer, not a hint. */
 .tech-value-row > .ui-control.tech-visit-control[placeholder] { width: 144px; }
 .tech-value-row > .ui-control.tech-visit-control::placeholder { color: var(--tech-text); opacity: 1; }

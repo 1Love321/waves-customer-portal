@@ -6,7 +6,7 @@
 // list, only what the section's own products ask: the square feet treated, the gallons each tank sprayed and each product's amount (any one
 // works out the others), and how one the plan did not bring went down. Every rule and number is the sheet's (FastCompleteLawnSheet.jsx); this file draws them.
 import React, { useId, useState } from 'react';
-import { Checkbox, Tab, TabList, TabPanel, Tabs, cn } from '../ui';
+import { Checkbox, Tab, TabList, TabPanel, Tabs, cn, SwitchRow } from '../ui';
 import { AmountEntry, MethodSection, ProductTileButton } from './FastCompleteParts';
 import GallonsPicker from './GallonsPicker';
 import LawnTargetPhotos from './LawnTargetPhotos';
@@ -84,10 +84,7 @@ function SqftTreated({ label = 'Sq ft treated', sqft: { value, about, over }, la
 
 // It went down at another strength than its rate: what was put down and the size are entered apart, and neither works out the other.
 const OwnMix = ({ label, name = label, checked, locked, onChange }) => (
-  <label className="tech-tank-mix">
-    <Checkbox checked={checked} disabled={locked} onChange={onChange} aria-label={name} />
-    <span>{label}</span>
-  </label>
+  <div className="tech-tank-mix"><SwitchRow label={label} name={name} checked={checked} disabled={locked} onChange={onChange} /></div>
 );
 
 // One product's amount on one line. One that shares no tank has its rate and its own square feet too. The rate also shows when the amount is

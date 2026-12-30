@@ -1007,7 +1007,7 @@ describe('products', () => {
     await addProductByName('Green Granules');
     expect(amountBlock('Green Granules').textContent).toContain('3 lb per 1,000 sq ft · Dial 10½, walk 8 ft apart');
     // Another setting on the same lawn: the pounds and the square feet stand apart, and the rate is what they come to.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Different rate: Green Granules' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Different rate: Green Granules' }));
     typeAmount('Green Granules', '11.5');
     expect(sqftTreated('Green Granules').value).toBe('5000');
     expect(amountBlock('Green Granules').textContent).toContain('2.3 lb per 1,000 sq ft · Dial 9½');
@@ -2684,7 +2684,7 @@ describe('weed spots and the spot area', () => {
 
     test('Different mix: amounts and gallons stand apart, and no square feet are worked out', async () => {
       await joined();
-      fireEvent.click(screen.getByRole('checkbox', { name: /^Different mix/ }));
+      fireEvent.click(screen.getByRole('switch', { name: /^Different mix/ }));
       typeAmount('Blind Herbicide', '3');
       expect([cardAmount('Blind Herbicide'), cert()]).toEqual(['3 fl oz', '1 fl oz']);
       expect([sqftTreated('Blind Herbicide').value, sqftTreated('Blind Herbicide').placeholder]).toEqual(['', '']);
@@ -2698,11 +2698,11 @@ describe('weed spots and the spot area', () => {
 
     test('Different mix taken off puts the tank back to one answer, its gallons', async () => {
       await joined();
-      const box = () => screen.getByRole('checkbox', { name: /^Different mix/ });
+      const box = () => screen.getByRole('switch', { name: /^Different mix/ });
       fireEvent.click(box());
       typeAmount('Blind Herbicide', '3');
       fireEvent.click(box());
-      expect(box().checked).toBe(false);
+      expect(box().getAttribute('aria-checked')).toBe('false');
       expect([cardAmount('Blind Herbicide'), cert()]).toEqual(['2 fl oz', '1 fl oz']);
       expect(sqftTreated('Blind Herbicide').placeholder).toBe('about 2,000');
     });
