@@ -52,8 +52,10 @@ describe('the product list', () => {
   });
 
   it.each([
-    ['restock nobody was named for', { unnamed: 78 }, 'Which truck got 78 fl oz?'],
-    ['trucks that do not add up', { difference: 8 }, 'Trucks do not add up'],
+    ['restock nobody was named for', { waiting: 1, unnamed: 78 }, 'Which truck got 78 fl oz?'],
+    ['a restock whose unit does not convert', { waiting: 1 }, 'Which truck got the delivery?'],
+    ['stock on no truck', { difference: 8 }, '8 fl oz on no truck'],
+    ['trucks that hold more than the total', { difference: -8 }, 'Trucks hold 8 fl oz more than the total'],
     ['a truck that used more than it held', { trucks: [truck('sam', 'Sam', 130), truck('alex', 'Alex', -5)] }, 'Alex: count it'],
   ])('says in red: %s', async (_, over, text) => {
     product.truckStock = split(over);

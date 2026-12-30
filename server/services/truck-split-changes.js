@@ -52,21 +52,29 @@ const tryStartTrucks = () => startTrucks().catch((err) => {
 
 const trucksChanged = () => refuse('The trucks changed. Check the amounts and send it again.', 409, 'trucks_changed');
 
-/** Refuses one number for the whole company while the stock is split: it names no truck. */
-async function refuseTotal(conn = db) {
-  if (await splitTrucks(conn)) throw refuse('Save it without an amount, then count it on a truck.', 409, 'count_a_truck');
-}
-
 const lockProduct = async (trx, id) => {
   const product = await trx('products_catalog').where({ id }).forUpdate().first();
   if (!product) throw refuse('Product not found', 404, 'product_not_found');
   return product;
 };
 
+// A truck with a new driver began at none, while its last driver's stock is still on it. Counting another truck would write
+// that stock off, so the changed truck is counted first.
+async function refuseUncountedHandover(trx, product, { trucks, since }, truck) {
+  const changed = trucks.find((other) => other.assumed);
+  if (!changed || trucks.find((other) => other.technicianId === truck.technicianId).assumed) return;
+  const gone = await trx('product_inventory_movements').where({ product_id: product.id }).where('created_at', '>=', since)
+    .whereNotNull('technician_id').whereNotIn('technician_id', trucks.map((other) => other.technicianId)).distinct().pluck('technician_id');
+  const left = await truckStock.amountsSinceStart({ technicianIds: gone, products: [product], startedAt: since }, trx);
+  if (left.some(({ amount }) => amount > 0)) throw refuse(`Count ${changed.name}'s truck first: it has a new driver.`, 409, 'count_changed_truck');
+}
+
 // A count of one truck. The other trucks are left alone and the company total becomes what the trucks hold together.
 async function countTruck(trx, { product, input, truck, options }) {
-  const { trucks, unnamed } = (await splitOf([product], trx)).get(product.id);
-  if (unnamed > 0) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
+  const split = (await splitOf([product], trx)).get(product.id);
+  const { trucks, waiting } = split;
+  if (waiting) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
+  await refuseUncountedHandover(trx, product, split, truck);
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
   const others = rest.map((other) => other.raw);
   // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too.
@@ -113,4 +121,4 @@ async function moveBetweenTrucks(productId, input, options = {}) {
   });
 }
 
-module.exports = { startTrucks, tryStartTrucks, refuseTotal, adjustForOffice, moveBetweenTrucks };
+module.exports = { startTrucks, tryStartTrucks, adjustForOffice, moveBetweenTrucks };

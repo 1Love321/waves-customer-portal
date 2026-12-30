@@ -39,6 +39,12 @@ async function splitTrucks(conn = db) {
   return startedAt && { trucks, startedAt };
 }
 
+/** Refuses one number for the whole company while the stock is split: it names no truck. */
+async function refuseTotal(conn = db) {
+  if (!await splitTrucks(conn)) return;
+  throw Object.assign(new Error('Two trucks are in use. Count it on a truck, in the stock form.'), { statusCode: 409, code: 'count_a_truck', isOperational: true });
+}
+
 /** Restocks since the start that name no technician and were not undone, oldest first. */
 function unnamedRestocks(conn, startedAt, productIds = null) {
   return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
@@ -62,20 +68,21 @@ async function allCountedAt(productId, conn = db) {
 
 function splitOne(product, { trucks, startedAt: since }, amounts, restocks) {
   const held = trucks.map(({ technicianId, name }) => {
-    const { amount: known, countedAt } = amounts.get(`${technicianId}:${product.id}`) || {};
+    const { amount: known, countedAt, fromStart } = amounts.get(`${technicianId}:${product.id}`) || {};
     const raw = product.inventory_unit ? known ?? null : 0;
-    return { technicianId, name, countedAt, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
+    return { technicianId, name, countedAt, assumed: !countedAt && !fromStart, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
   });
   const parts = [...held.map((truck) => truck.raw), ...restocks.map((row) => convertInventoryQuantity(Number(row.quantity), row.unit, product.inventory_unit))];
   const unnamed = round4(parts.slice(held.length).reduce((sum, part) => sum + (part || 0), 0));
-  const known = product.inventory_on_hand != null && !parts.includes(null);
-  const difference = known ? round4(Number(product.inventory_on_hand) - parts.reduce((sum, part) => sum + part, 0)) : 0;
-  return { trucks: held, since, unnamed, difference: Math.abs(difference) > TOLERANCE ? difference : 0 };
+  // A product with no company number yet counts as none, so what a truck has of it shows.
+  const difference = !parts.includes(null) ? round4(Number(product.inventory_on_hand ?? 0) - parts.reduce((sum, part) => sum + part, 0)) : 0;
+  return { trucks: held, since, waiting: restocks.length, unnamed, difference: Math.abs(difference) > TOLERANCE ? difference : 0 };
 }
 
 /**
- * Map(product id -> { trucks: [{ technicianId, name, countedAt, amount, raw, countIt }], since, unnamed, difference }), empty while
- * there is one truck. `amount` is what to show; `raw` goes below zero when more was used than the truck held. For the office only:
+ * Map(product id -> { trucks: [{ technicianId, name, countedAt, assumed, amount, raw, countIt }], since, waiting, unnamed, difference }),
+ * empty while there is one truck. `assumed`: nobody counted it on this truck, so it began at none. `waiting`: restocks with no truck
+ * named, `unnamed` what they add up to. `amount` is what to show; `raw` goes below zero when more was used than the truck held. For the office only:
  * it names every truck. `products`: products_catalog rows { id, name, inventory_unit, inventory_on_hand }.
  */
 async function splitOf(products, conn = db) {
@@ -88,4 +95,4 @@ async function splitOf(products, conn = db) {
   return new Map(products.map((product) => [product.id, splitOne(product, split, byTruck, restocks.filter((row) => row.product_id === product.id))]));
 }
 
-module.exports = { workingTrucks, splitTrucks, unnamedRestocks, allCountedAt, splitOf };
+module.exports = { workingTrucks, splitTrucks, refuseTotal, unnamedRestocks, allCountedAt, splitOf };

@@ -17,12 +17,12 @@ function truckLine(product, { name, amount, low, countIt }) {
 
 /** Under a product's name: what each truck holds, then what the office still has to answer. */
 export function TruckLines({ product }) {
-  const { trucks = [], unnamed, difference } = product.truckStock || {};
+  const { trucks = [], waiting, unnamed, difference } = product.truckStock || {};
   if (!trucks.length || !(product.inventoryOnHand || trucks.some(({ raw, low }) => raw !== 0 || low))) return null;
   const lines = [
     ...trucks.map((truck) => ({ key: truck.technicianId, ...truckLine(product, truck) })),
-    unnamed > 0 && { key: "unnamed", text: `Which truck got ${textOf(product, unnamed)}?`, alert: true },
-    difference !== 0 && { key: "difference", text: "Trucks do not add up", alert: true },
+    waiting > 0 && { key: "unnamed", text: `Which truck got ${unnamed > 0 ? textOf(product, unnamed) : "the delivery"}?`, alert: true },
+    difference !== 0 && { key: "difference", text: difference > 0 ? `${textOf(product, difference)} on no truck` : `Trucks hold ${textOf(product, -difference)} more than the total`, alert: true },
   ].filter(Boolean);
   return lines.map(({ key, text, alert }) => (
     <span key={key} className={`block font-normal text-ui-body u-nums ${alert ? "text-alert-fg" : "text-ink-secondary"}`}>{text}</span>

@@ -9,7 +9,7 @@
  */
 const logger = require('./logger');
 const { isCountCorrection, countTime } = require('./inventory-count-guard');
-const { allCountedAt } = require('./truck-split');
+const { allCountedAt, splitTrucks } = require('./truck-split');
 const { etDateString, etParts, addETDays, parseETDateTime } = require('../utils/datetime-et');
 const { plural, groupOf } = require('./morning-ops-audit-list-checks');
 
@@ -86,12 +86,13 @@ const itemOf = (name, ids, title, detail) => ({
 });
 
 // Always open: it is asked for every morning until it is counted, not only the first time.
-function countItem(products, monday) {
+function countItem(products, monday, trucks) {
   const week = etDateString(monday);
   return { alwaysOpen: true, ...itemOf('shelf-count', products.map((product) => `${week}-${product.id}`),
     `Weekly shelf count: ${plural(products.length, 'product')} to count`,
     `${products.map((product) => `${product.name} (${plural(product.visits, 'visit')})`).join(', ')}. `
-      + `The most used in the ${USED_DAYS} days before Monday. Tell Ask Waves what is on the shelf ("Talak, 2 jugs. Merit, 40 ounces"), even when the number is already right`) };
+      + `The most used in the ${USED_DAYS} days before Monday. ${trucks ? 'Count each truck in Inventory'
+        : 'Tell Ask Waves what is on the shelf ("Talak, 2 jugs. Merit, 40 ounces")'}, even when the number is already right`) };
 }
 
 function gapItem(gaps, counted) {
@@ -113,7 +114,7 @@ async function checkShelfCount(conn, nowDate) {
   const counted = gapsOf(counts.filter((row) => countTime(row) >= gapSince));
   const gaps = counted.filter(isFarOff);
   logger.info(`[shelf-count] ${JSON.stringify({ to_count: toCount.length, counted: counted.length, far_off: gaps.length })}`);
-  return { items: [...(toCount.length ? [countItem(toCount, monday)] : []), ...(gaps.length ? [gapItem(gaps, counted.length)] : [])] };
+  return { items: [...(toCount.length ? [countItem(toCount, monday, await splitTrucks(conn))] : []), ...(gaps.length ? [gapItem(gaps, counted.length)] : [])] };
 }
 
 module.exports = { checkShelfCount };

@@ -122,7 +122,7 @@ async function heldSinceCount(conn, truckOf) {
 
 // Two trucks: everything on one, without the products it never had.
 async function heldSinceStart(conn, truckOf, startedAt) {
-  const products = await conn('products_catalog').where('active', true).whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit');
+  const products = await conn('products_catalog').where('active', true).select('id', 'name', 'inventory_unit');
   return (await amountsSinceStart({ technicianIds: [...truckOf.keys()], products, startedAt }, conn)).filter(({ amount }) => amount !== 0);
 }
 
