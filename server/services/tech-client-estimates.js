@@ -44,6 +44,14 @@ async function ownVisit(database, who, visitId, lock) {
   return query().where('scheduled_services.customer_id', visit.customer_id).forUpdate('scheduled_services').first('scheduled_services.*');
 }
 
+// A visit linked to one of the customer's other homes is at that home, also when the visit has no address of its own.
+async function visitHome(database, visit, customer) {
+  if (!visit.property_id) return customer;
+  const home = await database('customer_properties').where({ id: visit.property_id, customer_id: customer.id }).first();
+  if (!home?.address_line1 && !visit.service_address_line1) throw refuse(409, 'This visit has no address. Ask the office to add it.', 'ADDRESS_MISSING');
+  return home || customer;
+}
+
 function visitAddress(visit, customer) {
   const { line1, line2, city, state, zip } = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
   return [line1, line2, city, [state || 'FL', zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -62,7 +70,7 @@ function contactOf(customer, estimate) {
 }
 
 // The fields the estimator reads from an intake.
-function scopeFrom({ id, customer, estimate = null, visit = null, draftSeed = null }) {
+function scopeFrom({ id, customer, estimate = null, visit = null, home = null, draftSeed = null }) {
   return {
     ...contactOf(customer, estimate),
     id,
@@ -74,7 +82,7 @@ function scopeFrom({ id, customer, estimate = null, visit = null, draftSeed = nu
     visit_id: visit?.id,
     property_id: (estimate ? estimate.property_id : visit?.property_id) || null,
     bill_by_invoice: estimate?.bill_by_invoice === true,
-    submitted_address: estimate?.address || (visit ? visitAddress(visit, customer) : ''),
+    submitted_address: estimate?.address || (visit ? visitAddress(visit, home) : ''),
   };
 }
 
@@ -133,8 +141,9 @@ async function loadVisitScope(database, id, visitId, who, forUpdate) {
   const visit = await ownVisit(database, who, visitId, forUpdate);
   if (!visit || !(await require('./assessment-booking').isAssessmentBooking(visit, database))) throw notFound();
   const customer = await routeCustomer(database, who, visit.customer_id);
+  const home = await visitHome(database, visit, customer);
   const found = await visitEstimate(database, visit);
-  return { ...scopeFrom({ id, customer, visit, ...found }), ...(await sendRecords(database, found.estimate, who)) };
+  return { ...scopeFrom({ id, customer, visit, home, ...found }), ...(await sendRecords(database, found.estimate, who)) };
 }
 
 async function loadClientScope({ database = db, scopeId, technicianId, isAdmin = false, forUpdate = false }) {
@@ -347,8 +356,10 @@ function sendAnswer({ status, json }) {
 
 // A tap on Send. The same sender, claim and send record as the office's, with the technician's entry point.
 // The office takes it from here, so no phone sends it again. The bell reads the row as this send left it.
-async function handToOffice(database, id, technician, { uncertain, channels = {} }) {
-  const [estimate] = await database('estimates').where({ id }).whereNot({ status: 'sending' }).update({
+// Only for the last send started, once it has stopped: a later one, or one still running, is not this one.
+async function handToOffice(database, id, technician, attemptKey, { uncertain, channels }) {
+  const [estimate] = await database('estimates').where({ id }).whereNot({ status: 'sending' })
+    .whereRaw("estimate_data::jsonb -> 'manualSendAttempts' -> -1 ->> 'key' = ?", [attemptKey]).update({
     status: database.raw("CASE WHEN status = 'draft' THEN 'send_failed' ELSE status END"),
     last_send_error: EARLIER_SEND[uncertain ? 0 : 1],
   }).returning('*');
@@ -384,13 +395,13 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
     }));
   } catch (err) {
     // It stopped with no answer: one that may have reached the customer is the office's to check.
-    // A second tap while the first is still sending, or after a later send, is not one.
     const { manualSendAttempts } = dataOf(await database('estimates').where({ id: scope.estimate_id }).first());
     const stopped = (manualSendAttempts || []).slice(-1).some((attempt) => attempt.startedAt && !attempt.result);
-    if (stopped) await handToOffice(database, scope.estimate_id, technician, { uncertain: true });
+    const channels = Object.fromEntries((channel === 'both' ? ['sms', 'email'] : [channel]).map((name) => [name, { uncertain: true }]));
+    if (stopped) await handToOffice(database, scope.estimate_id, technician, attemptKey, { uncertain: true, channels });
     throw err;
   }
-  if ((!answer.sent || answer.uncertain) && !answer.replayed) await handToOffice(database, scope.estimate_id, technician, answer);
+  if ((!answer.sent || answer.uncertain) && !answer.replayed) await handToOffice(database, scope.estimate_id, technician, attemptKey, answer);
   return answer;
 }
 

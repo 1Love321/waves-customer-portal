@@ -230,7 +230,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
       throw Object.assign(new Error('lost'), { code: 'LOST' });
     });
     const first = await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) }).catch((err) => err);
-    expect(mockBell.ringSendFailed).toHaveBeenCalledTimes(1);
+    expect(mockBell.ringSendFailed.mock.calls.map(([bell]) => bell.channels)).toEqual([{ sms: { uncertain: true } }]);
     expect(first.sent).not.toBe(true);
     delivered.mockClear();
     await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
@@ -358,6 +358,13 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), notes: '', estimateData: quote(2600) });
     expect(saved.status).toBe(200);
     expect((await stored(est.id)).notes).toBe(notes);
+  });
+
+  test("a visit linked to the customer's other home is priced for that home", async () => {
+    const { customerId, visit } = await client(mockStaff);
+    const [home] = await trx('customer_properties').insert({ customer_id: customerId, address_line1: '99 Other Street', city: 'Venice', state: 'FL', zip: '34285', is_primary: false, active: true }).returning('*');
+    await trx('scheduled_services').where({ id: visit.id }).update({ property_id: home.id, service_address_line1: null });
+    expect((await call(`/intakes/visit-${visit.id}`)).body.address).toBe('99 Other Street, Venice, FL 34285');
   });
 
   test('a first save stops when the office moved the visit to another home', async () => {
