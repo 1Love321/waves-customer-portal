@@ -98,7 +98,7 @@ function sizeFromPageTitle(pageTitle, grams) {
 // name can be ours, so a search does not open pages for nothing.
 async function addPageTitleSize(page, data, productUrl, product, timeout) {
   const [only, ...more] = (data && data.variants) || [];
-  if (!only || more.length || packSizeOfVariant(data, only)) return;
+  if (!only || more.length || !targetOzOf(product) || packSizeOfVariant(data, only)) return;
   const anySize = '1 lb'; // the size is what we are looking for, so only the name and registration decide here
   if (!verifyMatch({ name: data.title, text: descriptionText(data), quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched) return;
   await open(page, productUrl, timeout);
@@ -277,7 +277,7 @@ async function fetchCandidate(page, vendor, product) {
     const productUrl = `${origin}/products/${handle}`;
     try {
       data = handle ? await fetchProductJs(page, origin, handle, timeout) : null;
-      if (targetOz) await addPageTitleSize(page, data, productUrl, product, timeout);
+      await addPageTitleSize(page, data, productUrl, product, timeout);
     } catch (e) { candidateError = e; }
     if (!data) continue;
     const offer = targetOz ? pickVariantOffer(variantsFromShopify(data), { targetOz }) : null;

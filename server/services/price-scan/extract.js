@@ -747,7 +747,7 @@ function coversOwnWords(scr, expName) {
 }
 
 // The name signal is the AND of these named checks, each `(scrapedName, ctx) => bool`
-// where ctx = { expName, expNames, nameThreshold }. Erring toward a miss (no savings
+// where ctx = { expName, expNames, nameThreshold, scraped, epaReg }. Erring toward a miss (no savings
 // alert) is the safe direction vs. trusting a wrong price.
 const NAME_CHECKS = [
   // Coverage of the EXPECTED name (not the smaller token set), AND at least 2 shared
@@ -772,6 +772,8 @@ const NAME_CHECKS = [
     const scrCodes = formulationCodes(scr);
     return [...formulationCodes(expName)].every((c) => scrCodes.has(c));
   }],
+  // The listing states another registration: another product, whatever its name.
+  ['registration', (_scr, { scraped, epaReg }) => !epaConflict(scraped, epaReg)],
   ['sibling', (scr, { expName }) => !isSibling(scr, expName)],
   // A different fertilizer analysis, or no brand / product-line token in common, is a
   // different product that merely shares generic words.
@@ -827,9 +829,9 @@ function verifyMatch(scraped = {}, expected = {}, opts = {}) {
   signals.packSize = sizeKnown && Math.abs(scrapedOz - expectedOz) / expectedOz <= sizeTolerance;
 
   const expName = expected.vendorProductName || expected.productName || expected.name;
-  const nameCtx = { expName, expNames: [expName, expected.productName, expected.name], nameThreshold };
+  const nameCtx = { expName, expNames: [expName, expected.productName, expected.name], nameThreshold, scraped, epaReg: expected.epaReg };
   // (a missing name on either side fails the 'distinctive' check: no shared token.)
-  signals.name = !epaConflict(scraped, expected.epaReg) && NAME_CHECKS.every(([, ok]) => ok(saleName(scraped.name), nameCtx));
+  signals.name = NAME_CHECKS.every(([, ok]) => ok(saleName(scraped.name), nameCtx));
 
   // EPA evidence: distinguish the offer's OWN name (strongly tied to the selected
   // offer) from the page body (which on a multi-product page may belong to a
