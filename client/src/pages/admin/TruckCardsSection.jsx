@@ -101,7 +101,7 @@ function TruckCardsToolbar({ loading, inStockOnly, setInStockOnly, sheet, setShe
     <div className="min-w-0 space-y-3">
       <PdfActions key={path} title={sheet === "all" ? "Truck cards" : `Truck card: ${name}`} getPdf={() => fetchPdf(path)}
         more={[{ key: "refresh", label: "Refresh", loading, onClick: onRefresh }]} />
-      <SwitchRow label="In stock only" checked={inStockOnly} onChange={setInStockOnly} />
+      <div data-swipe-free><SwitchRow label="In stock only" checked={inStockOnly} onChange={setInStockOnly} /></div>
       <Tabs variant="section" value={sheet} onValueChange={setSheet}>
         <TabList scrollable aria-label="Truck card sheets">
           {SHEETS.map((s) => <Tab key={s.key} value={s.key}>{s.label}</Tab>)}
