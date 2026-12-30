@@ -20,10 +20,11 @@ test('the plan: Tetrino beside Arena is no block, and its dose keeps its own wat
   expect(engine.v13GateNotes(row.gates).map(({ key }) => key)).toEqual(['minDistanceFromWaterFt', 'flowZone']);
 });
 
-test('no lawn card says Tetrino goes alone', () => {
-  const lines = JSON.stringify(require('../config/lawn-protocol-v13.json')).split(/\\n|"/).filter((line) => /^Tetrino/.test(line));
-  expect(lines.length).toBeGreaterThan(0);
-  expect(lines.filter((line) => /alone(?! is no)/i.test(line))).toEqual([]);
+test('no lawn card, note or spot says Tetrino goes alone', () => {
+  const text = JSON.stringify([require('../config/lawn-protocol-v13.json'), require('../config/lawn-card-spots'), require('../config/label-rate-steps')]);
+  const said = text.split(/\\n|"|(?<=\.) /).filter((sentence) => /Tetrino|FlowZone #2 or #3/.test(sentence));
+  expect(said.length).toBeGreaterThan(0);
+  expect(said.filter((sentence) => /by itself|(applied|go(es)?) alone|own tank/i.test(sentence))).toEqual([]);
 });
 
 (process.env.DATABASE_URL ? describe : describe.skip)('the migration, through PostgreSQL', () => {
