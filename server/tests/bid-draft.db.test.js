@@ -87,9 +87,13 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
   });
 
   const SCOPE = {
-    client_name: 'Sample Pines', property_address: '1 Sample Way', homes: 192, buildings: 10, turf_sqft: null, building_sqft: 200000, lot_sqft: null,
-    services: [{ service: 'pest', visits_per_year: 12 }, { service: 'termite_bait_monitoring', visits_per_year: null }], other_work: ['Termite pre-treatment'], not_our_work: ['Mowing'],
+    client_name: 'Sample Pines', one_time: [], other_work: ['Bee relocation'], not_our_work: ['Mowing'],
+    sites: [{
+      name: 'Sample Pines', address: '1 Sample Way', homes: 192, buildings: 10, turf_sqft: null, building_sqft: 200000, lot_sqft: null,
+      services: [{ service: 'pest', visits_per_year: 12 }, { service: 'termite_bait_monitoring', visits_per_year: null }],
+    }],
   };
+  const ONE_TIME = { ...SCOPE, sites: [{ ...SCOPE.sites[0], services: [] }], one_time: [{ family: 'lawn', work: 'Mole cricket treatment, 42 acres', site: '' }] };
   const bid = () => mockPg('bid_opportunities').where({ id: bidId }).first();
 
   test('a finished read starts one quote on the bid: unpriced, not sendable, with staff notes', async () => {
@@ -104,15 +108,25 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
     expect(data.requiresCustomQuote).toBe(true);
     expect(data.result.recurring.services.map((line) => [line.service, line.requiresManualReview])).toEqual([['commercial_pest', true], ['commercial_termite_bait', true]]);
     expect(data.commercialProspect.openQuestions).toEqual([
-      'Station setup is a separate one-time price. Add it to the proposal.', 'Also asked for. Add it by hand: Termite pre-treatment.', 'They also ask for work we do not do: Mowing.',
+      'Station setup is a separate one-time price. Add it to the proposal.', 'Also asked for. Add it by hand: Bee relocation.', 'They also ask for work we do not do: Mowing.',
     ]);
     await start();
     await until('ready');
     expect((await bid()).estimate_id).toBe(quoteId);
   });
 
-  test('no quote starts on a decided bid or when none of our programs are asked for', async () => {
-    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...SCOPE, services: [] } });
+  test('one-time work alone starts an unpriced quote, and several sites leave its address blank', async () => {
+    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...ONE_TIME, sites: [ONE_TIME.sites[0], { ...ONE_TIME.sites[0], name: 'South park' }] } });
+    await start();
+    await until('ready');
+    const quote = await mockPg('estimates').where({ id: (await bid()).estimate_id }).first();
+    expect(quote).toMatchObject({ status: 'draft', address: null, service_interest: 'Mole cricket treatment, 42 acres' });
+    expect(Number(quote.onetime_total) || 0).toBe(0);
+    expect(quote.estimate_data).toMatchObject({ requiresCustomQuote: true, bidRequest: { oneTime: [{ family: 'lawn', label: 'Mole cricket treatment, 42 acres' }] } });
+  });
+
+  test('no quote starts on a decided bid or when none of our work is asked for', async () => {
+    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...ONE_TIME, one_time: [] } });
     await start();
     await until('ready');
     expect((await bid()).estimate_id).toBeNull();
@@ -124,7 +138,7 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
   });
 
   test('a quote that cannot be started keeps the paid read', async () => {
-    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...SCOPE, property_address: 'x'.repeat(5000) } }); // longer than the quote's column
+    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...SCOPE, sites: [{ ...SCOPE.sites[0], address: 'x'.repeat(5000) }] } }); // longer than the quote's column
     await start();
     await until('ready');
     expect((await row()).status).toBe('ready');

@@ -83,3 +83,29 @@ it('adding and removing a blank program keeps the duties of the monthly line', a
   fireEvent.click(screen.getByRole('button', { name: 'Remove program' }));
   expect(screen.getByLabelText('Customer responsibilities')).toHaveValue('Provide access');
 });
+
+it('each site of a bid is its own building, and a blank price names its site', async () => {
+  const pest = { ...line, family: 'pest', description: 'Commercial Pest Control: 12 applications per year.', needsPrice: true, unitPrice: null };
+  await generate([{ ...pest, site: { name: 'North office', address: '1 Sample Way' } }, { ...pest, site: { name: 'South office', address: null } }]);
+  await screen.findByDisplayValue('North office');
+  fireEvent.change(screen.getAllByLabelText(/unit price/i)[0], { target: { value: '100' } });
+  save();
+  await screen.findByText('Type the monthly price for “Commercial Pest Control” at South office.');
+  fireEvent.change(screen.getAllByLabelText(/unit price/i)[1], { target: { value: '300' } });
+  save();
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0].proposal.buildings.map((b) => [b.name, b.note, b.lineItems.length, Number(b.lineItems[0].unitPrice)])).toEqual([['North office', '1 Sample Way', 1, 100], ['South office', null, 1, 300]]);
+});
+
+it('one-time work from a bid comes in blank and saves only once it has a price', async () => {
+  await generate([], [], { correctiveWork: [{ family: 'termite', label: 'Termite pre-treatment, Building 3', amount: null, needsPrice: true, includes: [], taxable: true }] });
+  await screen.findByDisplayValue('Termite pre-treatment, Building 3');
+  save();
+  await screen.findByText('Type the price for “Termite pre-treatment, Building 3”.');
+  expect(puts).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '850' } });
+  save();
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0].proposal.correctiveWork).toEqual([expect.objectContaining({ label: 'Termite pre-treatment, Building 3', amount: 850 })]);
+  expect(puts[0].proposal.buildings).toEqual([]);
+});

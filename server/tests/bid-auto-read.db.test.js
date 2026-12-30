@@ -25,7 +25,7 @@ const { saveBidUpdate } = require('../routes/admin-bid-desk');
 const migration = require('../models/migrations/20261230070000_bid_auto_read');
 
 const { primary, fallback } = MODELS.TEXT_POLICIES.highStakes;
-const SCOPE = { client_name: 'Sample Pines', property_address: '1 Sample Way', homes: null, buildings: null, turf_sqft: null, building_sqft: null, lot_sqft: null, services: [{ service: 'pest', visits_per_year: 12 }], other_work: [], not_our_work: [] };
+const SCOPE = { client_name: 'Sample Pines', sites: [{ name: '', address: '1 Sample Way', homes: null, buildings: null, turf_sqft: null, building_sqft: null, lot_sqft: null, services: [{ service: 'pest', visits_per_year: 12 }] }], one_time: [], other_work: [], not_our_work: [] };
 const JSON_REPLY = { requirements: [{ kind: 'price', kit_key: 'none', label: 'Per visit', detail: '', count: 1, limits: [], draft: '', document: 1, page: 1, quote: 'price per visit' }], rules: [], scope: SCOPE };
 const ok = (usage = { input_tokens: 100000, output_tokens: 10000 }) => ({ ok: true, json: JSON_REPLY, provider: primary.provider, model: primary.model, usage, failures: [] });
 const DAY = 24 * 60 * 60 * 1000;
