@@ -18,6 +18,7 @@ import { formatETDateOnly, formatETDateTime } from '../../lib/timezone';
 import { PROGRAM_TEMPLATES } from '../../lib/commercialProgramTemplates';
 import useIsMobile from '../../hooks/useIsMobile';
 import { useUnsavedLeaveGuard } from '../../hooks/useUnsavedLeaveGuard';
+import { requestReason } from "../../lib/requestReason";
 
 // Commercial proposal builder — the full-page surface for authoring the
 // multi-building, per-line-item commercial bid on an estimate (HOAs,
@@ -47,7 +48,7 @@ function adminFetch(path, options = {}) {
       } catch {
         try { serverMsg = await r.text(); } catch { /* ignore */ }
       }
-      throw new Error(serverMsg || `HTTP ${r.status}`);
+      throw new Error(requestReason(serverMsg, r.status, options.method));
     }
     return r.json();
   });
