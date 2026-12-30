@@ -1,0 +1,254 @@
+/**
+ * Intelligence Bar: a technician cancels or skips a visit, changes its price, or takes a payment (owner 2026-12-30).
+ * server/services/intelligence-bar/tech-visit-actions.js
+ *
+ * Each is a card first, and its tap is the app's own save with the technician's sign-in (tech-app-call.js). Whose visit it is,
+ * the fee, the texts, what may be charged and the bell to the admins are all decided there: services/tech-cancel-visit.js,
+ * tech-price-changes.js, tech-billing.js.
+ */
+const db = require('../../models/db');
+const { refusal, callApp } = require('./tech-app-call');
+const { dateOnlyString } = require('../../utils/date-only');
+const { technicianCurrentVisitFilter, technicianServicesCustomer, technicianMayChargeCardOnFile } = require('../technician-visit-scope');
+const { techBillingLive, techCardOnFileLive, checkoutTenderReceiptLive } = require('../../config/feature-gates');
+
+const VISIT = { type: 'string', format: 'uuid', description: 'Scheduled service ID of their own visit' };
+
+const tools = [{
+  name: 'cancel_my_visit',
+  description: `Cancel or skip one of the technician's own visits, as Cancel appointment on Schedule does. It returns a PREVIEW first and changes nothing.
+Skip is for a visit of a repeating plan: no make-up visit, no text. Cancel is for every other visit. Ask which when it is a plan visit and they did not say.
+Pass waive_fee only when they said to waive or to charge the late-cancel fee; this tool asks when one can apply. Pass text_customer false only when they said not to text.
+One visit only. Ending a whole plan and a no-show are not done here.
+Use for: "cancel the Smith visit tomorrow", "skip her March visit", "cancel it and waive the fee".`,
+  input_schema: {
+    type: 'object',
+    properties: {
+      service_id: VISIT,
+      action: { type: 'string', enum: ['cancel', 'skip'] },
+      waive_fee: { type: 'boolean', description: 'true = waive the late-cancel fee, false = charge it. Only as they said' },
+      text_customer: { type: 'boolean', description: 'false = no cancellation text' },
+      note: { type: 'string', maxLength: 500, description: "Why, in the technician's own words" },
+    },
+    required: ['service_id', 'action'],
+  },
+}, {
+  name: 'change_visit_price',
+  description: `Change the price of one of the technician's own open visits, as Edit on the visit does. It returns a PREVIEW first and changes nothing.
+Only that visit changes, never the rest of a plan. Ask for the new price and the reason when they did not say them. Never work out a price or make up a reason.
+Use for: "make this visit 120, it is a small yard", "change the price of the Lee visit to $95".`,
+  input_schema: {
+    type: 'object',
+    properties: {
+      service_id: VISIT,
+      price: { type: 'number', minimum: 0, description: 'The new price in dollars' },
+      reason: { type: 'string', minLength: 3, maxLength: 200, description: "Why, in the technician's own words" },
+    },
+    required: ['service_id', 'price', 'reason'],
+  },
+}, {
+  name: 'take_visit_payment',
+  description: `Record cash or a check the technician was handed for a bill, or charge the customer's saved card for a visit they finished today. It returns a PREVIEW first, and no money moves.
+Pass invoice_id from get_customer_billing, or service_id for the bill of that visit. It is always the whole amount owed. Never say a payment was taken before the card is tapped.
+A card the customer has in hand is taken with Tap to Pay on the visit, not here.
+Use for: "she paid cash", "he gave me check 1042", "charge the card on file".`,
+  input_schema: {
+    type: 'object',
+    properties: {
+      invoice_id: { type: 'string', format: 'uuid', description: 'The bill' },
+      service_id: { ...VISIT, description: 'The visit whose bill it is' },
+      how: { type: 'string', enum: ['cash', 'check', 'saved_card'] },
+      check_number: { type: 'string', maxLength: 40 },
+      card_last_four: { type: 'string', pattern: '^\\d{4}$', description: 'Which saved card, when there is more than one' },
+    },
+    required: ['how'],
+  },
+}];
+
+const OUTDATED = refusal('This card is out of date. Ask again for a new one.', 'preview_changed');
+const callerOf = ({ techId }) => ({ techRole: 'technician', technicianId: techId });
+const money = (amount) => Number(amount).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const nameOf = (row) => [row.first_name, row.last_name].filter(Boolean).join(' ');
+
+/** Their own open visit, with whose it is and when; undefined when it is not theirs or is over. */
+const ownOpenVisit = (who, serviceId) => technicianCurrentVisitFilter(callerOf(who), db('scheduled_services'))
+  .join('customers', 'customers.id', 'scheduled_services.customer_id')
+  .where('scheduled_services.id', serviceId).whereNot('scheduled_services.status', 'completed')
+  .first('scheduled_services.id', 'scheduled_services.status', 'scheduled_services.service_type', 'scheduled_services.scheduled_date',
+    'scheduled_services.window_start', 'scheduled_services.estimated_price', 'scheduled_services.is_recurring', 'customers.first_name', 'customers.last_name');
+const NOT_OPEN = refusal('That is not an open visit of theirs. Look at their route and pick the right stop.', 'not_your_visit');
+const visitFacts = (visit) => ({
+  name: nameOf(visit), service: visit.service_type, date: dateOnlyString(visit.scheduled_date), start: visit.window_start ? String(visit.window_start).slice(0, 5) : null,
+});
+
+// ─── Cancel or skip ─────────────────────────────────────────────
+
+// Rules whose fee is decided only when the cancel is saved, so the choice is still theirs to make (client lib/cardHoldCancel.js).
+const FEE_NOT_KNOWN = new Set(['unresolved', 'capture_in_flight']);
+const feeCanApply = ({ feeApplies, rule }) => feeApplies === true || (rule?.willCharge === null && FEE_NOT_KNOWN.has(rule.code));
+
+/** What the card says about the fee, or the question to ask first. */
+function feeOf(fee, waive) {
+  if (!feeCanApply(fee)) return { fee: fee.rule?.willCharge === null ? fee.rule.text : null };
+  const amount = fee.feeAmount > 0 ? money(fee.feeAmount) : 'A late-cancel fee';
+  if (waive === undefined) return { ask: refusal(`${amount}${fee.feeApplies ? ' will be charged to the saved card as a late-cancel fee' : ' may be charged to the saved card'}. Ask if they want to charge it or waive it.`, 'fee_choice_needed') };
+  if (waive) return { fee: 'The late-cancel fee is waived' };
+  return { fee: fee.feeApplies ? `${amount} late-cancel fee is charged to the saved card` : 'A late-cancel fee may be charged to the saved card' };
+}
+
+async function previewCancel(input, who, signIn) {
+  const visit = await ownOpenVisit(who, input.service_id);
+  if (!visit) return NOT_OPEN;
+  const skip = input.action === 'skip';
+  const { answer, ...failed } = await callApp('GET', `/api/admin/dispatch/${visit.id}/card-hold${skip ? '?skip=1' : ''}`, signIn);
+  if (!answer) return failed;
+  if (skip && !answer.skip?.eligible) return refusal(answer.skip?.message || 'It could not be checked if this visit can be skipped. Try again.', 'cannot_skip');
+  const { fee, ask } = skip ? { fee: null } : feeOf(answer, input.waive_fee);
+  if (ask) return ask;
+  const texts = !skip && input.text_customer !== false;
+  return {
+    preview: true, tool: 'cancel_my_visit', skip, ...visitFacts(visit), fee, visit_note: input.note, notifies_customer: texts,
+    next_visit: skip ? answer.skip.nextVisitDate : null,
+    // What the card approves: this visit, on this day, as it stood.
+    _version: { serviceId: visit.id, status: visit.status, date: dateOnlyString(visit.scheduled_date) },
+    note: 'PREVIEW ONLY: the visit is still on the schedule.',
+  };
+}
+
+async function cancelVisit(input, who, signIn) {
+  if (input.confirmed !== true) return previewCancel(input, who, signIn);
+  const approved = input._verified_visit;
+  const visit = approved?.serviceId && await ownOpenVisit(who, approved.serviceId);
+  if (!visit || visit.status !== approved.status || dateOnlyString(visit.scheduled_date) !== approved.date) return OUTDATED;
+  const skip = input.action === 'skip';
+  const { answer, ...failed } = await callApp('PUT', `/api/admin/dispatch/${visit.id}/status`, signIn, {
+    status: skip ? 'skipped' : 'cancelled', notes: input.note || `${skip ? 'Skipped' : 'Cancelled'} from Ask Waves`,
+    ...(skip ? {} : { scope: 'this_only', notifyCustomer: input.text_customer !== false, waiveCardHoldFee: input.waive_fee === true }),
+  });
+  if (!answer) return failed;
+  // The office's own words for a text that did not go out, may have, or reached only some.
+  const warning = require('./tools').cancelTextWarnings(answer, !skip && input.text_customer !== false).join(' ');
+  return { success: true, ...(warning ? { warning } : {}) };
+}
+
+// ─── Price ──────────────────────────────────────────────────────
+
+async function changePrice(input, who, signIn) {
+  if (input.confirmed === true) {
+    const approved = input._verified_price;
+    if (!approved?.serviceId) return OUTDATED;
+    const { answer, ...failed } = await callApp('PUT', `/api/admin/schedule/${approved.serviceId}/price`, signIn, { price: input.price, was: approved.was, reason: input.reason });
+    return answer ? { success: true, price: answer.price } : failed;
+  }
+  const visit = await ownOpenVisit(who, input.service_id);
+  if (!visit) return NOT_OPEN;
+  const reason = String(input.reason || '').trim();
+  if (reason.length < 3) return refusal('Ask why the price changes. The office sees the reason.', 'reason_needed');
+  const was = visit.estimated_price == null ? null : Number(visit.estimated_price);
+  if (was === input.price) return refusal(`The price is already ${money(was)}.`, 'no_change');
+  return {
+    preview: true, tool: 'change_visit_price', ...visitFacts(visit), was, price: input.price, reason, plan: Boolean(visit.is_recurring),
+    _version: { serviceId: visit.id, was },
+    note: 'PREVIEW ONLY: the price did not change.',
+  };
+}
+
+// ─── Payment ────────────────────────────────────────────────────
+
+const cardName = ({ brand, last_four: last }) => `${String(brand || 'card').replace(/^./, (letter) => letter.toUpperCase())} ending ${last}`;
+const ASK_OFFICE = 'Ask the office to take this one.';
+
+/** The one unpaid bill they mean, as the Billing tab shows it (a bill someone else pays is not there). */
+async function billFor({ invoice_id: invoiceId, service_id: serviceId }, who) {
+  if (!invoiceId && !serviceId) return { failed: refusal('Ask which bill or visit the payment is for.', 'which_bill') };
+  const named = await db('invoices').where(invoiceId ? { id: invoiceId } : { scheduled_service_id: serviceId })
+    .select('id', 'customer_id', 'scheduled_service_id', 'line_items');
+  const customerId = named[0]?.customer_id;
+  if (!customerId || !await technicianServicesCustomer(callerOf(who), customerId)) return { failed: refusal('No bill is there for a customer on their route.', 'no_bill') };
+  const { invoices } = await require('../../routes/admin-customers').billingForTechnician(callerOf(who), customerId);
+  const owed = invoices.filter((bill) => named.some(({ id }) => id === bill.id) && Number(bill.amount_due) > 0 && !['void', 'draft', 'paid', 'prepaid'].includes(bill.status));
+  if (!owed.length) return { failed: refusal(`Nothing they can take a payment for is open there. ${ASK_OFFICE}`, 'nothing_owed') };
+  if (owed.length > 1) return { failed: { ...refusal('That visit has more than one open bill. Ask which one.', 'which_bill'), choices: owed.map((bill) => ({ invoice_id: bill.id, number: bill.invoice_number, owed: bill.amount_due })) } };
+  const customer = await db('customers').where({ id: customerId }).first('id', 'first_name', 'last_name');
+  return { bill: owed[0], row: named.find(({ id }) => id === owed[0].id), customer };
+}
+
+async function cardToCharge({ row, customer }, input, who, signIn) {
+  if (!techCardOnFileLive() || !await technicianMayChargeCardOnFile(callerOf(who), row)) {
+    return { failed: refusal(`A saved card can be charged only for their own visit, finished today, with nothing else on the bill. ${ASK_OFFICE}`, 'card_not_allowed') };
+  }
+  const { answer, ...failed } = await callApp('GET', `/api/admin/customers/${customer.id}/cards`, signIn);
+  if (!answer) return { failed };
+  const cards = answer.cards.filter((card) => !input.card_last_four || card.last_four === input.card_last_four);
+  if (!cards.length) return { failed: refusal('No saved card fits. Offer Tap to Pay on the visit.', 'no_card') };
+  if (cards.length > 1) return { failed: { ...refusal('More than one card is saved. Ask which one.', 'which_card'), choices: cards.map(cardName) } };
+  const { answer: priced, ...unpriced } = await callApp('POST', `/api/admin/invoices/${row.id}/charge-card-quote`, signIn, { paymentMethodId: cards[0].id });
+  if (!priced) return { failed: unpriced };
+  if (!Number.isFinite(priced.quote?.total)) return { failed: refusal('The card total could not be worked out. Try again.', 'no_total') };
+  return { card: cards[0], quote: priced.quote };
+}
+
+/** Cash and checks need the technician's own Team switch, Can handle billing (services/tech-billing.js). */
+async function mayRecord({ techId }) {
+  return techBillingLive() && Boolean(await db('technicians').where({ id: techId, can_manage_billing: true }).first('id'));
+}
+
+async function previewPayment(input, who, signIn) {
+  const saved = input.how === 'saved_card';
+  if (!saved && !await mayRecord(who)) return refusal(`The office has not turned on payments for this technician. ${ASK_OFFICE}`, 'not_allowed');
+  const { bill, row, customer, failed } = await billFor(input, who);
+  if (failed) return failed;
+  const shown = { preview: true, tool: 'take_visit_payment', how: input.how, name: nameOf(customer), number: bill.invoice_number, owed: bill.amount_due, note: 'PREVIEW ONLY: no money moved.' };
+  if (!saved) {
+    return { ...shown, total: bill.amount_due, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: checkoutTenderReceiptLive(), _version: { invoiceId: bill.id, total: Number(bill.amount_due) } };
+  }
+  const { card, quote, failed: noCard } = await cardToCharge({ row, customer }, input, who, signIn);
+  if (noCard) return noCard;
+  return {
+    ...shown, total: quote.total, card_fee: quote.surcharge || 0, credit: quote.projectedCreditApplied || 0, saved_card: cardName(card),
+    notifies_customer: true, _version: { invoiceId: bill.id, total: quote.total, paymentMethodId: card.id },
+  };
+}
+
+async function takePayment(input, who, signIn) {
+  if (input.confirmed !== true) return previewPayment(input, who, signIn);
+  const approved = input._verified_payment;
+  if (!approved?.invoiceId || (input.how === 'saved_card') !== Boolean(approved.paymentMethodId)) return OUTDATED;
+  const path = `/api/admin/invoices/${approved.invoiceId}`;
+  // The body of the Cash and Check sheets and of Card on File: the app refuses when the amount is no longer what the card showed.
+  const { answer, ...failed } = approved.paymentMethodId
+    ? await callApp('POST', `${path}/charge-card`, signIn, { paymentMethodId: approved.paymentMethodId, expectedTotal: approved.total })
+    : await callApp('POST', `${path}/record-payment`, signIn, { method: input.how, reference: input.check_number || null, note: null, sendReceipt: false, checkoutTender: true, totalSeen: approved.total });
+  return answer ? { success: true, amount: approved.total, how: input.how } : failed;
+}
+
+// ─── What the cards say ─────────────────────────────────────────
+
+const visitLine = (card) => [`On ${card.date}`, card.start && `at ${card.start}`].filter(Boolean).join(' ');
+const contactOf = (card) => {
+  if (card.skip) return 'No text goes to the customer and no make-up visit is booked';
+  return card.notifies_customer ? 'The customer gets the usual cancellation text' : 'The customer is not texted';
+};
+const paidWith = (card) => ({ cash: 'Cash', check: `Check${card.check_number ? ` ${card.check_number}` : ''}`, saved_card: card.saved_card })[card.how];
+const byCredit = (card) => card.how === 'saved_card' && card.total === 0;
+const receiptOf = (card) => (card.notifies_customer ? 'The customer gets a receipt' : 'No receipt is sent');
+const TOLD = 'The admins are told';
+
+const lines = {
+  cancel_my_visit: (card) => [
+    `${card.skip ? 'Skips' : 'Cancels'} ${card.service} for ${card.name}`, visitLine(card), card.fee,
+    card.next_visit && `Next visit of the plan: ${card.next_visit}`, card.visit_note && `Note: "${card.visit_note}"`, contactOf(card), TOLD,
+  ],
+  change_visit_price: (card) => [
+    `Changes ${card.service} for ${card.name}`, visitLine(card), `Price: ${card.was == null ? 'no price' : money(card.was)} to ${money(card.price)}`,
+    `Reason: "${card.reason}"`, card.plan && 'Only this visit changes, not the rest of the plan', TOLD,
+  ],
+  take_visit_payment: (card) => [
+    `${card.how === 'saved_card' ? 'Charges' : 'Records'} ${money(card.total)} from ${card.name}`, `Paid with: ${paidWith(card)}`, `Bill: ${card.number}, ${money(card.owed)} owed`,
+    card.card_fee > 0 && `Card fee: ${money(card.card_fee)}`, card.credit > 0 && `Account credit used: ${money(card.credit)}`, receiptOf(card), TOLD,
+  ],
+};
+
+module.exports = {
+  visitActions: { tools, handlers: { cancel_my_visit: cancelVisit, change_visit_price: changePrice, take_visit_payment: takePayment }, lines, contactOf, paidWith, receiptOf, byCredit, money },
+};
