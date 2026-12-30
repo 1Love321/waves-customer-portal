@@ -2922,6 +2922,7 @@ function initScheduledJobs() {
   // records 'failed' (it used to record 'success' with nothing scanned, 2026-10-26).
   const runPriceScanBody = async () => {
     const { runWeeklyScan, scheduledRun, throwIfScanFailed } = require('./price-scan/weekly-scan');
+    await require('./price-scan/quote-alert').tellBrokenQuotes();
     const result = await runWeeklyScan(scheduledRun());
     logger.info(`[price-scan] cron run: ${JSON.stringify(result)}`);
     throwIfScanFailed(result);

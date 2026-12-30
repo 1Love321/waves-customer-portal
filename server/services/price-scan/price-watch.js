@@ -164,6 +164,26 @@ function endingSoon(quotes, lines, { bought, today, soon }) {
     .filter((line) => line.quoteEndsSoon);
 }
 
+// What SiteOne charged or showed last for a quoted item: its newest invoice, else its newer signed-in price.
+function lastSeen(sheet, { line, item }) {
+  const paid = item?.latest && sameUnit(item.uom, sheet.uom) && item.latest.on >= sheet.on ? { ...item.latest, billed: true } : null;
+  const shown = line?.quote && !line.byRequest && line.price ? { price: line.price, on: line.readOn, billed: false } : null;
+  return paid && !(shown?.on > paid.on) ? paid : shown;
+}
+
+/** Quoted items SiteOne now sells us above the rep's price, whether or not we bought them, the biggest rise first. */
+function brokenQuotes(quotes, lines, { bought, today }) {
+  const lineOf = new Map(lines.map((line) => [line.itemNumber, line]));
+  return [...quotes.values()].flatMap((row) => {
+    const sheet = quoteOf(row, today);
+    if (!sheet) return [];
+    const item = bought(row);
+    const seen = lastSeen(sheet, { line: lineOf.get(row.item_number), item });
+    const over = seen && above(seen.price, seen.on, sheet);
+    return over ? [{ itemNumber: row.item_number, name: item?.name || row.title, quote: sheet, ...seen, over, boughtInYear: item?.boughtInYear || 0 }] : [];
+  }).sort((a, b) => b.over / b.quote.price - a.over / a.quote.price);
+}
+
 /** What went up, and which quoted prices end soon. Items we buy come first, by what the rise costs in a year. */
 async function runPriceWatch({ conn = dbModule, now = new Date(), items: loaded } = {}) {
   const today = etDateString(now);
@@ -181,7 +201,7 @@ async function runPriceWatch({ conn = dbModule, now = new Date(), items: loaded 
     .sort((a, b) => b.yearlyCost - a.yearlyCost || a.name.localeCompare(b.name));
   return {
     readOn: lines.reduce((newest, line) => (line.readOn > newest ? line.readOn : newest), '') || null,
-    read: lines.length, lines, wentUp, endingSoon: endingSoon(quotes, lines, { bought, today, soon }),
+    read: lines.length, lines, wentUp, broken: brokenQuotes(quotes, lines, { bought, today }), endingSoon: endingSoon(quotes, lines, { bought, today, soon }),
     notRead: items.filter((item) => !seen.has(item)).map((item) => item.name), // bought, but with no price of SiteOne's to compare
   };
 }
