@@ -1,10 +1,10 @@
 // A plain refusal in the sender's own words ("I don't want these texts", "remove my information from your
 // database") works the same as STOP (owner 2026-12-30: "Yes, treat plain refusals like STOP").
 //
-// A wrong match silences a customer who wanted their texts, so both sides of the phrase are closed lists: the words
-// before it must be on LEAD and the words after it on TAIL, and nothing else in the sentence may limit it. Someone
-// else's texts, a time of day, a condition, a complaint that ours stopped, or wording we do not know, stays with
-// the office. Add to LEAD or TAIL only with a test for the sentence that needs it.
+// A wrong match silences a customer who wanted their texts, so the WHOLE SENTENCE must be made of wording on the
+// closed lists here: the refusal, the words around it, and any clause beside it. A limit, a topic, a time, someone
+// else's words or anything we do not know then fails by itself and stays with the office. Do not add guards for
+// single words; add wording to a list only with a test for the sentence that needs it.
 
 const QUALIFIER = '(?:(?:any|more|all|of|these|those|this|your|the|such|further|future|unwanted|random|constant|spam)\\s+){0,5}';
 const TEXTS = `${QUALIFIER}(?:text\\s+messages|texts|messages|sms|msgs|solicitations|spam)`;
@@ -31,8 +31,8 @@ const ORDERS = [
   phrase(`(?:remove|delete|erase|take|get)\\s+${MY_DETAILS}\\s+(?:from|off(?:\\s+of)?|out\\s+of)\\s+${YOUR_LIST}`),
 ];
 
-// Both the clause's words before the phrase and its words after it must be made ONLY of these. No two entries in a
-// list may match the same words: a texter controls this input, and two ways to read a word make a long one slow.
+// Words must be made ONLY of the list's entries. No two entries in a list may match the same words: a texter
+// controls this input, and two ways to read a word make a long one slow.
 const onlyThese = (words) => new RegExp(`^(?:(?:${words.join('|')})(?:\\s+|$))*$`, 'i');
 const TAIL_WORDS = [
   '(?:to|at|on)\\s+(?:me|us|(?:this|my|our)\\s+(?:(?:cell|mobile)\\s+)?(?:phone(?:\\s+number)?|number|line))',
@@ -55,12 +55,12 @@ const LEAD = onlyThese([
   '(?:hi|hello|hey|ok|okay|yes|no|enough|sorry|thanks|thank\\s+you|please|pls|plz|adam|waves|guys|sir|team)',
 ]);
 
-// Anywhere in the sentence, these limit a refusal to a time or a condition, or to one kind of text.
-const LIMIT = /\b(?:if|unless|except|when|whenever|while|only|until|till|before|after|during|between|early|late|overnight|today|tomorrow|tonight|weekends?|weekdays?|mornings?|evenings?|afternoons?|nights?|other\s+than|for\s+(?:now|a|an|the|this)|this\s+(?:week|month|year)|at\s+the\s+moment|currently|driving|asleep|sleeping|busy|vacation|meeting|at\s+work|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|\d{1,2}\s*(?::\d\d)?\s*[ap]\.?m)\b/i;
-const ONE_KIND = /\b(?:promo\w*|marketing|advertis\w*|ads?|sales?|offers?|deals?|discounts?|coupons?|newsletters?|surveys?|reviews?|referrals?|reminders?|confirmations?|billing|bills?|invoices?|payments?|receipts?|estimates?|quotes?|reports?|appointments?|visits?|kinds?|types?|sorts?|ones?)\b/i;
-const STARTS_WITH_A_LIMIT = /^\s*(?:only|just|except|unless|at|on|during|before|after|until|between|i\s+mean|the\s+\w+\s+(?:\w+\s+)?ones|i'?m\s+(?:driving|busy|at|in|on|asleep|sleeping))\b/i;
-// "I don't want you to call and delete my number": an earlier "don't" can still govern the order. Facts cannot.
-const EARLIER_NO = /\b(?:do\s+not|don'?t|never|not|didn'?t|won'?t|can'?t)\s+(?!(?:live|own|use|have|know|recognize|an?|your|need\s+(?!you\b))\b)/i;
+// Why someone refuses. Facts about them that limit nothing.
+const REASON = /^(?:(?:and|so|but)\s+)?(?:(?:i|we)(?:\s+have|'ve)?\s+(?:already\s+)?(?:moved(?:\s+(?:away|out))?|sold\s+(?:the|our|my)\s+(?:house|home|property))|(?:i|we)\s+(?:do\s+not|don'?t|no\s+longer)\s+live\s+(?:there|here)(?:\s+any\s?more)?|i(?:\s+a|')m\s+not\s+(?:a|your)\s+customer(?:\s+any\s?more)?|my\s+(?:husband|wife|partner))$/i;
+
+// The other sentences are free text, so these look for a limit put there, or someone else speaking.
+const LIMITS_THE_LAST = /^\s*(?:just|except|unless|at|on|during|before|after|until|between|i\s+mean|the\s+\w+\s+(?:\w+\s+)?ones|i'?m\s+(?:driving|busy|at|in|on|asleep|sleeping))\b|\bonly\b/i;
+const SOMEONE_ELSE_SPEAKS = /\b(?:said|says|wrote|writes|texted|replied|(?:told|asked)\s+(?:me|us))\b/i;
 const ASKS_FOR_TEXTS = /\b(?:please|just|only|but|always|instead|can\s+you|you\s+can)\s+(?:text|message)\s+(?:me|us)\b/i;
 // "Delete my number and use this one" moves the texts; it does not refuse them.
 const MOVES_THE_TEXTS = /\b(?:new\s+(?:number|one|phone|cell)|use\s+(?:this|my|the|\W?\d+)|add\s+(?:my|this|another)|instead|replace|update|change|switch)\b/i;
@@ -76,27 +76,25 @@ function phraseIn(clause, patterns, tail) {
   return null;
 }
 
-function refusalIn(sentence, next) {
-  if (LIMIT.test(sentence) || ONE_KIND.test(sentence) || STARTS_WITH_A_LIMIT.test(next || '')) return null;
-  let earlier = '';
-  for (const raw of sentence.split(/,|\s+(?=(?:and|so|but)\s)/i)) {
+function refusalIn(sentence) {
+  let refusal = null;
+  for (const raw of sentence.split(/[,:;]|\s+(?=(?:and|so|but)\s)/i)) {
     const clause = raw.replace(/\s+/g, ' ').trim();
-    const found = phraseIn(clause, REFUSALS, REFUSAL_TAIL)
-      || (EARLIER_NO.test(earlier) ? null : phraseIn(clause, ORDERS, ORDER_TAIL));
-    if (found) return found;
-    earlier += ` ${clause}`;
+    const found = phraseIn(clause, REFUSALS, REFUSAL_TAIL) || phraseIn(clause, ORDERS, ORDER_TAIL);
+    if (!found && !LEAD.test(clause) && !ORDER_TAIL.test(clause) && !REASON.test(clause)) return null;
+    refusal = refusal || found;
   }
-  return null;
+  return refusal;
 }
 
 /** The words that refuse our texts, or null. */
 function matchPlainRefusal(body) {
   const text = String(body || '').replace(/[\u2018\u2019]/g, "'").replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]/gu, ' ').replace(/\s[-\u2013\u2014]+\s|\u2014/g, ', ');
-  if ([ASKS_FOR_TEXTS, MOVES_THE_TEXTS, QUOTES_OUR_TEXT].some((pattern) => pattern.test(text))) return null;
-  const sentences = text.split(/[.;:!?\n\r]+/).filter((part) => part.trim());
+  if ([ASKS_FOR_TEXTS, MOVES_THE_TEXTS, QUOTES_OUR_TEXT, SOMEONE_ELSE_SPEAKS].some((pattern) => pattern.test(text))) return null;
+  const sentences = text.split(/[.!?\n\r]+/).filter((part) => part.trim());
   for (const [index, sentence] of sentences.entries()) {
-    const found = refusalIn(sentence, sentences[index + 1]);
-    if (found) return found;
+    const found = refusalIn(sentence);
+    if (found && !LIMITS_THE_LAST.test(sentences[index + 1] || '')) return found;
   }
   return null;
 }
