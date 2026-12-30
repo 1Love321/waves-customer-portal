@@ -211,7 +211,7 @@ async function main() {
       await button(groups, "Site").click();
       await search.fill("side");
       await button(notes, "Filters").click();
-      await notes.getByRole("checkbox", { name: "Starred only" }).check();
+      await notes.getByRole("switch", { name: "Starred only" }).check();
       await notes.getByText("No matching notes.").waitFor();
       await button(notes, "Clear").click();
       assert.equal(await search.inputValue(), "side");
@@ -316,7 +316,7 @@ async function main() {
       1,
     );
     await page
-      .getByRole("checkbox", { name: "Simulate a save failure" })
+      .getByRole("switch", { name: "Simulate a save failure" })
       .uncheck();
     await save.click();
     await page.getByText("Example saved.", { exact: true }).waitFor();
