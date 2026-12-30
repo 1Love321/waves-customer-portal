@@ -7681,8 +7681,8 @@ function BillingTab({ customer, refreshCustomer, focusPaymentMethods = false, op
                     : 'Off. Your credit stays on your account until you turn this on.'}
                 </div>
               </div>
-              <ToggleSwitch
-                checked={autoApplyCredit}
+              <GoldSwitch
+                on={autoApplyCredit}
                 disabled={autoApplyCreditBusy}
                 onChange={handleAutoApplyCreditToggle}
                 label="Apply my account credit to invoices automatically"
@@ -8193,47 +8193,6 @@ function NumberStepper({ value, onChange, min = 0, max = 99, label = 'Value' }) 
   );
 }
 
-function ToggleSwitch({ checked, onChange, disabled, label }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={!!checked}
-      aria-label={label}
-      data-glass-pill=""
-      onClick={onChange}
-      disabled={disabled}
-      style={{
-        width: 50,
-        height: 44,
-        borderRadius: 999,
-        border: 'none',
-        cursor: disabled ? 'wait' : 'pointer',
-        background: 'transparent',
-        position: 'relative',
-        flexShrink: 0,
-        opacity: disabled ? 0.7 : 1,
-      }}
-    >
-      {/* Preserve the 30px gold track inside a full-height touch target. */}
-      <span aria-hidden="true" style={{ position: 'absolute', inset: '7px 0', borderRadius: 999,
-        background: checked ? B.yellow : `${B.yellow}55`, transition: 'background 0.18s ease' }}>
-      <span style={{
-        position: 'absolute',
-        top: 4,
-        left: checked ? 24 : 4,
-        width: 22,
-        height: 22,
-        borderRadius: 999,
-        background: '#fff',
-        boxShadow: '0 1px 3px rgba(15,23,42,0.22)',
-        transition: 'left 0.18s ease',
-      }} />
-      </span>
-    </button>
-  );
-}
-
 // Service preferences — customer can opt out of interior spraying or
 // exterior eave sweep for their pest control visits. Reads/writes
 // /api/service-preferences; the PUT pings the admin notification bus
@@ -8347,8 +8306,8 @@ function ServicePrefsSection() {
                 <div style={{ fontSize: 14, color: '#475569', marginTop: 2, lineHeight: 1.45 }}>{desc}</div>
               </div>
             </div>
-            <ToggleSwitch
-              checked={on}
+            <GoldSwitch
+              on={on}
               onChange={() => { if (!locked) toggle(r.key); }}
               disabled={busy === r.key || locked}
               label={`${r.title} ${on ? 'enabled' : 'disabled'}${locked ? ' (set by your plan)' : ''}`}
@@ -9434,7 +9393,7 @@ function PropertyTab({
           </div>
           <IfAnswered value={loadedPrefs.rainSensor}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 12px', border: '1px solid #E7E2D7', borderRadius: 8, background: subtle }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: B.glassNavy }}>Rain sensor</div>
-            <ToggleSwitch checked={!!prefs.rainSensor} onChange={() => updateField('rainSensor', !prefs.rainSensor)} label="Rain sensor installed" />
+            <GoldSwitch on={!!prefs.rainSensor} onChange={() => updateField('rainSensor', !prefs.rainSensor)} label="Rain sensor installed" />
           </div></IfAnswered>
         </div>
         <div style={{ marginTop: 16 }}>
