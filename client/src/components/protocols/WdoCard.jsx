@@ -25,7 +25,7 @@ const Bring = ({ gear }) => <>
     <Piece of={gear.safety_glasses} note="Attic, crawlspace" />
   </RowCard>
   <RowCard title="Paper">
-    <Piece of={gear.wdo_notice} note="Not the termite protection sticker" />
+    <Piece of={gear.wdo_notice} note="The sticker with the WDO inspection date on it" />
     <OpenRow name="Your pest control ID card" note="The report needs its number" />
   </RowCard>
 </>;
@@ -80,7 +80,7 @@ const Finish = ({ gear }) => <>
   <SheetRows title="Photos, 2 or more" lines={["Each sign: the room, the part, then close up with the tape measure", "Each blocked area", "Signs of old treatment", "The notice where you put it"]} />
   <RowCard title="Notice">
     <Piece of={gear.wdo_notice} note="On the electrical panel" />
-    <OpenRow name="It must show" note="Company name, address and today’s date" />
+    <OpenRow name="Fill in" note="WDO inspection date and the address. Leave the treatment lines blank" />
   </RowCard>
   <RowCard title="Report">
     <OpenRow name="1. Property" note="Filled in. Check the address, the buildings and who gets it" />

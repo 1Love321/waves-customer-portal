@@ -852,7 +852,7 @@ export function StickerBlank({ label, value }) {
   );
 }
 
-export function TermiteNoticeSticker({ findings, technicianName, projectDateLabel }) {
+export function TermiteNoticeSticker({ findings, technicianName, projectDateLabel, firstBlank }) {
   const f = findings || {};
   const extraApplications = certificateAdditionalApplications(f);
   const product1 = f.product_name === 'Other' && f.product_name_other ? f.product_name_other : f.product_name;
@@ -929,6 +929,7 @@ export function TermiteNoticeSticker({ findings, technicianName, projectDateLabe
       </div>
 
       <div style={{ padding: '24px 24px 8px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {firstBlank}
         <div className="termite-sticker-row termite-sticker-r3">
           <StickerBlank label="Lot #" value={[f.lot_block, f.subdivision].filter(Boolean).join(' · ')} />
           <StickerBlank label="Permit #" value={f.permit_number} />

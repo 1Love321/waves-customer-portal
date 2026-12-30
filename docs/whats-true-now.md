@@ -57,6 +57,7 @@ Retired for sale means nobody new is offered it. Whoever has one on a sent quote
 | The lawn Complete sheets show no fertilizer ban warning. The plan still blocks a banned product. | 2026-12-29 | `docs/design/decisions/2026-12-29-no-fertilizer-ban-warning-on-the-lawn-sheet.md` |
 | Technicians see prices on their own visits, the plan rate included. That is not a leak. | 2026-12-23 | `docs/design/decisions/2026-12-23-technicians-see-visit-prices.md` |
 | Splitting technicians by service line is built but not used. | 2026-12-04 | `docs/visit-hold-and-tech-split-states.md` |
+| A WDO inspection posts the termite protection notice sticker we stock, on the electrical panel. There is no separate inspection notice. | 2026-12-30 | `docs/design/decisions/2026-12-30-wdo-posts-the-termite-protection-notice.md` |
 
 ## Reports and reviews
 

@@ -2248,7 +2248,7 @@ export default function CreateProjectModal({
               />
               {projectType === WDO_PROJECT_TYPE && (
                 <>
-                  <WdoPreviews {...{ findings, projectDate }} padRef={signaturePadRef} onForm={previewFdacsPdf} formDisabled={readingPhoto || dictationPending} />
+                  <WdoPreviews {...{ findings, projectDate }} onForm={previewFdacsPdf} formDisabled={readingPhoto || dictationPending} />
                   <p className="m-0 text-ink-secondary">{wdoAnswersLine(findings)}</p>
                   <WdoSignaturePad projectId="new" captureRef={signaturePadRef} {...signer} />
                 </>
@@ -2282,11 +2282,11 @@ export default function CreateProjectModal({
   );
 }
 
-function WdoPreviews({ findings, projectDate, padRef, onForm, formDisabled }) {
+function WdoPreviews({ findings, projectDate, onForm, formDisabled }) {
   return (
     <div className="grid grid-cols-2 gap-2">
       <Button onClick={onForm} disabled={formDisabled}>Preview form</Button>
-      <StickerButton findings={findings} projectDate={projectDate} readInspector={() => padRef.current?.signerName()}>Preview sticker</StickerButton>
+      <StickerButton findings={findings} projectDate={projectDate}>Preview sticker</StickerButton>
     </div>
   );
 }

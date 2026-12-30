@@ -6,16 +6,17 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import WdoCard from "./WdoCard";
 
 afterEach(cleanup);
-const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "WDO inspection notice" };
+const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "Termite protection notice" };
 const gear = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [key, { name, photo: null }]));
 const card = { parts: ["Bring", "Check", "Inspect", "Identify", "Finish"], gear };
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
 const part = (title) => within(screen.getByRole("region", { name: title }));
 beforeEach(() => { render(<WdoCard card={card} />); });
 
-it("brings the inspection notice, not the termite protection sticker", () => {
-  expect(part("Paper").getByText("WDO inspection notice")).toBeInTheDocument();
-  expect(part("Paper").getByText("Not the termite protection sticker")).toBeInTheDocument();
+it("brings the termite protection notice, and fills in only its WDO inspection date and address", () => {
+  expect(part("Paper").getByText("Termite protection notice")).toBeInTheDocument();
+  tab("Finish");
+  expect(part("Notice").getByText("WDO inspection date and the address. Leave the treatment lines blank")).toBeInTheDocument();
 });
 
 it("walks the report in the order of the state form's five sections", () => {
