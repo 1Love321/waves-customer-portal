@@ -166,6 +166,7 @@ postgres('add_visit_service on real Postgres', () => {
       (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'Other line', estimated_price: null }),
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
       (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVD-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
+      () => db('services').where({ id: nest.id }).update({ is_active: false }),
       // Edited in place: the visit's own row and the number of lines stay the same.
       (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
     ];
@@ -177,6 +178,23 @@ postgres('add_visit_service on real Postgres', () => {
       jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await race(v); return real(args); });
       expect(await run(v, {}, card)).toMatchObject({ code: 'preview_changed' });
       expect((await stored(v)).lines.map(([name]) => name)).not.toContain(nest.name);
+      await db('services').where({ id: nest.id }).update({ is_active: true });
+    }
+  });
+
+  test('a setup fee is refused, and a price set by the home or for a plan is asked for, not quoted', async () => {
+    const setup = await service({ service_key: `ibtest_${randomUUID().slice(0, 8)}_setup` });
+    const plan = await service({ billing_type: 'recurring', pricing_type: 'fixed', base_price: 59 });
+    const v = await booked();
+    expect(await run(v, { service_id: setup.id })).toMatchObject({ code: 'service_priced_elsewhere' });
+    expect(await run(v, { service_id: plan.id, price: undefined })).toMatchObject({ code: 'price_needed' });
+    await db('services').whereIn('id', [setup.id, plan.id]).del();
+    const wdo = await db('services').where({ service_key: 'wdo_inspection' }).first();
+    await db('services').where({ id: wdo.id }).update({ pricing_type: 'fixed', billing_type: 'one_time', base_price: 125 });
+    try {
+      expect(await run(v, { service_id: wdo.id, price: undefined })).toMatchObject({ code: 'price_needed' });
+    } finally {
+      await db('services').where({ id: wdo.id }).update({ pricing_type: wdo.pricing_type, billing_type: wdo.billing_type, base_price: wdo.base_price });
     }
   });
 
@@ -234,6 +252,9 @@ postgres('add_visit_service on real Postgres', () => {
     await db('invoices').insert({ token: randomUUID(), invoice_number: `AVC-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' });
     await db('scheduled_services').insert({ id: randomUUID(), customer_id: v.customerId, scheduled_date: '2099-04-02', service_id: nest.id, service_type: nest.name, status: 'pending', estimated_price: 95 });
     expect(words(await run(v))).toMatch(/not billed twice: AVC-/);
+    expect(words(await run(v))).toMatch(/not booked twice: .* is also its own visit on 2099-04-02/);
+    // An older visit that carries only the service's name counts too.
+    await db('scheduled_services').where({ customer_id: v.customerId, service_id: nest.id }).update({ service_id: null });
     expect(words(await run(v))).toMatch(/not booked twice: .* is also its own visit on 2099-04-02/);
   });
 

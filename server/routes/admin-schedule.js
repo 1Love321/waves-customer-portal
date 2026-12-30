@@ -32154,6 +32154,7 @@ module.exports.bookingCreatesWaveGuardCoverage = bookingCreatesWaveGuardCoverage
 // Same handler as PUT /:id/update-details — see updateVisitDetails above.
 module.exports.updateVisitDetails = updateVisitDetails;
 module.exports.assertApprovedRepriceState = assertApprovedRepriceState;
+module.exports.bookingLineIsServerPriced = bookingLineIsServerPriced;
 // The money that save would store for a body, without saving: the edit screen's own preview handler, as registered above.
 module.exports.previewVisitDetails = function previewVisitDetails({ id, body }) {
   const { route } = router.stack.find((layer) => layer.route?.path === '/:id/update-details/preview' && layer.route.methods.post);

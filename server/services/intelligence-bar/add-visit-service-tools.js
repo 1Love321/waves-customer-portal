@@ -81,10 +81,12 @@ function readInput(input) {
   return price.error ? price : { id, serviceId, serviceName, givenCents: price.cents };
 }
 
+const activeServices = (conn) => conn('services').where({ is_active: true }).whereRaw('COALESCE(is_archived, false) = false')
+  .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price', 'default_duration_minutes');
+
 // One active catalog service: by id, or by its whole name. A near name is offered, never picked.
 async function findService({ serviceId, serviceName }) {
-  const active = () => db('services').where({ is_active: true }).whereRaw('COALESCE(is_archived, false) = false')
-    .select('id', 'service_key', 'name', 'pricing_type', 'base_price', 'default_duration_minutes').orderBy('name');
+  const active = () => activeServices(db).orderBy('name');
   const rows = serviceId ? await active().where({ id: serviceId }) : await active().whereRaw('LOWER(TRIM(name)) = ?', [serviceName.toLowerCase()]);
   if (rows.length === 1) return { service: rows[0] };
   if (rows.length > 1) return refuse(`The catalog has ${rows.length} services named "${serviceName}". Pass the service_id. Nothing was changed.`, 'service_unclear');
@@ -93,11 +95,15 @@ async function findService({ serviceId, serviceName }) {
   return refuse(`No catalog service is named exactly "${serviceName}".${near.length ? ` Close names: ${near.map((r) => r.name).join(', ')}. Ask which one.` : ''} Nothing was changed.`, 'service_not_found');
 }
 
-// The operator's price, else a fixed catalog price. Anything else is asked for.
+// The operator's price, else the fixed catalog price of a one-time service. Anything else is asked for, and so is a service
+// that booking prices by the home: its catalog price is a placeholder.
 function priceOf(service, givenCents) {
   if (isAlwaysFreeServiceType(service.name)) return refuse(`${service.name} is always free, so it can't be added at a price. Nothing was changed.`, 'service_free');
   if (isAreaAddOnCatalogKey(service.service_key)) return onSchedule(`${service.name} is priced by its estimate.`, 'service_priced_elsewhere');
-  const catalogCents = service.pricing_type === 'fixed' && Number(service.base_price) > 0 ? toCents(service.base_price) : null;
+  // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
+  if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
+  const setPrice = [service.pricing_type === 'fixed', service.billing_type === 'one_time', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
+  const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
   return { cents: givenCents ?? catalogCents, given: givenCents != null, catalogCents };
 }
@@ -213,7 +219,8 @@ function visitAddress({ row, customer, property }) {
 async function ownVisits(row, service) {
   const { TERMINAL_ROW_STATUSES } = require('../visit-context/statuses');
   const { etDateString } = require('../../utils/datetime-et');
-  const rows = await db('scheduled_services').where({ customer_id: row.customer_id, service_id: service.id }).whereNot({ id: row.id })
+  const rows = await db('scheduled_services').where({ customer_id: row.customer_id }).whereNot({ id: row.id })
+    .where((q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw('LOWER(TRIM(service_type)) = ?', [text(service.name).toLowerCase()]))
     .whereNotIn('status', [...TERMINAL_ROW_STATUSES, 'rescheduled']).where('scheduled_date', '>=', etDateString()).orderBy('scheduled_date').orderBy('id').limit(3).select('id', 'scheduled_date');
   return rows.map((r) => `${dateOnly(r.scheduled_date)}`);
 }
@@ -271,7 +278,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
   };
-  const saved = { serviceId: String(service.id), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
+  const saved = { serviceId: String(service.id), service: JSON.stringify(service), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
   const pins = { preview, saved, addons };
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
@@ -310,12 +317,14 @@ async function readBack(plan) {
 
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
 
-// Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, who the
-// visit bills on what terms, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
+// Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, the
+// catalog service, who the visit bills on what terms, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
 async function recheckApproved(trx, { id, approved }) {
   const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
   const lines = await trx('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('id').forUpdate().select('id', rowVersion(trx));
   if (lineVersions(lines) !== approved.lines) throw drifted();
+  const service = await activeServices(trx).where({ id: approved.serviceId }).forShare().first();
+  if (JSON.stringify(service) !== approved.service) throw drifted();
   const row = await trx('scheduled_services').where({ id }).first();
   const customer = await trx('customers').where({ id: approved.customerId }).first();
   const payerIds = [...new Set([row.payer_id, customer.payer_id].filter(Boolean).map(String))].sort();
