@@ -72,4 +72,11 @@ const withGrassNotes = (products, lawnGrass) => (lawnGrass ? products.map((produ
   return grassNote ? { ...product, grassNote } : product;
 }) : products);
 
-module.exports = { lawnHold, grassNotes, lawnGrassNote, withGrassNotes };
+/** The shared lawn program as a Bahia visit's instructions print it: headed Bahia, with what stays off it as the first safety rule. */
+const programOnBahia = (program) => ({
+  ...program,
+  name: program.name.replace(/\([^)]*\)$/, '(Bahia)'),
+  safety_rules: [`Celsius WG and Blindside: ${grassNotes('Celsius WG').bahia.text}`, ...(program.safety_rules || [])],
+});
+
+module.exports = { programOnBahia, lawnHold, grassNotes, lawnGrassNote, withGrassNotes };

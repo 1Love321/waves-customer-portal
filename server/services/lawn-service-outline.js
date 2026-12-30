@@ -5,7 +5,7 @@ const {
   lawnV13AnyGrassTrack,
 } = require('./lawn-program');
 const { PROGRAM_DETAIL_V13 } = require('./service-report/lawn-program-line');
-const { estimateLawnGrassValues } = require('./estimate-bahia-review');
+const { estimateHasBahiaLawn, estimateLawnGrassValues } = require('./estimate-bahia-review');
 const featureGates = require('../config/feature-gates');
 const { etDateString } = require('../utils/datetime-et');
 const { parseRawAddress } = require('../utils/address-normalizer');
@@ -218,7 +218,9 @@ function normalizeTurfTypeV13(value) {
 function resolveTurfV13({ estimateData = {}, input = {} }) {
   const picked = firstNonEmpty(input.turfType, input.turf_type);
   const source = picked || firstNonEmpty(...estimateLawnGrassValues(estimateData));
-  const turfType = source ? normalizeTurfTypeV13(source) : 'unknown';
+  // With no composer pick, any bahia record is a bahia lawn: its outline must not list a product kept off Bahia.
+  const recordedBahia = !picked && estimateHasBahiaLawn(estimateData);
+  const turfType = recordedBahia ? 'bahia' : (source ? normalizeTurfTypeV13(source) : 'unknown');
   return {
     turfType,
     label: TURF_LABELS[turfType] || TURF_LABELS.unknown,

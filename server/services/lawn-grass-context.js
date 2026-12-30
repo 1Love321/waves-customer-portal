@@ -91,6 +91,8 @@ function irrigationTypeHasSystem(irrigationType) {
 // analytics, the wiki) still know which grass the lawn is. The track it PLANS
 // from is lawn-program.js plannedLawnTrack.
 function resolveTrackKey(trackKey, grassType) {
+  // An older profile keeps Bahia as a letter code ('D', 'D_Bahia').
+  if (isBahiaGrass(trackKey)) return 'bahia';
   if (trackKey && KNOWN_TRACK_GRASS.has(trackKey)) return trackKey;
   if (grassType && KNOWN_TRACK_GRASS.has(grassType)) return grassType;
   return null;
@@ -136,7 +138,9 @@ async function loadCustomerGrassContext(customerId, knex = db, { strict = false 
     soft(knex('customers').where({ id: customerId }).first()),
   ]);
 
-  const grassType = profile?.grass_type || normalizeGrassType(customer?.lawn_type) || null;
+  // A profile that names Bahia only by its track is a Bahia lawn, whatever the older customer text says.
+  const profileGrass = profile?.grass_type || (recordedGrassNamesBahia(profile, null) ? 'bahia' : null);
+  const grassType = profileGrass || normalizeGrassType(customer?.lawn_type);
 
   return {
     grassType,
@@ -144,7 +148,7 @@ async function loadCustomerGrassContext(customerId, knex = db, { strict = false 
     // Who set it (GRASS_SOURCE, or null when the profile predates the
     // column); 'customer_record' when the grass came from customers.lawn_type
     // because there is no profile grass.
-    grassTypeSource: profile?.grass_type ? (profile.grass_type_source || null) : (grassType ? 'customer_record' : null),
+    grassTypeSource: profileGrass ? (profile.grass_type_source || null) : (grassType ? 'customer_record' : null),
     trackKey: resolveTrackKey(profile?.track_key, grassType),
     sunExposure: profile?.sun_exposure || null,
     irrigationSystem: profile?.irrigation_type || null,

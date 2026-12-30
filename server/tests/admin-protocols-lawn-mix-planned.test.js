@@ -144,6 +144,27 @@ test.each([['D_Bahia', 1], ['D', 1], ['bahia', 1], ['A_St_Aug_Sun', 0]])('a shee
   } finally { delete protocols.lawn.bahia; delete protocols.lawn.D; }
 });
 
+// Conflicting records: a sheet opened from a visit goes by that visit's own lawn, not the track the screen asked for.
+test.each([['bahia', 'A_St_Aug_Sun', 1], ['st_augustine', 'D_Bahia', 0], [null, 'D_Bahia', 1]])('a visit whose own lawn is %s, asked for as %s, gets the Bahia line %s time(s)', async (grass, track, times) => {
+  protocols.lawn.bahia = protocols.lawn.st_augustine;
+  visit.primary = 'Celsius WG ($5.20)';
+  const booked = { id: '00000000-0000-4000-8000-000000000001', customer_id: 'cust-1', scheduled_date: '2030-07-15', service_type: 'Lawn Care' };
+  const base = db.getMockImplementation();
+  const permissive = (rows) => { const query = readQuery(rows); for (const method of ['leftJoin', 'whereNull', 'whereNot', 'whereNotIn', 'whereRaw', 'andWhere', 'limit', 'modify']) query[method] = jest.fn(() => query); return query; };
+  db.mockImplementation((table) => {
+    if (table === 'products_catalog') return readQuery([...CATALOG, { ...CATALOG[0], id: 'celsius', name: 'Celsius WG', aliases: ['Celsius'] }]);
+    if (/^scheduled_services/.test(table)) return permissive([booked]);
+    try { return base(table); } catch { return permissive([]); }
+  });
+  const read = jest.spyOn(require('../services/job-card-lawn-grass'), 'visitGrassType').mockResolvedValue(grass);
+  try {
+    const body = await lawnMix({ track, scheduledServiceId: booked.id });
+    expect(read).toHaveBeenCalledWith(booked.id, db);
+    expect(body.warnings.filter((warning) => warning.code === 'not_on_bahia')).toHaveLength(times);
+    expect(body.track.lawnGrass).toBe(times ? 'Bahia' : undefined);
+  } finally { read.mockRestore(); delete protocols.lawn.bahia; }
+});
+
 describe('lawn-mix response for optional products', () => {
   test('unselected rescue and premium products retain previews without entering actual costs', async () => {
     const body = await lawnMix();

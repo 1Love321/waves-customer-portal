@@ -198,6 +198,7 @@ describe('the grass is the one the estimate recorded', () => {
     ['form inputs, D', formLawn('D')],
     ['form inputs, Argentine bahia', formLawn('Argentine bahia')],
     ['engine inputs, bahia', engineLawn('bahia')],
+    ['engine inputs St. Augustine, stored result bahia', { ...engineLawn('st_augustine'), result: { results: { lawnMeta: { grassType: 'bahia' } } } }],
   ])('bahia (%s) gets the same customer page as a St. Augustine lawn, less the two products kept off Bahia, with no grass on it', async (_label, estimateData) => {
     await withGates(V13_ON, async () => {
       const result = await build(estimateWith(estimateData), { month: 10 });

@@ -50,18 +50,24 @@ describe('grass context (C)', () => {
     expect(recordedGrassNamesBahia({ grass_type: 'zoysia' }, code)).toBe(false);
   });
 
+  test.each(['D', 'D_Bahia', 'bahia'])('a profile that names Bahia only by its track (%s) beats older customer text', async (code) => {
+    const rows = { customer_turf_profiles: { track_key: code, grass_type: null }, customers: { lawn_type: 'St. Augustine' } };
+    const fakeKnex = (table) => ({ where() { return this; }, first: async () => rows[table] });
+    expect(await loadCustomerGrassContext('cust-1', fakeKnex)).toMatchObject({ grassType: 'bahia', trackKey: 'bahia', grassTypeSource: null });
+  });
+
   test('gate on: the track identity is unchanged by the gate', () => {
     process.env.GATE_LAWN_V13 = 'true';
     expect(resolveTrackKey('bahia', null)).toBe('bahia');
     expect(resolveTrackKey(null, 'bahia')).toBe('bahia');
     expect(resolveTrackKey('st_augustine', 'bahia')).toBe('st_augustine');
-    expect(resolveTrackKey('D', null)).toBeNull();
+    expect(resolveTrackKey('D', null)).toBe('bahia');
+    expect(resolveTrackKey('C2_Zoysia', null)).toBeNull();
   });
 
-  test('gate off: a D legacy lawn text resolves to the old bahia track', () => {
+  test('gate off: a D legacy lawn text or track code resolves to the old bahia track', () => {
     expect(resolveTrackKey(null, normalizeGrassType('D'))).toBe('bahia');
-    // and a recorded track key keeps its old meaning: only a real track key resolves
-    expect(resolveTrackKey('D', null)).toBeNull();
+    expect(resolveTrackKey('D', null)).toBe('bahia');
   });
 });
 

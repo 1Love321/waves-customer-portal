@@ -1231,7 +1231,11 @@ function rigNeutralItems(items, equipment) {
 // the restriction on every gated row), then the cadence and limit warnings.
 // A Bahia lawn plans from the shared program, so its sheet keeps the lawn's own grass and says which products stay off it and what to use
 // instead. A warning, never a block (owner 2026-12-30).
-const sheetGrass = (track) => (isBahiaGrass(track) ? 'bahia' : null);
+// A sheet opened from a visit goes by that visit's own lawn; one with no visit, or a lawn with no grass on file, by the track asked for.
+async function sheetGrass(track, visit) {
+  const booked = visit && await require('../services/job-card-lawn-grass').visitGrassType(visit.id, db);
+  return isBahiaGrass(booked || track) ? 'bahia' : null;
+}
 const notOnBahiaWarnings = (lawnGrass, items) => (lawnGrass !== 'bahia' ? [] : items.flatMap(({ product }) => {
   const note = product && require('../config/grass-notes').grassNotes(product.name)?.bahia;
   return note?.stop ? [{ code: 'not_on_bahia', message: `${product.name}: ${note.text}` }] : [];
@@ -1391,7 +1395,6 @@ async function sendLawnMix(req, res, plan) {
 router.get('/lawn-mix', async (req, res, next) => {
   try {
     const trackKey = plannedLawnTrack(TRACK_MAP[req.query.track] || req.query.track || 'st_augustine');
-    const lawnGrass = sheetGrass(req.query.track);
     const track = lawnProtocols()?.[trackKey];
     if (!track) return res.status(404).json({ error: 'Lawn protocol track not found' });
 
@@ -1403,6 +1406,7 @@ router.get('/lawn-mix', async (req, res, next) => {
     // property and date decide the application limits. With no visit (the reference tab)
     // the sheet keeps the 12x step, warns, and checks no limits.
     const scheduled = await loadVisitForPlan(db, req.query.scheduledServiceId, (q) => technicianCurrentVisitFilter(req, q));
+    const lawnGrass = await sheetGrass(req.query.track, scheduled);
     // A visit on a 9x rounds series (scheduledServiceId) takes the step of its ROUND whatever month the client sent (the schedule page
     // sends the calendar month): the sheet reads the round's step and its rows, with the weed and spot rows of the real date.
     const rounds = roundRouting(scheduled, trackKey);

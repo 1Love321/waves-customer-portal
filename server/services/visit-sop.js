@@ -52,7 +52,8 @@ async function lawnSelection(conn, visit, facts, ownMonth) {
   const stepMonth = windowMonth || planEngine().roundRouting(visit, trackKey)?.month || ownMonth;
   const { track, visit: recipe } = stepFor(stepMonth);
   const { visit: step } = await planEngine().visitForPlan(conn, recipe, visit, null, { track, trackKey });
-  return { grass: trackKey, month: String(stepMonth), planned: { program: track, step } };
+  const onBahia = require('./lawn-grass-context').recordedGrassNamesBahia(profile, customer?.lawn_type);
+  return { grass: trackKey, month: String(stepMonth), planned: { program: onBahia ? require('../config/grass-notes').programOnBahia(track) : track, step } };
 }
 
 // The picked roach decides a cockroach visit's card (roach-kind.js), and what went down at the home before a mosquito plan visit's

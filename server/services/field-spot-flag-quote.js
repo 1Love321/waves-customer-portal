@@ -80,8 +80,7 @@ async function loadPriorDims(trx, { customerId, scope, address, cachedLookup }) 
 function resolveLawnTrack(prop, pTurf, pCust, isPrimary) {
   if (prop?.lawn_type) return resolveTrackKey(null, normalizeGrassType(prop.lawn_type));
   if (!isPrimary) return null;
-  // An older profile keeps its track as a letter code ('D' is Bahia): read it before the older customer text.
-  return resolveTrackKey(normalizeGrassType(pTurf?.track_key), normalizeGrassType(pTurf?.grass_type || pCust?.lawn_type));
+  return resolveTrackKey(pTurf?.track_key, normalizeGrassType(pTurf?.grass_type || pCust?.lawn_type));
 }
 async function resolveDims(trx, { customer, property, scope, address, isPrimary, cachedLookup }) {
   const [prior, turf] = await Promise.all([loadPriorDims(trx, { customerId: customer.id, scope, address, cachedLookup }), isPrimary ? trx('customer_turf_profiles').where({ customer_id: customer.id, active: true }).first('lawn_sqft', 'grass_type', 'track_key').catch(() => null) : Promise.resolve(null)]);
