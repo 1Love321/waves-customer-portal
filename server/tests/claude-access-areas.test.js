@@ -88,3 +88,13 @@ test('a social post needs only the pages it goes to, and a page with no switch n
   expect(post(['x'])).toEqual(expect.arrayContaining(EVERY));
   expect(areasFor(action('post_to_social'))).toEqual(['marketing']);
 });
+
+// A screen that shows a service's data, our saved copy included.
+test.each([
+  ['customers/:id/cards', ['stripe']], ['customers/:id/autopay-state', ['stripe']], ['customers/:id/comms', ['twilio', 'sendgrid', 'gmail']],
+  ['communications/blocked-numbers', ['twilio']], ['call-recordings/stats', ['twilio']], ['leads/:id', ['twilio']],
+  ['dispatch/board', ['bouncie']], ['dispatch/techs/:id', ['bouncie']], ['ads/campaigns', ['google_ads']], ['invoices/:id', []], ['schedule/list', []],
+])('the screen %s needs the connections %j', (endpoint, needs) => {
+  const connections = CONNECTIONS.map(({ id }) => id);
+  expect(areasFor(action('read_admin_data'), { endpoint: `/admin/${endpoint}` }).filter((id) => connections.includes(id))).toEqual(needs);
+});

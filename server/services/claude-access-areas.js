@@ -169,7 +169,8 @@ const listed = (areas) => areas.split(/\s+/).filter(Boolean);
 // Made for the bar's own screen or for a technician's own day: nothing to answer here.
 const NOT_FOR_CLAUDE = new Set(['offer_choices', 'make_chart', 'get_my_route', 'get_my_truck_kit', 'get_my_cart', 'get_mix_coach', 'get_stop_details', 'get_lawn_stop_context']);
 
-// The same for the screens read_admin_data opens, by exact endpoint (after `/admin/`).
+// The same for the screens read_admin_data opens, by exact endpoint (after `/admin/`), areas and connections together: saved
+// cards are Stripe's, texts, calls and recordings Twilio's, and where a truck is now Bouncie's.
 const SCREEN_PLACES = [
   ['customers', 'neighborhood-access/customers/:customerId/properties'],
   ['schedule', 'schedule/blackout-dates job-forms/templates/by-service/:serviceType protocols/scripts protocols/seasonal-index'],
@@ -178,8 +179,10 @@ const SCREEN_PLACES = [
   ['money', `discounts discounts/stacking discounts/stats invoices/stats kpi-targets pricing-config/discount-rules
     pricing-config/lawn-brackets pricing/offers pricing/upsell-rules revenue/settings`],
   ['customers schedule', 'customers/:id/latest-scheduled-service'],
-  ['customers messages', 'customers/:id/comms communications/blocked-numbers'],
-  ['customers money', `customers/:id/autopay-state customers/:id/cards customers/:id/collection-holds customers/:id/credits
+  ['customers messages twilio', 'communications/blocked-numbers'],
+  ['customers messages twilio sendgrid gmail', 'customers/:id/comms'],
+  ['customers money stripe', 'customers/:id/autopay-state customers/:id/cards'],
+  ['customers money', `customers/:id/collection-holds customers/:id/credits
     customers/:id/deposit-credit invoices/:id/attachments invoices/:id/credit-context invoices/:id/receipt-address
     invoices/:id/recipients invoices/customers/search payers payers/:id payers/ar-aging`],
   ['schedule money', 'schedule/annual-prepay-availability'],
@@ -189,11 +192,13 @@ const SCREEN_PLACES = [
   ['money marketing google_ads', 'ads/campaigns'],
   ['customers schedule money', `customers invoices invoices/:id invoices/service-records/:customerId schedule/list
     schedule/next-visit dispatch/jobs/:id`],
-  ['customers schedule staff', 'dispatch/alerts dispatch/board dispatch/techs/:id timetracking/daily timetracking/entries'],
+  ['customers schedule staff', 'dispatch/alerts timetracking/daily timetracking/entries'],
+  ['customers schedule staff bouncie', 'dispatch/board dispatch/techs/:id'],
   ['customers messages money', 'customers/:id/estimates-summary'],
   ['customers messages staff', 'csr/overview'],
   ['customers money marketing', 'estimates/source-performance leads/analytics/by-source referrals/payouts'],
-  ['customers schedule messages money', 'estimates leads leads/:id health/scores/:customerId'],
+  ['customers schedule messages money', 'estimates leads health/scores/:customerId'],
+  ['customers schedule messages money twilio', 'leads/:id'],
   ['customers messages money marketing', 'leads/analytics/overview'],
   [EVERY_AREA.join(' '), 'customers/:id/timeline'],
 ];
