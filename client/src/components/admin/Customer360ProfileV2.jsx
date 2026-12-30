@@ -1626,7 +1626,7 @@ function ElectronicAuthorizationContractV2({
               />
             </label>
             <div className="sm:col-span-2">
-              <SwitchRow label="Allow unresolved merge fields" checked={documentAllowUnresolved} onChange={setDocumentAllowUnresolved} />
+              <SwitchRow label="Allow unresolved merge fields" checked={documentAllowUnresolved} onChange={(on) => { setDocumentAllowUnresolved(on); countEdit("document")(); }} />
             </div>
           </div>
           <div className="rounded-md border-hairline border-zinc-200 bg-surface-sunken p-3">
