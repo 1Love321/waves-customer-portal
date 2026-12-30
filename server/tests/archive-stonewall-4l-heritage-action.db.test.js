@@ -1,21 +1,24 @@
 // Stonewall 4L and Heritage Action are archived (owner 2026-12-30; migration 20261230170000), through PostgreSQL. Always rolled back.
+const { randomUUID } = require('crypto');
 const { PRODUCTS, MIGRATION, up } = require('../models/migrations/20261230170000_archive_stonewall_4l_heritage_action');
 
 const SKIP = !process.env.DATABASE_URL;
 
 (SKIP ? describe.skip : describe)('archive Stonewall 4L and Heritage Action', () => {
+  // Ids of their own, so a database that already holds the two real products can run this too.
+  PRODUCTS.forEach((product) => { product.id = randomUUID(); });
   const [stonewall, heritage] = PRODUCTS;
   let db;
   let trx;
   const row = (id) => trx('products_catalog').where({ id }).first('archived_at', 'active', 'active_before_archive');
-  const logged = () => trx('audit_log').where({ action: 'products_catalog.archived' }).whereRaw("metadata->>'migration' = ?", [MIGRATION]).pluck('resource_id');
+  const logged = () => trx('audit_log').where({ action: 'products_catalog.archived' }).whereIn('resource_id', PRODUCTS.map(({ id }) => id)).whereRaw("metadata->>'migration' = ?", [MIGRATION]).pluck('resource_id');
 
   beforeAll(() => { db = require('knex')({ client: 'pg', connection: process.env.DATABASE_URL }); });
   afterAll(() => db.destroy());
   beforeEach(async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     trx = await db.transaction();
-    // The rows as they are in production: their own ids, Stonewall in use, Heritage already off.
+    // As in production: Stonewall in use, Heritage already off.
     await trx('products_catalog').whereIn('name', PRODUCTS.map(({ name }) => name)).update({ name: trx.raw("name || ' (set aside)'") });
     await trx('products_catalog').insert([{ ...stonewall, category: 'herbicide', active: true }, { ...heritage, category: 'fungicide', active: false, inventory_on_hand: 0 }]);
   });
