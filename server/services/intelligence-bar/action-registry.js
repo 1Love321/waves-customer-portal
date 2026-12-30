@@ -453,6 +453,8 @@ function pageTools(context, scope) {
   if (scope?.pageData?.alert_id) common.add('explain_alert');
   // reprice_future_visits (domain schedule) also rides the Customers page and dashboard (owner 2026-10-07).
   if (context === 'customers' || context === 'dashboard') common.add('reprice_future_visits');
+  // add_visit_service (domain schedule) also rides the Customers page and dashboard (owner 2026-12-30).
+  if (context === 'customers' || context === 'dashboard') common.add('add_visit_service');
   // switch_visit_to_annual_prepay (domain schedule) also rides the Customers page and dashboard (owner 2026-11-05).
   if (context === 'customers' || context === 'dashboard') common.add('switch_visit_to_annual_prepay');
   return [...actions.values()]

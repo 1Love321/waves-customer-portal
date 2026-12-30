@@ -7,7 +7,7 @@ const applicationLimits = require('./application-limits');
 const { grassTypeLabel } = require('./lawn-grass-context');
 const { detectServiceCategory } = require('../utils/service-normalizer');
 const { TERMINAL_VISIT_STATUSES } = require('./property-role-proposals');
-const { sprayedGallonsOf } = require('./lawn-weed-mix');
+const { sprayedGallonsOf, estimatedAreaIds } = require('./lawn-weed-mix');
 const { capIdMap, withEntryCaps, V13_AMOUNT } = require('../config/lawn-v13-count-caps');
 
 // service_records.conditions is jsonb (object via pg) but tolerate a raw
@@ -701,6 +701,8 @@ const ComplianceService = {
         ...windRecordFields(r.sr_conditions),
         // A weed spot is measured in gallons sprayed, not area: its area stays blank and the gallons say how much went down.
         gallonsSprayed: r.area_treated_sqft == null ? sprayedGallonsOf(r.sr_structured_notes, r.product_id) : null,
+        // Worked out from the amount or the gallons at the normal rate, not measured.
+        areaEstimated: r.area_treated_sqft != null && estimatedAreaIds(r.sr_structured_notes).has(String(r.product_id).toLowerCase()) ? 'Yes' : null,
       })),
     };
   },
@@ -718,7 +720,7 @@ const ComplianceService = {
       // Appended columns only — existing column order is a compatibility
       // surface for anything scripting against the CSV.
       'Application Site', 'Weather Conditions', 'Wind Speed (mph)', 'Soil Temp (F)',
-      'Wind Reading Time (ET)', 'Wind Direction', 'Gallons Sprayed',
+      'Wind Reading Time (ET)', 'Wind Direction', 'Gallons Sprayed', 'Area Estimated',
     ];
 
     const escape = (val) => {
@@ -737,7 +739,7 @@ const ComplianceService = {
         a.applicationRate, a.rateUnit, a.quantityApplied, a.quantityUnit,
         a.areaTreated, a.applicationMethod, a.targetPest, a.restrictedUse,
         a.applicationSite, a.weatherConditions, a.windSpeedMph, a.soilTempF,
-        a.windReadingTime, a.windDirection, a.gallonsSprayed,
+        a.windReadingTime, a.windDirection, a.gallonsSprayed, a.areaEstimated,
       ].map(escape).join(','));
     }
 

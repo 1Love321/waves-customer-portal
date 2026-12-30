@@ -190,9 +190,9 @@ const NON_TOOL_FILES = new Set(['circuit-breaker.js', 'compared-days.js', 'plain
 
 // On their own lines, so that two branches can each add one.
 NON_TOOL_FILES.add('complete-visit-lawn.js');
-NON_TOOL_FILES.add('earlier-bills.js');
 NON_TOOL_FILES.add('tech-visit-actions.js');
 NON_TOOL_FILES.add('approvals-bell.js');
+NON_TOOL_FILES.add('earlier-bills.js');
 NON_TOOL_FILES.add('report-periods.js');
 NON_TOOL_FILES.add('complete-visit-outcomes.js').add('complete-visit-hold.js');
 NON_TOOL_FILES.add('voice-known-words.js').add('voice-cover.js');

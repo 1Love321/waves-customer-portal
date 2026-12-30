@@ -5180,7 +5180,10 @@ full untouched text) is honored before the classifier and never waits on the
 model; a non-eligible sender's opt-out-shaped phrasing is not treated as
 consent at all and reaches the classifier like any other message (only a
 standalone carrier command such as a bare STOP bypasses the model for them
-too — natural-language phrasing and a footer never do). Shadow can still
+too — natural-language phrasing and a footer never do). A compliance-eligible
+sender's message that is, as a whole, one of the plain refusals listed in
+`services/messaging/plain-refusal.js` ("I don't want these texts") does what STOP
+does (owner 2026-12-30); a refusal inside a longer message changes nothing. Shadow can still
 record deterministic pitch evidence via the regex fast path for any
 solicitation-shaped text, consent-related or not. The model read uses the
 interactive policy (`fastStructuredInteractive`) through the shared
