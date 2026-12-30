@@ -869,7 +869,6 @@ export function TermiteNoticeSticker({ findings, technicianName, projectDateLabe
   // warranty" certificates carry no annual contract. The warranty call to
   // action needs some recorded warranty.
   const warranty = String(f.warranty_type || '').trim();
-  const renewableContract = /renewable/i.test(warranty);
   const noWarranty = certificateHasNoWarranty(f);
   const hideWarrantyCta = noWarranty || !warranty;
 
@@ -973,7 +972,7 @@ export function TermiteNoticeSticker({ findings, technicianName, projectDateLabe
         }}>
           This property has been treated for the prevention of subterranean termites in accordance with Florida
           Building Code 1816 / R318 and rules established by the Florida Department of Agriculture &amp; Consumer Services
-          {renewableContract ? ', placed under a retreatment contract renewable by payment of an annual fee.' : '.'}
+          {/renewable/i.test(warranty) ? ', placed under a retreatment contract renewable by payment of an annual fee.' : '.'}
           {' '}The owner is hereby advised to have the property inspected annually by Waves Pest Control, LLC.
           {/* FBC 105.11: every notice names the need for reinspection and
               contract renewal; with no warranty it recommends one instead of
