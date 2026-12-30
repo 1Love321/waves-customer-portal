@@ -112,13 +112,20 @@ export function createEstimateTransport(walkupScope, officeOpenSend) {
   const intakeId = walkupScope ? walkupScope.intakeId : null;
   const isWalkupScope = Boolean(intakeId);
   const client = walkupScope?.intake?.clientEstimate ? walkupScope.intake : null;
+  const givesDiscounts = client?.canDiscount === true;
   const prefix = isWalkupScope ? `/api/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}` : null;
   return {
     isWalkupScope,
     // On a client's estimate a technician raises lines and gives discounts as the office does, each with a reason.
     canRaisePrices: !isWalkupScope || client?.canRaisePrices === true,
-    canDiscount: !isWalkupScope || client?.canDiscount === true,
-    everyDiscountNeedsReason: client?.canDiscount === true,
+    canDiscount: !isWalkupScope || givesDiscounts,
+    everyDiscountNeedsReason: givesDiscounts,
+    discountNeedsReason: (isCustom) => isCustom || givesDiscounts,
+    discountReasonHint: givesDiscounts ? 'Required' : 'Required for custom discounts',
+    // A reason belongs to the discount it was given for.
+    discountReason: (reason) => (givesDiscounts ? { manualDiscountInternalReason: reason } : {}),
+    // The setup fee and the first-visit discount.
+    canWaive: (isAdminOperator) => isAdminOperator || givesDiscounts,
     discountsPath: isWalkupScope ? '/tech/walkup-estimates/discounts' : '/admin/discounts',
     pricingConfigPrefix: isWalkupScope ? '/tech/walkup-estimates/pricing-config' : '/admin/pricing-config',
     fetch: (url, init) => (

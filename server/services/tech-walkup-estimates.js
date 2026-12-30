@@ -783,7 +783,7 @@ function savePermissions(isAdmin, priceTerms) {
     requireServerPricing: !isAdmin,
     disallowPriceAdjustments: !prices,
     waiveSetupFeeAllowed: !isAdmin && Boolean(priceTerms),
-    termiteTermsAllowed: false,
+    keepTermiteTerms: true,
     priceRaiseAllowed: prices,
   };
 }

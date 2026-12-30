@@ -941,14 +941,14 @@ async function saveOrReplaceLeadEstimate(send, ask) {
   return (await ask(question, { confirmLabel: "Replace" })) ? send({ replaceEstimateId: estimateId }) : null;
 }
 
-// Taking a price change off an estimate has no box of its own, so the server asks a technician why (409). Null when they stop.
-async function withPriceChangeReason(send, ask) {
+// Taking a price change off an estimate has no box of its own, so the server asks a technician why (409). The save keeps the answer.
+async function withPriceChangeReason(payload, send, ask) {
   const response = await send();
   if (response.status !== 409) return response;
   const data = await response.clone().json().catch(() => null);
   if (data?.code !== "PRICE_CHANGE_REASON_REQUIRED") return response;
-  const priceChangeReason = await ask(data.error, { input: "Reason", confirmLabel: "Save" });
-  return priceChangeReason ? send({ priceChangeReason }) : null;
+  payload.priceChangeReason = await ask(data.error, { input: "Reason", confirmLabel: "Save" });
+  return payload.priceChangeReason ? send() : response;
 }
 
 async function summarizeEstimateResponseFailure(response, fallbackLabel) {
@@ -2722,8 +2722,7 @@ function EstimateToolViewV2({
   const navigate = useNavigate();
   const transport = createEstimateTransport(walkupScope, useEstimateSend());
   const { isWalkupScope, pricingConfigPrefix, canRaisePrices, canDiscount, everyDiscountNeedsReason } = transport;
-  const isAdminOperator = useMemo(() => transport.isAdminOperator(isAdminOperatorSession), [isWalkupScope]);
-  const canWaive = isAdminOperator || everyDiscountNeedsReason; // the setup fee and the first-visit discount
+  const isAdminOperator = useMemo(() => transport.isAdminOperator(isAdminOperatorSession), [isWalkupScope]), canWaive = transport.canWaive(isAdminOperator);
   // ── Google Maps script (verbatim from V1) ─────────────────────
   const addressRef = useRef(null);
   const autocompleteRef = useRef(null);
@@ -4858,9 +4857,7 @@ function EstimateToolViewV2({
       manualDiscountPreset: key,
       manualDiscountType: manualType,
       manualDiscountValue: isCustomDiscountTemplate(d) ? "" : String(d.amount || 0),
-      manualDiscountLabel: d.name,
-      // A reason belongs to the discount it was given for.
-      ...(everyDiscountNeedsReason ? { manualDiscountInternalReason: reason } : {}),
+      manualDiscountLabel: d.name, ...transport.discountReason(reason),
     }));
   }
 
@@ -5401,10 +5398,10 @@ function EstimateToolViewV2({
       if (
         manualDiscountType !== "NONE" &&
         manualDiscountValue > 0 &&
-        (everyDiscountNeedsReason || !selectedManualPreset || isCustomDiscountTemplate(selectedManualPreset)) &&
+        transport.discountNeedsReason(!selectedManualPreset || isCustomDiscountTemplate(selectedManualPreset)) &&
         !String(form.manualDiscountInternalReason || "").trim()
       ) {
-        await tell(everyDiscountNeedsReason ? "Enter a reason for the discount." : "Enter an internal reason for custom discounts.");
+        await tell("Enter a reason for the discount.");
         return null;
       }
       const manualDiscount = buildManualDiscountPayload({
@@ -6176,13 +6173,11 @@ function EstimateToolViewV2({
       // A create lands as a draft and the send flow gates on the banner, so
       // it needs no preflight.
       if (isEditRevision) {
-        const pf = await withPriceChangeReason((extra) => transport.fetch(`/api/admin/estimates/${editMode.id}`, {
+        const pf = await withPriceChangeReason(payload, () => transport.fetch(`/api/admin/estimates/${editMode.id}`, {
           method: "PUT",
           headers: authHeaders,
-          body: JSON.stringify(Object.assign(payload, extra, { dryRun: true })),
+          body: JSON.stringify({ ...payload, dryRun: true }),
         }), ask);
-        delete payload.dryRun;
-        if (!pf) return null;
         if (!pf.ok) {
           const openQuestion = await scopeUnresolvedQuestion(pf);
           if (openQuestion) setScopeConflict(openQuestion);
@@ -9247,7 +9242,7 @@ function EstimateToolViewV2({
                   <Field label="Internal reason" id="estimate-manualDiscountInternalReason" className="mb-4">
                     <InputV2
                       k="manualDiscountInternalReason"
-                      placeholder={everyDiscountNeedsReason ? "Required" : "Required for custom discounts"}
+                      placeholder={transport.discountReasonHint}
                     />
                   </Field>{" "}
                 </div>{" "}

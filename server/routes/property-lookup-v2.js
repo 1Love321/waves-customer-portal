@@ -6515,7 +6515,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     if (!profile) return res.status(400).json({ error: 'Profile required' });
     // A technician pricing an estimate of a client on their route changes prices as the office does. Only the server sets
     // this, once tech-price-terms.js has settled what they may change.
-    const officePrices = req.techRole === 'admin' || req._technicianPriceTerms === true;
+    const officePrices = [req.techRole === 'admin', req._technicianPriceTerms].includes(true);
     const turfConfirmation = needsTurfManualConfirmation(profile, selectedServices || [], options || {});
     if (turfConfirmation) {
       return res.status(400).json({
@@ -6535,9 +6535,6 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     if (operatorFirstVisitDiscount !== undefined && operatorFirstVisitDiscount !== null) {
       if (!officePrices) {
         return res.status(403).json({ error: 'Only an admin can apply a first-visit discount.' });
-      }
-      if (typeof operatorFirstVisitDiscount !== 'object') {
-        return res.status(400).json({ error: 'Enter a valid amount and internal reason for the first-visit discount.' });
       }
       previewFirstVisitDiscount = FirstVisitDiscount.normalizeFirstVisitDiscount(operatorFirstVisitDiscount, { requireReason: true });
       if (!previewFirstVisitDiscount) {
@@ -6704,7 +6701,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
       }
     } catch (_) { /* a convenience flag; the save decides */ }
     // Shared gate flags exposed to Admin EstimateToolViewV2 independently of replayed line stamps.
-    Object.assign(mapped, require('../config/feature-gates').lawnV2FeatureFlags(), { bedBugMethodPrices: require('../services/bed-bug-method-prices').bedBugMethodPrices(v1Input, req.techRole), beetleFurnitureAdvice: furnitureReplaceAdvice(v1Input.services) }); require('../services/pricing-engine/line-price-raises').attachAdminPriceRaiseFlag(mapped, officePrices ? 'admin' : req.techRole);
+    Object.assign(mapped, require('../config/feature-gates').lawnV2FeatureFlags(), { bedBugMethodPrices: require('../services/bed-bug-method-prices').bedBugMethodPrices(v1Input, req.techRole), beetleFurnitureAdvice: furnitureReplaceAdvice(v1Input.services) }); require('../services/pricing-engine/line-price-raises').attachAdminPriceRaiseFlag(mapped, officePrices);
     // The linked member's current services at the tier this quote moves
     // them to, for staff to tick (owner 2026-10-30 option B). Read-only; a
     // failure only leaves the list off.
