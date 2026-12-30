@@ -295,14 +295,14 @@ describe("Settings new UI foundation", () => {
     await screen.findByText("Thanksgiving");
     expect(screen.getByText(/observed Mon, Jul 5, 2027/)).toBeInTheDocument();
     expect(screen.getByText(/Fri, Dec 24, 2027 \(observed\)/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "4th of July open" })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: "Thanksgiving open" }));
+    expect(screen.getByRole("switch", { name: "4th of July closed" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Thanksgiving closed" }));
     await waitFor(() => expect(fetch.mock.calls.some(([url, options]) =>
       url === "/api/admin/schedule/blackout-dates/holidays"
       && options?.method === "PUT"
       && options.body === JSON.stringify({ closed: ["thanksgiving"] }))).toBe(true));
-    expect(await screen.findByRole("button", { name: "Thanksgiving closed" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "4th of July open" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Thanksgiving closed" })).toBeChecked());
+    expect(screen.getByRole("switch", { name: "4th of July closed" })).not.toBeChecked();
   });
 
   it("keeps service-report toggles and the visit-timeline save contracts", async () => {
@@ -1352,11 +1352,12 @@ describe("Settings look pass (2026-12-28 audit)", () => {
     expect(after(screen.getByRole("button", { name: "Sat open weekly" }), weekly)).toBe(true);
     expect(after(weekly, screen.getByText("Holidays"))).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Christmas open" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Christmas closed" }));
     const holiday = await screen.findByText("Holiday save failed");
     expect(screen.queryByText("Weekly save failed")).not.toBeInTheDocument();
     const row = holiday.closest('[role="alert"]').parentElement;
-    expect(within(row).getByRole("button", { name: "Christmas open" })).toBeEnabled();
+    expect(within(row).getByRole("switch", { name: "Christmas closed" })).toBeEnabled();
+    expect(within(row).getByRole("switch", { name: "Christmas closed" })).not.toBeChecked();
     expect(within(row).queryByText("Thanksgiving")).not.toBeInTheDocument();
   });
 

@@ -1670,14 +1670,10 @@ function BlackoutDaysTab({ initial, keep }) {
                 {h.observedDate ? ` · observed ${fmtDay(h.observedDate)}` : ""}
               </div>
             </div>
-            <Button
-              onClick={() => toggleHoliday(h.key)}
-              disabled={holidaySaving}
-              aria-pressed={h.closed}
-              aria-label={`${h.name} ${h.closed ? "closed" : "open"}`}
-            >
-              {h.closed ? "Closed" : "Open"}
-            </Button>
+            <label className="ui-switch-row flex min-h-11 shrink-0 cursor-pointer items-center gap-2 text-ui-body text-zinc-900">
+              <span>Closed</span>
+              <Switch aria-label={`${h.name} closed`} checked={Boolean(h.closed)} disabled={holidaySaving} onChange={() => toggleHoliday(h.key)} />
+            </label>
             {error?.at === h.key && <ActionFeedback error className="basis-full">{error.text}</ActionFeedback>}
           </div>
         ))}
