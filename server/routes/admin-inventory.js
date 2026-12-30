@@ -258,7 +258,8 @@ function assertSupportedInventoryUnit(unit, field = 'Inventory unit') {
 // as a fresh shelf count to the count guard). So a stock change names the
 // count it started from, and a start that no longer matches the live count is
 // refused (daily-work audit 11-05).
-function assertStockEditStart(body, stockBefore) {
+async function assertStockEditStart(body, stockBefore, trx) {
+  await truckSplitChanges.refuseTotal(trx); // with two trucks a count names its truck
   if (body.inventoryOnHandBefore === undefined) {
     const err = new Error('inventoryOnHandBefore (the count the edit started from) is required to change stock');
     err.statusCode = 400;
@@ -4207,8 +4208,7 @@ router.put('/:id', async (req, res, next) => {
       }
 
       if (stockChanged) {
-        await truckSplitChanges.refuseTotal(trx);
-        assertStockEditStart(req.body, stockBefore);
+        await assertStockEditStart(req.body, stockBefore, trx);
         upd.inventory_on_hand = nextStock;
         upd.inventory_unit = nextUnit;
       }
