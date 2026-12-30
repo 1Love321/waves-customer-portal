@@ -233,6 +233,7 @@ async function cleanup(db, f) {
       .orWhereIn(trx.raw("metadata->'payload'->>'invoiceId'"), ownInvoiceIds)
       .orWhereIn(trx.raw("metadata->>'invoiceId'"), ownInvoiceIds)
       .orWhereIn(trx.raw("metadata->>'customerId'"), customerIds)
+      .orWhereIn(trx.raw("metadata->'payload'->>'threadId'"), customerIds)
       .orWhereIn(trx.raw("metadata->>'estimateId'"), [f.estimateId, f.prepayEstimateId].filter(Boolean)).del();
     await trx('activity_log').whereIn('customer_id', customerIds).del();
     await trx('customer_page_views').whereIn('customer_id', customerIds).del();

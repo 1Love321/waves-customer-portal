@@ -66,6 +66,8 @@ module.exports = {
     // 3. Staff see one unread, unanswered text. A technician is not shown it.
     assert.deepEqual(await unread(), { conversations: 1, messages: 1 });
     assert.deepEqual(await unanswered(), [form.MessageSid]);
+    const alerts = await db('notifications').where({ recipient_type: 'admin', category: 'inbound_sms' }).where('link', 'like', `%message=${form.MessageSid}`);
+    assert.deepEqual(alerts.map((alert) => alert.body), [question], 'Staff get one alert carrying the question');
     const asTech = await page.request.get(`${api}/log?customerId=${f.planCustomerId}`, { headers: { Authorization: `Bearer ${ctx.techToken}` } });
     assert.ok([403, 404].includes(asTech.status()), `A technician is refused the thread (${asTech.status()})`);
     assert.equal(texts().length, before, 'Receiving a text sends nothing by itself');
