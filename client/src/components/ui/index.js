@@ -9,6 +9,7 @@ export { Select } from './Select';
 export { Checkbox } from './Checkbox';
 export { Radio } from './Radio';
 export { Switch } from './Switch';
+export { FormSection, FormGrid, FormWide, SwitchRow, AdvancedFields } from './FormParts';
 export { Textarea } from './Textarea';
 export { Badge } from './Badge';
 export { Card, CardHeader, CardTitle, CardBody, CardFooter } from './Card';
