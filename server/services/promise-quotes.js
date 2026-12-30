@@ -13,8 +13,12 @@ const isQuotePromise = (row) => row.party === 'waves' && row.kind === 'send_esti
 const unique = (values) => [...new Set(values.filter(Boolean).map(String))];
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a) === String(b);
 
+// A returning caller's lead keeps its first call's SID; the later call names it in its own metadata.
+const leadIdsOf = (call) => require('./call-commitments').leadIdsOf(call);
+
 function readLeads(conn, calls) {
-  return conn('leads').whereNull('deleted_at').whereIn('twilio_call_sid', unique(calls.map((c) => c.twilio_call_sid)))
+  return conn('leads').whereNull('deleted_at')
+    .where((q) => q.whereIn('twilio_call_sid', unique(calls.map((c) => c.twilio_call_sid))).orWhereIn('id', unique(calls.flatMap(leadIdsOf))))
     .orderBy('created_at', 'desc')
     .select('id', 'twilio_call_sid', 'customer_id', 'estimate_id', 'first_name', 'last_name', 'phone', 'email', 'address', 'city', 'zip', 'service_interest');
 }
@@ -31,6 +35,13 @@ function readDrafts(conn, calls, leads) {
       .orWhereIn('customer_id', unique(calls.map((c) => c.customer_id))))
     .orderBy('created_at', 'desc')
     .select('id', 'customer_id', 'service_interest', 'monthly_total', 'onetime_total', 'pricing_authority', 'estimate_data');
+}
+
+// The lead the call names, else the one it made. One that is now another customer's is not this call's.
+function leadFor(call, leads) {
+  const theirs = leads.filter((l) => !l.customer_id || !call.customer_id || same(l.customer_id, call.customer_id));
+  const named = leadIdsOf(call);
+  return theirs.find((l) => named.includes(String(l.id))) || theirs.find((l) => same(l.twilio_call_sid, call.twilio_call_sid)) || null;
 }
 
 // The draft made from the call itself, else the newest one for its lead or customer that has what they asked for.
@@ -51,14 +62,14 @@ async function withPromiseQuotes(conn, rows) {
   const ids = unique(rows.filter(isQuotePromise).map((r) => r.call_log_id));
   if (!ids.length) return rows;
   try {
-    const calls = await conn('call_log').whereIn('id', ids).select(...ASK_CALL_COLUMNS, 'twilio_call_sid', 'customer_id');
+    const calls = await conn('call_log').whereIn('id', ids).select(...ASK_CALL_COLUMNS, 'twilio_call_sid', 'customer_id', 'metadata');
     const leads = await readLeads(conn, calls);
     const drafts = await readDrafts(conn, calls, leads);
     const byId = new Map(calls.map((call) => [String(call.id), call]));
     return rows.map((row) => {
       const call = isQuotePromise(row) && byId.get(String(row.call_log_id));
       if (!call) return row;
-      const lead = leads.find((l) => same(l.twilio_call_sid, call.twilio_call_sid)) || null;
+      const lead = leadFor(call, leads);
       return { ...row, quote: { draft: shownDraft(draftFor(row, call, lead, drafts)) || null, lead } };
     });
   } catch (err) {

@@ -272,6 +272,34 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     expect((await db('estimates').where({ id: promised.id }).first()).status).toBe('expired');
   });
 
+  test("a returning caller's older lead still brings its quote, unless the lead is now another customer's", async () => {
+    const { withPromiseQuotes } = require('../services/promise-quotes');
+    const { runEstimateExpiration } = require('../services/estimate-expiration');
+    const [lead] = await db('leads').insert({ first_name: 'Fixture', phone: testPhone(), twilio_call_sid: `CA${randomUUID()}` }).returning('*');
+    call = await insertCall({ customer_id: null, from_phone: lead.phone, metadata: { relay_lead_id: lead.id } });
+    const row = await promise('send_estimate');
+    const [quote] = await db('estimates').insert({ customer_name: 'Fixture Promise', token: randomUUID().replaceAll('-', ''), estimate_data: { lead_id: lead.id }, status: 'expired', onetime_total: 150,
+      disposition: 'expired_unsent', disposition_source: 'system', disposition_at: new Date(), expires_at: new Date(Date.now() - HOUR) }).returning('*');
+    const read = async () => (await withPromiseQuotes(db, [await db('call_commitments').where({ id: row.id }).first()]))[0].quote;
+    try {
+      expect(await read()).toMatchObject({ draft: null, lead: { id: lead.id } });
+      await runEstimateExpiration();
+      expect(await read()).toMatchObject({ draft: { id: quote.id }, lead: { id: lead.id } });
+      // Still promised, so the next night leaves it a draft.
+      await runEstimateExpiration();
+      expect((await read()).draft.id).toBe(quote.id);
+      const other = (await db('customers').insert({ first_name: 'Fixture', last_name: 'Other', phone: testPhone() }).returning('*'))[0];
+      await db('leads').where({ id: lead.id }).update({ customer_id: other.id });
+      await db('call_log').where({ id: call.id }).update({ customer_id: customer.id });
+      expect(await read()).toEqual({ draft: null, lead: null });
+      await db('leads').where({ id: lead.id }).update({ customer_id: null });
+      await db('customers').where({ id: other.id }).del();
+    } finally {
+      await db('estimates').where({ id: quote.id }).del();
+      await db('leads').where({ id: lead.id }).del();
+    }
+  });
+
   test('a quote sent three weeks late still keeps the promise; one for another service does not', async () => {
     call = await insertCall({ from_phone: customer.phone, created_at: new Date(Date.now() - 21 * 24 * HOUR), processing_generation: 1, v2_extraction_status: 'valid',
       ai_extraction_enriched: { service_request: { quote_promised: true, primary_service_category: 'lawn_care' } } });

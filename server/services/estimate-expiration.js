@@ -91,13 +91,17 @@ function expiredUpdate(now) {
   };
 }
 
-// A never-sent quote made from a call, or for the caller, that still has an open quote promise. Over `estimates`.
+// A never-sent quote made from a call, or for the caller or the call's lead, that still has an open quote promise. Over `estimates`.
 // An expired one counts only when it was made after that call: a customer's old quotes are not this promise's.
 function promisedUnsentQuoteSql(status = 'draft') {
   const { staleAiRowSql } = require('./call-commitments');
   return `(estimates.status = '${status}' AND estimates.sent_at IS NULL AND EXISTS (SELECT 1 FROM call_commitments cc JOIN call_log cl ON cl.id = cc.call_log_id
     WHERE cc.party = 'waves' AND cc.kind = 'send_estimate' AND cc.status = 'open' AND NOT ${staleAiRowSql('cc')}
-      AND (cl.id::text = estimates.estimate_data -> 'estimatorEngine' ->> 'callLogId' OR cl.customer_id = estimates.customer_id)
+      AND (cl.id::text = estimates.estimate_data -> 'estimatorEngine' ->> 'callLogId' OR cl.customer_id = estimates.customer_id
+        OR ((cl.customer_id IS NULL OR estimates.customer_id IS NULL) AND EXISTS (SELECT 1 FROM leads l WHERE l.deleted_at IS NULL
+          AND (l.twilio_call_sid = cl.twilio_call_sid OR l.id::text IN (cl.metadata ->> 'lead_id', cl.metadata ->> 'relay_lead_id'))
+          AND (l.customer_id IS NULL OR cl.customer_id IS NULL OR l.customer_id = cl.customer_id)
+          AND (l.id::text = estimates.estimate_data ->> 'lead_id' OR l.estimate_id = estimates.id))))
       ${status === 'expired' ? 'AND estimates.created_at >= cl.created_at' : ''}))`;
 }
 

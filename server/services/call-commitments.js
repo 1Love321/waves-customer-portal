@@ -4902,6 +4902,7 @@ async function buildCallOutcomes(conn, call) {
 }
 
 module.exports = {
+  leadIdsOf,
   asThirdPartyPromise,
   AUTOMATION_HOLD_KINDS,
   COMMITMENT_KINDS,
