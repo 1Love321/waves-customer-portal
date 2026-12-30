@@ -18,3 +18,16 @@
 
 - The lawn re-service sheet works the same way. Each product is its own tank, and a weed mix is one tank. Last visit's square feet and the lawn's own size are only a start: any entry replaces them.
 - The 13-0-13 bed feed goes by its pounds or its square feet, at 0.75 lb per 100 sq ft. That is also the county limit, so worked-out square feet never count as checked. The pounds are judged over the home's beds, and with no bed size on file the office gets the "not checked" review.
+
+## Pest, mosquito and tree & shrub sprays: two numbers
+
+The same day's yes covers these sheets. Each spray shows its gallons and its amount, and the last one entered works out the other at the
+strength the line shows (`client/src/lib/amount-gallons.js`).
+
+- **One tank, one answer.** Products mixed in one tank follow the number entered for any of them.
+- **No strength on file:** nothing is worked out. More Taurus than the house tank takes may be a stronger mix, so it gives no gallons.
+- **Worked-out gallons are not sprayed gallons.** Only gallons someone entered are recorded as `sprayedGallons` (#10854). Worked-out ones
+  go in the visit notes (`lawnSprayEntries`) as worked out.
+- **Different mix** keeps the two numbers apart. The strength recorded is then the amount over the gallons, so label warnings still show.
+- **No square feet** on these sheets.
+- **Left out:** termite soil treatments, Bora-Care, baits, dusts, stations and the full form.

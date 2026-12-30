@@ -53,6 +53,8 @@ describe('square feet the sheet worked out from the pounds', () => {
     expect(await run(1000)).toEqual([['ornamental_fertilizer_rate', 10]]);
     expect(await run(null)).toEqual([['ornamental_fertilizer_rate_unchecked', null]]);
     expect(await run(null, { area_value: 1000 })).toEqual([['ornamental_fertilizer_rate', 10]]);
+    // Exactly the cap: 7.2 / 960 is a hair past it in floating point.
+    expect(limits.rateFindings([row({ total_amount: 7.2, amount_unit: 'lb', area_value: 960, area_unit: 'sqft' })])).toEqual([]);
     // 33 whole feet for 33.3: rounding, not a rate over the cap.
     expect(await run(null, { total_amount: 0.25, area_value: 33 })).toEqual([['ornamental_fertilizer_rate_unchecked', null]]);
     // A lawn's feeding is not judged by its beds.
