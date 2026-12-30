@@ -5143,8 +5143,8 @@ router.get('/:serviceId/rain-out-options', async (req, res, next) => {
     const options = await RainOut.getOptions(req.params.serviceId, {
       caller: { isAdmin: req.techRole === 'admin', technicianId: req.technicianId },
       reasonCode: typeof req.query.reasonCode === 'string' ? req.query.reasonCode : null,
-      // POST /rain-out below commits as the office for every caller of this route.
-      initiatedBy: 'admin',
+      // POST /rain-out below commits as the office for every caller of this route, and takes scope 'customer'.
+      initiatedBy: 'admin', wholeDay: true,
     });
     if (!options.ok) {
       return res.status(options.reason === 'not_found' ? 404 : 409).json({ error: options.reason });
@@ -5193,7 +5193,7 @@ router.post('/:serviceId/rain-out/sms-preview', async (req, res, next) => {
     const refusal = await techMoveRefusal(req);
     if (refusal) return res.status(refusal.status).json(refusal.payload);
 
-    const { reasonCode, message, target } = req.body || {};
+    const { reasonCode, message, target, stops } = req.body || {};
     if (target?.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(target.date))) {
       return res.status(400).json({ error: 'target.date must be YYYY-MM-DD' });
     }
@@ -5202,7 +5202,7 @@ router.post('/:serviceId/rain-out/sms-preview', async (req, res, next) => {
       serviceId: req.params.serviceId,
       reasonCode,
       customMessage: message,
-      target,
+      target, stops,
     });
     if (!result.ok) {
       const code = result.reason === 'not_found' ? 404
@@ -5959,7 +5959,7 @@ router.post('/:serviceId/rain-out', async (req, res, next) => {
       });
     }
 
-    const { reasonCode, scope, target, notifyCustomer, customerNote } = req.body || {};
+    const { reasonCode, scope, target, notifyCustomer, customerNote, shownStops } = req.body || {};
     // Blast-radius: scope='route' moves every remaining stop on the tech's
     // day and texts each of those customers — admin-only even on the tech's
     // own visit (same rationale as series/following cancel above).
@@ -6007,7 +6007,7 @@ router.post('/:serviceId/rain-out', async (req, res, next) => {
     const result = await require('../services/rain-out').commit({
       serviceId: req.params.serviceId,
       technicianId: svc.technician_id, reasonCode, target,
-      scope: scope === 'route' ? 'route' : 'job',
+      scope: ['route', 'customer'].includes(scope) ? scope : 'job', shownStops,
       notifyCustomer: notifyCustomer !== false,
       // Optional dispatcher note appended to the moved-SMS; the service
       // sanitizes (≤200 chars, no links, no emoji, outbound-guard-clean)
@@ -6035,7 +6035,7 @@ router.post('/:serviceId/rain-out', async (req, res, next) => {
       const code = result.reason === 'not_found' ? 404
         : ['bad_reason', 'bad_target', 'noshow_route_scope', 'target_not_later',
           'note_too_long', 'note_link_blocked', 'note_guard_blocked',
-          'note_compliance_blocked', 'note_invalid', 'custom_route_scope', 'custom_requires_note', 'note_too_many_segments',
+          'note_compliance_blocked', 'note_invalid', 'custom_route_scope', 'customer_day_reason', 'custom_requires_note', 'note_too_many_segments',
         ].includes(result.reason) ? 400 : 409;
       return res.status(code).json({ error: result.reason, results: result.results || [] });
     }
@@ -6059,10 +6059,9 @@ router.post('/:serviceId/rain-out', async (req, res, next) => {
       // covered result carries no window, and re-syncing here would fall
       // back to 08:00 (local codex audit). Board refresh only.
       if (!moved.coveredByVisit) {
-        await syncRescheduleReminder(moved.id, moved.newDate, moved.newWindow, { willNotify: moved.smsSent === true, preserveMoveHold: moved.needsAttention?.code === 'VISIT_MOVE_INCOMPLETE' });
-        if (moved.smsSent === true) {
-          await markRescheduleReminderNotified(moved.id);
-        }
+        const told = require('../services/customer-day-move').closesReminder(moved);
+        await syncRescheduleReminder(moved.id, moved.newDate, moved.newWindow, { willNotify: told, preserveMoveHold: moved.needsAttention?.code === 'VISIT_MOVE_INCOMPLETE', expectSchedule: moved.expectSchedule });
+        if (told) await markRescheduleReminderNotified(moved.id, { expectSchedule: moved.expectSchedule });
       }
       try {
         await emitDispatchJobUpdate({ jobId: moved.id, actorId: req.technicianId, qualityDates });
@@ -6079,7 +6078,7 @@ router.post('/:serviceId/rain-out', async (req, res, next) => {
     await techSeries.tellOfficeOfSeriesMove(req, req.params.serviceId, svc.scheduled_date, result.results);
     logger.info(
       `[admin-dispatch] rain-out service=${req.params.serviceId} actor=${req.technicianId} ` +
-      `scope=${scope === 'route' ? 'route' : 'job'} moved=${result.movedCount} failed=${result.failedCount}`
+      `scope=${['route', 'customer'].includes(scope) ? scope : 'job'} moved=${result.movedCount} failed=${result.failedCount}`
     );
     return res.json(result);
   } catch (err) { next(err); }

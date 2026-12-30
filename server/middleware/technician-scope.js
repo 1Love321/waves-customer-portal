@@ -306,10 +306,11 @@ const TECHNICIAN_ALLOW_LIST = [
   // lost or retired stays an admin write on the alert.
   { bucket: 'own-truck', methods: ['GET', 'HEAD', 'POST'], pattern: /^\/api\/tech\/truck-check$/ },
   { bucket: 'own-truck', methods: ['POST'], pattern: /^\/api\/tech\/truck-check\/photos$/ },
-  // The Truck page: the route gives a technician only their own truck and visits.
-  { bucket: 'own-truck', methods: READ, pattern: /^\/api\/tech\/truck-day$/ },
+  // The Truck page: the route gives a technician only their own truck and visits. /ready is how many SiteOne orders wait, a number.
+  { bucket: 'own-truck', methods: READ, pattern: /^\/api\/tech\/truck-day(\/ready)?$/ },
   // Its Count, Find gas and Add stop: the route acts on the login's own truck and day, whatever the request names (tech-truck-day.js).
-  { bucket: 'own-truck', methods: ['POST'], pattern: /^\/api\/tech\/truck-day\/(count|gas|stops)$/ },
+  // Picked up says an order the page shows them was collected.
+  { bucket: 'own-truck', methods: ['POST'], pattern: /^\/api\/tech\/truck-day\/(count|gas|stops|picked-up)$/ },
   // Sprayer calibration stays admin-only for now (owner 2026-10-03: not set
   // up yet; revisit when it is).
 ];
