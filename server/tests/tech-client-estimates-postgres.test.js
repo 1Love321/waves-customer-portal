@@ -240,7 +240,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
     const scope = `/intakes/estimate-${est.id}`;
     const opened = await call(scope);
-    expect(opened.body.readOnly).toMatchObject({ reason: 'The office set this price. Ask them to change it.', canSend: true, monthlyTotal: 59 });
+    expect(opened.body.readOnly).toMatchObject({ reason: 'The office set this price. Ask them to change it.', canSend: true, monthlyTotal: 59, token: est.token });
     const source = await call(`${scope}/estimates/${est.id}/edit-source`);
     expect(source.body).toMatchObject({ editable: false });
     expect(JSON.stringify([opened.body, source.body])).not.toContain('neighbor');

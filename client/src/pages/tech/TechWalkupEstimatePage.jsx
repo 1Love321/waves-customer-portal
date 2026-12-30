@@ -1,9 +1,12 @@
 // admin-ui-standard: v1
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { FileText } from 'lucide-react';
+import AdminCommandHeader from '../../components/admin/AdminCommandHeader';
 import EstimateToolViewV2 from '../admin/EstimateToolViewV2';
 import { ActionFeedback, Button, Card, Checkbox, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
 import { getAdminAuthToken } from '../../lib/adminAuth';
+import { formatPhone } from '../../lib/formatPhone';
 import { TECHNICIAN_HOME } from '../../lib/fieldView';
 import { priceOf, stateOf } from './TechEstimatesPage';
 
@@ -204,7 +207,7 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
         <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-hover)] p-3.5 text-14 space-y-1">
           <div className="font-medium text-[var(--text-primary)]">{intake.customerName}</div>
           <div className="text-[var(--text-secondary)]">{intake.address}</div>
-          {intake.phone && <div className="text-[var(--text-secondary)]">Mobile: {intake.phone}</div>}
+          {intake.phone && <div className="text-[var(--text-secondary)]">Mobile: {formatPhone(intake.phone)}</div>}
           {intake.email && <div className="text-[var(--text-secondary)]">Email: {intake.email}</div>}
           {intake.maxSends !== null && <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>}
         </div>
@@ -268,12 +271,12 @@ function useWalkupIntakeLoader(intakeId) {
 
 // An estimate the technician may not edit (the office set its price, or the customer has answered): what it is, the
 // customer's page, and Send while it can still go.
-function ReadOnlyClientEstimate({ intake, onSend }) {
+function ReadOnlyClientEstimate({ intake, onSend, onBack }) {
   const { readOnly } = intake;
   const preview = () => window.open(`/estimate/${encodeURIComponent(readOnly.token)}?adminPreview=1`, '_blank', 'noopener,noreferrer');
   return (
-    <div className="p-4 space-y-3">
-      <h1 className="text-20 font-semibold text-ink-primary">Estimate</h1>
+    <div>
+      <AdminCommandHeader title="Estimate" icon={FileText} sticky={false} className="!mb-4" action={{ label: 'Back', variant: 'ghost', onClick: onBack }} />
       <Card className="p-4 space-y-3">
         <div>
           <div className="text-16 font-semibold text-ink-primary [overflow-wrap:anywhere]">{intake.customerName}</div>
@@ -281,7 +284,7 @@ function ReadOnlyClientEstimate({ intake, onSend }) {
           <div className="mt-1 text-14 text-ink-secondary">{intake.address}</div>
         </div>
         <ActionFeedback>{readOnly.reason}</ActionFeedback>
-        <div className="flex gap-2">
+        <div className="flex gap-2 sm:max-w-sm">
           {readOnly.token && <Button className="flex-1" onClick={preview}>Preview</Button>}
           {readOnly.canSend && <Button className="flex-1" onClick={onSend}>Send</Button>}
         </div>
@@ -293,6 +296,8 @@ function ReadOnlyClientEstimate({ intake, onSend }) {
 export default function TechWalkupEstimatePage() {
   const { intakeId } = useParams();
   const navigate = useNavigate();
+  // The list opens this page in place; the assessment sheet opens it in a new tab, with nothing to go back to.
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(TECHNICIAN_HOME));
   const [sendModal, setSendModal] = useState({ open: false, estimateId: '', warning: '', expectedEditVersion: '' });
   const sendResolverRef = useRef(null);
   const sentOutcomeRef = useRef(null);
@@ -330,7 +335,7 @@ export default function TechWalkupEstimatePage() {
     return (
       <UiSurface className="p-4 space-y-3">
         <ActionFeedback error onRetry={loadIntake}>{error || 'Walk-up intake not found.'}</ActionFeedback>
-        <Button type="button" variant="ghost" className="min-h-[44px]" onClick={() => navigate(TECHNICIAN_HOME)}>
+        <Button type="button" variant="ghost" className="min-h-[44px]" onClick={goBack}>
           Back
         </Button>
       </UiSurface>
@@ -338,7 +343,7 @@ export default function TechWalkupEstimatePage() {
   }
 
   const readOnlyView = intake.readOnly && (
-    <ReadOnlyClientEstimate intake={intake}
+    <ReadOnlyClientEstimate intake={intake} onBack={goBack}
       onSend={() => { void openWalkupSend(intake.estimateId, { expectedEditVersion: intake.readOnly.editVersion }).then((sent) => { if (sent) void loadIntake(); }); }} />
   );
 
@@ -358,7 +363,7 @@ export default function TechWalkupEstimatePage() {
             setIntake((prev) => (prev ? { ...prev, estimateId: savedEstimateId } : prev));
           }
         }}
-        onBack={() => navigate(TECHNICIAN_HOME)}
+        onBack={goBack}
       />}
       <WalkupSendDialog
         open={sendModal.open}

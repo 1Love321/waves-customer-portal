@@ -186,11 +186,11 @@ function presentClientScope(scope, isAdmin) {
   return {
     ...base,
     readOnly: {
+      ...estimateRow(estimate),
       reason: block,
       token: opens(estimate) ? estimate.token : null,
       editVersion: persistence.estimateEditVersion(estimate),
       canSend: SENDABLE.includes(estimate.status) && !estimate.price_locked_at,
-      ...estimateRow(estimate),
     },
   };
 }
