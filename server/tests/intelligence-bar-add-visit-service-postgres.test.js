@@ -108,6 +108,9 @@ postgres('add_visit_service on real Postgres', () => {
       await line(idless, { service_id: null, ...known });
       expect(await run(idless)).toMatchObject({ code: 'other_prices_move' });
     }
+    // A stored discount that no longer matches its rule would be worked out anew on the old work too.
+    const stale = await booked({ estimated_price: 115, discount_type: 'percentage', discount_amount: 10, discount_dollars: 5 });
+    expect(await run(stale)).toMatchObject({ code: 'other_prices_move' });
     // The save drops an old line with no name.
     const nameless = await booked();
     await line(nameless, { service_name: ' ', base_price: null, estimated_price: null });
@@ -266,7 +269,7 @@ postgres('add_visit_service on real Postgres', () => {
 
   test('a two-treatment package, a billing-only guarantee and services with their own report are refused at any price', async () => {
     const v = await booked();
-    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat']) {
+    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat', 'rodent_inspection']) {
       const { id } = await db('services').where({ service_key }).first();
       expect(await run(v, { service_id: id })).toMatchObject({ code: 'service_booked_on_its_own' });
     }
@@ -354,6 +357,9 @@ postgres('add_visit_service on real Postgres', () => {
 
   test('a service already on the visit is refused by its catalog key too, as the main service or another line', async () => {
     expect(await run(await booked({ service_id: null, service_key_snapshot: nest.service_key, service_type: 'Old label' }))).toMatchObject({ code: 'service_already_on_visit' });
+    // Saved under the service's older name, with neither its catalog id nor its key.
+    const wasp = await db('services').where({ service_key: 'bee_wasp_removal' }).first();
+    expect(await run(await booked({ service_id: null, service_type: wasp.name.replace(/ Service$/, '') }), { service_id: wasp.id })).toMatchObject({ code: 'service_already_on_visit' });
     const v = await booked({ estimated_price: 140 });
     await db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_key_snapshot: nest.service_key, service_name: 'Old label', base_price: 20, estimated_price: 20 });
     expect(await run(v)).toMatchObject({ code: 'service_already_on_visit' });

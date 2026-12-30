@@ -1496,7 +1496,7 @@ const UNCONFIRMED_CALLS = [
       ] : [];
     const addServiceSpies = toolName === 'add_visit_service'
       ? [
-        jest.spyOn(require('../routes/admin-schedule'), 'previewVisitDetails').mockResolvedValue({ status: 200, json: { total: 215, legacyGrossUnknown: false, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }),
+        jest.spyOn(require('../routes/admin-schedule'), 'previewVisitDetails').mockResolvedValue({ status: 200, json: { total: 215, legacyGrossUnknown: false, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }).mockResolvedValueOnce({ status: 200, json: { total: 215, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }).mockResolvedValueOnce({ status: 200, json: { total: 120, addons: [] } }),
         jest.spyOn(require('../routes/admin-schedule'), 'updateVisitDetails').mockImplementation(async () => { throw new Error('add_visit_service preview ran the save'); }),
         jest.spyOn(require('../routes/admin-schedule'), 'findBillingCoveredVisits').mockResolvedValue(new Map()),
         jest.spyOn(require('../routes/admin-schedule'), 'findEstimateScopedCommitment').mockResolvedValue(null),
@@ -1507,6 +1507,7 @@ const UNCONFIRMED_CALLS = [
         jest.spyOn(require('../services/intelligence-bar/earlier-bills'), 'findEarlierBills').mockResolvedValue([]),
         jest.spyOn(require('../services/closeout-bill-preview'), 'previewCloseoutBill').mockResolvedValue({ will_invoice: true }),
         jest.spyOn(require('../services/service-library'), 'retiredServicesNotHeldBy').mockResolvedValue([]),
+        jest.spyOn(require('../services/service-completion-profiles'), 'resolveCompletionProfileForScheduledService').mockResolvedValue({ requiresProject: false, serviceKey: null }),
       ] : [];
     const repriceCoverage = toolName === 'reprice_future_visits'
       ? jest.spyOn(require('../routes/admin-schedule'), 'findBillingCoveredVisits').mockResolvedValue(new Map()) : null;

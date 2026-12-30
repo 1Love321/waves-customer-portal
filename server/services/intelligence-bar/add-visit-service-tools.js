@@ -113,7 +113,7 @@ function priceOf(service, givenCents) {
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
   if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
   // These need more than a line: a second treatment booked with them, a check of the job they ride on, or a report of their own.
-  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
+  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport, service.category === 'inspection'].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
   const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -220,10 +220,13 @@ function bodyFor({ row, addons }, service, cents) {
 // that moves it, and every line already there keeps its price and discount.
 // A stored total that never matched its lines rises by some other amount, so it is refused here too.
 async function totalFor(visit, body, cents) {
-  const reply = await require('../../routes/admin-schedule').previewVisitDetails({ id: visit.row.id, body });
+  const { previewVisitDetails } = require('../../routes/admin-schedule');
+  const reply = await previewVisitDetails({ id: visit.row.id, body });
   if (reply.status !== 200) return refuse(`The Schedule screen refuses this: ${reply.json?.error || 'no reason given'} Nothing was changed.`, reply.json?.code || 'schedule_refused');
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
+  // Without the new line the visit has to come out at the total it has now, or an old discount would be worked out anew.
+  const asItIs = await previewVisitDetails({ id: row.id, body: { ...body, addons: body.addons.slice(0, -1) } });
   // The save looks up an old line without a catalog id again by its key or name, which can change whether it repeats.
   const kept = visit.addons.every((a) => a.service_id && addons.some((line) => line.submittedAddonId === a.id && toCents(line.price) === toCents(a.estimated_price)))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
@@ -231,16 +234,18 @@ async function totalFor(visit, body, cents) {
   const rise = toCents(total) - toCents(row.estimated_price);
   const moreDiscount = (toCents(appointmentDiscountDollars) || 0) - (toCents(row.discount_dollars) || 0);
   const sound = [
-    kept, addons.length === visit.addons.length + 1, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
+    kept, toCents(asItIs.json.total) === toCents(row.estimated_price), addons.length === visit.addons.length + 1, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
     !added?.submittedAddonId, toCents(added?.price) === cents, moreDiscount >= 0, rise > 0, rise === cents - moreDiscount,
   ].every(Boolean);
   if (!sound) return onSchedule('Adding this service would also change another price or discount on the visit.', 'other_prices_move');
   return { newCents: toCents(total), rise, lineName: added.serviceName };
 }
 
-function alreadyOn({ row, addons }, service) {
+// The main service by its catalog key too, which the completion's own reader finds for a visit saved under an older name.
+async function alreadyOn({ row, addons }, service) {
+  const main = await Profiles.resolveCompletionProfileForScheduledService(row, db, { strict: true });
   const same = (line, name) => String(line.service_id || '') === String(service.id) || line.service_key_snapshot === service.service_key || text(name).toLowerCase() === text(service.name).toLowerCase();
-  return same(row, row.service_type) || addons.some((a) => same(a, a.service_name));
+  return main?.serviceKey === service.service_key || same(row, row.service_type) || addons.some((a) => same(a, a.service_name));
 }
 
 // The visit's own address, else the saved home it is booked for, else the customer's.
@@ -272,7 +277,7 @@ async function buildPlan(input) {
   const found = await findService(read, customer.id);
   if (found.error) return found;
   const { service } = found;
-  if (alreadyOn(visit, service)) return onSchedule(`${service.name} is already on that visit.`, 'service_already_on_visit');
+  if (await alreadyOn(visit, service)) return onSchedule(`${service.name} is already on that visit.`, 'service_already_on_visit');
   const own = await Profiles.resolveCompletionProfileForScheduledService({ service_id: service.id }, db, { strict: true });
   const price = priceOf({ ...service, ownReport: Boolean(own?.requiresProject) }, read.givenCents);
   if (price.error) return price;
