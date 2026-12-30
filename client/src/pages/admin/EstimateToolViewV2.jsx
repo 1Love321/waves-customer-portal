@@ -55,7 +55,7 @@ import LinePriceOverridesCard from "../../components/admin/LinePriceOverridesCar
 import "../../styles/estimate-workflow.css";
 import { addressAskQuery, formatPickedAddress } from "../../lib/addressAsks";
 import AddressAskBox from "../../components/schedule/AddressAskBox";
-import { describeTurfProvenance } from "../../lib/turfProvenance";
+import { countyPhotoSuggestion, describeTurfProvenance, turfPreviewSf } from "../../lib/turfProvenance";
 import { TurfProvenanceDetail, TurfProvenanceCallouts } from "../../components/estimates/TurfProvenanceNotice";
 import { useAutoPropertyLookup, useQuoteDraftAutosave } from "../../lib/quoteDraftAutosave";
 import EstimateViews from "../../components/estimates/EstimateViews";
@@ -6351,12 +6351,8 @@ function EstimateToolViewV2({
       parseNonNegativeInteger(satelliteData?.estimatedTurfSf) ??
       null;
   const confirmedTurfSqFt = parseNonNegativeInteger(form.measuredTurfSf);
-  // The lawn read off the county's newer photo, while the Lot and home boxes still hold the home it was read for.
   const turfDimsChanged = lookupDimsChanged(enrichedProfile, formDims);
-  const countyPhotoLawn = turfUnobservable && !turfDimsChanged.lot && !turfDimsChanged.building
-    ? enrichedProfile?.countyPhotoLawn || null : null;
   const lotEstimateTurfSqFt = (() => {
-    if (countyPhotoLawn) return countyPhotoLawn.turfSf;
     // Show the number the pricing engine will ACTUALLY use — footprint,
     // hardscape and plausible-max cap included — not the local 20%/15%
     // heuristic below. Live value from /turf-preview tracks form edits;
@@ -6365,13 +6361,8 @@ function EstimateToolViewV2({
     // is only the fail-open fallback for a preview miss.
     // The stored stale-imagery preview was computed from the lookup's
     // geometry — shown only while the boxes still hold it (codex r1 P1 #4871).
-    const lookupGeometryHeld = !lookupDimsChanged(enrichedProfile, formDims).lot
-      && !lookupDimsChanged(enrichedProfile, formDims).building;
     const enginePreview = parseNonNegativeInteger(
-      enginePreviewSf ??
-        (turfUnobservable && lotSqFtForTurf > 0 && lookupGeometryHeld
-          ? enrichedProfile?.turfFallbackPreviewSf
-          : null),
+      turfPreviewSf({ profile: enrichedProfile, dimsChanged: turfDimsChanged, enginePreviewSf, lotSqFt: lotSqFtForTurf }),
     );
     // Zero included: an engine 0 (footprint + hardscape consume the lot) is
     // the authoritative answer, not a miss — falling through to the local
@@ -6390,7 +6381,7 @@ function EstimateToolViewV2({
   })();
   const effectiveTurfSqFt =
     confirmedTurfSqFt ?? (aiTurfSqFt > 0 ? aiTurfSqFt : null) ?? lotEstimateTurfSqFt ?? 0;
-  const turfProvenance = describeTurfProvenance({ enrichedProfile, aiTurfSqFt, confirmedTurfSqFt, lotEstimateTurfSqFt, countyPhoto: countyPhotoLawn, lookupStale: lookupTurfStale, onFile: isSavedFill(form, "measuredTurfSf") });
+  const turfProvenance = describeTurfProvenance({ enrichedProfile, aiTurfSqFt, confirmedTurfSqFt, lotEstimateTurfSqFt, countyPhoto: countyPhotoSuggestion(enrichedProfile, turfDimsChanged), lookupStale: lookupTurfStale, onFile: isSavedFill(form, "measuredTurfSf") });
   const turfDisplaySource = turfProvenance.displaySource;
   // What the area add-ons pre-fill from: the Bed Area box, and the same
   // Treatable Lawn Area the lawn services price on.
@@ -7787,14 +7778,9 @@ function EstimateToolViewV2({
                     </span>
                     <span>{turfSliderMax.toLocaleString()} sf</span>
                   </div>
-                  {enrichedProfile?.turfObservation === "unobservable" &&
-                    confirmedTurfSqFt === null && (
-                      <div className="mt-2 text-14 text-amber-700">
-                        {countyPhotoLawn
-                          ? "Read by AI from the county photo. Confirm sq ft before pricing."
-                          : "Low confidence — satellite imagery appears to predate construction, so this lot-based estimate is unverified. Confirm sq ft before pricing."}
-                      </div>
-                    )}
+                  {turfProvenance.unverifiedNote && (
+                    <div className="mt-2 text-14 text-amber-700">{turfProvenance.unverifiedNote}</div>
+                  )}
                   {needsTurfConfirmation && (
                     <div className="mt-3 px-3 py-2 bg-alert-bg border-hairline border-alert-fg rounded-xs text-14 text-alert-fg">
                       AI turf is over 20,000 sf. Confirm treatable lawn area

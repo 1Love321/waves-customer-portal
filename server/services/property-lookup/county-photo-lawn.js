@@ -3,6 +3,7 @@
 // its 'unobservable' state, so a person still confirms the size before lawn or mosquito is priced.
 const sharp = require('sharp');
 const logger = require('../logger');
+const { countyPhotoLawnLive } = require('../../config/feature-gates');
 const { detectStaleImageryTurfConflict } = require('./ai-property-lookup');
 const { outerRing } = require('./parcel-gis');
 const {
@@ -55,19 +56,27 @@ function lawnFromReading(reading, record, source) {
   return { turfSf, flown: source.flown || String(source.year), source: source.source, readAt: new Date().toISOString() };
 }
 
-/** `readViews` is the lookup's own satellite read. Never throws: a miss leaves the home on its lot estimate. */
-async function readCountyPhotoLawn({ record, aiAnalysis, lat, lng, readViews }) {
-  const source = countyPhotoSourceFor(record, aiAnalysis);
-  if (!source) return null;
+/**
+ * `readViews` is the lookup's own satellite read. `hasTime` is false when someone is waiting on a deadline (the
+ * website's lookup), which never pays for or waits on this read. Never throws: a miss leaves the lot estimate.
+ */
+async function readCountyPhotoLawn({ record, aiAnalysis, lat, lng, hasTime, readViews }) {
+  const source = hasTime && countyPhotoLawnLive() ? countyPhotoSourceFor(record, aiAnalysis) : null;
+  if (!source) return undefined;
   try {
     const views = await fetchCountyPhotoViews({ lat, lng, record });
     const lawn = views && lawnFromReading(await readViews(views), record, source);
     logger.info('[county-photo-lawn] read', { county: record._parcel.county, yearBuilt: record.yearBuilt, turfSf: lawn?.turfSf ?? null });
-    return lawn;
+    return lawn || undefined;
   } catch (err) {
     logger.warn('[county-photo-lawn] read failed', { message: err?.message || 'unknown' });
-    return null;
+    return undefined;
   }
 }
 
-module.exports = { readCountyPhotoLawn };
+/** What the profile shows: a saved reading, only while the picture still conflicts and the switch is on. */
+function suggestedCountyPhotoLawn(staleImageryConflict, aiAnalysis) {
+  return staleImageryConflict && countyPhotoLawnLive() ? aiAnalysis?.countyPhotoLawn : undefined;
+}
+
+module.exports = { readCountyPhotoLawn, suggestedCountyPhotoLawn };

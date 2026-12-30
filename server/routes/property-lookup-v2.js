@@ -26,7 +26,7 @@ const { isInServiceAreaBox, zipFromAddressText, namesExcludedPlace, namesSharedZ
 const { lookupPoolPermitsByParcel } = require('../services/property-lookup/county-permits');
 const { lookupSubdivisionMedianLivingSqft, SUBDIVISION_MEDIAN_MIN_SAMPLES } = require('../services/property-lookup/county-parcel-gis');
 const { outerRing, simplifyRing } = require('../services/property-lookup/parcel-gis');
-const { commercialSuiteSizingLive, lookupBusinessIdentityLive, countyPhotoLawnLive } = require('../config/feature-gates');
+const { commercialSuiteSizingLive, lookupBusinessIdentityLive } = require('../config/feature-gates');
 // Own line so gate PRs never conflict on the shared import.
 const { lookupListingSizeLive } = require('../config/feature-gates');
 const { attachSavedPropertyFacts } = require('../services/saved-property-facts');
@@ -95,7 +95,7 @@ const { hasStructuredCommercialAiSignal } = require('../services/property-lookup
 const { lookupPalmCountIsTrustworthy, structuralFactIsRecordBacked, structuralTrustVerdicts } = require('../services/lookup-confidence');
 const { normalizeRoachType } = require('../services/pricing-engine/service-pricing');
 const { countyPhotos } = require('../services/roof-imagery-geometry');
-const { readCountyPhotoLawn } = require('../services/property-lookup/county-photo-lawn');
+const { readCountyPhotoLawn, suggestedCountyPhotoLawn } = require('../services/property-lookup/county-photo-lawn');
 const { calculatePropertyProfile } = require('../services/pricing-engine/property-calculator');
 
 router.use(adminAuthenticate, requireTechOrAdmin);
@@ -1100,14 +1100,10 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       // underpriced (the cached aiAnalysis is then saved already-correct).
       applySatelliteAttachmentType(result.propertyRecord, result.aiAnalysis);
       applyParcelTurfBound(result.aiAnalysis, result.propertyRecord);
-      // Only with nobody waiting on a deadline (staff lookup, background warm): never on the website's lookup.
-      if (fullVisionBudget && countyPhotoLawnLive()) {
-        const countyPhotoLawn = await readCountyPhotoLawn({
-          record: result.propertyRecord, aiAnalysis: result.aiAnalysis, lat, lng,
-          readViews: async (views) => (await readViews(views)).json,
-        });
-        if (countyPhotoLawn) result.aiAnalysis.countyPhotoLawn = countyPhotoLawn;
-      }
+      result.aiAnalysis.countyPhotoLawn = await readCountyPhotoLawn({
+        record: result.propertyRecord, aiAnalysis: result.aiAnalysis, lat, lng, hasTime: fullVisionBudget,
+        readViews: async (views) => (await readViews(views)).json,
+      });
       logger.info('[property-lookup] Satellite AI analysis complete', {
         sources: result.aiAnalysis._sources,
         confidence: result.aiAnalysis.confidenceScore,
@@ -3318,10 +3314,8 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
     // vision 0 with the structure visible is a real measurement and never
     // carries this.
     turfObservation: imageryUnobservable ? 'unobservable' : undefined,
-    // The lawn read off the county's newer photo: a suggested size, never priced until a person confirms it.
-    countyPhotoLawn: (staleImageryConflict && countyPhotoLawnLive() && ai?.countyPhotoLawn) || undefined,
-    turfReason: staleImageryConflict
-      ? 'county_structure_vision_bare_land_conflict'
+    countyPhotoLawn: suggestedCountyPhotoLawn(staleImageryConflict, ai),
+    turfReason: staleImageryConflict ? 'county_structure_vision_bare_land_conflict'
       : (vacantBareLandImagery ? 'vacant_roll_bare_land_imagery' : undefined),
     countyTurfPriorSf,
     // TRUSTED ceiling (county-complete + county-sourced dims) — feeds the
