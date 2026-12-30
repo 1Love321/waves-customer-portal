@@ -404,12 +404,12 @@ it("offers to free a stuck send only when its claim is older than ten minutes, a
   let current = stuck(9);
   adminFetch.mockImplementation((path) => Promise.resolve(path.includes("?status=") ? list([current]) : { draft: current }));
   render(<PriceMatchPage />);
-  expect(await screen.findByText(/Reset becomes available in about 1 minute\./)).toBeInTheDocument();
+  expect(await screen.findByText(/Back to review becomes available in about 1 minute\./)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Back to review" })).toBeNull();
 
   current = stuck(null); // no claim time: the server refuses, so the screen does not offer it
   await act(async () => { await refresh.callback(); });
-  expect(screen.getByText(/A send may be in progress\. Reset becomes available in about 10 minutes\./)).toBeInTheDocument();
+  expect(screen.getByText(/A send may be in progress\. Back to review becomes available in about 10 minutes\./)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Back to review" })).toBeNull();
 
   current = stuck(11);
@@ -495,7 +495,7 @@ it("asks before a dismiss and says what it costs; a reset is not asked", async (
   fireEvent.click(screen.getByRole("button", { name: /Draft S/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Back to review" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(await screen.findByText("Draft reset for re-review.")).toBeInTheDocument();
+  expect(await screen.findByText("Draft is back to review.")).toBeInTheDocument();
   expect(posts()).toEqual([["/admin/price-match/drafts/draft-s/reset", { method: "POST" }]]);
 });
 

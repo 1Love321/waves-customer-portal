@@ -181,7 +181,7 @@ export default function PriceMatchPage() {
         } else if (action === "dismiss") {
           setNotice("Draft dismissed.");
         } else if (action === "reset") {
-          setNotice("Draft reset for re-review.");
+          setNotice("Draft is back to review.");
         }
       } catch (err) {
         // ACTIONABLE send failures (config/recipient) — the email did NOT go out and
