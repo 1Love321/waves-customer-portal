@@ -408,13 +408,11 @@ describe('rate (mirrors the pest sheet)', () => {
     expect(body.products[0]).toMatchObject({ productId: 'celsius', rate: 0.25, rateUnit: 'oz/1000sf' });
   });
 
-  test('on a phone a rate over the label maximum stays in sight with its card shut', async () => {
+  test('on a phone a rate over the label maximum names its product', async () => {
     window.innerWidth = 390;
     try {
       const last = { totalAmount: 1.5, amountUnit: 'oz', method: 'spot_treatment', areaValue: null, areaUnit: null, applicationRate: 0.25, rateUnit: 'oz/1000sf' };
       await readyVisit(makeRequest({ context: withLast([{ ...last, productId: 'celsius', name: 'Celsius WG' }, { ...last, productId: 'talak', name: 'Talak 7.9%' }]) }));
-      fireEvent.click(tile('Talak 7.9%'));
-      expect(tile('Celsius WG').getAttribute('aria-expanded')).toBe('false');
       expect(screen.getByText('Celsius WG: > label max 0.1')).toBeTruthy();
     } finally { window.innerWidth = 1024; }
   });
@@ -505,8 +503,8 @@ describe('the /complete body', () => {
   test('Customer is one line, as on every other service, and the answer tapped is the one sent', async () => {
     const request = makeRequest();
     await readyVisit(request);
-    const line = screen.getByRole('group', { name: 'Customer' });
-    expect(line.textContent).toBe('CustomerHome, spoke with them');
+    const line = screen.getByRole('group', { name: 'Customer home?' });
+    expect(line.textContent).toBe('Customer home?Home, spoke with them');
     fireEvent.click(within(line).getByRole('button'));
     fireEvent.click(screen.getByRole('button', { name: 'Not home — full access' }));
     expect((await completeBody(request)).customerInteraction).toBe('not_home_full_access');

@@ -45,7 +45,7 @@ async function reschedule(notify = 'none') {
   const dates = container.querySelectorAll('input[type="date"]');
   fireEvent.change(dates[dates.length - 1], { target: { value: '2099-01-15' } });
   fireEvent.change(screen.getByDisplayValue('Don’t send notifications'), { target: { value: notify } });
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
   await screen.findByLabelText('Schedule save notices');
 }
 
