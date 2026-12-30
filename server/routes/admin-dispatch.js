@@ -3879,6 +3879,22 @@ router.get('/:serviceId/default-products', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET and PUT /:serviceId/late-products — the products on a finished pest or lawn visit, and adding, correcting or taking one off
+// (owner 2026-12-30). The office, and the visit's own technician: router.param, then again on the locked row. Nothing reaches the customer.
+const lateProductsRoute = (handler) => async (req, res, next) => {
+  try {
+    return res.json(await handler(require('../services/visit-late-products'), req));
+  } catch (err) {
+    if (!err.extra) return next(err);
+    return res.status(err.status).json({ error: err.message, code: err.code, ...err.extra });
+  }
+};
+router.get('/:serviceId/late-products', lateProductsRoute((late, req) => late.readLateProducts(req.params.serviceId)));
+router.put('/:serviceId/late-products', lateProductsRoute((late, req) => late.saveLateProducts({
+  serviceId: req.params.serviceId, body: req.body, actor: { id: req.technicianId || null, role: req.techRole },
+  mayWrite: (svc) => technicianVisitRowInScope(req, svc),
+})));
+
 // Lightweight side-effects poll for the completion panel (codex P1 #3187
 // r11): while a committed completion's side effects run, the client polls
 // THIS read-only status instead of replaying the media-bearing completion

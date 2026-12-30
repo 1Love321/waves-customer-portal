@@ -1974,6 +1974,7 @@ async function calculateNutrientLedger(knex, customerId, products, lawnSqft, ser
     .join('service_records as sr', 'sp.service_record_id', 'sr.id')
     .where('sr.customer_id', customerId)
     .where('sr.service_date', '>=', `${year}-01-01`)
+    .where('sr.service_date', '<', `${year + 1}-01-01`)
     .select('sp.id', 'sp.product_name', 'sp.total_amount', 'sp.amount_unit');
 
   const ledgerServiceProductIds = (ledgerRows || [])

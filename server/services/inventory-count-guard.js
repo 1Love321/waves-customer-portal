@@ -27,6 +27,8 @@ const NOT_COUNT_SOURCES = new Set([
   'siteone_invoice', 'amazon_delivery', 'domyown_shipment', 'gemplers_shipment',
   'homedepot_delivery', 'sprayerdepot_shipment', 'stickermule_delivery', 'tipco_delivery',
   'inventory_unit_review_fix',
+  // Its undo of a held movement carries that count's time (visit-late-products.js undoStock).
+  'late_products',
 ]);
 const COUNT_REASON_RE = /\bcount\b|physical/i;
 // How many recent corrections to read when looking for the newest count.
@@ -81,7 +83,7 @@ function countTime(movement) {
 async function latestCount(conn, productId) {
   if (!productId) return null;
   const rows = await conn('product_inventory_movements')
-    .where({ product_id: productId, movement_type: 'correction' })
+    .where((q) => q.where({ product_id: productId, movement_type: 'correction' }).whereRaw("metadata->>'source' IS DISTINCT FROM 'late_products'"))
     .orderBy('created_at', 'desc')
     .limit(RECENT_CORRECTIONS)
     .select('id', 'movement_type', 'metadata', 'created_at');
@@ -132,6 +134,8 @@ function usedBeforeCount({ scheduledService, serviceRecord } = {}, count) {
 // The one call the usage writers make. Returns the metadata to stamp on a
 // stock-unchanged usage movement, or null for a normal deduction.
 async function stockHoldFor(conn, productId, visit) {
+  // A correction to a finished visit that already found its product counted since (visit-late-products.js undoStock).
+  if (visit?.scheduledService?.stockHold) return visit.scheduledService.stockHold;
   const count = await latestCount(conn, productId);
   if (!count) return null;
   // `visit` may be a function, so a writer holding only ids reads the visit's times after a count is known.
