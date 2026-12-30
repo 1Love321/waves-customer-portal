@@ -19,6 +19,7 @@ vi.setConfig({ testTimeout: 30000 });
 beforeEach(() => { mockRole = 'admin'; vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -262,21 +263,37 @@ describe('the estimate line', () => {
     expect(screen.queryByText(/No estimate yet/)).toBeNull();
   });
 
-  test.each([['technician'], [null]])('role %s: the estimate line shows, with no Open estimate link', async (role) => {
-    mockRole = role;
+  // What the server says about this technician making estimates (GET /tech/walkup-estimates/setup).
+  const asTechnician = (enabled) => {
+    mockRole = 'technician';
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ enabled }) })));
+  };
+
+  test('a technician opens the visit\'s estimate in the estimate tool, not on the office page', async () => {
+    asTechnician(true);
+    await openSheet(makeRequest({ estimate: SENT_ESTIMATE }));
+    const link = await screen.findByRole('link', { name: 'Open estimate' });
+    expect(link.getAttribute('href')).toBe(`/admin/walkup-estimate/estimate-${SENT_ESTIMATE.estimate.id}`);
+  });
+
+  test('a technician with no estimate yet starts one for this visit', async () => {
+    asTechnician(true);
+    await openSheet(makeRequest({ estimate: { state: 'none' } }));
+    const link = await screen.findByRole('link', { name: 'Create estimate' });
+    expect(link.getAttribute('href')).toBe('/admin/walkup-estimate/visit-svc-a');
+  });
+
+  test('a technician the office has not let make estimates sees the line and no button', async () => {
+    asTechnician(false);
     await openSheet(makeRequest({ estimate: SENT_ESTIMATE }));
     expect(await screen.findByText('Estimate sent Oct 3')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  // A technician's answer carries no estimate id or number (the server withholds them).
-  test.each([
-    ['sent', { status: 'sent', sentAt: '2026-10-03T14:00:00.000Z' }, 'Estimate sent Oct 3'],
-    ['draft', { status: 'draft', sentAt: null }, 'Estimate draft, not sent yet'],
-  ])('a technician\'s %s line renders without an estimate id, and has no link', async (_label, estimate, text) => {
-    mockRole = 'technician';
-    await openSheet(makeRequest({ estimate: { state: 'found', estimate } }));
-    expect(await screen.findByText(text)).toBeTruthy();
+  test('an unknown role gets no button', async () => {
+    mockRole = null;
+    await openSheet(makeRequest({ estimate: SENT_ESTIMATE }));
+    expect(await screen.findByText('Estimate sent Oct 3')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -291,13 +308,6 @@ describe('the estimate line', () => {
     await screen.findByRole('link', { name: 'Create estimate' });
     const href = screen.getByRole('link', { name: 'Create estimate' }).getAttribute('href');
     expect(new URL(href, 'http://x').searchParams.get('address')).toBe('123 Main St, Bradenton, FL 34201');
-  });
-
-  test('a technician with no estimate sees "No estimate yet" and no Create estimate link', async () => {
-    mockRole = 'technician';
-    await openSheet(makeRequest({ estimate: { state: 'none' } }));
-    expect(await screen.findByText('No estimate yet')).toBeTruthy();
-    expect(screen.queryByRole('link')).toBeNull();
   });
 
   test('coming back to the tab re-reads the estimate, one request at a time, and keeps what the tech typed', async () => {

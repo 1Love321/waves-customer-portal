@@ -129,6 +129,7 @@ const { sendCustomerMessage } = require('./messaging/send-customer-message');
 const { acceptedScheduledSms, markScheduledSmsSent, dispatchScheduledSms } = require('./scheduled-sms-delivery');
 const { isEnabled, gateEnvValue, aioGapSweepMonthlyLive } = require('../config/feature-gates');
 const { runExclusive, recordMissedTick, recordLeaseFreeJobEnd, runWithHealth } = require('../utils/cron-lock');
+const { monthAlreadyRun } = require('../utils/monthly-run');
 const { registerDeployKillRetry, retryDeployKilledJobs, deployKillRetryPending } = require('../utils/deploy-kill-retry');
 const { REPRICE_PENDING_ABSENT_SQL } = require('../utils/estimate-claim-sql');
 // Required HERE, at scheduler init (= process boot), not lazily inside the
@@ -2497,7 +2498,7 @@ function initScheduledJobs() {
   registerDeployKillRetry('weekly-buy-list', runWeeklyBuyListTick);
 
   // =========================================================================
-  // MONTHLY, 1st at 9:00AM ET — SiteOne savings-programs check (owner
+  // MONTHLY at 9:00AM ET, on the 1st (to the 7th while the month has no run yet) — SiteOne savings-programs check (owner
   // 2026-10-26). Signs in with the order bot's stored SiteOne login (read-only),
   // reads the Early Order Programs, promotions and Partners points, compares
   // them with last month's snapshot and rings ONE admin notification when
@@ -2505,11 +2506,11 @@ function initScheduledJobs() {
   // INSIDE the check at call time; kill = unset. A failure throws so the
   // job_health row goes red (and the check rings its own failure bell).
   // =========================================================================
-  cron.schedule('0 9 1 * *', async () => {
+  cron.schedule('0 9 1-7 * *', async () => {
+    if (await monthAlreadyRun('siteone-programs-check')) return;
     try {
       await runExclusive('siteone-programs-check', async () => {
-        const { runSiteOneProgramsCheck } = require('./procurement/siteone-programs-check');
-        const result = await runSiteOneProgramsCheck();
+        const result = await require('./procurement/siteone-programs-check').runSiteOneProgramsCheck();
         if (result?.skipped) return;
         logger.info(`Running: SiteOne programs check (${result?.programs ?? 0} programs, ${result?.added ?? 0} new)`);
       });
@@ -2608,12 +2609,12 @@ function initScheduledJobs() {
   // Month-end capture: fire on days 28–31 at 11:50pm ET, but only on the ACTUAL
   // final day (tomorrow ET is the 1st). Records the current (ending) month so it
   // freezes near its true end, capturing same-final-day conversions/churn/rate
-  // changes the 6:05am run missed.
+  // changes the 6:05am run missed. Own job name: a 6:05am success must not hide a failed month end.
   cron.schedule('50 23 28-31 * *', async () => {
     const { etDateString, addETDays } = require('./../utils/datetime-et');
     if (!etDateString(addETDays(new Date(), 1)).endsWith('-01')) return;
     try {
-      await runExclusive('mrr-monthly-snapshot', async () => {
+      await runExclusive('mrr-month-end-snapshot', async () => {
         const { recordMrrSnapshot } = require('./mrr-snapshot');
         await recordMrrSnapshot();
       });
@@ -4163,16 +4164,16 @@ function initScheduledJobs() {
     } catch (err) { logger.error(`Rate review nightly apply failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
-  // MONTHLY (1st, 4AM) — Competitor keyword gap mining. Pulls tracked
+  // MONTHLY (4AM on the 1st, to the 7th while the month has no run yet) — Competitor keyword gap mining. Pulls tracked
   // competitors' ranked keywords from DataForSEO Labs, diffs against our
   // rankings + live sitemap, enqueues blog gaps the GSC/AEO miners
   // structurally can't see (zero-footprint topics). ~$1.30/run.
   // Monthly matches the queue's 30-day row expiry — on the original
   // quarterly cadence, 96 of 157 mined rows expired unclaimed during the
   // 60-day dead window between shelf life and the next revival re-mine.
-  // runExclusive: the Labs pulls cost real money — never double-run.
-  cron.schedule('0 4 1 * *', async () => {
-    if (!isEnabled('seoIntelligence')) return;
+  // runExclusive + monthAlreadyRun: the Labs pulls cost real money, so a month pays once, even after a failed run.
+  cron.schedule('0 4 1-7 * *', async () => {
+    if (!isEnabled('seoIntelligence') || await monthAlreadyRun('competitor-gap-miner')) return;
     logger.info('Running: Competitor keyword gap mining (monthly)');
     try {
       await runExclusive('competitor-gap-miner', async () => {
@@ -8157,13 +8158,13 @@ function initScheduledJobs() {
       // both lanes read/bump the shared follow_up_count / last_follow_up_at
       // counters, so a same-minute overlap could let each pass a stale
       // spacing/cap check and double-touch the customer. One lock
-      // serializes them; the engine just skips a 5-min tick when the 2h
-      // job holds it.
-      await runExclusive('estimate-follow-up', async () => {
+      // serializes them; the engine just skips a 5-min tick when the 2h job holds it.
+      // Own health row: under the shared name its success hid a failed two-hourly run.
+      await runExclusive('estimate-follow-up', () => runExclusive('estimate-engagement-engine', async () => {
         const EngagementEngine = require('./estimate-engagement-engine');
         await EngagementEngine.sweepTimeRules();
         await EngagementEngine.processDueJobs();
-      });
+      }), { recordHealth: false });
       // Best-effort, AFTER the engine's own work and outside its lock: close
       // hot-estimate bells whose estimate settled (ALERT_EPISODES). Never
       // fails or delays the tick's result.
@@ -11059,7 +11060,7 @@ function initScheduledJobs() {
   registerDeployKillRetry('accounting-nightly-gl-sync', runAccountingNightlyGlSyncTick);
 
   // =========================================================================
-  // MONTHLY, 1st at 7:22 AM ET — Prior-month close packet bell (P&L accrual &
+  // MONTHLY at 7:22 AM ET, on the 1st (to the 7th while the month has no run yet) — Prior-month close packet bell (P&L accrual &
   // cash, FL DR-15 sales tax, Stripe clearing 1050 check, unreviewed bank count).
   // Self-gated on accountingGlLive(); minute 22 unused elsewhere at 7 AM.
   // =========================================================================
@@ -11067,7 +11068,7 @@ function initScheduledJobs() {
     const res = await require('./accounting/nightly-sync-and-packet').runMonthlyClosePacket();
     if (!res?.skipped) logger.info(`[accounting-monthly-close-packet] ${res.packet.month} exceptions=${res.packet.exceptions.length}`);
   }).catch((err) => logger.error(`[accounting-monthly-close-packet] failed: ${err.message}`));
-  cron.schedule('22 7 1 * *', runMonthlyClosePacketTick, { timezone: 'America/New_York' });
+  cron.schedule('22 7 1-7 * *', async () => (await monthAlreadyRun('accounting-monthly-close-packet')) || runMonthlyClosePacketTick(), { timezone: 'America/New_York' });
   registerDeployKillRetry('accounting-monthly-close-packet', runMonthlyClosePacketTick);
 
   // =========================================================================
