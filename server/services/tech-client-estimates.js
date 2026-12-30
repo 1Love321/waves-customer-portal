@@ -147,11 +147,10 @@ async function loadClientScope({ database = db, scopeId, technicianId, isAdmin =
 // A price the office set by hand. A technician's save prices without it, so it would be lost without a word. A discount
 // from the Discounts list is not one: the save names it and the server reads its amount again.
 function officeSetPrice(data, fromList) {
-  const inputs = isObj(data.inputs) ? { ...data.inputs } : {};
-  const request = isObj(data.engineRequest) ? data.engineRequest : {};
-  const options = { ...(isObj(request.options) ? request.options : {}) };
-  const engineInputs = isObj(data.engineInputs) ? { ...data.engineInputs } : {}; // an AI draft keeps its price here
-  const kept = { inputs, engineInputs, engineRequest: { ...request, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
+  const inputs = { ...data.inputs };
+  const options = { ...data.engineRequest?.options };
+  const engineInputs = { ...data.engineInputs }; // an AI draft keeps its price here
+  const kept = { inputs, engineInputs, engineRequest: { ...data.engineRequest, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;

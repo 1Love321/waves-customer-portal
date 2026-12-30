@@ -24,7 +24,10 @@ const NOT_A_FIELD = new Set(['hasOwnProperty', 'body', 'length', 'map', 'filter'
 
 // Names the scan cannot see: the handler hands the whole request, or its body, to a function that picks them.
 const BLOCK_FIELDS = ['technician_id', 'date', 'start_time', 'end_time', 'title', 'notes', 'reminder_minutes_before']; // blockInput, admin-schedule-blocks.js
+const CREDIT_FIELDS = ['account', 'company', 'expiresOn', 'left', 'plan', 'price', 'total']; // checked, ai-credits.js
 const BY_HAND = {
+  '/admin/agents/credits POST': CREDIT_FIELDS,
+  '/admin/agents/credits/:id PUT': CREDIT_FIELDS,
   '/admin/agents/subscriptions/:id PUT': ['plan', 'account'], // label, ai-subscriptions.js
   '/admin/bid-desk/:id/draft POST': ['attachment_ids'], // startDraftSchema
   '/admin/bid-desk/:id/draft/answer PATCH': ['read_id', 'item_id', 'value'], // answerSchema, admin-bid-desk.js

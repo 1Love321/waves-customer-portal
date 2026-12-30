@@ -1,10 +1,11 @@
 // admin-ui-standard: v1
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FieldSwitchRow } from '../../components/tech/FieldSwitch';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import AdminCommandHeader from '../../components/admin/AdminCommandHeader';
 import EstimateToolViewV2 from '../admin/EstimateToolViewV2';
-import { ActionFeedback, Button, Card, Checkbox, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
+import { ActionFeedback, Button, Card, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
 import { getAdminAuthToken } from '../../lib/adminAuth';
 import { formatPhone } from '../../lib/formatPhone';
 import { TECHNICIAN_HOME } from '../../lib/fieldView';
@@ -144,13 +145,8 @@ function WalkupSendWarningAck({ warning, acknowledged, disabled, onChange }) {
   return (
     <div className="space-y-2">
       <ActionFeedback error>{warning}</ActionFeedback>
-      <label className="flex items-start gap-3 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-hover)] p-3 cursor-pointer min-h-[48px]">
-        <Checkbox id="walkup-send-warning-ack" checked={acknowledged} disabled={disabled}
-          onChange={(e) => onChange(e.target.checked)} className="mt-0.5 shrink-0" />
-        <span className="text-14 text-[var(--text-primary)] leading-snug">
-          I reviewed this pricing warning and still want to send.
-        </span>
-      </label>
+      <FieldSwitchRow className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-hover)] p-3"
+        label="I reviewed this pricing warning and still want to send." checked={acknowledged} disabled={disabled} onChange={onChange} />
     </div>
   );
 }

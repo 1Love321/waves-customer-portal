@@ -31,8 +31,8 @@ test('each spray on the visit asks its gallons by name, and the surfactant is a 
   render(sheet());
   expect(cards()).toEqual(['Taurus', 'Crosscheck', 'Demand CS']);
   expect(screen.getByRole('group', { name: 'Gallons sprayed: Taurus' })).toBeTruthy();
-  const box = within(screen.getByRole('group', { name: CROSS.name })).getByRole('checkbox', { name: 'Surfactant' });
-  expect(box.checked).toBe(true);
+  const box = within(screen.getByRole('group', { name: CROSS.name })).getByRole('switch', { name: 'Surfactant' });
+  expect(box.getAttribute('aria-checked')).toBe('true');
   expect(screen.getByText('0.13 fl oz')).toBeTruthy();
   fireEvent.click(box);
   expect(spies.onScale).toHaveBeenCalledWith({ s: { active: false, waiting: false } });

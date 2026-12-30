@@ -122,8 +122,8 @@ describe('FastCompleteAssessmentSheet', () => {
 
   test('turning the credit off sends false', async () => {
     const request = await openSheet();
-    const toggle = screen.getByRole('button', { name: 'Credit this inspection toward booked service' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const toggle = screen.getByRole('switch', { name: 'Credit this inspection toward booked service' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(toggle);
     fireEvent.change(note(), { target: { value: 'Quick look.' } });
     fireEvent.click(completeButton());
@@ -137,7 +137,7 @@ describe('FastCompleteAssessmentSheet', () => {
     ['the profile read failed', { completionProfileLookupFailed: true }],
   ])('the credit toggle is hidden when %s, and the field is not sent', async (_label, overrides) => {
     const request = await openSheet(makeRequest(), { ...SERVICE, ...overrides });
-    expect(screen.queryByRole('button', { name: 'Credit this inspection toward booked service' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Credit this inspection toward booked service' })).toBeNull();
     fireEvent.change(note(), { target: { value: 'Quick look.' } });
     fireEvent.click(completeButton());
     await waitFor(() => expect(posts(request, '/complete')).toHaveLength(1));

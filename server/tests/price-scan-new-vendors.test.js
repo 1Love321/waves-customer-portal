@@ -355,6 +355,13 @@ describe('shopify fetchCandidate link sources and weight', () => {
     expect(page.urls).toHaveLength(2); // the next product opened nothing
   });
 
+  test('search data that is not there (404) is a failed read, not "no match"', async () => {
+    const page = pageWith({ dom: [], suggest: { status: 404 } });
+    const { goto } = page;
+    page.goto = async (u) => { await goto(u); return { status: () => (/suggest\.json/.test(u) ? 404 : 200) }; };
+    await expect(shopify.fetchCandidate(page, vendor, product)).rejects.toThrow('404');
+  });
+
   test('our product in another size is kept when the search data fails', async () => {
     const page = { ...pageWith({ dom: ['/products/syngenta-grub-control'] }), goto: async (u) => ({ status: () => (/suggest\.json/.test(u) ? 503 : 200) }) };
     const found = await shopify.fetchCandidate(page, vendor, { ...product, quantity: '50 lb', packSizeValue: null });
