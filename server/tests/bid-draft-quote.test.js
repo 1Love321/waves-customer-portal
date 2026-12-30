@@ -18,3 +18,11 @@ test('a visit count that is not ours is kept as asked, with no price', () => {
 test('a service asked for twice is one row', () => {
   expect(serviceRows(read({ services: [{ service: 'pest' }, { service: 'pest' }] }))).toHaveLength(1);
 });
+
+test('Generate turns every row into a monthly line with no price, and says a person must type it', async () => {
+  const { deriveProposalDraft } = require('../services/estimate-proposal-generate');
+  const services = serviceRows(read({ turf_sqft: 30000, services: [{ service: 'lawn' }, { service: 'pest' }] }));
+  const draft = await deriveProposalDraft({ id: 'e1', category: 'COMMERCIAL', estimate_data: { requiresCustomQuote: true, result: { recurring: { services } } } });
+  expect(draft.monthlyLines.map((line) => [line.family, line.needsPrice, line.unitPrice || null])).toEqual([['lawn', true, null], ['pest', true, null]]);
+  expect(draft.warnings.join(' ')).toMatch(/Type the monthly price for Commercial Turf Treatment Program. The rough number is \$/);
+});
