@@ -324,8 +324,8 @@ const undecidedCheck = (bid) => bid.trade_unclear && bid.status === 'new';
  */
 async function deliverOwedAlert(linkId) {
   return db.transaction(async (trx) => {
-    const link = await trx('bid_opportunity_emails').where({ id: linkId }).forUpdate().first();
-    if (!link || !link.alert_kind || link.alerted_at) return false;
+    const link = await trx('bid_opportunity_emails').where({ id: linkId }).whereNotNull('alert_kind').whereNull('alerted_at').forUpdate().first();
+    if (!link) return false;
     const bid = await trx('bid_opportunities').where({ id: link.bid_id }).forUpdate().first();
     const row = await trx('emails').where({ id: link.email_id })
       .first(['id', 'subject', 'from_name', 'from_address', 'classification', 'label_ids', 'authentication_results']);
