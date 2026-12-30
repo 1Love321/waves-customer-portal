@@ -87,6 +87,7 @@ async function loadVisit(conn, serviceId, { lock = false } = {}) {
 function savedLine(row, notes) {
   return {
     id: row.id,
+    addOn: !!row.area_addon_key,
     productId: row.product_id,
     name: row.product_name,
     category: row.product_category,
@@ -107,7 +108,9 @@ function savedLine(row, notes) {
 }
 
 const savedLines = ({ rows, record }) => rows.map((row) => savedLine(row, record.structured_notes));
-const versionOf = (visit) => createHash('sha256').update(JSON.stringify(savedLines(visit))).digest('base64url');
+const savesOf = ({ record }) => record.structured_notes?.lateProductsSaveKeys || [];
+// Its last save counts too: lines put back to what they were are not the screen somebody opened before.
+const versionOf = (visit) => createHash('sha256').update(JSON.stringify([savesOf(visit).at(-1) || null, savedLines(visit)])).digest('base64url');
 
 function viewOf(visit) {
   const { svc, record, line, customerName } = visit;
@@ -149,14 +152,20 @@ function readBody(body) {
   return { version, saveKey, products: products.map((p) => ({ ...p })), removed: removed.map(String) };
 }
 
-// An edited line keeps what the sheet did not send. A new amount drops what was worked out from the old one: its rate, what was typed
-// for it, and square feet nobody measured.
+const BASIS = ['totalAmount', 'amountUnit', 'sprayedGallons', 'areaValue', 'areaUnit'];
+const changedKeys = (before, after, keys) => keys.filter((key) => key in after && (after[key] || null) !== (before[key] || null));
+
+// An edited line keeps what the sheet did not send. Its rate was for the amount and the area it had: a change to either drops it. A new
+// amount also drops what was typed for the old one, and square feet nobody measured.
 function mergedInput(saved, sent) {
   const given = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined));
-  const amountChanged = ('totalAmount' in given && Number(given.totalAmount) !== Number(saved.totalAmount))
-    || ('sprayedGallons' in given && Number(given.sprayedGallons || 0) !== Number(saved.sprayedGallons || 0));
+  const numbers = Object.fromEntries(['totalAmount', 'sprayedGallons', 'areaValue'].filter((key) => key in given).map((key) => [key, Number(given[key]) || null]));
+  const changed = changedKeys(saved, { ...given, ...numbers }, BASIS);
+  const amountChanged = changed.some((key) => !key.startsWith('area'));
   const area = saved.sprayEntry?.estimatedSqft ? { areaValue: null, areaUnit: null } : {};
-  return { ...saved, ...(amountChanged ? { rate: null, rateUnit: null, sprayEntry: null, ...area } : {}), ...given };
+  return {
+    ...saved, ...(changed.length ? { rate: null, rateUnit: null } : {}), ...(amountChanged ? { sprayEntry: null, ...area } : {}), ...given,
+  };
 }
 
 // Splits a save into the lines to add, change and take off, against the lines the visit has now.
@@ -165,6 +174,8 @@ function planOf({ rows, record }, { products, removed }) {
   const missing = [...products.map((p) => p.id).filter(Boolean), ...removed].some((id) => !byId.has(id));
   const swapped = products.some((p) => p.id && byId.get(p.id) && !sameId(p.productId, byId.get(p.id).product_id));
   if (missing || swapped) throw new LateProductsError(409, 'products_changed', 'The products on this visit changed. Check them and save again.');
+  // An add-on is billed on its product being recorded (area-addon-governed-rate.js), so that line can be corrected, never taken off here.
+  if (removed.some((id) => byId.get(id).area_addon_key)) throw new LateProductsError(409, 'add_on_product', 'This product belongs to an add-on on this visit. It cannot be removed.');
   const taken = new Set(rows.filter((row) => !row.area_addon_key && !removed.includes(row.id)).map((row) => String(row.product_id)));
   const added = products.filter((p) => !p.id);
   for (const p of added) {
@@ -173,7 +184,7 @@ function planOf({ rows, record }, { products, removed }) {
   }
   return {
     added,
-    edited: products.filter((p) => p.id).map((p) => ({ row: byId.get(p.id), input: mergedInput(savedLine(byId.get(p.id), record.structured_notes), p) })),
+    edited: products.filter((p) => p.id).map((p) => ({ row: byId.get(p.id), input: mergedInput(savedLine(byId.get(p.id), record.structured_notes), p), measured: Number(p.areaValue) > 0 })),
     removed: removed.map((id) => byId.get(id)),
   };
 }
@@ -244,7 +255,10 @@ async function writeContext(trx, visit, productIds) {
   const { nutrientTreatedSqft } = require('./nutrient-ledger');
   const ids = [...new Set(productIds)].sort();
   const catalog = ids.length ? await trx('products_catalog').whereIn('id', ids).orderBy('id').forUpdate().select('*') : [];
-  const turfProfile = await trx('customer_turf_profiles').where({ customer_id: svc.customer_id, active: true }).first();
+  const profile = await trx('customer_turf_profiles').where({ customer_id: svc.customer_id, active: true }).first();
+  // The square feet recorded for the visit come before the lawn's own.
+  const visitArea = line === 'lawn' ? await trx('lawn_protocol_service_completions').where({ service_record_id: record.id }).first('treated_sqft') : null;
+  const turfProfile = Number(visitArea?.treated_sqft) > 0 ? { ...profile, lawn_sqft: Number(visitArea.treated_sqft) } : profile;
   const findings = [];
   return {
     catalogById: new Map(catalog.map((row) => [String(row.id).toLowerCase(), row])),
@@ -277,7 +291,19 @@ async function addLine(trx, visit, ctx, input) {
   return { saved: serviceProduct, deduction, input, undone, audit: { change: 'added', ledgerBefore } };
 }
 
-async function editLine(trx, visit, ctx, { row, input, wasOver }) {
+// A line whose nutrients were already counted is counted again from the same facts: the label and the lawn as they were that day.
+function sameDayFacts(ctx, product, input, counted, areaChanged) {
+  if (!counted) return { ctx, product, input };
+  const [n, p, k] = String(counted.analysis).split('-');
+  const lawn = { id: counted.turf_profile_id, municipality: counted.municipality, county: counted.county, lawn_sqft: counted.lawn_sqft };
+  return {
+    ctx: { ...ctx, turfProfileFor: (line) => (areaChanged ? { ...lawn, lawn_sqft: ctx.turfProfileFor(line).lawn_sqft } : lawn) },
+    product: { ...product, name: counted.product_name, analysis_n: n, analysis_p: p, analysis_k: k, slow_release_n_pct: counted.slow_release_n_pct },
+    input: { ...input, blackoutStatus: counted.blackout_status },
+  };
+}
+
+async function editLine(trx, visit, ctx, { row, input, wasOver, measured }) {
   const line = completion().productLineRow(ctx, input, productOf(ctx, input));
   // Its catalog facts stay as first recorded: only how it went down is corrected.
   const { product_name: _name, product_category: _category, active_ingredient: _active, moa_group: _moa, epa_reg_number: _epa, product_id: _id, ...changes } = line.row;
@@ -286,11 +312,14 @@ async function editLine(trx, visit, ctx, { row, input, wasOver }) {
   const moveStock = before.totalAmount !== after.totalAmount || before.amountUnit !== after.amountUnit || wasOver !== line.overCeiling;
   if (!moveStock && JSON.stringify(before) === JSON.stringify(after)) return null;
   const undone = moveStock ? await undoStock(trx, visit, row) : [];
-  const nutrientsBefore = await takeNutrients(trx, row);
+  const recount = moveStock || changedKeys(before, after, [...BASIS, 'rate', 'rateUnit']).length > 0;
+  const nutrientsBefore = recount ? await takeNutrients(trx, row) : [];
   const [saved] = await trx('service_products').where({ id: row.id }).update({ ...changes, updated_at: new Date() }).returning('*');
-  const deduction = await completion().applyProductLine(trx, ctx, input, { ...line, serviceProduct: saved, moveStock });
-  const ledgerBefore = await require('./compliance').syncComplianceRecord(saved, { trx });
-  return { saved, deduction, input, undone, edited: true, audit: { change: 'edited', before, ledgerBefore, nutrientsBefore } };
+  const facts = sameDayFacts(ctx, line.product, input, nutrientsBefore[0], changedKeys(before, after, ['areaValue', 'areaUnit']).length > 0);
+  const deduction = recount
+    ? await completion().applyProductLine(trx, facts.ctx, facts.input, { ...line, product: facts.product, serviceProduct: saved, moveStock }) : null;
+  const ledgerBefore = await require('./compliance').syncComplianceRecord(saved, { trx, was: row });
+  return { saved, deduction, input, undone, measured, edited: true, audit: { change: 'edited', before, ledgerBefore, nutrientsBefore } };
 }
 
 async function removeLine(trx, visit, row) {
@@ -307,7 +336,7 @@ function spotTextNotes(notes, changes) {
   const edited = changes.filter((change) => change.edited);
   if (!frozen?.productUse || !edited.length) return {};
   const { productUseEntries, recordedSpotAreas } = require('./service-report/lawn-report-facts');
-  const measured = edited.filter(({ input }) => Number(input.areaValue) > 0 && !input.sprayEntry?.estimatedSqft).map(({ saved }) => String(saved.product_id).toLowerCase());
+  const measured = edited.filter((change) => change.measured && !change.input.sprayEntry?.estimatedSqft).map(({ saved }) => String(saved.product_id).toLowerCase());
   const asRecorded = recordedSpotAreas(notes);
   const ids = new Set(edited.map(({ saved }) => saved.id));
   const kept = Object.fromEntries(Object.entries(frozen.productUse).filter(([id]) => !ids.has(id)));
@@ -340,7 +369,7 @@ function nextNotes(visit, changes, saveKey) {
     ],
     ...(lateIds.length || notes.lateProductIds ? { lateProductIds: lateIds } : {}),
     ...spotTextNotes(notes, changes),
-    lateProductsSaveKey: saveKey,
+    lateProductsSaveKeys: [...savesOf(visit), saveKey].slice(-50),
   };
 }
 
@@ -404,8 +433,11 @@ async function saveRecord(trx, visit, changes, saveKey) {
   const { svc, record, actor } = visit;
   await require('./compliance').createComplianceRecords(record.id, { trx });
   const structuredNotes = nextNotes(visit, changes, saveKey);
+  const reprint = touchesReport(visit, changes);
+  // The count is in the PDF's key (pdf-storage.js), so a render that began before this save cannot put the old one back.
+  if (reprint) structuredNotes.lateProductsRev = (Number(structuredNotes.lateProductsRev) || 0) + 1;
   await trx('service_records').where({ id: record.id }).update({
-    structured_notes: JSON.stringify(structuredNotes), ...(touchesReport(visit, changes) ? { pdf_storage_key: null } : {}),
+    structured_notes: JSON.stringify(structuredNotes), ...(reprint ? { pdf_storage_key: null } : {}),
   });
   record.structured_notes = structuredNotes;
   await require('./lawn-protocol-completion').syncLateProductActuals(trx, { serviceRecord: record, saved: changes.map(({ saved }) => saved).filter(Boolean) });
@@ -430,7 +462,7 @@ async function afterSave({ svc, record }, { changes, findings }) {
     () => recost(svc.id),
     () => notifyOfficeOfStockShortfalls({ svc, record: { ...record, structured_notes: { inventoryDeductions: deductions } } }),
     async () => {
-      const limits = [...findings, ...await recordedProductLimitFindings({ svc, record })];
+      const limits = [...findings, ...await recordedProductLimitFindings({ svc, record, addOnRows: changes.some(({ saved }) => saved?.area_addon_key) || undefined })];
       await notifyOfficeOfLimitFindings({ svc, record, findings: limits });
       await require('./area-addon-governed-rate').flagRatesAboveGoverned({ svc, record, database: db, advisory: null, notify: notifyOfficeOfLimitFindings });
       await notifyOfficeOfRuleFindings({ svc, record, saved: {}, yearlyFindings: await yearlyFindings({ svc, record }, changes, limits) });
@@ -458,7 +490,7 @@ async function yearlyFindings({ svc, record }, changes, limits) {
 /**
  * Saves the products of a finished visit. `body`: { version, saveKey, products: [{ id?, productId, ... }], removed: [id] }; a line named
  * in neither list is left as it is. `mayWrite(svc)` judges the locked visit row (the caller's ownership rule).
- * The same saveKey twice is one save; a version older than the visit's lines is refused with the lines as they are now.
+ * A saveKey the visit already has is that save again: nothing is written; a version older than the visit's lines is refused with the lines as they are now.
  */
 async function saveLateProducts({ serviceId, body, actor, mayWrite = () => true }) {
   const request = readBody(body);
@@ -466,7 +498,7 @@ async function saveLateProducts({ serviceId, body, actor, mayWrite = () => true 
     const visit = { ...await loadVisit(trx, serviceId, { lock: true }), actor };
     if (!mayWrite(visit.svc)) throw new LateProductsError(403, 'service_not_assigned', 'Not assigned to this service');
     if (!visit.line) throw new LateProductsError(409, 'not_available', 'Products cannot be added to this visit.');
-    if (visit.record.structured_notes?.lateProductsSaveKey === request.saveKey) return { visit, changes: [], findings: [] };
+    if (savesOf(visit).includes(request.saveKey)) return { visit, changes: [], findings: [] };
     if (versionOf(visit) !== request.version) {
       throw new LateProductsError(409, 'products_changed', 'The products on this visit changed. Check them and save again.', { current: viewOf(visit) });
     }

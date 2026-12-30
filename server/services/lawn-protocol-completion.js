@@ -704,12 +704,15 @@ async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedI
     const actual = buildAppliedActual({
       completionId: completion.id, serviceProduct, attributed: false, area: areaKnown(serviceProduct, estimated, entered),
     });
-    const existing = await rows().where({ service_product_id: serviceProduct.id }).first('id', 'metadata');
+    // A product the closeout recorded as left out went down after all: its own row says so, with the plan it had.
+    const existing = await rows().where({ service_product_id: serviceProduct.id }).first()
+      || await rows().where({ product_id: serviceProduct.product_id, status: 'skipped' }).whereNull('service_product_id').first();
     if (!existing) { await trx('lawn_protocol_product_actuals').insert(actual); continue; }
     // Which protocol product it answers for stays; how it went down is read again from the line.
-    const { areaEstimated: _estimated, areaUnknown: _unknown, ...kept } = parseJson(existing.metadata, {});
+    const { areaEstimated: _estimated, areaUnknown: _unknown, reasonSupplied: _reason, ...kept } = parseJson(existing.metadata, {});
     const { planRate: _plan, substitution: _substitution, ...line } = parseJson(actual.metadata, {});
     await trx('lawn_protocol_product_actuals').where({ id: existing.id }).update({
+      ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: kept.substitution ? 'substituted_applied' : 'applied', skip_reason: null } : {}),
       actual_rate_per_1000: actual.actual_rate_per_1000,
       actual_rate_unit: actual.actual_rate_unit,
       actual_amount: actual.actual_amount,
