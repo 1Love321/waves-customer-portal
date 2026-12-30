@@ -73,7 +73,7 @@ it('never falls back to a positive fee charge for a sibling-needs-review predict
   const reviewData = { ...data, serviceId: reviewSvc.id, currentAmount: 97.2, proposedAmount: 97.2, canApply: false, lines: [] };
   render(<CompletionPricingCard service={reviewSvc} adminFetch={vi.fn().mockResolvedValue({ completionPricing: reviewData })} onReviewChange={vi.fn()} />);
   expect(await screen.findByText('Needs review before charging')).toBeInTheDocument();
-  expect(screen.getByText('Combined-trip invoice needs review — resolve on Customer 360')).toBeInTheDocument();
+  expect(screen.getByText('Combined-trip invoice needs review. Resolve on Customer 360')).toBeInTheDocument();
   expect(screen.getByText('$0.00')).toBeInTheDocument();
   expect(screen.queryByText('$97.20')).not.toBeInTheDocument();
 });
