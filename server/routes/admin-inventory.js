@@ -4270,8 +4270,7 @@ router.put('/:id', async (req, res, next) => {
           stock_before: before,
           stock_after: after,
           metadata: {
-            source: 'admin_inline_stock_edit',
-            reason: 'Inline product stock edit',
+            source: 'admin_inline_stock_edit', reason: 'Inline product stock edit',
             delta: Number((after - before).toFixed(4)),
             adjustedBy: req.adminUser?.id || req.adminUser?.email || req.adminUser?.name || null,
           },
