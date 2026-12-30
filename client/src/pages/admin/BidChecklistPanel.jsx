@@ -7,6 +7,7 @@ import { buildKitIndex, pillForLine } from "./bidChecklistKit";
 import { etDatetimeLocalValue } from "../../lib/timezone";
 import usePagedSearch from "../../hooks/usePagedSearch";
 import MoreMatches from "../../components/admin/MoreMatches";
+import { requestReason } from "../../lib/requestReason";
 
 // Bid Desk checklist panel. It records what the operator knows about a bid: the solicitation type, the
 // questions and site-visit dates, the estimate and proposal, the documents that came by email, a checklist and the
@@ -179,7 +180,7 @@ function Details({ bid, busy, save, onDirtyChange }) {
 
 const findEstimates = async (words, page, { limit }) => {
   const res = await adminFetch(`/admin/bid-desk/estimates?q=${encodeURIComponent(words)}&limit=${limit}&page=${page}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(requestReason("", res.status));
   const { estimates, total } = await res.json();
   return { rows: estimates, total };
 };
@@ -577,7 +578,7 @@ export default function BidChecklistPanel({ bidId, bid, extras, save, busy: pare
         return false;
       }
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(requestReason(body.error, res.status, "POST"));
       await refresh();
       // A plain answer from the server (for example, every template line was removed) is shown, not an error.
       if (body.message) setMessage({ text: body.message, error: false });

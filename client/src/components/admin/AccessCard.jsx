@@ -8,6 +8,7 @@ import { useAdminDialogs } from "../../hooks/useAdminDialogs";
 import useKeptRead from "../../hooks/useKeptRead";
 import { HoldUntilFresh } from "../../hooks/usePhoneListReturn";
 import { ActionFeedback, Button, Card, CardBody, CardHeader, CardTitle, CloseButton, Input, Switch } from "../ui";
+import { requestReason } from "../../lib/requestReason";
 
 const DAY = { month: "short", day: "numeric", year: "numeric" };
 const MOMENT = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
@@ -16,7 +17,7 @@ const NAME_TAKEN = "A key with that name exists. Renew it, or use another name."
 
 async function call(path, options) {
   const response = await adminFetch(path, options);
-  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(requestReason("", response.status, options?.method)), { status: response.status });
   return response.json();
 }
 

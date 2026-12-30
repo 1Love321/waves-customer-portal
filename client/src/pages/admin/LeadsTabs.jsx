@@ -55,6 +55,7 @@ import { etDateString } from "../../lib/timezone";
 import { isConsultationVisit } from "../../lib/consultationVisit";
 import { appointmentStartTimes, bookLeadAppointment, leadAppointmentDraft, withAppointmentService } from "../../lib/leadAppointmentDraft";
 import { leadServiceAddress } from "../../utils/format-address";
+import { requestReason } from "../../lib/requestReason";
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
 const leadName = (lead) => [lead.first_name, lead.last_name].filter(Boolean).join(" ");
@@ -259,7 +260,7 @@ function adminFetch(path, opts = {}) {
       } catch {
         body = null;
       }
-      const err = new Error(body?.error || `HTTP ${r.status}`);
+      const err = new Error(requestReason(body?.error, r.status, opts.method));
       err.status = r.status;
       err.code = body?.code || null;
       err.match = body?.match || null;
