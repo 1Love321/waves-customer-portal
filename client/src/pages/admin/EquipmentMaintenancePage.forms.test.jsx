@@ -27,7 +27,7 @@ describe('EquipmentMaintenancePage forms surface a failed save', () => {
     render(<MaintenanceForm equipmentId="eq-1" schedules={[]} onDone={onDone} />);
     fireEvent.change(screen.getByLabelText('Task *'), { target: { value: 'Oil change' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Save failed: HTTP 500/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Save failed: The server had a problem. This may have gone through, so check first./);
     expect(onDone).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Task *')).toHaveValue('Oil change');
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
@@ -54,6 +54,49 @@ describe('EquipmentMaintenancePage forms surface a failed save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).performedAt).toBe('2026-07-24');
+  });
+});
+
+describe('the schedule a service counts for', () => {
+  const schedules = ['Tire Rotation', 'Cabin Air Filter', 'Air Filter Replacement', 'Engine Oil & Filter Change'].map((task_name, i) => ({ id: `s${i}`, task_name }));
+  const saved = { id: 'rec-1', task_name: 'Engine Oil & Filter Change', schedule_id: null, maintenance_type: 'scheduled', performed_at: '2026-12-30T02:52:15.239Z' };
+  const picker = () => screen.getByLabelText('Schedule (optional)');
+  const type = (value) => fireEvent.change(screen.getByLabelText('Task *'), { target: { value } });
+
+  it.each([
+    ['Oil change', 's3'], ['tire rotation', 's0'], ['Air filter replacement', 's2'],
+    ['Air filter', ''], ['Filter change', ''], ['Oil leak fixed', ''], ['Oil', ''], ['', ''],
+  ])('%j picks %j', (task, id) => {
+    render(<MaintenanceForm equipmentId="eq-1" schedules={schedules} onDone={vi.fn()} />);
+    type(task);
+    expect(picker()).toHaveValue(id);
+  });
+
+  it('stays None on an entry logged since names were matched, and fills one logged before', () => {
+    const open = (created_at) => render(<MaintenanceForm equipmentId="eq-1" schedules={schedules} record={{ ...saved, created_at }} onDone={vi.fn()} />);
+    const { unmount } = open('2026-12-31T15:00:00.000Z');
+    expect(picker()).toHaveValue('');
+    unmount();
+    open('2026-12-30T02:52:15.239Z');
+    expect(picker()).toHaveValue('s3');
+  });
+
+  it('is sent with the entry, and None picked by a person stands', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const sent = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      return JSON.parse(fetchMock.mock.calls.pop()[1].body).scheduleId;
+    };
+    const { unmount } = render(<MaintenanceForm equipmentId="eq-1" schedules={schedules} record={saved} onDone={vi.fn()} />);
+    expect(picker()).toHaveValue('s3');
+    expect(await sent()).toBe('s3');
+    unmount();
+    fetchMock.mockClear();
+    render(<MaintenanceForm equipmentId="eq-1" schedules={schedules} record={saved} onDone={vi.fn()} />);
+    fireEvent.change(picker(), { target: { value: '' } });
+    expect(await sent()).toBeNull();
   });
 });
 

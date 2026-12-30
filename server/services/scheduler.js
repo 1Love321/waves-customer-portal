@@ -4140,8 +4140,8 @@ function initScheduledJobs() {
     if (!isEnabled('seoIntelligence')) return;
     logger.info('Running: SEO rank tracking');
     try {
-      const RankTracker = require('./seo/rank-tracker');
-      await RankTracker.trackRanks();
+      // Paid lookups: the lock keeps a deploy overlap from buying them twice, and a failed week shows in job health.
+      await runExclusive('seo-rank-tracking', () => require('./seo/rank-tracker').trackRanks());
     } catch (err) { logger.error(`Rank tracking failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
@@ -4150,8 +4150,7 @@ function initScheduledJobs() {
     if (!isEnabled('seoIntelligence')) return;
     logger.info('Running: AI Overview tracking');
     try {
-      const AIOverviewTracker = require('./seo/ai-overview-tracker');
-      await AIOverviewTracker.trackDaily();
+      await runExclusive('ai-overview-tracking', () => require('./seo/ai-overview-tracker').trackDaily());
     } catch (err) { logger.error(`AI Overview tracking failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
@@ -10293,8 +10292,8 @@ function initScheduledJobs() {
 
   // =========================================================================
   // DAILY 1:44AM — Promise age-out (owner 2026-11-16, "do these"). Dismisses,
-  // never deletes, an open promise nobody touched whose last date is 30 days
-  // old (promise-age-out.js), with one audit_log summary row per run that
+  // never deletes, a customer's open promise nobody touched whose last date is
+  // 30 days old; ours stay open (owner 2026-12-30) (promise-age-out.js), with one audit_log summary row per run that
   // closed something. Minute 44 of the 1am hour has no other job (#3208 rule).
   // runExclusive: a deploy overlap must not run two passes over the same
   // promises. A deploy that kills the run re-runs it: a second run finds

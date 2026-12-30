@@ -1,7 +1,7 @@
 import KeptRoom from "../../components/KeptRoom";
 import useKeptRead from "../../hooks/useKeptRead";
 import { HoldUntilFresh, PhoneListLoading } from "../../hooks/usePhoneListReturn";
-import { Button, Field, Select, Badge, Card, ActionFeedback, Table, THead, TBody, TR, TH, TD, Input, Checkbox, cn, useConfirmDialog } from "../../components/ui";
+import { Button, Field, Select, Badge, Card, ActionFeedback, Table, THead, TBody, TR, TH, TD, Input, SwitchRow, cn, useConfirmDialog } from "../../components/ui";
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ChevronRight, Truck, Wrench, Droplets, Cog, RotateCw, Syringe, Leaf, ShieldCheck } from "lucide-react";
 import EquipmentPicture from "../../components/EquipmentPicture";
@@ -14,6 +14,7 @@ import EquipmentListFilters, { matchesEquipmentSearch } from "./EquipmentListFil
 import ChartsTab from "../../components/dashboard/ChartsTab";
 import { equipmentSlides } from "./equipment-slides";
 import { swipeHold } from "../../components/admin/PageSwipe";
+import { requestReason } from "../../lib/requestReason";
 const API = import.meta.env.VITE_API_URL || "/api";
 // Alert severity → shared Badge tone. Critical and high are genuine alerts
 // (alert tone); medium stays prominent (strong); low is informational (neutral).
@@ -35,7 +36,7 @@ function af(path, opts = {}) {
     if (!r.ok) {
       // A refusal says what happened (the alert already closed, reload): show it.
       const body = await r.json().catch(() => ({}));
-      throw Object.assign(new Error(body?.error || `HTTP ${r.status}`), { status: r.status });
+      throw Object.assign(new Error(requestReason(body?.error, r.status, opts.method)), { status: r.status });
     }
     return r.json();
   });
@@ -652,14 +653,18 @@ const MAINTENANCE_FIELDS = [
   ["downtimeHours", "Hours out of use", { type: "number", step: "0.5" }],
 ];
 const NEW_ENTRY = {
-  scheduleId: "", maintenanceType: "scheduled", taskName: "", description: "", performedBy: "", vendorName: "", milesAtService: "", hoursAtService: "",
+  scheduleId: undefined, maintenanceType: "scheduled", taskName: "", description: "", performedBy: "", vendorName: "", milesAtService: "", hoursAtService: "",
   partsCost: "0", laborCost: "0", vendorCost: "0", downtimeHours: "0", followUpNeeded: false, followUpNotes: "", followUpDate: "", warrantyClaim: false,
 };
+// Entries logged before this day were never matched to a schedule by name. In one logged since, no
+// schedule means a person picked None, so it opens as None.
+const MATCHED_SINCE = "2026-12-31";
 // The form's fields for a saved entry, or for a new one.
 const entryForm = record => {
   if (!record) return { ...NEW_ENTRY, performedAt: etDateString() };
   const saved = Object.keys(NEW_ENTRY).map(key => [key, record[key.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`)] ?? NEW_ENTRY[key]]);
   const form = Object.fromEntries(saved);
+  if (record.created_at && etDateString(new Date(record.created_at)) >= MATCHED_SINCE) form.scheduleId ??= "";
   return { ...form, performedAt: etDateString(new Date(record.performed_at)), followUpDate: String(form.followUpDate).slice(0, 10) };
 };
 // What a save sends: a blank text or reading is nothing, a blank cost is zero.
@@ -672,6 +677,17 @@ const entryBody = form => ({
   milesAtService: parseInt(form.milesAtService) || null,
   hoursAtService: parseFloat(form.hoursAtService) || null,
 });
+// The schedule a task's own words name, so its next due point moves without anyone picking it
+// (owner 2026-12-30). "Oil change" is "Engine Oil & Filter Change". "Air filter" could be two, so it is neither.
+const wordsOf = text => String(text || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+function scheduleNamed(schedules, taskName) {
+  const typed = wordsOf(taskName);
+  const same = schedules.filter(s => wordsOf(s.task_name).join(" ") === typed.join(" "));
+  if (same.length) return same.length === 1 ? same[0].id : "";
+  // The first word says what was worked on: it has to point at one schedule.
+  const about = schedules.filter(s => wordsOf(s.task_name).includes(typed[0]));
+  return typed.length > 1 && about.length === 1 && typed.every(word => wordsOf(about[0].task_name).includes(word)) ? about[0].id : "";
+}
 export function MaintenanceForm({
   record,
   equipmentId,
@@ -691,8 +707,10 @@ export function MaintenanceForm({
     if (s) set("taskName", s.task_name);
     set("scheduleId", id);
   };
+  // Until a person picks, None included, the task's words do.
+  const scheduleId = form.scheduleId ?? scheduleNamed(schedules, form.taskName);
   const path = `/admin/equipment-maintenance/${equipmentId}/records${record ? `/${record.id}` : ""}`;
-  const submit = () => form.taskName.trim() && send(record ? "PUT" : "POST", path, entryBody(form), record ? "Entry saved" : "Maintenance recorded");
+  const submit = () => form.taskName.trim() && send(record ? "PUT" : "POST", path, entryBody({ ...form, scheduleId }), record ? "Entry saved" : "Maintenance recorded");
   const remove = async () => {
     if (await confirm(`Delete “${record.task_name}” from ${formatETDate(record.performed_at)}?`, { confirmLabel: "Delete" })) send("DELETE", path, undefined, "Entry deleted");
   };
@@ -700,20 +718,20 @@ export function MaintenanceForm({
       {actionError && <ActionFeedback error className="mb-4">{actionError}</ActionFeedback>}
       {confirmDialog}
       {!record && <h2 className="mb-3 text-18 font-medium text-ink-primary">Record maintenance</h2>}
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-        <Field label="Schedule (optional)" className="min-w-0">
-          <Select value={form.scheduleId} onChange={e => selectSchedule(e.target.value)} disabled={saving}>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+        <Field label="Schedule (optional)" className="col-span-2 min-w-0">
+          <Select value={scheduleId} onChange={e => selectSchedule(e.target.value)} disabled={saving}>
             <option value="">None</option>
             {schedules.map(s => <option key={s.id} value={s.id}>{s.is_overdue ? `${s.task_name}, overdue` : s.task_name}</option>)}
           </Select>
+        </Field>
+        <Field label="Task" required className="col-span-2 min-w-0">
+          <Input value={form.taskName} onChange={e => set("taskName", e.target.value)} disabled={saving} />
         </Field>
         <Field label="Type" className="min-w-0">
           <Select value={form.maintenanceType} onChange={e => set("maintenanceType", e.target.value)} disabled={saving}>
             {MAINTENANCE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
-        </Field>
-        <Field label="Task" required className="min-w-0 md:col-span-2">
-          <Input value={form.taskName} onChange={e => set("taskName", e.target.value)} disabled={saving} />
         </Field>
         <Field label="Date done" className="min-w-0">
           <Input type="date" max={etDateString()} value={form.performedAt} onChange={e => set("performedAt", e.target.value)} disabled={saving} />
@@ -721,27 +739,22 @@ export function MaintenanceForm({
         {MAINTENANCE_FIELDS.map(([key, label, number]) => <Field key={key} label={label} className="min-w-0">
           <Input {...number} value={form[key]} onChange={e => set(key, e.target.value)} disabled={saving} />
         </Field>)}
-        <Field label="Notes" className="min-w-0 md:col-span-2">
+        <Field label="Notes" className="col-span-2 min-w-0">
           <Input value={form.description} onChange={e => set("description", e.target.value)} disabled={saving} />
         </Field>
-        <div className="flex flex-wrap items-center gap-4 md:col-span-2">
-          <label className="ui-choice-label flex items-center gap-1 text-14 text-ink-primary">
-            <Checkbox type="checkbox" checked={form.followUpNeeded} onChange={e => set("followUpNeeded", e.target.checked)} disabled={saving} />
-            Follow-up needed
-          </label>
-          <label className="ui-choice-label flex items-center gap-1 text-14 text-ink-primary">
-            <Checkbox type="checkbox" checked={form.warrantyClaim} onChange={e => set("warrantyClaim", e.target.checked)} disabled={saving} />
-            Warranty claim
-          </label>
+        <div className="col-span-2">
+          <SwitchRow label="Follow-up needed" checked={form.followUpNeeded} onChange={on => set("followUpNeeded", on)} disabled={saving}>
+            {form.followUpNeeded && <>
+              <Field label="Follow-up date" error={form.followUpDate ? undefined : "Needed for the reminder"}>
+                <Input type="date" value={form.followUpDate} onChange={e => set("followUpDate", e.target.value)} disabled={saving} />
+              </Field>
+              <Field label="Follow-up notes">
+                <Input value={form.followUpNotes} onChange={e => set("followUpNotes", e.target.value)} disabled={saving} />
+              </Field>
+            </>}
+          </SwitchRow>
+          <SwitchRow label="Warranty claim" checked={form.warrantyClaim} onChange={on => set("warrantyClaim", on)} disabled={saving} />
         </div>
-        {form.followUpNeeded && <>
-          <Field label="Follow-up date" className="min-w-0" error={form.followUpDate ? undefined : "Needed for the reminder"}>
-            <Input type="date" value={form.followUpDate} onChange={e => set("followUpDate", e.target.value)} disabled={saving} />
-          </Field>
-          <Field label="Follow-up notes" className="min-w-0">
-            <Input value={form.followUpNotes} onChange={e => set("followUpNotes", e.target.value)} disabled={saving} />
-          </Field>
-        </>}
       </div>
       <div className="mt-3 flex gap-2 [&>*]:flex-1 md:[&>*]:flex-none">
         <Button onClick={submit} disabled={saving || !form.taskName.trim() || (form.followUpNeeded && !form.followUpDate)} type="button" variant="primary" loading={saving}>
