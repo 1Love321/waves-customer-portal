@@ -22,7 +22,7 @@ import StickerButton from './StickerButton';
 import CertificateFields from './CertificateFields';
 import useCertificateAnswers from '../../hooks/useCertificateAnswers';
 import { certificateIssue } from '../../lib/certificateAnswers';
-import { wdoAnswersLine } from '../../lib/officialFormLabels';
+import { wdoAnswersLine, wdoBlankBoxes, wdoBlankQuestion } from '../../lib/officialFormLabels';
 import CompleteServiceContactBlock from './CompleteServiceContactBlock';
 import { VisitDetailsContext } from './FastCompleteHeaderParts';
 import { applyProfileToWdoFindings, applyHistoryToWdoFindings, applyRecordedTreatment, withPreviousTreatment } from '../../lib/wdoProfileToFindings';
@@ -1708,12 +1708,22 @@ export default function CreateProjectModal({
     onClose?.();
   });
 
+  // Asks about blank boxes before a WDO report goes out. "Fill in" opens the first one.
+  async function sendsWithBlanks() {
+    const blanks = wdoBlankBoxes(findings);
+    if (!blanks.length || await confirm(wdoBlankQuestion(blanks), { confirmLabel: 'Send anyway', cancelLabel: 'Fill in' })) return true;
+    // After the save lock lifts: a disabled box cannot take the cursor.
+    setTimeout(() => document.getElementById(`create-project-${WDO_PROJECT_TYPE}-${blanks[0]}`)?.focus());
+    return false;
+  }
+
   // One tap signs, saves and sends. The ink is read first, so nothing is saved under a missing signature.
   const handleSignAndSend = () => runSave(async () => {
     const isWdo = projectType === WDO_PROJECT_TYPE;
     const issue = isWdo ? wdoSectionTwoIssueClient(findings) : certificateIssue(findings);
     if (issue) throw new Error(issue);
     const ink = isWdo ? signaturePadRef.current.read() : null;
+    if (isWdo && !(await sendsWithBlanks())) return;
     const project = await persistReport();
     const step = project && await loadSendStep(project);
     // The billing request is another moment a native photo picker can finish in.
