@@ -31,7 +31,8 @@ function storedBooking(commitment) {
   const raw = commitment.fulfillment;
   const stored = typeof raw === 'string' ? JSON.parse(raw) : raw;
   if (!stored?.awaiting_visit && stored?.basis !== VISIT_DONE_BASIS) return null;
-  const { awaiting_visit: _open, hint_only: _hint, visit_due_at: _due, booked_strength: booked, ...proof } = stored;
+  const { awaiting_visit: _open, hint_only: _hint, visit_due_at: _due, booked_strength: booked,
+    closed_by: _by, closed_at: _at, judged_customer_id: _customer, ...proof } = stored;
   return { ...proof, strength: booked || proof.strength };
 }
 

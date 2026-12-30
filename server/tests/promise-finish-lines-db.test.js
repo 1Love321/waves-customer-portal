@@ -128,6 +128,19 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     expect((await judged(row)).status).toBe('fulfilled');
   });
 
+  test.each(['schedule_visit', 'technician_follow_up'])('arriving at a visit nobody linked to the promise (%s) does not keep it; finishing does, and undoing that reopens it', async (kind) => {
+    const arrived = new Date(call.created_at.getTime() + 24 * HOUR);
+    const day = etDateString(arrived);
+    const row = await promise(kind, { due_at: arrived });
+    const came = await visit({ source_call_log_id: null, status: 'on_site', scheduled_date: day, arrived_at: arrived, created_at: new Date(Date.now() - 20 * 24 * HOUR) });
+    expect(await judged(row)).toMatchObject({ status: 'open', fulfillment: { awaiting_visit: true, record_id: came.id } });
+    await db('scheduled_services').where({ id: came.id }).update({ status: 'completed', completed_at: arrived });
+    expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { basis: 'promised_visit_done', record_id: came.id } });
+    await db('scheduled_services').where({ id: came.id }).update({ status: 'on_site', completed_at: null });
+    expect(await cc.listSlotKeptCallIds(db)).toContain(call.id);
+    expect(await judged(row)).toMatchObject({ status: 'open', fulfillment: { awaiting_visit: true, record_id: came.id } });
+  });
+
   test('a technician follow-up is kept by a call that reached them, even with a visit booked', async () => {
     const row = await promise('technician_follow_up');
     await visit();

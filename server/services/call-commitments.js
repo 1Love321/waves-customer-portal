@@ -2001,10 +2001,11 @@ async function completedVisit(conn, { after, until, customerId, promisedFrom, pr
   return row ? { id: row.id, at: row.completed_at } : null;
 }
 
-// "We'll come back Tuesday" is kept once the technician arrived at the customer's visit that very day, whenever the visit was
-// made (owner 2026-12-27: a promise with proof on record is not overdue). The day must be the promise's own: its due day, or
+// "We'll come back Tuesday" is kept by the visit the technician arrived at that very day, once it is done, whenever it was
+// made (owner 2026-12-27: a promise with proof on record is not overdue). Until then it counts as booked (promise-visit-done.js). The day must be the promise's own: its due day, or
 // the timing the call quoted at the end of the description ("... (Tuesday)"). Any other day proves nothing.
 const ARRIVED_BASIS = "technician_arrived_on_the_promised_day";
+const CAME_THAT_DAY = new Set([ARRIVED_BASIS, VISIT_DONE_BASIS]);
 async function arrivedOnPromisedDay(conn, commitment, call, { customerId, after }) {
   const day = promisedVisitDay(commitment, call);
   if (!day) return null;
@@ -2018,9 +2019,12 @@ async function arrivedOnPromisedDay(conn, commitment, call, { customerId, after 
   const arrivals = await conn("scheduled_services").where({ customer_id: customerId }).modify(proof.atProperty(home))
     .where("arrived_at", ">", new Date(Math.max(after.getTime(), stated.getTime() - early))).whereNotIn("status", SLOT_OFF_BOOKS_STATUSES)
     .whereRaw("(arrived_at AT TIME ZONE 'America/New_York')::date = ?::date", [day])
-    .orderBy("arrived_at", "asc").select("id", "arrived_at", "service_type");
+    .orderBy("arrived_at", "asc").select("id", "arrived_at", "service_type", "status");
   const visit = await visitOfPromisedLine(conn, commitment, arrivals.filter((row) => row.arrived_at), { customerId, day });
-  return visit ? { kind: "visit_completed", record_type: "scheduled_service", record_id: visit.id, matched_at: visit.arrived_at, strength: "association", basis: ARRIVED_BASIS } : null;
+  if (!visit) return null;
+  const done = visit.status === "completed";
+  return { kind: done ? "visit_completed" : "appointment_booked", record_type: "scheduled_service", record_id: visit.id, matched_at: visit.arrived_at,
+    strength: "association", basis: done ? VISIT_DONE_BASIS : ARRIVED_BASIS };
 }
 
 // The day a promise puts the visit on, or null.
@@ -3300,7 +3304,7 @@ async function resolveTechnicianFollowUp(ctx) {
   const call = ctx.phone && ctx.commitment.party === "waves" ? await returnedOutboundCall(ctx.conn, { ...ctx.evidence, until: null }) : null;
   if (call) return { kind: "outbound_call", record_type: "call_log", record_id: call.id, matched_at: call.at, strength: "direct", basis: "customer_reached_by_call" };
   const visit = await resolveScheduleVisit(ctx);
-  if (visit?.strength === "direct" || visit?.basis === ARRIVED_BASIS) return visit;
+  if (visit?.strength === "direct" || visit?.basis === VISIT_DONE_BASIS) return visit;
   const propertyId = await require("./schedule-visit-proof").promisedPropertyId(ctx.conn, { kind: "schedule_visit", call_log_id: ctx.call.id, customer_id: ctx.customerId });
   const done = await completedVisit(ctx.conn, { ...ctx.evidence, after: associationFrom(ctx.commitment, ctx.after), propertyId });
   return done ? { kind: "visit_completed", record_type: "scheduled_service", record_id: done.id, matched_at: done.at, strength: "association", basis: FOLLOW_UP_VISIT_BASIS } : visit;
@@ -3564,10 +3568,10 @@ const closedAtSql = (cc = "cc") => `(${cc}.fulfillment ->> 'closed_at')`;
 // association closes (associationCloses) — never one bound to a confirmed
 // slot (resolveScheduleVisit), nor a hint_only proof (a reused lead's
 // estimate). A customer who left dismisses any promise the portal may close,
-// whatever its kind, unless it is still owed (OWED_AFTER_LEAVING_RE): the promise is moot, not kept. A technician who came on the promised day also keeps a promised
-// follow-up visit, and so does a visit made for it and finished.
+// whatever its kind, unless it is still owed (OWED_AFTER_LEAVING_RE): the promise is moot, not kept. The visit a technician came to on the promised day, and
+// one made for it, also keep a promised follow-up visit once finished.
 function closesOnAssociation(commitment, proof) {
-  if (proof.kind === CUSTOMER_LEFT || proof.basis === FOLLOW_UP_VISIT_BASIS || (proof.basis === ARRIVED_BASIS && !proof.slot_bound)) return evidenceCloseApplies(commitment);
+  if (proof.kind === CUSTOMER_LEFT || proof.basis === FOLLOW_UP_VISIT_BASIS || (CAME_THAT_DAY.has(proof.basis) && !proof.slot_bound && !proof.hint_only)) return evidenceCloseApplies(commitment);
   return proof.strength === "association" && !proof.slot_bound && !proof.hint_only && associationCloses(commitment);
 }
 

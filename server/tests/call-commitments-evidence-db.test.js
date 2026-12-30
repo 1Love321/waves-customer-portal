@@ -309,10 +309,10 @@ maybeDescribe('promises close on proof (live Postgres)', () => {
   });
 
   // Owner 2026-12-27: proof on record means not overdue, but only for the day we promised.
-  test('a technician who arrived on the promised day keeps the promise, though the visit was already on the books', async () => {
+  test('a visit done on the promised day keeps the promise, though it was already on the books', async () => {
     const { etDateString } = require('../utils/datetime-et');
     const arrived = later(24 * 60);
-    const old = { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, scheduled_date: etDateString(arrived) };
+    const old = { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, status: 'completed', completed_at: arrived, scheduled_date: etDateString(arrived) };
     const other = await world({ kind: 'technician_follow_up' });
     await visit(other, old);
     await cc.refreshFulfillment(db, other.call.id);
@@ -332,7 +332,7 @@ maybeDescribe('promises close on proof (live Postgres)', () => {
       const due = new Date(arrived.getTime() + hoursAfterArrival * 3600000);
       if (etDateString(due) !== etDateString(arrived)) return null; // run near midnight: another day, another test
       await db('call_commitments').where({ id: w.commitment.id }).update({ due_at: due, due_type: null });
-      await visit(w, { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, scheduled_date: etDateString(arrived) });
+      await visit(w, { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, status: 'completed', completed_at: arrived, scheduled_date: etDateString(arrived) });
       return (await cc.refreshFulfillment(db, w.call.id)).fulfilled === 1;
     };
     expect([true, null]).toContain(await keptWhenDue(0.5));
@@ -344,7 +344,7 @@ maybeDescribe('promises close on proof (live Postgres)', () => {
     const arrived = later(24 * 60);
     const w = await world({ kind: 'technician_follow_up' });
     await db('call_commitments').where({ id: w.commitment.id }).update({ due_at: arrived, description });
-    await visit(w, { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, scheduled_date: etDateString(arrived), service_type: 'Lawn Care' });
+    await visit(w, { created_at: new Date(Date.now() - 20 * DAY), arrived_at: arrived, status: 'completed', completed_at: arrived, scheduled_date: etDateString(arrived), service_type: 'Lawn Care' });
     expect((await cc.refreshFulfillment(db, w.call.id)).fulfilled).toBe(kept ? 1 : 0);
   });
 
@@ -354,7 +354,7 @@ maybeDescribe('promises close on proof (live Postgres)', () => {
     const w = await world({ kind: 'technician_follow_up' });
     await db('call_commitments').where({ id: w.commitment.id }).update({ due_at: arrived, description: 'come back and check' });
     const old = { created_at: new Date(Date.now() - 20 * DAY), scheduled_date: etDateString(arrived) };
-    await visit(w, { ...old, arrived_at: arrived, service_type: 'Lawn Care' });
+    await visit(w, { ...old, arrived_at: arrived, status: 'completed', completed_at: arrived, service_type: 'Lawn Care' });
     await visit(w, { ...old, scheduled_date: etDateString(new Date(arrived.getTime() + 20 * DAY)), service_type: 'Pest Control' });
     expect((await cc.refreshFulfillment(db, w.call.id)).fulfilled).toBe(0);
   });
