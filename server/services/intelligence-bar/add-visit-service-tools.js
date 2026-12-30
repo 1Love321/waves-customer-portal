@@ -107,11 +107,12 @@ const rowVersion = (conn) => conn.raw("(xmin::text || ':' || ctid::text) as row_
 async function loadVisit(id) {
   const row = await db('scheduled_services').where({ id }).first('scheduled_services.*', rowVersion(db));
   if (!row) return null;
-  const [customer, addons] = await Promise.all([
+  const [customer, addons, property] = await Promise.all([
     db('customers').where({ id: row.customer_id }).whereNull('deleted_at').first(),
     db('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('created_at').orderBy('id').select('scheduled_service_addons.*', rowVersion(db)),
+    row.property_id ? db('customer_properties').where({ id: row.property_id }).first('address_line1', 'address_line2', 'city') : null,
   ]);
-  return customer ? { row, customer, addons } : null;
+  return customer ? { row, customer, addons, property } : null;
 }
 
 // Not a visit that can still take a service: finished, called off, or free.
@@ -121,6 +122,8 @@ function visitRefusal(row) {
   if (!LIVE_STATUSES.has(status)) return refuse(`That visit is ${status.replace(/_/g, ' ') || 'not open'}, so nothing can be added to it. Book a new visit from the Schedule screen. Nothing was changed.`, 'visit_not_open');
   if (!LIVE_TRACK_STATES.has(row.track_state || 'scheduled')) return refuse(`The visit tracker shows ${String(row.track_state).replace(/_/g, ' ')}, so nothing can be added to it. Check the visit on Dispatch. Nothing was changed.`, 'visit_not_open');
   if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
+  // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
+  if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
   if (!(Number(row.estimated_price) > 0)) return onSchedule('That visit has no price of its own, so there is no old total to add to.', 'visit_unpriced');
   return null;
 }
@@ -143,7 +146,7 @@ async function readBilling(customer, row, conn = db) {
   const lane = resolveBillingLane(customer).mode;
   if (lane === 'monthly_membership') return onSchedule(`${personName(customer)} is billed by monthly membership, so the dues cover the plan visits.`, 'membership_lane');
   const { refreshableTermsForCustomer } = require('../annual-prepay-renewals');
-  if ((await refreshableTermsForCustomer(customer.id, conn)).length) return onSchedule(`${personName(customer)} has an annual prepay plan.`, 'annual_prepay_customer');
+  if (lane === 'annual_prepay' || (await refreshableTermsForCustomer(customer.id, conn)).length) return onSchedule(`${personName(customer)} has an annual prepay plan.`, 'annual_prepay_customer');
   const Payer = require('../payer');
   const payer = await Payer.resolveForInvoice({ database: conn, customerId: customer.id, customer, scheduledServiceId: row.id, throwOnError: true });
   if (!payer.payerId) return { lane, payer: null };
@@ -194,13 +197,16 @@ async function totalFor(visit, body, cents) {
 }
 
 function alreadyOn({ row, addons }, service) {
-  const same = (id, name) => String(id || '') === String(service.id) || text(name).toLowerCase() === text(service.name).toLowerCase();
-  return same(row.service_id, row.service_type) || addons.some((a) => same(a.service_id, a.service_name));
+  const same = (line, name) => String(line.service_id || '') === String(service.id) || line.service_key_snapshot === service.service_key || text(name).toLowerCase() === text(service.name).toLowerCase();
+  return same(row, row.service_type) || addons.some((a) => same(a, a.service_name));
 }
 
-const visitAddress = (row, customer) => (row.service_address_line1
-  ? [row.service_address_line1, row.service_address_line2, row.service_address_city]
-  : [customer.address_line1, customer.address_line2, customer.city]).map(text).filter(Boolean).join(', ');
+// The visit's own address, else the saved home it is booked for, else the customer's.
+function visitAddress({ row, customer, property }) {
+  const own = row.service_address_line1 ? [row.service_address_line1, row.service_address_line2, row.service_address_city] : null;
+  const home = property?.address_line1 ? property : customer;
+  return (own || [home.address_line1, home.address_line2, home.city]).map(text).filter(Boolean).join(', ');
+}
 
 // The same service booked as its own visit for this customer: the card names it, since both would bill.
 async function ownVisits(row, service) {
@@ -246,7 +252,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     appointment_id: String(row.id),
     customer_id: String(customer.id),
     customer_name: personName(customer),
-    visit: { date: dateOnly(row.scheduled_date), start: row.window_start ? String(row.window_start).slice(0, 5) : null, address: visitAddress(row, customer), services: [row.service_type, ...addons.map((a) => a.service_name)].map(text).filter(Boolean) },
+    visit: { date: dateOnly(row.scheduled_date), start: row.window_start ? String(row.window_start).slice(0, 5) : null, address: visitAddress(visit), services: [row.service_type, ...addons.map((a) => a.service_name)].map(text).filter(Boolean) },
     added_service: total.lineName, // the name the save stores, which a misting refill makes from its solution
     added_price: dollars(price.cents),
     price_source: price.given ? 'operator' : 'catalog',

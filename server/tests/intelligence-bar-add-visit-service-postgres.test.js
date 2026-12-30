@@ -119,6 +119,7 @@ postgres('add_visit_service on real Postgres', () => {
   });
 
   test('monthly membership and a payer on NET terms are refused; a pay-on-receipt payer is named and pinned', async () => {
+    expect(await run(await booked({}, { billing_mode: 'annual_prepay' }))).toMatchObject({ code: 'annual_prepay_customer' });
     expect(await run(await booked({}, { billing_mode: 'monthly_membership', monthly_rate: 60 }))).toMatchObject({ code: 'membership_lane' });
     const [payer] = await db('payers').insert({ display_name: 'Example Property Group', payment_terms: 'net30' }).returning('*');
     payers.push(payer.id);
@@ -227,6 +228,31 @@ postgres('add_visit_service on real Postgres', () => {
       for (const child of later) expect(await stored(child)).toEqual(PLAIN);
       expect((await stored(v)).total).toBe(215);
     }
+  });
+
+  test('a first visit whose frozen price sets the later visits is refused, on the card and after it', async () => {
+    const plan = { is_recurring: true, recurring_ongoing: true, recurring_pattern: 'quarterly' };
+    const frozen = JSON.stringify({ anchored_split_per_visit: 120 });
+    expect(await run(await booked({ ...plan, recurring_template_overrides: frozen }))).toMatchObject({ code: 'visit_prices_the_plan' });
+    const v = await booked(plan);
+    const card = await run(v);
+    await db('scheduled_services').where({ id: v.id }).update({ recurring_template_overrides: frozen });
+    expect(await run(v, {}, card)).toMatchObject({ code: 'visit_prices_the_plan', preview_changed: true });
+    expect(await stored(v)).toEqual(PLAIN);
+  });
+
+  test('a service already on the visit is refused by its catalog key too, as the main service or another line', async () => {
+    expect(await run(await booked({ service_id: null, service_key_snapshot: nest.service_key, service_type: 'Old label' }))).toMatchObject({ code: 'service_already_on_visit' });
+    const v = await booked({ estimated_price: 140 });
+    await db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_key_snapshot: nest.service_key, service_name: 'Old label', base_price: 20, estimated_price: 20 });
+    expect(await run(v)).toMatchObject({ code: 'service_already_on_visit' });
+  });
+
+  test('the card shows the saved home the visit is booked for, not the customer’s main address', async () => {
+    const v = await booked();
+    const [home] = await db('customer_properties').insert({ customer_id: v.customerId, address_line1: '88 Example Pelican Way', city: 'Sampleton', state: 'FL', zip: '34205' }).returning('*');
+    await db('scheduled_services').where({ id: v.id }).update({ property_id: home.id, service_address_line1: null });
+    expect(words(await run(v))).toMatch(/88 Example Pelican Way, Sampleton/);
   });
 
   test('off, or for a technician, it does nothing', async () => {
