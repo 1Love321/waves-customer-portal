@@ -87,6 +87,8 @@ function serviceTaxRule(registry, service) {
   const entry = registry?.[service || 'other'];
   return entry ? entry.taxable === true : undefined;
 }
+// A generated monthly line names its service family; every other row names its own service.
+const taxServiceOf = (row) => row.service || row.family;
 
 // Visit bills follow the customer's building use and the service, never a row's Taxable box (a proposal win makes no
 // invoice since PR #7115; tax-calculator.js step 1b). The box still sets the quote and the signed agreement, so a row
@@ -117,7 +119,8 @@ function billedTaxableFor(buildingUse, row, registry, savedRules, {
   if (buildingUse === 'residential') return buildingUseTaxLive ? false : undefined;
   if (buildingUse !== 'nonresidential') return undefined;
   const saved = row.id ? savedRules?.[row.id] : null;
-  const rule = saved && saved.service === row.service ? saved.rule : serviceTaxRule(registry, row.service);
+  const service = taxServiceOf(row);
+  const rule = saved && saved.service === service ? saved.rule : serviceTaxRule(registry, service);
   return rule;
 }
 const ROW_TAX_NOTICES = {
@@ -172,7 +175,8 @@ function rowTaxNotice(buildingUse, row, registry, savedRules, taxBasis) {
 function savedBusinessRules(proposal, businessRules) {
   const out = {};
   const add = (row) => {
-    if (row?.id && row.service && typeof businessRules[row.id] === 'boolean') out[row.id] = { service: row.service, rule: businessRules[row.id] };
+    const service = row && taxServiceOf(row);
+    if (row?.id && service && typeof businessRules[row.id] === 'boolean') out[row.id] = { service, rule: businessRules[row.id] };
   };
   (proposal.correctiveWork || []).forEach(add);
   (proposal.buildings || []).forEach((b) => (b.lineItems || []).forEach(add));
@@ -544,7 +548,7 @@ function CommercialProposalEditor() {
     const businessRules = data.businessTaxRules || {};
     savedBizRulesRef.current = savedBusinessRules(p, businessRules);
     const keptRule = (row) => (loadedUse === 'residential'
-      ? { bizTaxable: (row.id && typeof businessRules[row.id] === 'boolean') ? businessRules[row.id] : serviceTaxRule(registry, row.service) }
+      ? { bizTaxable: (row.id && typeof businessRules[row.id] === 'boolean') ? businessRules[row.id] : serviceTaxRule(registry, taxServiceOf(row)) }
       : {});
     // The empty starter line follows the pick like any new row.
     const starterTax = loadedUse === 'nonresidential'
