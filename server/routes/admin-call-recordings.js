@@ -44,8 +44,11 @@ function forStaffRole(req, body) {
 // Each promise row says whether THIS login is kept from clearing it (promise-owner-only.js).
 const clearable = (req, body) => (body.commitments
   ? { ...body, commitments: body.commitments.map((c) => ({ ...c, owner_only: Boolean(c.owner_only) && !ibFullAccess(req) })) } : body);
+// Estimates belong to the office, so a technician login gets no quote (promise-quotes.js).
+const withQuotes = async (req, body) => (body.commitments && req.techRole === 'admin'
+  ? { ...body, commitments: await require('../services/promise-quotes').withPromiseQuotes(db, body.commitments) } : body);
 async function promisesForLogin(req, asRead) {
-  const body = clearable(req, asRead);
+  const body = clearable(req, await withQuotes(req, asRead));
   if (!readsAllMessages(req)) return forStaffRole(req, body);
   const row = (c) => (c?.email_id ? redactTechnicianCallWords(c) : c);
   if (body.commitment) return { ...body, commitment: row(body.commitment) };
