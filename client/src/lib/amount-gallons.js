@@ -53,7 +53,7 @@ function matesPatches(rows, row, method, first = false) {
   const each = eachGallon(row, method);
   const gallons = workedGallons({ ...row, workedGallons: null }, each);
   const mates = inTank(rows, row, first).filter((item) => item.productId !== row.productId);
-  if (!gallons) return forEach(mates.filter((item) => item.workedGallons), () => ({ workedGallons: null, totalAmount: '' }));
+  if (!gallons) return forEach(mates.filter((item) => first || item.workedGallons), (item) => ({ ...(item.workedGallons && { workedGallons: null, totalAmount: '' }), ...(first && ON) }));
   const patches = gallonsPatches(rows, row, each, { sprayedGallons: gallons, gallonsOther: false });
   return forEach(mates.filter((item) => patches[item.productId]), (item) => ({ ...patches[item.productId], sprayedGallons: '', workedGallons: gallons, amountPicked: false, ...(first && ON) }));
 }

@@ -122,6 +122,8 @@ export function sprayersFor(product, { cardDefaults }) {
 
 /** The row's change for the gallons picked: the amount they come to and the rate they were mixed at, or a blank amount with no gallons. */
 export function gallonsPatch(row, each, patch) {
+  // Its strength is not known: its amount stays the technician's to enter.
+  if (!each) return patch;
   const gallons = gallonsOf({ ...row, ...patch });
   const unit = row.amountUnit === 'tsp' ? 'tsp' : each.unit;
   const amount = gallons && Math.round(convertAmount(each.amount * gallons, each.unit, unit, row.dimension) * 1000) / 1000;
@@ -129,6 +131,7 @@ export function gallonsPatch(row, each, patch) {
     gallonsOther: !!row.gallonsOther,
     ...patch,
     amountTyped: false,
+    amountFilled: '',
     workedGallons: null,
     mixRate: String(each.amount),
     totalAmount: amount ? String(amount) : '',

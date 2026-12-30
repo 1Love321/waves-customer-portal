@@ -1113,7 +1113,8 @@ describe('a spray entered in gallons', () => {
   test('Different mix does not call a worked-out amount typed', async () => {
     const request = await open();
     pick('4');
-    fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
+    // On, off and on again.
+    for (let taps = 0; taps < 3; taps += 1) fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
     const sent = (await completeBody(request)).products.find((row) => row.productId === 'tank');
     expect(sent.sprayEntry).toEqual({ entered: 'mix', typed: ['gallons'] });
   });

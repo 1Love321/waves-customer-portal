@@ -15,7 +15,7 @@ export const spotGallonsPatch = (row, patch) => ({ ...patch, ...(row.ownMix ? {}
 
 // "Different mix" on keeps the amount as it shows, and any gallons entered. Off, the amount goes back to the gallons entered.
 const ownMixPatch = (row, shown) => (row.ownMix
-  ? { ownMix: false, ...(gallonsOf(row) && { totalAmount: '' }) }
+  ? { ownMix: false, ...(gallonsOf(row) && { totalAmount: '', amountTyped: false }) }
   : { ownMix: true, totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountTyped: !!row.amountTyped, fromLast: !!row.fromLast, ...keptGallons(row) });
 const keptGallons = ({ sprayedGallons = '', gallonsOther = false }) => ({ sprayedGallons, gallonsOther });
 

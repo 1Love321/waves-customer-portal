@@ -83,7 +83,8 @@ test('Crosscheck taken off and back brings the surfactant back at the gallons it
 test('Crosscheck typed first on a blank re-service puts its surfactant on the visit', () => {
   const house = (productId, name) => ({ productId, name, product: { name }, methodInput: 'perimeter_spray', dimension: 'liquid', amountUnit: 'fl_oz', tapGallons: true, active: false, totalAmount: '' });
   const rows = [house('c', 'LESCO Crosscheck Plus'), house('s', 'LESCO 90/10 Nonionic Surfactant')];
-  const next = apply(rows, amountPatches(rows, rows[0], 'perimeter_spray', '1.25'));
+  // One character at a time, as it is typed.
+  const next = ['0', '0.', '0.6', '0.62', '0.625', '1.25'].reduce((now, text) => apply(now, amountPatches(now, now[0], 'perimeter_spray', text)), rows);
   expect(next.map((row) => [row.active, Number(row.totalAmount), row.sprayedGallons])).toEqual([[true, 1.25, ''], [true, 0.125, '']]);
   // One taken off stays off when the amount is corrected.
   const off = next.map((row) => (row.productId === 's' ? { ...row, active: false } : row));
@@ -151,6 +152,20 @@ test('a worked-out tank stays as it was through a different mix switched on and 
   const on = apply(rows, ownMixPatches(rows, rows[0], METHOD));
   expect(gallonsRecord(on[0], each(on[0])).sprayEntry).toEqual({ entered: 'mix', typed: [] });
   expect(apply(on, ownMixPatches(on, on[0], METHOD))[0]).toMatchObject({ totalAmount: '1.65', workedGallons: 1.5, sprayedGallons: '' });
+});
+
+test('a product with no strength on file, in a tank with others, keeps its own amount', () => {
+  const rows = [spray('A', 0.5), spray('B', 1, { tapGallons: false, mixRate: '', totalAmount: '3' })];
+  const typed = apply(rows, amountPatches(rows, rows[0], METHOD, '1'));
+  expect(typed.map((row) => row.totalAmount)).toEqual(['1', '3']);
+  expect(gallonsRecord(typed[1], each(typed[1]))).toEqual({});
+});
+
+test('an amount typed after a spoken one is the one another strength goes by', () => {
+  const rows = [spray('A', 10, { levels: [10, 20, 30], saidOnLine: true, totalAmount: '25', amountFilled: '25|fl_oz' }), spray('B', 1)];
+  const typed = apply(rows, amountPatches(rows, rows[1], METHOD, '1.5'));
+  const at = (now, level) => apply(now, strengthPatches(now, now[0], level, METHOD));
+  expect(read(at(at(typed, 1), 2))).toEqual([[45, 1.5, undefined], [1.5, 1.5, undefined]]);
 });
 
 test('a stronger Taurus mix of its own records how strong it was', () => {

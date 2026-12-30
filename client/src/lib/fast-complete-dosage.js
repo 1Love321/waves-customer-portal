@@ -319,6 +319,7 @@ export function pestGallonsPatches(rows, tank, change) {
       amountUnit,
       amountPicked,
       amountTyped: false,
+      amountFilled: '',
       workedGallons: null,
       ...(!typedRate && spec.key !== 'surfactant' && { rateInput: String(perGallon), rateMethod: null, rateUnitOverride: 'fl_oz/gal', rateAutoSized: true }),
     };
