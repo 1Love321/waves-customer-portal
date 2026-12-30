@@ -27,7 +27,7 @@ export default function LawnEntryAsks({ tank, named, lawnSqft, locked, onRow, on
       {sqft && <SqftTreated sqft={sqft} lawnSqft={lawnSqft} locked={locked} onChange={onArea} />}
       {first.from && <p className="tech-visit-muted">{first.from}</p>}
       {byGallons && <GallonsPicker row={{ sprayedGallons: first.gallons ?? row.sprayedGallons, gallonsOther: row.gallonsOther }} ask="Gallons sprayed" named={named && `Gallons of ${named} sprayed`} locked={locked} onChange={onGallons} />}
-      {tank.map((entry) => <Amount key={entry.row.productId} label={named && 'How much?'} entry={{ ...entry, sqft: null, rate: byGallons ? '' : entry.rate }} locked={locked} onAmount={onAmount} />)}
+      {tank.map((entry) => <Amount key={entry.row.productId} label={named && 'How much?'} entry={byGallons ? entry : { ...entry, sqft: null }} locked={locked} onAmount={onAmount} />)}
       {(byGallons || (sqft && first.strong)) && <OwnMix label={byGallons ? 'Different mix' : 'Different rate'} name={ofName(byGallons ? 'Different mix' : 'Different rate')} checked={ownMix} locked={locked} onChange={onOwnMix} />}
     </>
   );

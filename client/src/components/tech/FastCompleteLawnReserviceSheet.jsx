@@ -394,7 +394,7 @@ function useProductRows(ctx) {
       else if ('amountUnit' in patch) next.unitPicked = true;
       // A rate typed for one method doesn't carry to another.
       if ('method' in patch && patch.method !== row.method) next.rateInput = null;
-      return 'method' in patch ? withAreaSeed(withoutHiddenSqft(next, ctx), ctx) : next;
+      return 'method' in patch ? withAreaSeed(next, ctx) : next;
     })));
   }, [ctx]);
   const activate = useCallback((productId) => {
@@ -439,7 +439,7 @@ function useProductRows(ctx) {
       return stamped(prev, [
         ...prev.map((row) => (patches[row.productId] ? land(row, patches[row.productId]) : row)),
         // A row the note built holds the amount it read.
-        ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered ? { totalAmount: row.totalAmount } : {})),
+        ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered || row.amountFilled ? { totalAmount: row.totalAmount } : {})),
       ]);
     });
   }, [ctx]);
@@ -450,7 +450,7 @@ function useProductRows(ctx) {
       return latest ? { ...row, product: { ...row.product, inventory_on_hand: latest.inventory_on_hand, inventory_unit: latest.inventory_unit } } : row;
     }));
   }, []);
-  const shown = useMemo(() => workedRows(rows.map((row) => withStrength(row, ctx)), (row) => normalRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
+  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => normalRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
   return { rows: shown, updateRow, activate, addProduct, addMix, removeRow, applyStock, makeRow, applyVoiceFill, takeBack };
 }
 
@@ -487,8 +487,14 @@ function missingRequirement({ rows, ctx, dictationPending, voice = null }) {
 // Asked where the method needs them, and where water on file links them to the gallons.
 const showsSqft = (ctx, row) => needsSqft(ctx, row) || (row.byGallons && row.waterKnown);
 
-// Square feet entered for one method do not stay behind another that does not ask them.
-const withoutHiddenSqft = (row, ctx) => (row.treatedSqft && !showsSqft(ctx, withStrength(row, ctx)) ? { ...row, treatedSqft: '' } : row);
+// A row as it is worked out. Square feet entered for one method say nothing under another that does not ask them, and come back with it.
+// A draft from before the last entry won keeps the amount and the square feet it was given apart.
+function readRow(stored, ctx) {
+  const row = withStrength(stored, ctx);
+  if (!row.entered && row.amountEntered && row.area && !row.areaFrom) return { ...row, treatedSqft: row.area, ownMix: true };
+  if (row.entered !== 'sqft' || showsSqft(ctx, row)) return row;
+  return { ...row, entered: row.amountEntered ? 'amount' : '', treatedSqft: '' };
+}
 
 // The area a method needs, and the square feet typed for a spot. Worked-out feet are never a spot's area.
 function sentArea(ctx, row) {

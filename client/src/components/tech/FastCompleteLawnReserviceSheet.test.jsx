@@ -886,6 +886,15 @@ describe('a spray entered in gallons', () => {
     expect(sent.sprayedGallons).toBeUndefined();
   });
 
+  test('more of a spray than the whole lawn takes shows the rate that goes on the record', async () => {
+    const request = await open([recorded('velista', 'Velista')]);
+    fireEvent.click(tile('Velista'));
+    enterAmount('Velista', 181.44);
+    expect(within(editorFor('Velista')).getByText('The lawn is 6,400 sq ft.')).toBeTruthy();
+    expect(within(editorFor('Velista')).getByText('1 oz')).toBeTruthy();
+    expect((await completeBody(request)).products[0]).toMatchObject({ totalAmount: 181.44, rate: 1, rateUnit: 'oz' });
+  });
+
   test('a granule with a rate on file: pounds and square feet work each other out; past the lawn it warns and records what the lawn got', async () => {
     const granule = { id: 'gran', name: 'Rated Granules', category: 'fertilizer', formulation: 'granular', default_rate_per_1000: 3, default_unit: 'lb', rate_unit: 'lb' };
     const request = makeRequest({ context: { ...CONTEXT, products: [...products, granule], lastVisit: last([recorded('gran', 'Rated Granules', { totalAmount: 10, amountUnit: 'lb', method: 'granular_broadcast', areaValue: 5200, areaUnit: 'sqft' })]) } });

@@ -878,6 +878,11 @@ describe('13-0-13 treated square feet (the county cap needs an area)', () => {
     expect([areaField().value, areaField().placeholder]).toEqual(['', 'about 800']);
     fireEvent.change(areaField(), { target: { value: '1000' } });
     expect(pounds()).toBe('7.5');
+    // Another unit for pounds the square feet worked out: the square feet stand.
+    fireEvent.click(within(editorFor(orn)).getByRole('button', { name: 'oz' }));
+    expect([pounds(), areaField().value]).toEqual(['120', '1000']);
+    fireEvent.click(within(editorFor(orn)).getByRole('button', { name: 'lb' }));
+    expect([pounds(), areaField().value]).toEqual(['7.5', '1000']);
     enterAmount(orn, 10);
     expect(within(editorFor(orn)).getByText('The beds are 1,200 sq ft.')).toBeTruthy();
     expect(within(editorFor(orn)).getByText(/over the county limit/)).toBeTruthy();
