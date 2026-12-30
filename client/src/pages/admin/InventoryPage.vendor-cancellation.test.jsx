@@ -74,7 +74,7 @@ describe('Record vendor cancellation', () => {
     installFetch();
     mount();
     expect(await screen.findByRole('button', { name: 'Record vendor cancellation' })).toBeEnabled();
-    expect(screen.getByText('Order out — receive it when it arrives, or record a vendor cancellation.')).toBeInTheDocument();
+    expect(screen.getByText('Order out. Receive it when it arrives, or record a vendor cancellation.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Not buying' })).not.toBeInTheDocument();
   });
 
@@ -168,7 +168,7 @@ describe('Record vendor cancellation', () => {
       record: () => reply({ success: true, requestStatus: 'received' }),
     });
     mount();
-    expect(await screen.findByText('Late auto-order — receive it, or record a vendor cancellation.')).toBeInTheDocument();
+    expect(await screen.findByText('Late auto-order. Receive it, or record a vendor cancellation.')).toBeInTheDocument();
     const dialog = await openDialog();
     expect(within(dialog).getByText(/The request stays received\./)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('switch', { name: CONFIRM }));

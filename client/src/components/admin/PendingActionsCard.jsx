@@ -49,7 +49,7 @@ function paramLines(params) {
 // taxonomy (yellow = one Confirm, red = owner + exact-effect). Kinds group
 // the effect lines; colors are deliberately restrained — red is reserved
 // for the red tier and irreversible/contact flags, never decoration.
-const TIER_LABEL = { yellow: "Confirm to run", red: "Owner confirm — exact effects", green: "Read" };
+const TIER_LABEL = { yellow: "Confirm to run", red: "Owner confirm: exact effects", green: "Read" };
 const KIND_LABEL = { operational: "Operations", customer: "Customer record", billing: "Billing", comms: "Messages" };
 const KIND_ORDER = ["comms", "billing", "customer", "operational"];
 const RECEIPT_STATES = { completed: 'confirmed', partially_completed: 'partial', provider_accepted: 'accepted',

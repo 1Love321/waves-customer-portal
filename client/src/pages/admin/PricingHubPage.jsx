@@ -97,8 +97,7 @@ export default function PricingHubPage() {
   // Held here so a price can be changed on Prices and checked on the same property.
   const [sample, setSample] = useState(MARGIN_SAMPLE);
   const flaggedService = searchParams.get("service");
-  // A below-floor review prompt from the estimate audit is a warning, so amber; alert
-  // red is for request failures.
+  // A below-floor review prompt from the estimate audit is a warning: red words, no box.
   const flagged = activeArea === "prices" && searchParams.get("focus") === "margin" && <div role="status" className="mb-5 text-14 text-alert-fg">Review margin rules{flaggedService ? ` for ${flaggedService.replace(/_/g, " ")}` : ""}. The estimate audit flagged this service below the pricing floor.</div>;
   const pages = {
     margins: <Margins view={margins.secondaryActiveKey} isAdmin={isAdmin} sample={sample} onSampleChange={setSample} lastPriceRequest={lastPriceRequest} />,

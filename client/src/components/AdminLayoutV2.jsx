@@ -306,9 +306,9 @@ function PendingAlertBanner({ path, onOpen, onDismiss }) {
     <div
       role="status"
       data-testid="pending-arrival-alert-banner"
-      className="waves-tint-warn mx-3 my-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline border-solid px-3 py-2 text-14"
+      className="mx-3 my-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline border-solid border-zinc-200 bg-white px-3 py-2 text-14"
     >
-      <span className="font-medium">{isArrival ? "Arrival alert waiting — open when ready" : "Notification waiting — open when ready"}</span>
+      <span className="font-medium">{isArrival ? "Arrival alert waiting, open when ready" : "Notification waiting, open when ready"}</span>
       <div className="grid w-full grid-cols-2 gap-2 md:w-auto">
         <Button density="touch" onClick={onOpen}>Open</Button>
         <Button density="touch" variant="ghost" onClick={onDismiss}>Dismiss</Button>
