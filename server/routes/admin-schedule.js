@@ -8059,9 +8059,8 @@ router.get('/', async (req, res, next) => {
     // Schedule tie-proximity display order (owner ruling 2026-09-26): DISPLAY ONLY — attaches a `displayOrder` index to each of a
     // tech's stops so the mobile day list and the desktop day board's route-
     // order badge can break a window-start tie by drive-time proximity to
-    // the previous stop, instead of booking order. Nothing is written to the
-    // DB and no stop is physically reordered here — `enriched` (and every
-    // response field built from it) keeps its DB-query order; only `displayOrder` is added. Linked jobs first: they sit together.
+    // the previous stop, instead of booking order. Nothing is written to the DB: `enriched` (and every response field built
+    // from it) keeps its DB-query order; only `displayOrder` is added. Linked jobs are read first: they sit together.
     await attachLinkedJobs(enriched);
     Object.values(byTech).forEach((tech) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(tech.services));
 
@@ -8608,8 +8607,7 @@ router.get('/week', async (req, res, next) => {
     await attachLinkedJobs(days.flatMap((day) => day.services)); // then the day feed's display-only order; coordinates from the raw rows
     days.forEach((day) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices));
 
-    // Attach the office-point rain chance to each day (number|null). The NWS
-    // outlook covers ~7 days; dates past its horizon simply stay null.
+    // Attach the office-point rain chance to each day (number|null). The NWS outlook covers ~7 days; later dates stay null.
     try {
       const outlook = await rainOutlookPromise;
       for (const day of days) {
