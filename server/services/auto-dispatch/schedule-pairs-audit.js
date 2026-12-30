@@ -60,9 +60,15 @@ const clockTimes = (window) => (String(window || '').match(/\d{1,2}:\d{2}/g) || 
 const isLengthEdit = (r) => toDateStr(r.original_date) === toDateStr(r.new_date) && Boolean(r.new_window)
   && startOf(r.original_window) === startOf(r.new_window) && clockTimes(r.original_window) !== clockTimes(r.new_window);
 
-function loggedPlacement(visit, moves) {
+function unloggedPlacement(visit, stamp) {
+  const [booked, edited] = [ms(visit.created_at), ms(stamp?.customer_asked_time_at)];
+  // The edit form moves a visit with no log row and stamps the office's answer about the time in the same write.
+  return edited > booked ? { by: 'office', at: edited } : { by: 'none', at: booked };
+}
+
+function loggedPlacement(visit, moves, stamp) {
   const newest = moves.find((r) => !isLengthEdit(r));
-  if (!newest) return { by: 'none', at: ms(visit.created_at) };
+  if (!newest) return unloggedPlacement(visit, stamp);
   // The visit left that slot by an edit with no log row: the office's, at an unknown time.
   if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) return { by: 'office', at: null };
   return { by: customerRequested(newest) ? 'customer' : placerKind(newest.initiated_by), at: ms(newest.created_at) };
@@ -80,8 +86,9 @@ const technicianChangedSince = (visit, nightTech, since) => Boolean(nightTech?.n
 
 /** Who put the visit in the hour it holds now: { by: 'night' | 'office' | 'customer' | 'none', at: ms or null when unknown }. */
 function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
-  const logged = loggedPlacement(visit, moves);
+  const logged = loggedPlacement(visit, moves, stamp);
   const placed = stampedPlacement(stamp, Math.max(ms(moves[0]?.created_at), logged.at)) || logged;
+  if (placed.at == null) return placed;
   const pickedAt = ms(techPick?.created_at);
   if (pickedAt > placed.at) return { by: 'office', at: pickedAt };
   if (placed.by === 'night' && technicianChangedSince(visit, nightTech, placed.at)) return { by: 'office', at: null };
@@ -93,7 +100,7 @@ async function loadPlacements(conn, visits) {
   const moves = await conn('reschedule_log').whereIn('scheduled_service_id', ids).whereNotNull('new_date').orderBy('created_at', 'desc')
     .select('scheduled_service_id', 'created_at', 'initiated_by', 'reason_code', 'original_date', 'new_date', 'original_window', 'new_window');
   const stamps = byId(await conn('scheduled_services').whereIn('id', ids)
-    .select('id', 'date_exception', 'date_exception_at', 'date_exception_source'), 'id');
+    .select('id', 'date_exception', 'date_exception_at', 'date_exception_source', 'customer_asked_time_at'), 'id');
   // Oldest first, so the newest row of a visit is the one its map entry keeps.
   const techPicks = byId(await conn('audit_log').where({ resource_type: 'scheduled_service', action: 'dispatch.technician_assigned' })
     .whereIn('resource_id', ids).orderBy('created_at', 'asc').select('resource_id', 'created_at'), 'resource_id');

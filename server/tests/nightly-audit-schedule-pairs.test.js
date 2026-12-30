@@ -73,6 +73,18 @@ describe('two or more customers in one hour', () => {
     expect(await says({ reschedule_log: [night, longer] })).toContain('(night tool, Mon Dec 28)');
   });
 
+  test('an office edit with no log row after the night move is not the night tool\'s fault', async () => {
+    const night = move('B', 'auto_dispatch', after);
+    const edited = await emailFor(pair, { reschedule_log: [night], scheduled_services: [{ id: 'A', customer_asked_time_at: '2026-12-29T15:00:00Z' }] });
+    expect(edited.text).toContain('Sample A, Quarterly Pest Control Service (office, Tue Dec 29)');
+    // A left the slot of its last logged move at an unknown time: an older technician pick does not date it.
+    const moved = await emailFor(pair, {
+      reschedule_log: [night, move('A', 'admin', '2026-12-01T15:00:00Z', { new_window: '10:00-11:00' })], audit_log: [{ resource_id: 'A', created_at: '2026-12-02T15:00:00Z' }],
+    });
+    expect(moved.text).toContain('Sample A, Quarterly Pest Control Service (office);');
+    for (const email of [edited, moved]) expect(email.issues).toEqual([]);
+  });
+
   test('one customer, two technicians, two hours or a past day is not a pair', async () => {
     const others = [{ customer_id: 'c-A' }, { technician_id: 't2' }, { technician_id: null }, { window_start: '14:00' }, { scheduled_date: '2027-01-13' }];
     for (const over of others) expect((await emailFor([visit('A'), visit('B', over)])).text).not.toContain(HEADING);
