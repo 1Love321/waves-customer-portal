@@ -7,7 +7,7 @@
 const db = require('../../models/db');
 const logger = require('../logger');
 const crypto = require('crypto');
-const { etDateString } = require('../../utils/datetime-et');
+const { etDateString, startOfETDay } = require('../../utils/datetime-et');
 const { extractDomain, NETWORK_DOMAINS } = require('../../utils/normalize-url');
 
 const SITE_URL = process.env.WAVES_SITE_URL || 'https://www.wavespestcontrol.com';
@@ -129,9 +129,6 @@ function buildSiteAuditPages(sitemapUrls, servicePages, blogPages, siteUrl, clas
   });
   return Array.from(pageMap.values());
 }
-
-// Covers Monday's 1:30-6:30 AM ticks without reaching the week before.
-const WEEKLY_AUDIT_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 class SiteAuditor {
   async discoverUrlsFromSitemaps(siteUrl) {
@@ -279,8 +276,7 @@ class SiteAuditor {
     const { domain } = siteUrlForAudit();
     const covered = await db('seo_site_audit_runs')
       .where('domain', domain)
-      .where('run_date', '>=', new Date(now.getTime() - WEEKLY_AUDIT_WINDOW_MS))
-      .where((q) => q.where('status', 'completed')
+      .where((q) => q.where((c) => c.where('status', 'completed').where('run_date', '>=', startOfETDay(now)))
         .orWhere((r) => r.where('status', 'running').where('updated_at', '>=', staleCutoff(now))))
       .first('id', 'status');
     if (covered) return { skipped: true, reason: covered.status };

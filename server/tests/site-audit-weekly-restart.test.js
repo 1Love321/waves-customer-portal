@@ -39,14 +39,15 @@ describe('weekly site audit restart', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test('counts only this morning, and a running row only while its heartbeat is fresh', async () => {
+  test('counts a finished run only from Monday itself, and a running row only while its heartbeat is fresh', async () => {
     answerWith(undefined);
     await auditor.runWeeklySiteAuditIfNeeded({ now });
-    expect(query.sql).toContain('"domain" = $1 and "run_date" >= $2 and ("status" = $3 or ("status" = $4 and "updated_at" >= $5))');
+    expect(query.sql).toContain('"domain" = $1 and (("status" = $2 and "run_date" >= $3) or ("status" = $4 and "updated_at" >= $5))');
+    // Midnight ET, so an audit someone ran on Sunday evening does not cancel Monday's.
     expect(query.bindings.slice(0, 5)).toEqual([
       'wavespestcontrol.com',
-      new Date('2026-12-27T19:30:00.000Z'),
       'completed',
+      new Date('2026-12-28T05:00:00.000Z'),
       'running',
       new Date('2026-12-28T07:00:00.000Z'),
     ]);
