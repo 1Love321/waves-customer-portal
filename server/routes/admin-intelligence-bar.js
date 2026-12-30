@@ -1296,6 +1296,8 @@ const VERIFIED_VERSION_PARAMS = {
   schedule_sms: '_verified_schedule_sms_version',
   // split_visit binds the stop and every live service on it.
   split_visit: '_verified_split_visit_version',
+  // add_visit_service binds the visit, its lines, the price, both totals, who it bills and the bills the card named.
+  add_visit_service: '_verified_add_visit_service_version',
   // label_visit_photo binds the photo, its new label and kind, and what it said before.
   label_visit_photo: '_verified_photo_label_version',
   // complete_visit binds the visit, everything sent to the completion, and the bill.
