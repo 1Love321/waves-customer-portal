@@ -97,7 +97,9 @@ describeDb('undecided bids alert (PostgreSQL)', () => {
     expect(rings()).toBe(2);
   });
 
-  test('silent for a first-day, past-due, historical or decided bid', async () => {
+  test('silent for a first-day, past-due, historical, decided or Check bid', async () => {
+    await bid({ trade_unclear: true });
+    await bid({ trade_unclear: true, created_at: later(-HOUR), due_at: later(20 * HOUR) }); // due within 2 days, still silent
     await bid({ created_at: later(-23 * HOUR) });
     await bid({ due_at: later(-HOUR) });
     await bid({ historical: true });
