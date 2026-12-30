@@ -32,11 +32,10 @@ test('all three bonds and the yearly renewal are the visit the card is for', () 
   }
 });
 
-test('the card has its steps, the bond of the home, and a picture of every piece of equipment', async () => {
+test('the card has its steps, and the bond of the home', async () => {
   const [{ termiteBond: card }] = await attach([6], BOND);
-  expect(card.parts).toEqual(['Bring', 'Check', 'Inspect', 'Finish']);
+  expect(card.parts).toEqual(['Explain', 'Offer', 'Renew', 'Terms']);
   expect(card.coverage).toEqual({ kind: 'bond', years: 5, ends: '2030-06-01' });
-  expect(Object.values(card.gear).filter(({ photo }) => !photo)).toEqual([]);
 });
 
 test('a bond that ended before the visit is not shown as covering the home', async () => {

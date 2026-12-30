@@ -1,32 +1,15 @@
 // admin-ui-standard: v1
-// A termite bond visit or a yearly warranty renewal, step by step: Bring, Check, Inspect and Finish. One card for the 1, 5 and 10 year
-// bonds and the renewal, on the visit and in the SOP library. The equipment and the home's bond come from
-// server/services/termite-bond-card.js. A bond covers treating again for subterranean termites, never repairs or drywood termites.
+// How to talk with a customer about a termite bond: Explain, Offer, Renew and Terms (owner 2026-12-30). One card for the 1, 5 and 10
+// year bonds and the yearly renewal, on the visit and in the SOP library. The home's bond comes from
+// server/services/termite-bond-card.js. What it covers and what ends it are the signed Termite Retreatment Bond Agreement
+// (service_agreement.termite_bond_retreatment): change one, change the other. The office gives every price.
 import React, { useState } from "react";
-import { Package } from "lucide-react";
 import { formatETDateOnly } from "../../lib/timezone";
-import ProductPhoto from "../ProductPhoto";
 import { Button, Tab, TabList, Tabs } from "../ui";
 import SheetRows, { OpenRow, RowCard } from "./SheetRows";
 
-const Picture = ({ url, name }) => (url ? <ProductPhoto url={url} size={56} enlarge={name} />
-  : <span className="flex h-14 w-14 shrink-0 items-center justify-center text-ink-secondary"><Package size={28} aria-hidden /></span>);
-const Piece = ({ of: { name, photo }, note }) => <OpenRow name={name} note={note} picture={<Picture url={photo} name={name} />} />;
 const Names = ({ title, names }) => <RowCard title={title}>{names.map((name) => <OpenRow key={name} name={name} />)}</RowCard>;
 const day = (value) => formatETDateOnly(value, { month: "long", day: "numeric", year: "numeric" });
-
-const Bring = ({ gear }) => <>
-  <RowCard title="Inspect">
-    <Piece of={gear.flashlight} />
-    <Piece of={gear.headlamp} note="Attic, crawlspace" />
-    <Piece of={gear.screwdriver} note="To probe" />
-    <Piece of={gear.ladder} note="Attic" />
-  </RowCard>
-  <RowCard title="Safety">
-    <Piece of={gear.gloves} />
-    <Piece of={gear.safety_glasses} note="Attic, crawlspace" />
-  </RowCard>
-</>;
 
 const COVERAGE = { bond: "Bond", agreement: "Yearly agreement" };
 const Home = ({ coverage: { kind, years, ends } }) => <RowCard title="This home">
@@ -34,43 +17,60 @@ const Home = ({ coverage: { kind, years, ends } }) => <RowCard title="This home"
   <OpenRow name="Ends" value={day(ends)} />
 </RowCard>;
 
-const Check = ({ coverage }) => <>
+const Explain = ({ coverage }) => <>
   {coverage && <Home coverage={coverage} />}
-  <SheetRows title="Look at first" lines={["Photos and notes from the last visit", "Where the home was treated"]} />
-  <SheetRows title="Ask" lines={["Seen any termites, wings or mud tubes?", "Any roof or plumbing leaks?", "Any digging, new patio, addition or landscaping?"]} />
+  <SheetRows title="Say" lines={["“If covered termites come back while your bond is active, we treat again at no extra charge.”", "“It covers treatment. It does not pay for repairs.”"]} />
+  <Names title="Covered" names={["Subterranean termites, Formosan too", "Treating again where they are"]} />
+  <Names title="Not covered" names={["Any repair, old or new damage", "Drywood termites and other pests"]} />
 </>;
 
-const Inspect = () => <>
-  <SheetRows title="Outside, all the way around" lines={["Foundation and slab edge: mud tubes", "Where a patio, lanai or addition meets the home", "Wood, mulch or stucco touching soil", "Water against the house"]} />
-  <SheetRows title="Inside" lines={["Garage: door frames and slab edge", "Under sinks, around tubs and toilets", "Baseboards, window tracks and door frames", "Attic and crawlspace, if safe to go in"]} />
-  <RowCard title="Termites found">
-    <OpenRow name="Subterranean, mud tubes" note="Covered. Treat again, no charge" />
-    <OpenRow name="Drywood, pellets" note="Not covered. Estimate for a treatment" />
-    <OpenRow name="Not sure" note="Photo, then call the office" />
+const Offer = () => <>
+  <RowCard title="Who"><OpenRow name="A home with our bait stations, and no bond" /></RowCard>
+  <RowCard title="Choices">
+    <OpenRow name="1, 5 or 10 years" note="A longer bond costs less each visit" />
+    <OpenRow name="Billed with each quarterly station check" />
   </RowCard>
-  <Names title="Photo, then call the office" names={["Treated soil dug up or covered", "New patio, slab or addition", "Damage in framing"]} />
-</>;
-
-const Finish = () => <>
-  <SheetRows title="Photos" lines={["Each side of the home", "Each sign: the room, then close up", "What the customer needs to fix"]} />
-  <SheetRows title="Say in your note" lines={["Live termites, old damage or no termites", "Anything that changed since the last visit", "What you could not check and why"]} />
-  <SheetRows title="Tell the customer" lines={["What to fix: leaks, or wood and mulch touching the house", "Call us before digging next to the house"]} />
-  <RowCard title="Last visit before it ends">
-    <OpenRow name="Ask if they want to renew" note="Save Yes, No or Unsure" />
-    <OpenRow name="The office gives the price" />
+  <SheetRows title="Say" lines={["“The stations are there to stop termites. The bond means that if they still get in, we treat again at no extra charge.”", "“You can pick 1, 5 or 10 years. Want the office to send you the price?”"]} />
+  <RowCard title="What they say">
+    <OpenRow name="Yes" note="Tell the office which length. It sends the price and the agreement to sign" />
+    <OpenRow name="Too expensive" note="A longer bond costs less each visit" />
+    <OpenRow name="Not now" note="Write it in your note" />
   </RowCard>
-  <Names title="Do not promise" names={["Repairs", "Drywood termite treatment"]} />
+  <Names title="Do not" names={["Give a price or a discount", "Promise repairs", "Say they are covered before they sign"]} />
 </>;
 
-const BODY = { Bring, Check, Inspect, Finish };
+const Renew = () => <>
+  <RowCard title="When"><OpenRow name="The last visit before it ends" note="Yes, No and Unsure show on that visit" /></RowCard>
+  <SheetRows title="Say" lines={["“Your termite bond is ending soon. Do you want to keep it?”"]} />
+  <RowCard title="Save their answer">
+    <OpenRow name="Yes" note="The office renews it and gives the price" />
+    <OpenRow name="No" note="The office closes it. Coverage stops on the day it ends" />
+    <OpenRow name="Unsure" note="The office calls them" />
+  </RowCard>
+  <RowCard title="If it runs out">
+    <OpenRow name="New inspection first" note="It may need a new treatment, at today’s price" />
+  </RowCard>
+  <RowCard title="Yearly renewal, no bait stations"><OpenRow name="Do a termite inspection first" /></RowCard>
+</>;
+
+const Terms = () => <>
+  <SheetRows title="Can end the bond" lines={["A missed payment", "Leaks or water that are not fixed", "Wood, mulch or debris left against the house", "An addition or new construction", "Digging or landscaping where we treated", "Another company treating the house"]} />
+  <Names title="The customer agrees to" names={["Let us in to inspect and treat", "Fix leaks and problems we point out", "Call us soon if they see termites"]} />
+  <RowCard title="Selling the home">
+    <OpenRow name="The bond can move to the new owner" note="We inspect again first. There may be a fee" />
+  </RowCard>
+  <RowCard title="A question not on this card"><OpenRow name="Call the office" /></RowCard>
+</>;
+
+const BODY = { Explain, Offer, Renew, Terms };
 
 export default function TermiteBondCard({ card }) {
-  const [step, setStep] = useState("Bring");
+  const [step, setStep] = useState("Explain");
   const Body = BODY[step];
   const next = card.parts[card.parts.indexOf(step) + 1];
   return <>
     <Tabs value={step} onValueChange={setStep}><TabList aria-label="Steps" className="flex justify-between sm:justify-center sm:gap-8">{card.parts.map((each) => <Tab key={each} value={each}>{each}</Tab>)}</TabList></Tabs>
-    <Body gear={card.gear} coverage={card.coverage} />
+    <Body coverage={card.coverage} />
     {next && <Button variant="primary" density="touch" className="w-full" onClick={() => setStep(next)}>{next}</Button>}
   </>;
 }

@@ -6,31 +6,43 @@ import { afterEach, expect, it } from "vitest";
 import StepCard from "./StepCard";
 
 afterEach(cleanup);
-const gear = Object.fromEntries(["flashlight", "headlamp", "screwdriver", "ladder", "gloves", "safety_glasses"].map((name) => [name, { name, photo: null }]));
 const show = (tab, coverage = null) => {
-  render(<StepCard of={{ termiteBond: { parts: ["Bring", "Check", "Inspect", "Finish"], gear, coverage } }} />);
+  render(<StepCard of={{ termiteBond: { parts: ["Explain", "Offer", "Renew", "Terms"], coverage } }} />);
   fireEvent.click(screen.getByRole("tab", { name: tab }));
 };
 const part = (title) => within(screen.getByRole("region", { name: title }));
 
 it("shows the home's bond and the day it ends", () => {
-  show("Check", { kind: "bond", years: 5, ends: "2030-06-01" });
+  show("Explain", { kind: "bond", years: 5, ends: "2030-06-01" });
   expect(part("This home").getByText("5 years")).toBeInTheDocument();
   expect(part("This home").getByText("June 1, 2030")).toBeInTheDocument();
 });
 
 it("says nothing about a bond when none is on record", () => {
-  show("Check");
+  show("Explain");
   expect(screen.queryByRole("region", { name: "This home" })).toBeNull();
 });
 
-it("treats subterranean termites again for free, and sends drywood to an estimate", () => {
-  show("Inspect");
-  expect(part("Termites found").getByText("Covered. Treat again, no charge")).toBeInTheDocument();
-  expect(part("Termites found").getByText("Not covered. Estimate for a treatment")).toBeInTheDocument();
+it("says the bond treats again for free and never pays for repairs", () => {
+  show("Explain");
+  expect(part("Say").getByText(/we treat again at no extra charge/)).toBeInTheDocument();
+  expect(part("Not covered").getByText("Any repair, old or new damage")).toBeInTheDocument();
+  expect(part("Not covered").getByText("Drywood termites and other pests")).toBeInTheDocument();
 });
 
-it("never promises repairs", () => {
-  show("Finish");
-  expect(part("Do not promise").getByText("Repairs")).toBeInTheDocument();
+it("leaves the price to the office", () => {
+  show("Offer");
+  expect(part("Do not").getByText("Give a price or a discount")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/\$\d/);
+});
+
+it("says what the office does with Yes, No and Unsure", () => {
+  show("Renew");
+  const answers = part("Save their answer");
+  for (const answer of ["Yes", "No", "Unsure"]) expect(answers.getByText(answer)).toBeInTheDocument();
+});
+
+it("says a missed payment can end the bond", () => {
+  show("Terms");
+  expect(part("Can end the bond").getByText("A missed payment")).toBeInTheDocument();
 });
