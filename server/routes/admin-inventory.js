@@ -9,7 +9,7 @@ const productPhotos = require('../services/product-photos');
 const { largeProductPicture, productThumb } = require('../services/product-thumbs');
 const { eligibleVendorPricing } = require('../services/vendor-pricing-eligibility');
 const inventoryOperations = require('../services/inventory-operations');
-const truckSplit = require('../services/truck-split');
+const truckLimits = require('../services/truck-limits');
 const truckSplitChanges = require('../services/truck-split-changes');
 const { countActiveRestockRequests, restockMeta, whereActiveRestock } = require('../services/inventory-restock-queue');
 const itemAsks = require('../services/item-asks');
@@ -584,6 +584,13 @@ function stripOwnerPricing(mapped) {
   return safe;
 }
 
+// With two trucks, a technician's row shows their own truck (truck-limits.js) in place of the company's stock.
+function ownStock(mapped, own) {
+  if (!own) return mapped;
+  const { amount, low, lowAt = null } = own.get(mapped.id);
+  return { ...mapped, inventoryOnHand: amount, lowStock: low, lowStockThreshold: lowAt };
+}
+
 function mapProduct(product, vendorPricing = []) {
   const inventoryOnHand = numberOrNull(product.inventory_on_hand);
   const lowStockThreshold = numberOrNull(product.low_stock_threshold);
@@ -956,7 +963,9 @@ router.get('/', async (req, res, next) => {
   try {
     const { page = 1, limit = 50 } = req.query;
     const isAdminRequest = req.techRole === 'admin';
-    const query = buildInventoryListQuery(req.query, isAdminRequest);
+    // In Stock and Low Stock are about the technician's own truck once there are two.
+    const ownIds = !isAdminRequest && ['in', 'low'].includes(req.query.stock) ? (await truckLimits.ownTruckIds(req.technicianId))?.[req.query.stock] : null;
+    const query = buildInventoryListQuery({ ...req.query, ...(ownIds && { stock: undefined }) }, isAdminRequest).modify((q) => { if (ownIds) q.whereIn('id', ownIds); });
 
     const offset = (parseInt(page) - 1) * parseInt(limit);
     const countQuery = query.clone().clearOrder().clearSelect().count('* as count');
@@ -994,14 +1003,16 @@ router.get('/', async (req, res, next) => {
     });
   });
 
-    // What is on each truck, once there are two (office only). A failed read leaves the company's total alone on the row.
-    const splits = isAdminRequest ? await truckSplit.splitOf(products).catch((err) => { logger.warn(`[inventory] trucks not read: ${err.message}`); return new Map(); }) : new Map();
+    // What is on each truck, once there are two. A failed read leaves the company's total alone on an office row; a
+    // technician is sent their own truck's amount or nothing at all.
+    const splits = isAdminRequest ? await truckLimits.splitWithMarks(products).catch((err) => { logger.warn(`[inventory] trucks not read: ${err.message}`); return new Map(); }) : new Map();
+    const own = isAdminRequest ? null : await truckLimits.ownTruck(req.technicianId, products);
     res.json({
       products: products.map((p) => {
         // Only the Products tab shows pictures; every picker reads this list too.
         const photo = req.query.photos === '1' ? { photoUrl: productThumb(p.name) } : {};
         const mapped = { ...mapProduct(p, pricingMap[p.id] || []), missingDocuments: missingDocuments(p), labelSourceNote: p.label_source_note, archivedAt: p.archived_at, truckStock: splits.get(p.id), ...photo };
-        return isAdminRequest ? mapped : stripOwnerPricing(mapped);
+        return isAdminRequest ? mapped : stripOwnerPricing(ownStock(mapped, own));
       }),
       total: parseInt(totalCount),
     });
@@ -2773,14 +2784,15 @@ router.get('/stats', async (req, res, next) => {
     // product totals, low stock, and open restock counts. Pricing averages
     // and the approval counts belong to hidden owner-only workspaces.
     if (req.techRole !== 'admin') {
+      const own = await truckLimits.ownTruckIds(req.technicianId);
       return res.json({
         products: {
           total: parseInt(productStats.total_products),
           // The pricing flag is owner-only (A17): no priced / needs-price split.
           priced: null,
           needsPrice: null,
-          inStock: parseInt(productStats.in_stock || 0),
-          lowStock: parseInt(productStats.low_stock || 0),
+          inStock: own ? own.in.length : parseInt(productStats.in_stock || 0),
+          lowStock: own ? own.low.length : parseInt(productStats.low_stock || 0),
           missingDocuments: parseInt(productStats.missing_documents),
           avgPrice: null,
         },
@@ -4214,6 +4226,7 @@ router.put('/:id', async (req, res, next) => {
       const lockedSizeChanged = (upd.container_size !== undefined && (upd.container_size || null) !== (locked.container_size || null))
         || (upd.unit_size_oz !== undefined && numberOrNull(upd.unit_size_oz) !== numberOrNull(locked.unit_size_oz));
       await trx('products_catalog').where({ id: req.params.id }).update(upd);
+      if (req.body.truckLimits !== undefined) await truckLimits.saveMarks(trx, { ...locked, ...upd }, req.body.truckLimits, req.technicianId);
       await auditWateringRuleChange(req, locked, wateringPatch, trx);
       await auditMowHoldDaysChange(req, locked, mowHoldPatch, trx);
       if (stockChanged) {

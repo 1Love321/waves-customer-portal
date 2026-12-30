@@ -36,6 +36,8 @@ const num = (n) => String(Number(Number(n).toFixed(Number(n) < 1 ? 4 : 2)));
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 const plural = (n, one, many) => (n === 1 ? one : many);
 const hasContent = (group) => group.items.length > 0 || group.warnings.length > 0;
+const moveText = ({ move, unit }) => (move ? `, or move ${num(move.quantity)} ${unit} from ${move.from}, who has ${num(move.spare)} to spare` : '');
+const coveredLine = (item) => `${item.name}: nothing to buy (need ${num(item.needQty)} ${item.unit}, on the truck ${num(item.onHand)} ${item.unit})`;
 
 function dealSuffix(deal) {
   if (!deal) return '';
@@ -53,9 +55,9 @@ function dealSuffix(deal) {
 // not yet received), packs in the pack label, and the vendor the pack and price are from.
 function itemLine(item) {
   const ordered = item.onOrder > 0 ? `, already ordered ${num(item.onOrder)} ${item.unit}` : '';
-  const stock = item.why || `need ${num(item.needQty)} ${item.unit}, on hand ${num(item.onHand)} ${item.unit}${ordered}`;
+  const stock = item.why || `need ${num(item.needQty)} ${item.unit}, ${item.truck ? 'on the truck' : 'on hand'} ${num(item.onHand)} ${item.unit}${ordered}`;
   const from = item.vendorName ? ` from ${item.vendorName}` : '';
-  const deal = dealSuffix(item.activeDeal) || (item.waitFor ? ` — ${waitText(item.waitFor)}` : '');
+  const deal = moveText(item) + (dealSuffix(item.activeDeal) || (item.waitFor ? ` — ${waitText(item.waitFor)}` : ''));
   if (item.packs === 0) return `HOLD ${item.name}: short ${num(item.shortQty)} ${item.unit} (${stock}); N/P fertilizer blackout, not bought${deal}`;
   const branch = item.otherBranch ? ', price not from the store\'s branch' : '';
   if (item.packs == null) return `${item.name}: buy about ${num(item.shortQty)} ${item.unit}, no pack or price on file${from}${branch} (${stock})${deal}`;
@@ -70,7 +72,7 @@ function partsOf(list) {
     { ...list.unassigned, heading: 'For visits with no technician' },
     ...(list.lowStock ? [{ ...list.lowStock, heading: 'Also low', low: true }] : []),
   ];
-  return named.filter(hasContent);
+  return named.filter((part) => hasContent(part) || part.covered);
 }
 
 // One product on two technicians' lists is one product to buy: its packs add up when they are the same pack.
@@ -89,7 +91,7 @@ function sumItems(items) {
 // The whole list as one: what the alert's sentence counts and what the next recheck compares with.
 function wholeOf(list) {
   const parts = partsOf(list);
-  const stores = [...new Set(parts.filter((part) => !part.low).map((part) => part.supplyStore))];
+  const stores = [...new Set(parts.filter((part) => !part.low && hasContent(part)).map((part) => part.supplyStore))];
   return {
     ...totalsOf(parts.flatMap((part) => part.items)),
     parts, items: sumItems(parts.flatMap((part) => part.items)), warnings: parts.flatMap((part) => part.warnings),
@@ -124,6 +126,7 @@ function partLines(group) {
   const lines = [
     ...(group.low ? [] : [`Preferred store: ${group.supplyStore || 'not set'} (each line names the vendor its pack and price come from)`]),
     ...group.items.map(itemLine),
+    ...(group.covered || []).map(coveredLine),
   ];
   if (group.estTotalCents != null || group.unpricedLines) lines.push(`Estimated total: ${totalText(group)}`);
   // List-wide warnings are already on every group they affect (weekly-buy-list.js warnGroups).

@@ -8,6 +8,7 @@
 const db = require('../models/db');
 const { fitAction } = require('./admin-alert-names');
 const { unnamedRestocks, splitOf, splitTrucks } = require('./truck-split');
+const { splitWithMarks } = require('./truck-limits');
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const amount = (n, unit) => `${Number(Number(n).toFixed(2))} ${String(unit || '').replace(/_/g, ' ')}`.trim();
@@ -40,8 +41,20 @@ function whyCount(product, split) {
   return wrong.raw == null ? `${wrong.name}'s truck was counted in another unit.` : `${wrong.name} used more than that truck held.`;
 }
 
+const countedProducts = () => db('products_catalog').where('active', true).whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+
+/** For the stock-low: kind (attention-bell-kinds.js): each truck that is low, unless the product is low for the company already. */
+async function loadLowTrucks(alreadyLow) {
+  const products = await countedProducts();
+  const splits = await splitWithMarks(products);
+  return products.filter(({ id }) => splits.has(id) && !alreadyLow.has(id)).flatMap((product) => splits.get(product.id).trucks.filter(({ low }) => low).map((truck) => item({
+    id: `${product.id}:${truck.technicianId}`, productId: product.id, name: product.name, templates: [(name) => `${truck.name}'s truck is low on ${name}`],
+    why: `${amount(truck.amount, product.inventory_unit)} left, low at ${amount(truck.lowAt, product.inventory_unit)}.`, doneWhen: 'restocked',
+  })));
+}
+
 async function loadDifferences() {
-  const products = await db('products_catalog').where('active', true).whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+  const products = await countedProducts();
   const splits = await splitOf(products);
   return products.map((product) => ({ product, why: whyCount(product, splits.get(product.id)) })).filter(({ why }) => why)
     .map(({ product, why }) => item({
@@ -57,4 +70,4 @@ const TRUCK_KINDS = [
     group: { area: 'Inventory', action: (n) => `count ${plural(n, 'more product', 'more products')} on the trucks`, link: '/admin/inventory?tab=products' } },
 ];
 
-module.exports = { TRUCK_KINDS };
+module.exports = { TRUCK_KINDS, loadLowTrucks };

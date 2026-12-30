@@ -111,6 +111,18 @@ describe('the stock form', () => {
     expect(sent('/adjust')).toEqual([]);
   });
 
+  it('saves a low limit for one truck, and a cleared one goes back to what the visits suggest', async () => {
+    product.truckStock = split({ trucks: [truck('sam', 'Sam', 130, { typedLowAt: 40, suggestedLowAt: 60, lowAt: 40 }), truck('alex', 'Alex', 18, { typedLowAt: null, suggestedLowAt: 48, lowAt: 48, low: true })] });
+    await openProduct();
+    expect(row().getByText('Alex low: 18 fl oz')).toHaveClass('text-alert-fg');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.getByLabelText('Alex low at (fl oz)')).toHaveAttribute('placeholder', '48');
+    choose('Alex low at (fl oz)', '20');
+    choose('Sam low at (fl oz)', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent('/inventory/product-1')).toEqual([{ truckLimits: [{ technicianId: 'sam', lowAt: null }, { technicianId: 'alex', lowAt: 20 }] }]));
+  });
+
   it('leaves the company total out of Edit', async () => {
     await openProduct();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);

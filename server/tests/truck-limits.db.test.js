@@ -1,0 +1,197 @@
+'use strict';
+// Low limits per truck, a technician's own amounts, and the Monday list from each truck, on a real database (rolled back).
+// Every name is synthetic.
+const SKIP = !process.env.DATABASE_URL;
+const postgres = SKIP ? describe.skip : describe;
+
+const { randomUUID } = require('node:crypto');
+const knex = require('knex');
+jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
+const mockHeld = { trx: null, outlook: new Map() };
+jest.mock('../models/db', () => {
+  const target = (...args) => mockHeld.trx(...args);
+  return new Proxy(target, { get: (_, key) => { const value = mockHeld.trx[key]; return typeof value === 'function' ? value.bind(mockHeld.trx) : value; } });
+});
+// The booked-visit read is an hourly snapshot (stock-outlook.js); here it is set by each test, or built on the spot.
+jest.mock('../services/procurement/stock-outlook', () => ({ ...jest.requireActual('../services/procurement/stock-outlook'), currentStockOutlook: async () => mockHeld.outlook }));
+const mockUser = {};
+jest.mock('../middleware/admin-auth', () => ({
+  ...jest.requireActual('../middleware/admin-auth'),
+  adminAuthenticate: (req, _res, next) => { Object.assign(req, { technicianId: mockUser.id, techRole: mockUser.role, technician: { id: mockUser.id, role: mockUser.role }, user: { id: mockUser.id, role: mockUser.role } }); next(); },
+  requireTechOrAdmin: (_req, _res, next) => next(),
+  requireAdmin: (_req, res, next) => (mockUser.role === 'admin' ? next() : res.status(403).json({ error: 'Admin access required' })),
+}));
+const { startTrucks, moveBetweenTrucks } = require('../services/truck-split-changes');
+const { splitWithMarks } = require('../services/truck-limits');
+const { KINDS } = require('../services/attention-bell-kinds');
+const { buildStockOutlook } = require('../services/procurement/stock-outlook');
+const { buildWeeklyBuyList } = require('../services/procurement/weekly-buy-list');
+const { etDateString } = require('../utils/datetime-et');
+
+jest.setTimeout(60000);
+
+postgres('each truck on its own', () => {
+  let database; let trx; let sam; let alex; let alexTruck; let product; let server; let base;
+  const insert = async (table, row) => { const id = randomUUID(); await trx(table).insert({ id, ...row }); return id; };
+  const technician = (name, created_at) => insert('technicians', { name, email: `${randomUUID()}@example.invalid`, role: 'technician', active: true, employment_status: 'active', created_at });
+  const row = () => trx('products_catalog').where({ id: product }).first();
+  const marks = async () => (await splitWithMarks([await row()])).get(product).trucks;
+  const booked = (need) => { mockHeld.outlook = new Map([[product, { unit: 'fl_oz', byTechnician: need }]]); };
+  const as = (role, id) => Object.assign(mockUser, { role, id });
+  const get = async (path) => (await fetch(`${base}${path}`)).json();
+  const put = (body) => fetch(`${base}/${product}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL);
+    const privateQa = process.env.WAVES_DATABASE_ENVIRONMENT === 'test' && /^\/waves_qa_[a-f0-9]{32}$/.test(url.pathname);
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) && !privateQa) throw new Error('Use an isolated local/CI database or labeled private QA database');
+    database = knex({ client: 'pg', connection: process.env.DATABASE_URL });
+    const app = require('express')();
+    app.use(require('express').json());
+    app.use('/inventory', require('../routes/admin-inventory'));
+    server = await new Promise((resolve) => { const started = app.listen(0, '127.0.0.1', () => resolve(started)); });
+    base = `http://127.0.0.1:${server.address().port}/inventory`;
+  });
+  beforeEach(async () => {
+    trx = await database.transaction();
+    Object.assign(mockHeld, { trx, outlook: new Map() });
+    await trx('equipment').where({ category: 'vehicle' }).update({ assigned_to: null });
+    [sam, alex] = [await technician('Sam Sample', '2026-01-01'), await technician('Alex Sample', '2026-02-01')];
+    await insert('equipment', { name: 'Truck A', category: 'vehicle', status: 'active', assigned_to: sam });
+    alexTruck = await insert('equipment', { name: 'Truck B', category: 'vehicle', status: 'active', assigned_to: null });
+    // One a visit always leaves one of, so the Monday list has a need nobody has to plan.
+    product = await insert('products_catalog', { name: `Sample Sign ${randomUUID()}`, active: true, tech_selectable: true, inventory_unit: 'fl_oz', inventory_on_hand: 148, low_stock_threshold: 82,
+      per_completion_usage: 10, per_completion_service_lines: null, container_size: '78 fl oz' });
+  });
+  afterEach(() => trx.rollback());
+  afterAll(async () => { await new Promise((resolve) => { server.close(resolve); }); await database.destroy(); });
+  const start = async (moved = 18) => {
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    await startTrucks(trx);
+    if (moved) await moveBetweenTrucks(product, { fromTechnicianId: sam, toTechnicianId: alex, quantity: moved }, { actorId: sam });
+  };
+
+  test("a truck is low by its own booked visits, never by the company's mark", async () => {
+    await start();
+    expect((await marks()).map(({ low, lowAt }) => [low, lowAt])).toEqual([[false, null], [false, null]]);
+    booked({ [sam]: { need: 60, held: 130 }, [alex]: { need: 48, held: 18 } });
+    expect((await marks()).map(({ name, low, lowAt }) => [name, low, lowAt])).toEqual([['Sam', false, 60], ['Alex', true, 48]]);
+  });
+
+  test('a visit finished since the visits were read does not make its truck low', async () => {
+    await start(40);
+    booked({ [alex]: { need: 30, held: 40 } });
+    await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'usage', quantity: 15, unit: 'fl_oz', created_at: trx.raw('clock_timestamp()') });
+    expect((await marks())[1]).toMatchObject({ amount: 25, low: false });
+  });
+
+  test('the office types a mark over the suggested one, and clears it again', async () => {
+    await start();
+    as('admin', sam);
+    booked({ [alex]: { need: 48, held: 18 } });
+    expect((await put({ truckLimits: [{ technicianId: alex, lowAt: 10 }] })).status).toBe(200);
+    expect((await marks())[1]).toMatchObject({ typedLowAt: 10, suggestedLowAt: 48, lowAt: 10, low: false });
+    expect((await put({ truckLimits: [{ technicianId: alex, lowAt: null }] })).status).toBe(200);
+    expect((await marks())[1]).toMatchObject({ typedLowAt: null, lowAt: 48, low: true });
+    expect((await put({ truckLimits: [{ technicianId: alex, lowAt: -1 }] })).status).toBe(400);
+    expect((await put({ truckLimits: [{ technicianId: randomUUID(), lowAt: 1 }] })).status).toBe(400);
+    as('technician', alex);
+    expect((await put({ truckLimits: [{ technicianId: alex, lowAt: 1 }] })).status).toBe(403);
+  });
+
+  test('the low-stock bell rings for a low truck, and once when the whole company is low', async () => {
+    await start();
+    booked({ [alex]: { need: 48, held: 18 } });
+    const bells = async () => (await KINDS.find(({ prefix }) => prefix === 'stock-low:').load()).filter(({ id }) => id.startsWith(product)).map(({ id, spec }) => [id, spec.why]);
+    expect(await bells()).toEqual([[`${product}:${alex}`, '18 fl oz left, low at 48 fl oz.']]);
+    await trx('products_catalog').where({ id: product }).update({ low_stock_threshold: 200 });
+    expect((await bells()).map(([id]) => id)).toEqual([product]);
+  });
+
+  test("a technician is sent their own truck's amount everywhere, never the company's or the other truck's", async () => {
+    await start();
+    booked({ [sam]: { need: 60, held: 130 }, [alex]: { need: 48, held: 18 } });
+    await trx('product_inventory_movements').insert(['restock', 'restock', 'usage'].map((movement_type) => ({ product_id: product, technician_id: null, movement_type, quantity: 1, unit: 'fl_oz', created_at: new Date(Date.now() - 86400000) })));
+    const name = encodeURIComponent((await row()).name);
+    const seen = async () => {
+      const found = [
+        (await get(`/order-catalog?search=${name}`)).products, (await get('/restock-requests?includeUsual=1')).usual, (await get(`?search=${name}`)).products,
+      ].map((list) => list.find(({ id }) => id === product));
+      return found.map(({ inventoryOnHand, low, lowStock }) => [inventoryOnHand, low ?? lowStock]);
+    };
+    as('technician', alex);
+    expect(await seen()).toEqual([[18, true], [18, true], [18, true]]);
+    as('technician', sam);
+    expect(await seen()).toEqual([[130, false], [130, false], [130, false]]);
+    as('technician', await technician('No Truck', '2026-03-01'));
+    expect(await seen()).toEqual([[null, false], [null, false], [null, false]]);
+    as('admin', sam);
+    expect(await seen()).toEqual([[148, false], [148, false], [148, false]].map(([amount]) => [amount, false]));
+  });
+
+  test('Low Stock lists and counts what is low on their truck', async () => {
+    await start();
+    booked({ [alex]: { need: 48, held: 18 } });
+    const name = encodeURIComponent((await row()).name);
+    as('technician', alex);
+    expect((await get(`?stock=low&search=${name}`)).products).toHaveLength(1);
+    const alexLow = (await get('/stats')).products.lowStock;
+    as('technician', sam);
+    expect((await get(`?stock=low&search=${name}`)).products).toEqual([]);
+    expect(alexLow - (await get('/stats')).products.lowStock).toBe(1);
+  });
+
+  describe('the Monday list', () => {
+    const visits = async (technician_id, count) => {
+      const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
+      for (let i = 0; i < count; i += 1) await insert('scheduled_services', { customer_id, technician_id, service_type: 'Pest Control', scheduled_date: etDateString(), window_start: '09:00:00', status: 'confirmed' });
+    };
+    const list = async () => {
+      const built = await buildWeeklyBuyList({ knex: trx });
+      const part = (id) => built.technicians.find(({ technicianId }) => technicianId === id);
+      const mine = (id) => part(id)?.items.find(({ productId }) => productId === product);
+      return { part, mine, unassigned: built.unassigned.items.find(({ productId }) => productId === product) };
+    };
+    beforeEach(() => trx('scheduled_services').whereNotIn('status', ['completed', 'cancelled']).update({ status: 'cancelled' }));
+
+    test("each list is checked against its own truck, and names what the other can spare", async () => {
+      await start();
+      await visits(sam, 6);
+      await visits(alex, 5);
+      const { part, mine } = await list();
+      expect(mine(sam)).toBeUndefined();
+      expect(part(sam).covered).toContainEqual(expect.objectContaining({ name: (await row()).name, needQty: 60, onHand: 130 }));
+      expect(mine(alex)).toMatchObject({ needQty: 50, onHand: 18, shortQty: 32, truck: 'Alex', move: { from: 'Sam', spare: 70, quantity: 32 } });
+    });
+
+    test('stock with no truck named yet covers a need once, and visits with no technician use what the trucks have over', async () => {
+      await start();
+      await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: 160 });
+      await trx('product_inventory_movements').insert({ product_id: product, movement_type: 'restock', quantity: 12, unit: 'fl_oz', stock_before: 148, stock_after: 160, created_at: trx.raw('clock_timestamp()') });
+      await visits(alex, 5);
+      await visits(null, 14);
+      const { mine, unassigned } = await list();
+      expect(mine(alex)).toMatchObject({ shortQty: 20 });
+      expect(mine(alex).move).toBeUndefined();
+      expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
+    });
+
+    test('with one truck the list is the one company count it always was', async () => {
+      await visits(sam, 6);
+      await visits(alex, 12);
+      const { mine, part } = await list();
+      const [short] = [mine(sam), mine(alex)].filter(Boolean);
+      expect(short).toMatchObject({ onHand: 148, shortQty: 32 });
+      expect(short).not.toHaveProperty('truck');
+      expect(part(sam)).not.toHaveProperty('covered');
+    });
+
+    test("the suggested mark is that technician's booked week", async () => {
+      await start();
+      await visits(sam, 6);
+      await visits(alex, 5);
+      mockHeld.outlook = await buildStockOutlook({ knex: trx });
+      expect((await marks()).map(({ suggestedLowAt, low }) => [suggestedLowAt, low])).toEqual([[60, false], [50, true]]);
+    });
+  });
+});

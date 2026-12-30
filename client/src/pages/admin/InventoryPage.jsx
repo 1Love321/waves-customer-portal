@@ -56,7 +56,7 @@ import {
   unitText,
 } from "./inventoryCompactHelpers";
 import ProductPhoto, { BesideProductPhoto } from "../../components/ProductPhoto";
-import { TruckLines, trucksOf } from "./truckStock";
+import { limitFields, takeLimits, TruckLimits, TruckLines, trucksOf } from "./truckStock";
 import ProductStockPanel from "./ProductStockPanel";
 import { blocksPerStockUnit, shownStock, storedStock } from "../../lib/bait-blocks";
 import { readStock } from "../../lib/dry-ounces";
@@ -1632,7 +1632,7 @@ export function ProductsTab({
   };
   const startEdit = (p, e) => {
     e && e.stopPropagation();
-    const form = { inBlocks: !!blocksPerStockUnit(p), onTrucks: trucksOf(p).length > 0, ...Object.fromEntries(EDIT_FIELDS.map((field) => [field, STOCK_AMOUNTS.includes(field) ? shownStock(p, p[field] ?? "").amount : p[field] ?? ""])) };
+    const form = { inBlocks: !!blocksPerStockUnit(p), onTrucks: trucksOf(p).length > 0, ...limitFields(p), ...Object.fromEntries(EDIT_FIELDS.map((field) => [field, STOCK_AMOUNTS.includes(field) ? shownStock(p, p[field] ?? "").amount : p[field] ?? ""])) };
     editStart.current = { ...form, held: p.inventoryOnHand ?? "", product: p };
     setEditing(p.id);
     setEditForm(form);
@@ -1655,11 +1655,12 @@ export function ProductsTab({
     }
     for (const field of STOCK_AMOUNTS) if (field in changes) Object.assign(changes, { [field]: storedStock(start.product, changes[field]) }, blocksPerStockUnit(start.product) && { expectedInventoryUnit: start.product.inventoryUnit });
     if ("inventoryOnHand" in changes) changes.inventoryOnHandBefore = start.held;
+    const truckLimits = takeLimits(start.product, changes);
     setSaving(true);
     try {
       await adminFetch(`/admin/inventory/${p.id}`, {
         method: "PUT",
-        body: JSON.stringify(changes),
+        body: JSON.stringify({ ...changes, truckLimits }),
       });
       showToast("Product updated");
       setEditing(null);
@@ -1733,7 +1734,7 @@ export function ProductsTab({
                 <TR key={p.id} className="inv-expanded-row">
                   <TD colSpan={7}>
                     <ProductForm title={p.name} form={editForm} setForm={setEditForm} saving={saving}
-                      onCancel={() => setEditing(null)} onSave={() => saveEdit(p)} />
+                      onCancel={() => setEditing(null)} onSave={() => saveEdit(p)} limits={(parts) => <TruckLimits product={p} {...parts} />} />
                   </TD>
                 </TR>
               );

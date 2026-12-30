@@ -2,8 +2,8 @@
 // Stock per truck on the Inventory screens, once a second truck is in use (server/services/truck-split.js). With one
 // truck the server sends no `truckStock`, and every part here shows nothing.
 import { useState } from "react";
-import { Field, Select } from "../../components/ui";
-import { shownStock } from "../../lib/bait-blocks";
+import { Field, Input, Select } from "../../components/ui";
+import { shownStock, storedStock } from "../../lib/bait-blocks";
 import { adminFetch, formatStockText } from "./inventoryCompactHelpers";
 
 export const trucksOf = (product) => product.truckStock?.trucks || [];
@@ -86,6 +86,31 @@ export function TruckPreview({ product, draft, after }) {
       {over && <div className="text-alert-fg">That is more than {from.name}’s truck shows. Count it after.</div>}
     </div>
   );
+}
+
+/* Low limits, in the product's Edit form: one per truck, blank for the one its booked visits suggest. */
+
+const limitKey = (technicianId) => `lowAt:${technicianId}`;
+export const limitFields = (product) => Object.fromEntries(trucksOf(product).map(({ technicianId, typedLowAt }) => [limitKey(technicianId), shownStock(product, typedLowAt ?? "").amount]));
+
+/** Takes the limits out of an edit's changes, as the server wants them: undefined when none changed. */
+export function takeLimits(product, changes) {
+  const changed = trucksOf(product).filter(({ technicianId }) => limitKey(technicianId) in changes);
+  if (!changed.length) return undefined;
+  return changed.map(({ technicianId }) => {
+    const typed = changes[limitKey(technicianId)];
+    delete changes[limitKey(technicianId)];
+    return { technicianId, lowAt: typed === "" ? null : Number(storedStock(product, typed)) };
+  });
+}
+
+export function TruckLimits({ product, form, set, amountLabel }) {
+  return trucksOf(product).map(({ technicianId, name, suggestedLowAt }) => (
+    <Field key={technicianId} label={amountLabel(`${name} low at`)}>
+      <Input type="number" inputMode="decimal" step="0.0001" min="0" value={form[limitKey(technicianId)]} onChange={set(limitKey(technicianId))}
+        placeholder={suggestedLowAt == null ? "" : String(shownStock(product, suggestedLowAt).amount)} />
+    </Field>
+  ));
 }
 
 /** In Movement History: the truck a restock went to. Picking one saves it. */

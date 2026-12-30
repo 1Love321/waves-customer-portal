@@ -262,9 +262,16 @@ async function withRequests(products, viewer) {
   }));
 }
 
+function companyStock(product) {
+  const onHand = product.inventory_on_hand != null ? Number(product.inventory_on_hand) : null;
+  return { onHand, low: onHand != null && product.low_stock_threshold != null && onHand <= Number(product.low_stock_threshold) };
+}
+
 async function decorateOrderProducts(products, viewer) {
+  // With two trucks a technician sees their own, never the company's count or the other truck's.
+  const own = viewer.isAdmin ? null : await require('./truck-limits').ownTruck(viewer.actorId, products);
   return (await withRequests(products, viewer)).map(({ product, orderSize, requests }) => {
-    const onHand = product.inventory_on_hand != null ? Number(product.inventory_on_hand) : null;
+    const { onHand, low } = own ? { onHand: own.get(product.id).amount, low: own.get(product.id).low } : companyStock(product);
     return {
       id: product.id,
       name: product.display_name || product.name,
@@ -272,7 +279,7 @@ async function decorateOrderProducts(products, viewer) {
       inventoryUnit: product.inventory_unit || null,
       unitWeightOz: product.unit_weight_oz != null ? Number(product.unit_weight_oz) : null,
       rateUnit: productRateUnit(product),
-      low: onHand != null && product.low_stock_threshold != null && onHand <= Number(product.low_stock_threshold),
+      low,
       orderSize,
       onList: onListLabel(requests, viewer),
     };
@@ -286,8 +293,10 @@ async function listUsualForOrder({ isAdmin = false, actorId = null } = {}) {
     .select('product_id', db.raw("count(*) filter (where movement_type = 'restock') as buys"),
       db.raw("count(*) filter (where movement_type = 'usage' and created_at > now() - interval '60 days') as uses"))
     .as('recent');
+  const own = isAdmin ? null : await require('./truck-limits').ownTruckIds(actorId);
+  const isLow = own ? 'pc.id = any(?::uuid[])' : 'pc.inventory_on_hand <= pc.low_stock_threshold';
   const products = await orderProducts(isAdmin).join(recent, 'recent.product_id', 'pc.id')
-    .whereRaw('(recent.buys >= 2 or (recent.uses > 0 and pc.inventory_on_hand <= pc.low_stock_threshold))')
+    .whereRaw(`(recent.buys >= 2 or (recent.uses > 0 and ${isLow}))`, own ? [own.low] : [])
     .orderBy('recent.buys', 'desc').orderBy('recent.uses', 'desc').orderBy('pc.name').limit(12);
   const usual = await decorateOrderProducts(products, { isAdmin, actorId });
   // The office has the list itself right above; a technician must also see that someone else already asked.

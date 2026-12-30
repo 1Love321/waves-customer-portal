@@ -1,0 +1,80 @@
+/**
+ * When a truck is low (owner 2026-12-30), once the stock is split (truck-split.js): at or under the mark the office typed for
+ * that truck, else what that technician's visits booked in the next 7 days take. The company's own mark is never copied to a
+ * truck: a full bottle would read low. A product a technician has no visit for has no mark.
+ */
+const db = require('../models/db');
+const { splitOf } = require('./truck-split');
+const { currentStockOutlook } = require('./procurement/stock-outlook');
+const { convertInventoryQuantity, normalizeInventoryUnit } = require('./inventory-units');
+
+const refuse = (message) => Object.assign(new Error(message), { statusCode: 400, code: 'invalid_truck_limit', isOperational: true });
+const inStockUnit = (quantity, unit, product) => (normalizeInventoryUnit(unit) === normalizeInventoryUnit(product.inventory_unit)
+  ? Number(quantity) : convertInventoryQuantity(Number(quantity), unit, product.inventory_unit));
+
+async function typedMarks(conn, products) {
+  const rows = await conn('truck_stock_limits').whereIn('product_id', products.map((product) => product.id)).select('technician_id', 'product_id', 'low_at', 'unit');
+  return new Map(rows.map((row) => [`${row.technician_id}:${row.product_id}`, row]));
+}
+
+// `held` is what the truck had when its visits were read: a visit finished since is still in `need`, so the larger of the two counts.
+function withMark(truck, product, typed, booked) {
+  const typedLowAt = typed ? inStockUnit(typed.low_at, typed.unit, product) : null;
+  const need = booked ? inStockUnit(booked.need, booked.unit, product) : null;
+  const suggestedLowAt = need > 0 ? Math.ceil(need * 100) / 100 : null;
+  const lowAt = typedLowAt ?? suggestedLowAt;
+  const has = typedLowAt == null ? Math.max(truck.amount, booked?.held ?? 0) : truck.amount;
+  return { ...truck, typedLowAt, suggestedLowAt, lowAt, low: truck.amount != null && !truck.countIt && lowAt != null && has <= lowAt };
+}
+
+/** splitOf(), with each truck's { typedLowAt, suggestedLowAt, lowAt, low }. `products`: products_catalog rows, as splitOf reads them. */
+async function splitWithMarks(products, conn = db) {
+  const splits = await splitOf(products, conn);
+  if (!splits.size) return splits;
+  const [typed, outlook] = await Promise.all([typedMarks(conn, products), currentStockOutlook()]);
+  for (const product of products) {
+    const split = splits.get(product.id);
+    const entry = outlook?.get(String(product.id));
+    const booked = (id) => entry?.byTechnician?.[id] && { ...entry.byTechnician[id], unit: entry.unit };
+    split.trucks = split.trucks.map((truck) => withMark(truck, product, typed.get(`${truck.technicianId}:${product.id}`), booked(truck.technicianId)));
+  }
+  return splits;
+}
+
+/**
+ * What a technician may see of the stock once it is split: their own truck, Map(product id -> { amount, low }). Null with one
+ * truck, when the company's number is theirs. A technician with no truck gets no amounts, never someone else's.
+ */
+async function ownTruck(technicianId, products, conn = db) {
+  const splits = await splitWithMarks(products, conn);
+  if (!splits.size) return null;
+  const own = (product) => splits.get(product.id).trucks.find((truck) => truck.technicianId === technicianId);
+  return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
+}
+
+/** The ids behind a technician's own In Stock and Low Stock, or null with one truck: { in: [id], low: [id] }. */
+async function ownTruckIds(technicianId, conn = db) {
+  const products = await conn('products_catalog').where('tech_selectable', true).whereRaw('active IS NOT FALSE').whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+  const own = await ownTruck(technicianId, products, conn);
+  if (!own) return null;
+  const idsWhere = (test) => products.map(({ id }) => id).filter((id) => test(own.get(id)));
+  return { in: idsWhere(({ amount }) => amount > 0), low: idsWhere(({ low }) => low) };
+}
+
+/** Saves the marks the office typed, { technicianId, lowAt } each; no amount goes back to the suggested one. Under the product's lock. */
+async function saveMarks(trx, product, marks, actorId) {
+  const { trucks = [] } = (await splitOf([product], trx)).get(product.id) || {};
+  for (const { technicianId, lowAt } of marks) {
+    if (!trucks.some((truck) => truck.technicianId === technicianId)) throw refuse('Pick a truck that is in use.');
+    if (lowAt != null && !(Number.isFinite(Number(lowAt)) && Number(lowAt) >= 0)) throw refuse('A low mark must be zero or more.');
+    if (lowAt != null && !product.inventory_unit) throw refuse('Set the stock unit first.');
+    const key = { technician_id: technicianId, product_id: product.id };
+    if (lowAt == null) await trx('truck_stock_limits').where(key).del();
+    else await trx('truck_stock_limits').insert({ ...key, low_at: lowAt, unit: product.inventory_unit, set_by: actorId }).onConflict(['technician_id', 'product_id']).merge(['low_at', 'unit', 'set_by']);
+  }
+  await require('./audit-log').recordAuditEvent({
+    actor_type: 'admin', actor_id: actorId, action: 'inventory.truck_limits', resource_type: 'product', resource_id: product.id, metadata: { marks }, critical: true, trx,
+  });
+}
+
+module.exports = { splitWithMarks, ownTruck, ownTruckIds, saveMarks };
