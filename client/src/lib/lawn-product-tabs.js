@@ -128,8 +128,9 @@ function waterOf(row) {
 // What feeds or conditions the lawn goes in one tank, and a dye goes in with the weed killers.
 const TANKS = { Dyes: 'Herbicide', Micros: 'Fertilizer', Soil: 'Fertilizer' };
 
-/** Which tank a row goes in, spots apart from the whole lawn. Null for a granule. */
+/** Which tank a row goes in, spots apart from the whole lawn. Null for a granule. `tankId`: the one its sheet says. */
 export function tankKeyOf(row) {
+  if (row.tankId !== undefined) return row.tankId;
   if (isSpread(row)) return null;
   const tab = tabOf(row.product || row);
   return `${TANKS[tab] || tab}:${normalizeApplicationMethod(row.method) === 'spot_treatment' ? 'spots' : 'lawn'}`;
