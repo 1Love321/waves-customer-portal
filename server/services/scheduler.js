@@ -2988,15 +2988,16 @@ function initScheduledJobs() {
     }
   }, { timezone: 'America/New_York' });
 
-  // Catch-up: hourly at :20, same gates as the daily tick. Reruns the scan when the
+  // Catch-up: every 20 minutes, same gates as the daily tick. Reruns the scan when the
   // job_health row shows a failed run in the last 24 h, or a run that started 3+ h ago
-  // and never finished — at most three failed attempts in a row. The per-match draft
+  // and never finished — at most three failed attempts in a row, or 24 that a release cut short:
+  // those carry on where the last one stopped (progress.js). The per-match draft
   // dedup keeps a rerun from re-staging an ask already sitting in the queue.
   // The first read is a cheap filter. The decision is made AGAIN under a separate
   // retry lock (the deploy-kill-retry pattern): the scan lock only stops overlap, so a
   // tick that waited for a slot while another instance finished the rerun would
   // otherwise start a second scan from a stale row.
-  cron.schedule('20 * * * *', async () => {
+  cron.schedule('10,30,50 * * * *', async () => {
     if (!isEnabled('priceScanWeekly')) return;
     try {
       const { decidePriceScanCatchUp, JOB_NAME } = require('./price-scan/catch-up');
