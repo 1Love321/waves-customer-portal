@@ -116,7 +116,7 @@ function movesSince(conn, counts) {
 
 // One truck: only what was counted on it, while its technician still has it.
 async function heldSinceCount(conn, truckOf) {
-  const counts = (await latestCounts(conn, [...truckOf.keys()])).filter((row) => row.active && same(row.metadata?.truckId, truckOf.get(row.technician_id)));
+  const counts = (await latestCounts(conn, [...truckOf.keys()])).filter((row) => row.active && isCounted(row) && same(row.metadata?.truckId, truckOf.get(row.technician_id)));
   if (!counts.length) return [];
   const moves = await movesSince(conn, counts);
   return amountRows(counts, moves);
@@ -134,8 +134,8 @@ async function stockOnTrucks(trucks, conn = db) {
   const truckOf = new Map(held.filter((truck) => held.filter((other) => other.technicianId === truck.technicianId).length === 1)
     .map((truck) => [truck.technicianId, truck.id]));
   if (!truckOf.size) return {};
-  const startedAt = await trucksStartedAt(conn);
-  const rows = startedAt ? await heldSinceStart(conn, truckOf, startedAt) : await heldSinceCount(conn, truckOf);
+  const split = await require('./truck-split').splitTrucks(conn);
+  const rows = split ? await heldSinceStart(conn, truckOf, split.startedAt) : await heldSinceCount(conn, truckOf);
   const stock = {};
   for (const { technicianId, productId, name, amount, unit, fromStart } of rows) {
     if (amount != null) (stock[technicianId] ||= []).push({ productId, name, amount: Math.max(0, amount), unit: unit.replace(/_/g, ' '), ...(fromStart && { fromStart }) });
@@ -152,7 +152,7 @@ async function saveTruckCount(trx, { technicianId, truckId, product, quantity, a
   const roster = rosterOf(await require('./truck-split').workingTrucks(trx));
   const [movement] = await trx('product_inventory_movements').insert({
     product_id: product.id, technician_id: technicianId, movement_type: 'truck_count', quantity, unit: product.inventory_unit,
-    stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
+    stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand,
     metadata: { source: 'truck_count', truckId, roster, countedBy: actor.id, ...metadata },
   }).returning('id');
   await require('./audit-log').recordAuditEvent({

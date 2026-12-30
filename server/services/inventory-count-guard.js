@@ -103,9 +103,10 @@ async function recentCounts(conn, productId) {
 // nothing about it, so with no technician only a count of everything will do.
 function countFor(counts, technicianId = null) {
   const own = counts.filter(({ trucks }) => !trucks || trucks[technicianId])
-    .map(({ id, countedAt, trucks }) => ({ id, countedAt: trucks ? trucks[technicianId] : countedAt }));
+    .map(({ id, countedAt, trucks }) => ({ id, countedAt: trucks ? trucks[technicianId] : countedAt, carried: Boolean(trucks) && trucks[technicianId] < countedAt }));
   // A later count of another truck carries this one's time from before: a count of everything in between is newer.
-  return own.reduce((newest, count) => (newest && newest.countedAt >= count.countedAt ? newest : count), null);
+  const found = own.find((count) => !count.carried || !own.some((other) => !other.carried && other.countedAt > count.countedAt));
+  return found ? { id: found.id, countedAt: found.countedAt } : null;
 }
 
 // The product's newest count of everything, or null when it has never been counted.

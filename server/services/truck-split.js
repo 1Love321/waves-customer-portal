@@ -46,15 +46,16 @@ async function refuseTotal(conn = db) {
 }
 
 /**
- * Restocks since the start that name no truck and were not undone, oldest first: no technician, or one who has had no truck
- * since (not one of the trucks' drivers at any count). A driver who left did have one, so their old deliveries are not asked about.
+ * Restocks since the start that name no truck and were not undone, oldest first: no technician, or one who had no truck then
+ * (not one of the drivers at the last count before it). A driver who left did have one, so their old deliveries are not asked about.
  */
 function unnamedRestocks(conn, { trucks, startedAt }, productIds = null) {
   return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
     .where({ 'm.movement_type': 'restock' }).where('m.created_at', '>', startedAt)
     .where((q) => q.whereNull('m.technician_id')
-      .orWhere((named) => named.whereNotIn('m.technician_id', trucks.map((truck) => truck.technicianId)).whereRaw(`m.technician_id::text NOT IN (SELECT jsonb_array_elements_text(c.metadata->'roster')
-        FROM product_inventory_movements c WHERE c.movement_type = 'truck_count' AND c.created_at >= ?)`, [startedAt])))
+      .orWhere((named) => named.whereNotIn('m.technician_id', trucks.map((truck) => truck.technicianId)).whereRaw(`NOT (SELECT c.metadata->'roster' @> to_jsonb(m.technician_id::text)
+        FROM product_inventory_movements c WHERE c.movement_type = 'truck_count' AND c.metadata->'roster' IS NOT NULL AND c.created_at <= m.created_at
+        ORDER BY c.created_at DESC LIMIT 1)`)))
     .modify((q) => (productIds ? q.whereIn('m.product_id', productIds) : q.where('p.active', true))) // the bell leaves archived products alone
     .whereRaw("NOT EXISTS (SELECT 1 FROM product_inventory_movements u WHERE u.product_id = m.product_id AND u.metadata->>'undoOfMovementId' = m.id::text)")
     .orderBy('m.created_at').select('m.id', 'm.product_id', 'm.quantity', 'm.unit', 'p.name', 'p.inventory_unit');

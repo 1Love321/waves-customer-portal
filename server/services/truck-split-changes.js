@@ -37,7 +37,7 @@ async function startTrucks(conn = db) {
     await trx('product_inventory_movements').insert(products.map((product) => ({
       product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
       quantity: product.inventory_on_hand, unit: product.inventory_unit,
-      stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
+      stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand,
       metadata: { source: truckStock.OPENING_SOURCE, truckId: first.truckId, roster: truckStock.rosterOf(trucks) },
     })));
     await require('./audit-log').recordAuditEvent({
@@ -80,18 +80,19 @@ async function countTruck(trx, { product, input, truck, options }) {
   operations.checkAdjustment(product, input, options);
   const saveCount = (counted, metadata) => truckStock.saveTruckCount(trx, { metadata, technicianId: truck.technicianId, truckId: truck.truckId, product: counted, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
-  // Another truck's amount cannot be told: the total stays as it is until that truck is counted too.
-  if (rest.some((other) => other.raw == null)) {
+  const { raw } = trucks.find((one) => one.technicianId === truck.technicianId);
+  // The gap stays in the total until every truck is counted, as any of them can hold it (truckStock.jsx shows the same before saving).
+  const gap = rest.every((other) => other.settled) ? 0 : gapLeft(loose, input.setTotal - (raw || 0));
+  const total = rest.reduce((sum, other) => sum + other.raw, input.setTotal + gap);
+  // Another truck's amount cannot be told, or it used more than all of them hold: the total stays as it is, with its
+  // below-zero alert, until that truck is counted too.
+  if (total < 0 || rest.some((other) => other.raw == null)) {
     const id = await saveCount(product, options.extraMetadata);
     return { success: true, product, movement: await trx('product_inventory_movements').where({ id }).first() };
   }
-  // The gap stays in the total until every truck is counted, as any of them can hold it (truckStock.jsx shows the same before saving).
-  const { raw } = trucks.find((one) => one.technicianId === truck.technicianId);
-  const gap = rest.every((other) => other.settled) ? 0 : gapLeft(loose, input.setTotal - (raw || 0));
-  const total = rest.reduce((sum, other) => sum + other.raw, input.setTotal + gap);
   // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
   const otherTrucksCountedAt = Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
-  const saved = await operations.adjustStock(product.id, { ...input, setTotal: Math.max(0, round4(total)) }, {
+  const saved = await operations.adjustStock(product.id, { ...input, setTotal: round4(total) }, {
     ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString() },
   });
   await saveCount(saved.product);

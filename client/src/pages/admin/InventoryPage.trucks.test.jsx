@@ -114,6 +114,16 @@ describe('the stock form', () => {
     expect(screen.getByText(/Sam 0 →/).parentElement).toHaveTextContent(text);
   });
 
+  it('leaves the total when the other truck used more than both hold', async () => {
+    product.inventoryOnHand = -5;
+    product.truckStock = split({ trucks: [truck('sam', 'Sam', 5), truck('alex', 'Alex', -10)] });
+    await openProduct();
+    choose('Type', 'count');
+    choose('Truck', 'sam');
+    choose('Counted on the truck (fl oz)', '5');
+    expect(screen.getByText(/Sam 5 →/).parentElement).toHaveTextContent('Total -5 → -5');
+  });
+
   it('sends nothing until a truck is picked', async () => {
     const showToast = await openProduct();
     choose('Amount (fl oz)', '5');

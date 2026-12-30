@@ -126,7 +126,7 @@ function StockAdjustment({ product, showToast, onSaved }) {
             <option value="count">{trucks.length ? "Count a truck" : "Count (set total)"}</option>
             <option value="correction">Correction</option>
             <option value="damaged_lost">Damaged/Lost</option>
-            {trucks.length > 0 && <option value="move">Move to another truck</option>}
+            {trucks.length > 0 && product.inventoryUnit && <option value="move">Move to another truck</option>}
           </Select>
         </Field>
         <TruckFields trucks={trucks} draft={draft} setDraft={setDraft} />

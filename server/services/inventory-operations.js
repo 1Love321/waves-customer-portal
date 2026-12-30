@@ -407,7 +407,7 @@ async function adjustStock(productId, raw, options = {}) {
       ...(technicianId ? { technician_id: technicianId } : {}),
       quantity: input.movementType === 'correction' ? plan.delta : Math.abs(plan.delta),
       unit: plan.inventoryUnit, stock_before: plan.stockBefore, stock_after: plan.stockAfter,
-      lot_number: input.lotNumber || null, created_at: trx.raw('clock_timestamp()'), // under the product lock, so it sorts with a truck's count
+      lot_number: input.lotNumber || null,
       metadata: { source: options.source || 'admin_manual_adjustment', adjustedBy: options.actorId || null,
         reason: input.reason || null, note: input.note || null, delta: plan.delta, setTotal: input.setTotal ?? null,
         enteredQuantity: plan.enteredQuantity, enteredUnit: plan.enteredUnit, conversionConfidence: plan.conversionConfidence,
@@ -534,7 +534,6 @@ async function recordGarageTechTransfer(productId, raw, options = {}) {
       unit: inventoryUnit,
       stock_before: currentStock,
       stock_after: currentStock,
-      created_at: trx.raw('clock_timestamp()'),
       metadata: {
         source: 'garage_transfer',
         fromTechnicianId: fromTech ? fromTech.id : null,
@@ -838,8 +837,8 @@ function validateTransition(request, action, guard) {
 // ledger's placed_at: the vendor's confirmation can arrive after the invoice has posted, and that invoice is the
 // very delivery the request is waiting for. Receiving the request then would count the delivery twice. A receipt
 // the inventory-agent undo reversed (a correction carrying undoOfMovementId) no longer counts. Oldest first.
-// A movement's created_at is its transaction's start, so a receipt whose transaction began just before the request
-// was created can post after it and still be stamped earlier. The window opens this long before the earliest
+// A movement written before 2026-12-31 is stamped with its transaction's start, so a receipt whose transaction began just
+// before the request was created can have posted after it and still be stamped earlier. The window opens this long before the earliest
 // creation to catch that interleave; the warning only asks, and Receive anyway stays.
 const RECEIPT_WINDOW_MARGIN_MS = 60 * 60 * 1000;
 

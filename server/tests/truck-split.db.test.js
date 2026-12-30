@@ -259,6 +259,24 @@ postgres('stock split between two trucks', () => {
     expect(await stockHoldFor(trx, product, { scheduledService: { technician_id: alex, arrived_at: arrived } })).toMatchObject({ stockUnchanged: 'used_before_latest_count' });
   });
 
+  test('one truck used more than all of them hold: counting the other leaves the total below zero, with its alert', async () => {
+    await start();
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 5 });
+    await visit(alex, 10);
+    expect(await total()).toBe(-5);
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 5 });
+    expect(await total()).toBe(-5);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 2 });
+    expect([await amounts(), await total()]).toEqual([[2, 5, 0, 0], 7]);
+  });
+
+  test('what is saved after a count is after it, even in a transaction that began before', async () => {
+    await start();
+    await new Promise((done) => { setTimeout(done, 5); }); // this test's one transaction began long before
+    await trx('product_inventory_movements').insert({ product_id: product, technician_id: sam, movement_type: 'restock', quantity: 6, unit: 'fl_oz', stock_before: 148, stock_after: 154 });
+    expect((await amounts())[1]).toBe(154);
+  });
+
   test('a loss saved while one truck was away is not undone by counting it when it is back', async () => {
     await start();
     await moveOver(48);
@@ -297,6 +315,14 @@ postgres('stock split between two trucks', () => {
     const before = await held();
     await adjust({ technicianId: sam, movementType: 'restock', quantity: 1 });
     expect(await held() - before).toBe(2);
+  });
+
+  test('a delivery for someone whose truck was given away before it came asks which truck', async () => {
+    await start();
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: await technician('Joe Sample', '2026-03-01') });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 148 });
+    const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 3 }, { trx, technicianId: alex, source: 'siteone_invoice' });
+    expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
   });
 
   test('a delivery in a unit that does not convert still blocks the count', async () => {
