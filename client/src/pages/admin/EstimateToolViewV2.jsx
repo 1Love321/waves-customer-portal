@@ -4045,7 +4045,7 @@ function EstimateToolViewV2({
   }
 
   // Picking a lead from the search fills the same fields the Leads page's
-  // Create Estimate button passes (quotes/lead-estimate.js) and
+  // Create Estimate button passes (leadEstimateParams in LeadsTabs.jsx) and
   // ties the estimate to that lead. No customer is linked: a lead has none.
   function applyLeadLink(lead) {
     if (!canChangeLeadLink) return;

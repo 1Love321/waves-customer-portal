@@ -3931,16 +3931,15 @@ function selfServeMintEditRefusal(estimate) {
 // expired, and only an engine-verified reprice can land on it (a fallback
 // or NULL write is refused by the live-link guard) — so the operator
 // re-saves it through the engine and then extends it.
+// A draft that never went out is recoverable too, gate or no gate: no customer
+// holds its link, so its date closes nothing. A promised quote stays a draft
+// past its date (estimate-expiration.js); sending gives it a new one.
 function expiredRowRecoverableUnderGate(row) {
+  if (row?.status === 'draft' && !row.sent_at && !row.viewed_at) return true;
   const gate = require('./pricing-authority-gate');
   return (gate.gatedSendAuthorityPredicateApplies() && !gate.rowPassesGatedSendAuthority(row || {}))
     || !gate.rowClearOfLegacyAutofillHold(row || {});
 }
-
-// No customer holds the link to a draft that never went out, so its date closes nothing: a promised quote stays a draft
-// past it (estimate-expiration.js) and staff can still finish it. Sending gives it a new date.
-const pastDateStaysEditable = (row) => expiredRowRecoverableUnderGate(row)
-  || (row?.status === 'draft' && !row.sent_at && !row.viewed_at);
 
 function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   const parsed = estimateData === undefined
@@ -3976,7 +3975,7 @@ function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   // timestamp, so a revise would report saved while the customer's link keeps
   // showing nothing new. Same verdict as status='expired'.
   // (No date, or one that is not a date, compares false.)
-  if (new Date(estimate?.expires_at || NaN) <= now && !pastDateStaysEditable(estimate)) {
+  if (new Date(estimate?.expires_at || NaN) <= now && !expiredRecovery) {
     return { message: 'This estimate has passed its expiration date and can no longer be edited. Extend it first, then edit.', statusCode: 409 };
   }
   return null;
@@ -4749,7 +4748,7 @@ async function reviseAdminEstimate({
       // row can pass its expires_at, and a commit after that would report
       // saved while the public link already serves the expired page.
       .modify((qb) => {
-        if (!pastDateStaysEditable(lockedPrior)) qb.where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', now()));
+        if (!expiredRowRecoverableUnderGate(lockedPrior)) qb.where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', now()));
       })
       .update({
         ...revisedFields,
