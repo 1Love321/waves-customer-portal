@@ -26,8 +26,8 @@ export default function RouteShiftNotice({ rows, formatTime, own = false, style,
   return (
     <div style={style} className={className}>
       {own
-        ? `⚠️ With the rest of the route, ${count} outside your shift hours (${where}) — ${one ? 'that stop' : 'those stops'} will not move. Pick a different time.`
-        : `⚠️ With the rest of the route, ${count} outside the technician's shift hours (${where}). Shift hours alone do not block this move.`}
+        ? `With the rest of the route, ${count} outside your shift hours (${where}); ${one ? 'that stop' : 'those stops'} will not move. Pick a different time.`
+        : `With the rest of the route, ${count} outside the technician's shift hours (${where}). Shift hours alone do not block this move.`}
     </div>
   );
 }

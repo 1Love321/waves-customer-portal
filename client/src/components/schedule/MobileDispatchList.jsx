@@ -428,7 +428,7 @@ function prepaidBadgeTitle(service, open) {
   if (service.prepaidSeriesContext?.totalCoveredVisits > 1) {
     return `Visit ${service.prepaidSeriesContext.visitNumber || '?'} of ${service.prepaidSeriesContext.totalVisitsInSeries} on a prepaid plan`;
   }
-  return open ? 'Prepaid — visit still open' : 'Prepaid';
+  return open ? 'Prepaid, visit still open' : 'Prepaid';
 }
 
 // Where the visit stands right now. Null until the tech is on the way.

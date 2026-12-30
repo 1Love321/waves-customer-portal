@@ -179,7 +179,7 @@ function JobCharge({ service, data, apply }) {
   const amount = covered || noCharge || siblingNeedsReview || siblingCollectible
     ? 0 : apply ? data.proposedAmount : data.currentAmount;
   const label = data.alreadyInvoiced ? "Recorded service price" : data.completedPrice ? "Completed application price" : siblingNeedsReview ? "Needs review before charging" : siblingCollectible ? "Combined trip invoice due" : noCharge ? "No charge for this application" : covered ? "Covered application" : "Charge for this application";
-  const note = data.alreadyInvoiced ? "Already invoiced · Check job billing" : siblingNeedsReview ? "Combined-trip invoice needs review — resolve on Customer 360" : covered || noCharge || siblingCollectible ? billing.headline : "Before applicable tax or payment fees";
+  const note = data.alreadyInvoiced ? "Already invoiced · Check job billing" : siblingNeedsReview ? "Combined-trip invoice needs review. Resolve on Customer 360" : covered || noCharge || siblingCollectible ? billing.headline : "Before applicable tax or payment fees";
   const paymentNotes = { payer: "Billed to the payer", auto_charge: "Invoice then Auto Pay · Nothing charged yet" };
   return <div style={{ ...rowStyle, padding: "14px 16px", background: "var(--cp-subtle, #f4f4f5)", alignItems: "center" }}>
     <div><span style={{ fontWeight: 500, color: flagged ? warn : ink }}>{label}</span><div style={{ color: flagged ? warn : muted, marginTop: 3 }}>{note}</div>

@@ -422,7 +422,7 @@ export default function ScheduleCustomerSidebar({
             </div>
             {siblingNeedsReview && (
               <div className="text-14 text-alert-fg mt-1">
-                Combined-trip invoice needs review — resolve on Customer 360 before charging.
+                Combined-trip invoice needs review. Resolve on Customer 360 before charging.
               </div>
             )}
             {siblingCoverage && siblingCoverage.collectible && (
