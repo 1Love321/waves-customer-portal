@@ -2,10 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FieldSwitchRow } from '../../components/tech/FieldSwitch';
 import { useNavigate, useParams } from 'react-router-dom';
+import { FileText } from 'lucide-react';
+import AdminCommandHeader from '../../components/admin/AdminCommandHeader';
 import EstimateToolViewV2 from '../admin/EstimateToolViewV2';
-import { ActionFeedback, Button, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
+import { ActionFeedback, Button, Card, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
 import { getAdminAuthToken } from '../../lib/adminAuth';
+import { formatPhone } from '../../lib/formatPhone';
 import { TECHNICIAN_HOME } from '../../lib/fieldView';
+import { priceOf, stateOf } from './TechEstimatesPage';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -22,7 +26,7 @@ async function fetchWalkupEditVersion(intakeId, estimateId) {
   return typeof data?.editVersion === 'string' ? data.editVersion : null;
 }
 
-async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey }) {
+async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey, shownPhone, shownEmail }) {
   const token = getAdminAuthToken();
   const res = await fetch(`${API_BASE}/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}/send`, {
     method: 'POST',
@@ -31,6 +35,8 @@ async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempote
       channel,
       idempotencyKey,
       ...(expectedEditVersion ? { expectedEditVersion } : {}),
+      shownPhone,
+      shownEmail,
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -80,7 +86,8 @@ function shouldDropAttemptKeyOnError(err) {
 }
 
 function buildSendChoices(intake) {
-  const remaining = Math.max(0, Number(intake.maxSends || 3) - Number(intake.sendCount || 0));
+  // A client's own estimate has no walk-up limit (maxSends null).
+  const remaining = intake.maxSends === null ? 1 : Math.max(0, Number(intake.maxSends || 3) - Number(intake.sendCount || 0));
   const canSms = intake.smsAllowed === true && intake.typedByTech !== true && remaining > 0;
   const canEmail = intake.emailAllowed === true && remaining > 0;
   const choices = [];
@@ -100,7 +107,7 @@ function WalkupSendButtons({ intake, sending, disabled = false, onSend }) {
     );
   }
   if (choices.length === 0) {
-    return <ActionFeedback error>No send channel is available for this intake.</ActionFeedback>;
+    return <ActionFeedback error>{intake.clientEstimate ? 'No mobile number or email on this estimate.' : 'No send channel is available for this intake.'}</ActionFeedback>;
   }
   if (choices.length === 3) {
     const [primary, ...pair] = choices;
@@ -164,6 +171,8 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
   if (!open || !intake) return null;
 
   const refreshDialogVersion = async () => {
+    // What goes out is what they looked at: a client's estimate that changed is opened again, not sent as it is now.
+    if (intake.clientEstimate) return;
     const nextVer = await fetchWalkupEditVersion(intake.intakeId, estimateId || intake.estimateId);
     if (nextVer) setActiveEditVersion(nextVer);
   };
@@ -175,7 +184,7 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
     const key = attemptKeysRef.current[channel] || newSendAttemptKey();
     attemptKeysRef.current[channel] = key;
     try {
-      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key });
+      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key, shownPhone: intake.phone, shownEmail: intake.email });
       if (!data?.uncertain) delete attemptKeysRef.current[channel];
       const summary = summarizeWalkupSendOutcome(data);
       onSent?.(data);
@@ -198,9 +207,9 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
         <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-hover)] p-3.5 text-14 space-y-1">
           <div className="font-medium text-[var(--text-primary)]">{intake.customerName}</div>
           <div className="text-[var(--text-secondary)]">{intake.address}</div>
-          {intake.phone && <div className="text-[var(--text-secondary)]">Mobile: {intake.phone}</div>}
+          {intake.phone && <div className="text-[var(--text-secondary)]">Mobile: {formatPhone(intake.phone)}</div>}
           {intake.email && <div className="text-[var(--text-secondary)]">Email: {intake.email}</div>}
-          <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>
+          {intake.maxSends !== null && <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>}
         </div>
         {intake.typedByTech && (
           <ActionFeedback>
@@ -260,9 +269,35 @@ function useWalkupIntakeLoader(intakeId) {
   return { intake, setIntake, initialEditEstimateId, loading, error, loadIntake };
 }
 
+// An estimate the technician may not edit (the office set its price, or the customer has answered): what it is, the
+// customer's page, and Send while it can still go.
+function ReadOnlyClientEstimate({ intake, onSend, onBack }) {
+  const { readOnly } = intake;
+  const preview = () => window.open(`/estimate/${encodeURIComponent(readOnly.token)}?adminPreview=1`, '_blank', 'noopener,noreferrer');
+  return (
+    <div>
+      <AdminCommandHeader title="Estimate" icon={FileText} sticky={false} className="!mb-4" action={{ label: 'Back', variant: 'ghost', onClick: onBack }} />
+      <Card className="p-4 space-y-3">
+        <div>
+          <div className="text-16 font-semibold text-ink-primary [overflow-wrap:anywhere]">{intake.customerName}</div>
+          <div className="mt-1 text-14 text-ink-primary">{[stateOf(readOnly), priceOf(readOnly)].filter(Boolean).join(' · ')}</div>
+          <div className="mt-1 text-14 text-ink-secondary">{intake.address}</div>
+        </div>
+        <ActionFeedback>{readOnly.reason}</ActionFeedback>
+        <div className="flex gap-2 sm:max-w-sm">
+          {readOnly.token && <Button className="flex-1" onClick={preview}>Preview</Button>}
+          {readOnly.canSend && <Button className="flex-1" onClick={onSend}>Send</Button>}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function TechWalkupEstimatePage() {
   const { intakeId } = useParams();
   const navigate = useNavigate();
+  // The list opens this page in place; the assessment sheet opens it in a new tab, with nothing to go back to.
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(TECHNICIAN_HOME));
   const [sendModal, setSendModal] = useState({ open: false, estimateId: '', warning: '', expectedEditVersion: '' });
   const sendResolverRef = useRef(null);
   const sentOutcomeRef = useRef(null);
@@ -300,16 +335,21 @@ export default function TechWalkupEstimatePage() {
     return (
       <UiSurface className="p-4 space-y-3">
         <ActionFeedback error onRetry={loadIntake}>{error || 'Walk-up intake not found.'}</ActionFeedback>
-        <Button type="button" variant="ghost" className="min-h-[44px]" onClick={() => navigate(TECHNICIAN_HOME)}>
+        <Button type="button" variant="ghost" className="min-h-[44px]" onClick={goBack}>
           Back
         </Button>
       </UiSurface>
     );
   }
 
+  const readOnlyView = intake.readOnly && (
+    <ReadOnlyClientEstimate intake={intake} onBack={goBack}
+      onSend={() => { void openWalkupSend(intake.estimateId, { expectedEditVersion: intake.readOnly.editVersion }).then((sent) => { if (sent) void loadIntake(); }); }} />
+  );
+
   return (
     <UiSurface>
-      <EstimateToolViewV2
+      {readOnlyView || <EstimateToolViewV2
         key={intake.intakeId}
         sayIt
         initialAddress={intake.address}
@@ -323,8 +363,8 @@ export default function TechWalkupEstimatePage() {
             setIntake((prev) => (prev ? { ...prev, estimateId: savedEstimateId } : prev));
           }
         }}
-        onBack={() => navigate(TECHNICIAN_HOME)}
-      />
+        onBack={goBack}
+      />}
       <WalkupSendDialog
         open={sendModal.open}
         intake={intake}
