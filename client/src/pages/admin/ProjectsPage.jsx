@@ -1737,7 +1737,7 @@ export function ProjectDetail({
     if (!readiness.missing.length) return { overrideReason: "" };
     const overrideReason = await confirmAsk(
       "Enter the reason for sending this incomplete report:",
-      { input: "Override reason", confirmLabel: "Continue" },
+      { input: "Override reason", confirmLabel: "Send anyway" },
     );
     return overrideReason ? { overrideReason } : null;
   }

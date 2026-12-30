@@ -80,13 +80,13 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     const view = await renderWithRows({ refreshKey: 0 });
     fireEvent.click(screen.getAllByRole('checkbox')[2]);
     chooseCancel();
-    expect(screen.getByRole('button', { name: 'Apply' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel visits' })).not.toBeDisabled();
     let release;
     global.fetch = vi.fn(() => new Promise((resolve) => { release = () => resolve({ ok: true, json: async () => ({ services: ROWS, total: ROWS.length }) }); }));
     view.rerender(<ScheduleListView technicians={[]} refreshKey={1} />);
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel visits' })).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel visits' })).not.toBeDisabled());
   });
 
   it('ignores a slower earlier fetch that lands after the save-driven refresh', async () => {
@@ -105,7 +105,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     pending[1]({ ok: true, json: async () => ({ services: fresh, total: fresh.length }) });
     await screen.findByText(/belong to a recurring plan: 1\./);
     pending[0]({ ok: true, json: async () => ({ services: BASE_ROWS, total: BASE_ROWS.length }) });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel visits' })).not.toBeDisabled());
     expect(screen.getByText(/belong to a recurring plan: 1\./)).toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     await renderWithRows();
     fireEvent.click(screen.getAllByRole('checkbox')[1]);
     chooseCancel();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visits' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent(/plan continues.*Cancel 1 selected visit\?/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -199,7 +199,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     await renderWithRows();
     fireEvent.click(screen.getAllByRole('checkbox')[1]);
     chooseCancel();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visits' }));
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/bulk-action'))).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm cancellation' }));
     await waitFor(() => {
@@ -217,7 +217,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     const view = await renderWithRows({ refreshKey: 0 });
     fireEvent.click(screen.getAllByRole('checkbox')[2]);
     chooseCancel();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visits' }));
     const dialog = await screen.findByRole('dialog');
     view.rerender(<ScheduleListView technicians={[]} refreshKey={1} />);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
@@ -230,7 +230,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     await renderWithRows();
     fireEvent.click(screen.getAllByRole('checkbox')[2]);
     chooseCancel();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visits' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Cancel 1 selected visit?');
     expect(dialog).toHaveTextContent('Text each customer');
@@ -239,7 +239,7 @@ describe('ScheduleListView bulk cancel — recurring plan notice', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/bulk-action'))).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visits' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm cancellation' }));
     await waitFor(() => {
       const calls = fetch.mock.calls.filter(([url]) => String(url).includes('/bulk-action'));

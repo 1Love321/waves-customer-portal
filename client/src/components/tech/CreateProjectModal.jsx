@@ -241,7 +241,7 @@ async function deliverHeldInvoice(call, ask) {
     await call({ prepare_invoice: true, hold_report_until_paid: true }, fallback);
     preview = await call(dryRun, fallback);
   }
-  if (!(await ask(heldSendConfirmText(preview)))) return null;
+  if (!(await ask(heldSendConfirmText(preview), { confirmLabel: 'Send invoice' }))) return null;
   const fingerprint = preview?.invoice?.billing_fingerprint;
   const sent = await call({
     ...(preview?.invoice?.id ? { invoice_id: preview.invoice.id } : {}),

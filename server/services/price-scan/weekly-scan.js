@@ -49,7 +49,15 @@ function scheduledRun(now = new Date()) {
   const { hour } = etParts(now);
   const day = hour < RUN_HOUR ? addETDays(now, -1) : now;
   // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
-  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes };
+  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping };
+}
+
+// Everything we bought from SiteOne and its approved generics, looked up on Google Shopping (shopping.js).
+async function searchShopping(db, generics) {
+  const { runShopping, MAX_SEARCHES } = require('./shopping');
+  const siteone = await vendorByName(db, 'SiteOne');
+  const bought = await selectScanProducts(db, { limit: MAX_SEARCHES, siteoneId: siteone.id });
+  return runShopping([...generics, ...bought.map(({ product }) => product)], { conn: db });
 }
 
 // Every day checks the ten products we spend most on, and a share of the others: over four days, all of them, or
@@ -483,7 +491,7 @@ function throwIfScanFailed(result) {
 
 // Run one scan. Returns a summary; never throws. deps are injectable for tests:
 //   { db, scanMany, createDraft, keepPrices, selectSpecs, scrapableVendors, vendorByName, specs,
-//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes }   (day, monday: scheduledRun)
+//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping }   (day, monday: scheduledRun)
 async function runWeeklyScan(opts = {}) {
   const db = opts.db || dbModule;
   const scanMany = opts.scanMany || runScanMany;
@@ -590,6 +598,7 @@ async function noteAlone(db, opts) {
 async function whatWasFound(db, results, opts) {
   const { productsMatched, verifiedTotal, vendors: vendorBreakdown } = tallyBreakdown(results);
   const pricesKept = await (opts.keepPrices || keepPrices)(results, { conn: db });
+  await opts.searchShopping?.(db, results.map(({ product }) => product).filter((product) => product?.isGeneric));
   return { productsMatched, verifiedTotal, vendorBreakdown, pricesKept };
 }
 

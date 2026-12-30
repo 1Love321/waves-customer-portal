@@ -91,7 +91,7 @@ const seedSide = (value) => {
   const minutes = Number(value);
   return Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 0;
 };
-// `labelTime` is what the picked products' labels say (the lawn sheets).
+// `labelTime` is what the picked products' labels say.
 export const reentrySeedsFrom = (data) => ({
   exteriorMinutes: seedSide(data?.exteriorMinutes),
   interiorMinutes: seedSide(data?.interiorMinutes),
@@ -114,6 +114,13 @@ function timingFields(timing, omitAutoTiming) {
   if (timing.reviewTiming === REVIEW_TIMING_DEFAULT) return omitAutoTiming ? {} : { reviewTiming: timing.reviewTiming };
   return { reviewTiming: timing.reviewTiming, reviewDelayMinutes: reviewDelayMinutesOf(timing), reviewScheduledFor: reviewScheduledForOf(timing) };
 }
+
+// "Once dry" by the labels (reentry-label-seed.js), unless a person set the minutes: those stay on the screen and post.
+export const onceDrySide = (seeds, value, seed) => seeds?.labelTime === 'Once dry' && !reentryMoved(value, seed);
+
+// Whether the Re-entry box has anything to say or set: never when every side is once dry (owner 2026-12-30).
+export const reentryShown = (seeds, ext, int) => [[ext, seeds?.exteriorMinutes], [int, seeds?.interiorMinutes]]
+  .some(([value, seed]) => seed > 0 && !onceDrySide(seeds, value, seed));
 
 function reentryFields({ ext, int, seeds }) {
   return {
@@ -268,5 +275,5 @@ export function wrapUpFooterStatus(wrapUp) {
   };
 }
 
-// The lawn sheets' picked products with the method each row records (`<id>:<method>`), as the re-entry read takes them.
+// A sheet's picked products with the method each row records (`<id>:<method>`), as the re-entry read takes them.
 export const reentryProductsOf = (rows) => rows.filter((row) => row.productId).map((row) => `${row.productId}${row.method ? `:${row.method}` : ''}`).sort().join(',');
