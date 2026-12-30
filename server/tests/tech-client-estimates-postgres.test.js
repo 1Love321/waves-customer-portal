@@ -373,6 +373,30 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     await expect(send(`estimate-${est.id}`, { expectedEditVersion, idempotencyKey: key })).rejects.toMatchObject({ status: 409, code: 'SEND_OUTCOME_UNCERTAIN' });
   });
 
+  test('an AI draft flagged for review can be finished, stays flagged, and the office sends it', async () => {
+    const data = { ...quote(), estimatorEngine: { lane: 'yellow', laneReasons: ['lot size unsure'] } };
+    const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
+    const path = `/intakes/estimate-${est.id}/estimates/${est.id}`;
+    const saved = await call(path, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote(2600) });
+    expect(saved.status).toBe(200);
+    expect(saved.body.editVersion).toBe(await versionOf(est.id));
+    expect((await stored(est.id)).estimate_data.estimatorEngine).toMatchObject({ lane: 'yellow', laneReasons: ['lot size unsure'] });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: saved.body.editVersion })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    expect(mockBell.ringOfficeFirst).toHaveBeenCalledWith(expect.objectContaining({ detailed: ['engine_review'] }));
+  });
+
+  test.each(['tech_send_uncertain', 'tech_send_not_sent'])('a text the office took over (%s) is not sent again from the phone', async (code) => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { status: 'send_failed', last_send_error: code });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  test("a customer's own checkout in progress is not a quote to open", async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { source: 'one_tap_purchase' });
+    expect((await call('/mine')).body).toEqual([]);
+    expect((await call(`/intakes/estimate-${est.id}`)).status).toBe(404);
+  });
+
   test('goes only to the phone on the screen', async () => {
     const { customerId, visit } = await client(mockStaff);
     await trx('customers').where({ id: customerId }).update({ phone: '+19415550199' });

@@ -39,6 +39,7 @@ const factOf = (reason) => (String(reason).startsWith('changed_fact:') ? String(
 function whyFor(detailed) {
   const changed = FACT_ORDER.find((fact) => detailed.includes(`changed_fact:${fact}`));
   if (changed) return `The technician changed ${FACT_WORDS[changed]}, so it ${WAITS}`;
+  if (detailed.includes('earlier_send')) return 'An earlier text from the phone may have gone, so check before it goes again.';
   if (detailed.includes('one_time_over_limit')) return `A one-time job over ${limitText()} ${WAITS}`;
   if (detailed.includes('termite')) return `A termite quote ${WAITS}`;
   if (detailed.includes('commercial')) return `A commercial quote ${WAITS}`;
@@ -53,6 +54,7 @@ function detailFor(detailed) {
     if (fact) return `the technician changed ${FACT_WORDS[fact] || 'a measured fact'}`;
     return {
       one_time_over_limit: `a one-time job is over ${limitText()}`,
+      earlier_send: 'an earlier text from the phone did not go or may have gone',
       termite: 'it is a termite quote',
       commercial: 'it is a commercial quote',
       grouped: 'it covers more than one home',

@@ -77,7 +77,7 @@ postgres("a technician's own estimates against migrated PostgreSQL", () => {
     await trx('tech_estimates').insert({ technician_id: mockStaff.id, estimate_id: visit.id });
     await walkup(await technician(), {});
     await walkup(mockStaff, { archived_at: new Date() });
-    await walkup(mockStaff, {}, { revoked_at: new Date() });
+    await walkup(mockStaff, { created_by_technician_id: mockStaff.id }, { revoked_at: new Date() });
     await estimate();
 
     const { status, body } = await mine();

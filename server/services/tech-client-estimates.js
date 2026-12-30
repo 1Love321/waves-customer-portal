@@ -10,6 +10,7 @@ const { technicianCustomerIdsSubquery, technicianCurrentVisitFilter } = require(
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const SCOPE_RE = new RegExp(`^(estimate|visit)-(${UUID})$`, 'i');
+const CHECKOUT_SOURCE = 'one_tap_purchase'; // a customer's own checkout in progress, not a quote
 const UNSENT = ['draft', 'send_failed'];
 const SENDABLE = [...UNSENT, 'sent', 'viewed'];
 
@@ -34,9 +35,14 @@ async function routeCustomer(database, who, customerId) {
   return customer;
 }
 
-const ownVisit = (database, who, visitId) => technicianCurrentVisitFilter(
-  requestOf(who), database('scheduled_services').where('scheduled_services.id', visitId),
-).first('scheduled_services.*');
+// A save holds the visit's row, as the booking's own draft writer does (booking-predraft.js), so a visit never gets two.
+async function ownVisit(database, who, visitId, lock) {
+  const query = () => technicianCurrentVisitFilter(requestOf(who), database('scheduled_services').where('scheduled_services.id', visitId));
+  const visit = await query().first('scheduled_services.*');
+  if (!lock || !visit) return visit;
+  await database('customers').where({ id: visit.customer_id }).forKeyShare().first('id'); // customers before visits (docs/lock-order.md)
+  return query().where('scheduled_services.customer_id', visit.customer_id).forUpdate('scheduled_services').first('scheduled_services.*');
+}
 
 function visitAddress(visit, customer) {
   const { line1, line2, city, state, zip } = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
@@ -85,6 +91,9 @@ async function isListDiscount(database, data) {
   return Boolean(row) && same(inputs.manualDiscountType, inputs.manualDiscountValue) && stored.every((discount) => same(discount.type, discount.value));
 }
 
+// The technician tool parked these for the office: the text did not go, or may have (tech-estimate-send.js).
+const EARLIER_SEND = ['tech_send_uncertain', 'tech_send_not_sent'];
+
 // The walk-up intake behind an estimate (its consent and send limit still hold) and what the technician tool held it for.
 async function sendRecords(database, estimate) {
   if (!estimate) return {};
@@ -97,7 +106,7 @@ async function sendRecords(database, estimate) {
     walkup_intake_id: intake?.id || null,
     typed_by_tech: intake?.typed_by_tech === true,
     send_count: intake?.send_count || 0,
-    held_for: [...(Array.isArray(tool?.office_first_reasons) ? tool.office_first_reasons : []), ...(raised ? ['engine_review'] : [])],
+    held_for: [...(EARLIER_SEND.includes(estimate.last_send_error) ? ['earlier_send'] : []), ...(Array.isArray(tool?.office_first_reasons) ? tool.office_first_reasons : []), ...(raised ? ['engine_review'] : [])],
   };
 }
 
@@ -118,9 +127,7 @@ async function visitEstimate(database, visit) {
 }
 
 async function loadVisitScope(database, id, visitId, who, forUpdate) {
-  // One estimate per visit: two saves of the same new estimate wait for each other here.
-  if (forUpdate) await database.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`tech-client-estimate:${visitId}`]);
-  const visit = await ownVisit(database, who, visitId);
+  const visit = await ownVisit(database, who, visitId, forUpdate);
   if (!visit || !(await require('./assessment-booking').isAssessmentBooking(visit, database))) throw notFound();
   const customer = await routeCustomer(database, who, visit.customer_id);
   const found = await visitEstimate(database, visit);
@@ -132,7 +139,7 @@ async function loadClientScope({ database = db, scopeId, technicianId, isAdmin =
   const who = { technicianId, isAdmin };
   if (kind.toLowerCase() === 'visit') return loadVisitScope(database, scopeId, rowId, who, forUpdate);
   const estimate = await database('estimates').where({ id: rowId }).whereNull('archived_at').first();
-  if (!estimate) throw notFound();
+  if (!estimate || estimate.source === CHECKOUT_SOURCE) throw notFound();
   const customer = await routeCustomer(database, who, estimate.customer_id);
   return { ...scopeFrom({ id: scopeId, customer, estimate }), ...(await sendRecords(database, estimate)) };
 }
@@ -197,6 +204,7 @@ function officeSendReasons(estimate, heldFor = []) {
     Number(estimate.onetime_total) > ONE_TIME_HOLD_DOLLARS && 'one_time_over_limit',
     (isTermiteTreatmentEstimate(estimate) || isWdoInspectionEstimate(estimate)) && 'termite',
     isCommercial(estimate, data) && 'commercial',
+    (data.estimatorEngine?.lane === 'yellow' || require('./termite-bait-length-source').uncheckedBaitLength(data)) && 'engine_review',
     estimate.estimate_group_id && 'grouped',
   ].filter(Boolean))];
 }
@@ -211,6 +219,16 @@ function assertClientEditable(scope, isAdmin, expectedEditVersion) {
   if (!expectedEditVersion || expectedEditVersion !== versionOf(scope.estimate)) throw refuse(409, 'This estimate changed. Open it again before saving.', STALE);
   const block = isAdmin ? null : officeEditBlock(scope);
   if (block) throw refuse(409, block, 'OFFICE_EDITS');
+}
+
+// An AI draft flagged for the office's review stays flagged after a technician's save. Only the office clears it.
+async function keepReview(trx, scope, saved) {
+  const { lane, laneReasons } = dataOf(scope.estimate).estimatorEngine || {};
+  if (lane !== 'yellow' || !saved) return saved;
+  const data = dataOf(saved);
+  const [row] = await trx('estimates').where({ id: saved.id })
+    .update({ estimate_data: JSON.stringify({ ...data, estimatorEngine: { ...data.estimatorEngine, lane, laneReasons: laneReasons || [] } }) }).returning('*');
+  return row;
 }
 
 // A saved change shows on a sent estimate's page at once, with no Send to hold it. So the limits apply to the save too.
@@ -319,6 +337,7 @@ module.exports = {
   forTechnician,
   assertClientEditable,
   assertLiveRevisionAllowed,
+  keepReview,
   presentClientScope,
   sendClientEstimate,
 };

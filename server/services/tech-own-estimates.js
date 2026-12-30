@@ -45,7 +45,10 @@ async function listOwnEstimates(technicianId, { now = new Date() } = {}) {
     .leftJoin('tech_walkup_intakes as w', (join) => join.on('w.estimate_id', 'e.id').andOnVal('w.technician_id', technicianId).andOnNull('w.revoked_at'))
     .leftJoin('tech_estimates as t', (join) => join.on('t.estimate_id', 'e.id').andOnVal('t.technician_id', technicianId))
     .whereNull('e.archived_at')
-    .where((own) => own.whereNotNull('w.id').orWhereNotNull('t.estimate_id').orWhere('e.created_by_technician_id', technicianId).orWhereIn('e.customer_id', routeCustomers()))
+    .whereRaw("e.source IS DISTINCT FROM 'one_tap_purchase'") // a customer's own checkout in progress
+    .where((own) => own.whereNotNull('w.id').orWhereNotNull('t.estimate_id').orWhereIn('e.customer_id', routeCustomers())
+      // Started on a visit. A walk-up quote is theirs through its intake, until that is revoked.
+      .orWhere((made) => made.where('e.created_by_technician_id', technicianId).whereNotExists(db('tech_walkup_intakes').whereRaw('estimate_id = e.id').select(db.raw('1')))))
     .orderBy('e.created_at', 'desc').limit(LIST_LIMIT)
     .select('e.id', 'e.token', 'e.status', 'e.created_at', 'e.sent_at', 'e.accepted_at', 'e.monthly_total', 'e.onetime_total', 'e.address',
       'e.customer_name', 'w.id as intake_id', 'w.expires_at as intake_expires_at', 'w.submitted_first_name', 'w.submitted_last_name', 'w.submitted_address', 'e.expires_at', 'e.archived_at',
