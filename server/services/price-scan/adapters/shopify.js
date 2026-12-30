@@ -8,7 +8,7 @@
 // reliable than scraping the DOM, so this adapter searches (/search?q=), picks the best
 // product link, then reads .js and size-matches via the shared pickVariantOffer.
 const { searchQuery, selectSearchCandidates, targetOzOf, vendorIds } = require('./base');
-const { pickVariantOffer, otherSizeOffers, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct, isOurProduct } = require('../extract');
+const { pickVariantOffer, packsOfVariants, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct, isOurProduct } = require('../extract');
 const { isUnavailable } = require('../compare');
 // Approved storefront hosts — the weekly scan navigates the server browser to this origin,
 // so the adapter MUST anchor the actual hostname to the allowlist before navigating. Shared
@@ -286,8 +286,8 @@ async function fetchCandidate(page, vendor, product) {
     if (!data) continue;
     const variants = variantsFromShopify(data);
     const offer = targetOz ? pickVariantOffer(variants, { targetOz }) : null;
-    const packs = otherSizeOffers(variants, targetOz).map((other) => buildCandidate(data, other, proofUrlOf(productUrl, other), ctx));
-    if (!offer) { fallback = betterFallback(fallback, withOtherPacks(fallbackCandidate(data, productUrl, ctx), packs), product); continue; }
+    const packs = packsOfVariants(variants).map((other) => buildCandidate(data, other, proofUrlOf(productUrl, other), ctx));
+    if (!offer) { fallback = betterFallback(fallback, withOtherPacks(null, packs) || fallbackCandidate(data, productUrl, ctx), product); continue; }
     const cand = withOtherPacks(buildCandidate(data, offer, proofUrlOf(productUrl, offer), ctx), packs);
     const tier = verifyTier(cand, product);
     if (tier === 3) return cand;

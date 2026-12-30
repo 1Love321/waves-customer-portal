@@ -16,12 +16,11 @@ const {
   offerFromSnapshot,
   extractSizeToken,
   mapAvailability,
-  sizedVariants,
   quantityToOz,
   verifyMatch,
   epaKey,
   isOurProduct,
-  otherSizeOffers,
+  packsOfSnapshot,
   withOtherPacks,
 } = require('../extract');
 const { isUnavailable } = require('../compare');
@@ -492,8 +491,8 @@ function makeAdapter(config) {
       source_url: page.url(), text: snapshot.bodyText || null, price_type: config.priceType || 'public',
       ...vendorIds(vendor),
     };
-    const packs = otherSizeOffers(sizedVariants(snapshot), targetOzOf(product))
-      .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: snapshot.title, competing_same_size: competingSameSize }));
+    const packs = packsOfSnapshot(snapshot)
+      .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: pack.name || snapshot.title, competing_same_size: competingSameSize }));
     if (!offer || offer.price == null) return withOtherPacks(null, packs);
 
     // When JSON-LD priced the offer but didn't state availability, fall back to the

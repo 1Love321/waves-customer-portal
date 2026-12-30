@@ -486,21 +486,32 @@ function pickVariantOffer(variants, opts = {}) {
 // snapshot.variants) or from option-card text (DoMyOwn -> snapshot.optionCardTexts).
 const sizedVariants = ({ variants, optionCardTexts }) => (Array.isArray(variants) && variants.length ? variants : variantsFromOptionCards(optionCardTexts));
 
-// The same page's offers in every other pack size, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
-// smaller pack is worth keeping too. Only the same size is one size here: 24 oz and 25 oz are two packs.
+// Only the same size is one pack here: 24 oz and 25 oz are two.
 const SAME_PACK = 0.005;
-function otherSizeOffers(variants, targetOz) {
-  const isSame = (a, b) => Math.abs(a - b) / b <= SAME_PACK;
-  const sizes = [];
-  for (const { size } of variants || []) {
-    const oz = quantityToOz(extractSizeToken(normalizeSizeLabel(size)));
-    if (oz && ![targetOz, ...sizes].some((known) => known && isSame(oz, known))) sizes.push(oz);
-  }
-  return sizes.map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
+const isSamePack = (a, b) => Math.abs(a - b) / b <= SAME_PACK;
+const ouncesOf = (text) => quantityToOz(extractSizeToken(normalizeSizeLabel(text)));
+const distinctSizes = (labels) => labels.map(ouncesOf).filter(Boolean).reduce((sizes, oz) => (sizes.some((known) => isSamePack(oz, known)) ? sizes : [...sizes, oz]), []);
+
+// A page's offer in every pack size it states, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
+// smaller pack is worth keeping too.
+const packsOfVariants = (variants) => distinctSizes((variants || []).map(({ size }) => size))
+  .map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
+
+// The same from a scraped page: its size rows, else the structured offers that name their own size.
+function packsOfSnapshot(snapshot) {
+  const variants = sizedVariants(snapshot);
+  if (variants.length) return packsOfVariants(variants);
+  const named = collectJsonLdOffers(snapshot.jsonLd || []).filter((offer) => offer.ownName && !offer.aggregate);
+  return distinctSizes(named.map((offer) => offer.ownName))
+    .map((oz) => extractJsonLdOffer(snapshot.jsonLd, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean)
+    .map((offer) => ({ ...offer, quantity: extractSizeToken(offer.name) }));
 }
 
-// A page's candidate with its other packs beside it. A page without our size still gives its other packs: it is then no match itself.
-const withOtherPacks = (candidate, packs) => (packs.length ? { ...(candidate || packs[0]), other_packs: packs } : candidate);
+// A page's candidate with its other packs beside it. A page without our size (no candidate) still gives its packs: it is then no match itself.
+function withOtherPacks(candidate, packs) {
+  const others = candidate ? packs.filter((pack) => !isSamePack(quantityToOz(pack.quantity), quantityToOz(candidate.quantity) || Infinity)) : packs;
+  return others.length ? { ...(candidate || others[0]), other_packs: others } : candidate;
+}
 
 // Pick the offer from a scraped snapshot { jsonLd, priceTexts, title,
 // availabilityText, variants }. Size-explicit VARIANTS first (authoritative per-size
@@ -893,8 +904,8 @@ module.exports = {
   extractJsonLdOffer,
   extractDomPrice,
   pickVariantOffer,
-  sizedVariants,
-  otherSizeOffers,
+  packsOfVariants,
+  packsOfSnapshot,
   withOtherPacks,
   variantsFromOptionCards,
   normalizeSizeLabel,
