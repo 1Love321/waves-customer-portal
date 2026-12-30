@@ -7,7 +7,7 @@
 // variant's size (variant.title), price (in cents), and stock (available). That's more
 // reliable than scraping the DOM, so this adapter searches (/search?q=), picks the best
 // product link, then reads .js and size-matches via the shared pickVariantOffer.
-const { searchQuery, selectSearchCandidates, targetOzOf } = require('./base');
+const { searchQuery, selectSearchCandidates, targetOzOf, vendorIds } = require('./base');
 const { pickVariantOffer, otherSizeOffers, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct } = require('../extract');
 const { isUnavailable } = require('../compare');
 // Approved storefront hosts — the weekly scan navigates the server browser to this origin,
@@ -217,7 +217,7 @@ function buildCandidate(data, offer, proofUrl, ctx) {
     // The description as text, so a body EPA reg can corroborate the match (distinguishing
     // same-brand siblings, e.g. Bifen I/T vs Bifen XTS).
     text: descriptionText(data),
-    competing_same_size: !!offer.competingSameSize, price_type: 'public', vendor_id: ctx.vid, vendor: ctx.vname,
+    competing_same_size: !!offer.competingSameSize, price_type: 'public', ...ctx,
     special_freight: specialFreightFromShopify(data), // hazardous/oversize/truck tag: priced as an estimate
     weight_lb: grams > 0 ? grams / 453.592 : null,
   };
@@ -232,7 +232,7 @@ function fallbackCandidate(data, productUrl, ctx) {
     price: Number(first.price) / 100, currency: 'USD',
     availability: first.available === false ? 'out_of_stock' : 'unknown',
     name: data.title || null, quantity: extractSizeToken(data.title) || null,
-    source_url: productUrl, price_type: 'public', vendor_id: ctx.vid, vendor: ctx.vname,
+    source_url: productUrl, price_type: 'public', ...ctx,
   };
 }
 
@@ -250,8 +250,6 @@ function verifyTier(cand, product) {
   if (isUnavailable(cand)) return 1;
   return (!product.epaReg || verdict.signals.epa) ? 3 : 2;
 }
-
-const vendorIds = (vendor) => ({ vid: vendor.vendor_id || vendor.id, vname: vendor.name || vendor.vendor_id || vendor.id });
 
 // Proof link points at the PRICED variant, not the page default — on a multi-variant product
 // the matched size is often not the default, so the review queue must open the exact variant

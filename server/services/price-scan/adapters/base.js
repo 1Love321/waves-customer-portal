@@ -452,6 +452,9 @@ function candidateTier(cand, product) {
   return epaOk ? CANDIDATE_TIER.IDEAL : CANDIDATE_TIER.BUYABLE;
 }
 
+// Which vendor a candidate is from: the vendors.id it is saved under, and the name people read.
+const vendorIds = (vendor) => ({ vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id });
+
 function makeAdapter(config) {
   const timeout = config.timeout || DEFAULT_TIMEOUT;
 
@@ -486,7 +489,7 @@ function makeAdapter(config) {
     // source_url is the PROOF link: where the price was read. vendor_id is the real vendors.id (UUID), NOT the adapter slug.
     const about = {
       source_url: page.url(), text: snapshot.bodyText || null, price_type: config.priceType || 'public',
-      vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id,
+      ...vendorIds(vendor),
     };
     const packs = otherSizeOffers(sizedVariants(snapshot), targetOzOf(product))
       .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: snapshot.title, competing_same_size: competingSameSize }));
@@ -675,6 +678,6 @@ function makeAdapter(config) {
 }
 
 module.exports = {
-  makeAdapter, candidateTier, CANDIDATE_TIER, collectSnapshot, applySizeHint, firstProductLink, rankedMatchingLinks, selectSearchCandidates, bestMatchingLink, searchTokens,
+  makeAdapter, vendorIds, candidateTier, CANDIDATE_TIER, collectSnapshot, applySizeHint, firstProductLink, rankedMatchingLinks, selectSearchCandidates, bestMatchingLink, searchTokens,
   searchQuery, targetOzOf, isBotCheckSignals, landedOnProductUrl, shortSearchQuery, BOT_CHECK_BREAKER_LIMIT, priceValue, availabilityValue, PRICE_VALUE_ATTRS, AVAILABILITY_VALUE_ATTRS, DEFAULT_TIMEOUT,
 };

@@ -516,16 +516,14 @@ function offerFromSnapshot(snapshot = {}, opts = {}) {
   // JSON-LD/title omit the size is no longer abandoned. If no variant matches our size we
   // fall THROUGH to the (conservative) JSON-LD/DOM path rather than returning null, so a
   // flaky/empty variant scrape can't suppress a legitimate single-offer match.
-  if (opts.targetOz && opts.targetOz > 0 && variants.length) {
-    const variant = pickVariantOffer(variants, opts);
-    if (variant) {
-      variant.name = (typeof snapshot.title === 'string' && snapshot.title) || null;
-      // Do NOT promote page-level availabilityText onto a variant: on a multi-variant page
-      // that text is the default selection's stock, not the matched child's. Per-child
-      // availability already came from the variant source (jsonConfig salable map, or the
-      // option card's own sold-out text).
-      return variant;
-    }
+  const variant = pickVariantOffer(variants, opts);
+  if (variant) {
+    variant.name = (typeof snapshot.title === 'string' && snapshot.title) || null;
+    // Do NOT promote page-level availabilityText onto a variant: on a multi-variant page
+    // that text is the default selection's stock, not the matched child's. Per-child
+    // availability already came from the variant source (jsonConfig salable map, or the
+    // option card's own sold-out text).
+    return variant;
   }
 
   // Pass the page title so a single nameless offer on a per-size URL (Veseris) can be tied
