@@ -101,13 +101,16 @@ async function claimStore(trx, { technicianId, date, stopKey, now }) {
   if (stops.length) throw stopError('Already added.');
 }
 
-/** Nothing waits at a store any more, so nobody stops there: a stop of today is done, one of a later day comes off. Under lockStore. */
-async function endStops(trx, { stopKey, now }) {
+/**
+ * Nothing waits at a store since `now`, so nobody stops there: a stop of that day is done, one of a later day comes off. `addedBy`: only
+ * those added by then. Under lockStore.
+ */
+async function endStops(trx, { stopKey, now, addedBy = null }) {
   if (!stopKey) return; // a branch we have no address for never had one, and every other reminder has no store
-  const today = etDateString(now);
-  const ahead = () => trx('calendar_reminders').where({ stop_key: stopKey, status: 'active' });
-  await ahead().where('reminder_date', today).update({ status: 'completed', completed_at: now, updated_at: now });
-  await ahead().where('reminder_date', '>', today).update({ status: 'dismissed', updated_at: now });
+  const day = etDateString(now);
+  const active = () => trx('calendar_reminders').where({ stop_key: stopKey, status: 'active' }).modify((q) => { if (addedBy) q.where('created_at', '<=', addedBy); });
+  await active().where('reminder_date', day).update({ status: 'completed', completed_at: now, updated_at: new Date() });
+  await active().where('reminder_date', '>', day).update({ status: 'dismissed', updated_at: new Date() });
 }
 
 /**

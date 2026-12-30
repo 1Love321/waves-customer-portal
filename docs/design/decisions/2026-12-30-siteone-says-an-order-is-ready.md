@@ -6,7 +6,7 @@ and "Pick up by Wed, Jan 6". A tap shows the number the counter asks for, what i
 - **Who is told:** the Truck tab shows how many wait, to technicians and the office. The office also gets one notice in the bell. No alert goes
   to a technician's phone ("techs get nothing, only alerts are admin alerts for now", 2026-12-26, `server/services/tech-alerts.js`).
 - **What ends it:** Picked up, Done on the stop at that branch, or SiteOne's invoice email. Each counts only after the newest ready email,
-  because the rest of an order can be ready on another day.
+  because the rest of an order can be ready on another day. The stop on the route goes too, once nothing else waits at that branch.
 - **Until when:** SiteOne keeps an order 7 days. The card names the last open day in them, and Add stop goes no later than that.
 - **The cart** says Ready, then Picked up, with SiteOne's number, until the invoice brings the products in. When only part of an order is
   ready it stays Ordered: the email does not say which part.

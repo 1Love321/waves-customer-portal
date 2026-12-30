@@ -5,7 +5,8 @@
  * from those emails on each read. Only the Picked up tap is kept (siteone_pickups).
  *
  * Three things end the wait, each only after the order's newest email, since the rest of an order can be ready on another day: Picked
- * up, Done on the stop at its branch, and SiteOne's invoice, which is sent when the order is handed over.
+ * up, Done on the stop at its branch, and SiteOne's invoice, which is sent when the order is handed over. The stop someone added for it
+ * then goes as well, once nothing else waits at that branch.
  *
  * An order the portal placed is known by its products. The email is SiteOne's own, so the match is our PO or order number in it, else
  * that no other order can be out (onlyOneOut). Any other order, one placed on siteone.com too, has its number alone.
@@ -115,22 +116,20 @@ async function invoicesFor(conn, orders, since) {
   const emails = await findSiteOneInvoiceEmails(since, conn)
     .where((named) => digits.forEach((number) => named.orWhere('subject', 'like', `%${number}-%`).orWhere('body_html', 'like', `%${number}-%`).orWhere('body_text', 'like', `%${number}-%`)));
   const copies = emails.filter(isAuthentic).flatMap((email) => emailInvoices(email).map(({ number }) => [number, email.received_at]));
-  return [...new Map(copies.reverse())].map(([number, at]) => ({ order: `M${number.split('-')[0]}`, at })); // the oldest is last now, so it is the one kept
+  // The oldest is last now, so it is the one kept.
+  return [...new Map(copies.reverse())].map(([number, at]) => ({ number: `M${number.split('-')[0]}`, at, why: 'SiteOne sent the invoice' }));
 }
 
-const PICKED_UP = 'It was picked up';
-/** Why each of these no longer waits, by number; one not in the answer still does. */
+/** What ended the wait for each of these, by number: { why, at }; one not in the answer still waits. */
 async function endedOrders(conn, orders, since) {
+  const pickedUp = (rows) => rows.map((row) => ({ ...row, why: 'It was picked up' }));
   // One after another: they can run inside one transaction.
-  const taps = await conn('siteone_pickups').whereIn('order_number', orders.map(({ number }) => number)).select('order_number', 'picked_up_at');
-  const stops = await conn('calendar_reminders').whereIn('stop_key', orders.map(({ stopKey }) => stopKey).filter(Boolean)).where({ status: 'completed' }).select('stop_key', 'completed_at');
-  const invoices = await invoicesFor(conn, orders, since);
-  const reasonOf = ({ number, stopKey, readyAt }) => {
-    if (taps.some((tap) => tap.order_number === number && tap.picked_up_at >= readyAt)) return PICKED_UP;
-    if (stops.some((stop) => stop.stop_key === stopKey && stop.completed_at >= readyAt)) return PICKED_UP;
-    return invoices.some((invoice) => invoice.order === number && invoice.at >= readyAt) ? 'SiteOne sent the invoice' : null;
-  };
-  return new Map(orders.map((order) => [order.number, reasonOf(order)]).filter(([, reason]) => reason));
+  const taps = await conn('siteone_pickups').whereIn('order_number', orders.map(({ number }) => number)).select('order_number as number', 'picked_up_at as at');
+  const stops = await conn('calendar_reminders').whereIn('stop_key', orders.map(({ stopKey }) => stopKey).filter(Boolean)).where({ status: 'completed' }).select('stop_key as stopKey', 'completed_at as at');
+  const ends = [...pickedUp(taps), ...pickedUp(stops), ...await invoicesFor(conn, orders, since)].sort((a, b) => a.at - b.at);
+  // Done on a stop is about what the store still kept that day.
+  const isFor = (end, { number, stopKey, by }) => (end.stopKey ? end.stopKey === stopKey && etDateString(end.at) <= by : end.number === number);
+  return new Map(orders.map((order) => [order.number, ends.find((end) => end.at >= order.readyAt && isFor(end, order))]).filter(([, end]) => end));
 }
 
 // The last day it is kept, or the last one before it that SiteOne is open.
@@ -142,7 +141,7 @@ function lastPickupDay(readyAt) {
 
 /**
  * The orders SiteOne said are ready in the last 30 days, oldest first: { number, readyAt, by, stopKey, branch, requestIds, products,
- * part, ended, waiting }. `by`: the last day to pick it up. `ended`: why it no longer waits, or null. `waiting`: still there to collect.
+ * part, ended, endedAt, waiting }. `by`: the last day to pick it up. `ended`: why it no longer waits, or null. `waiting`: still there to collect.
  * `requestIds` and `products`: only of ours, and no products where a `part` is ready, since the email does not say which.
  */
 async function readyOrders({ conn = db, now = new Date() } = {}) {
@@ -154,10 +153,10 @@ async function readyOrders({ conn = db, now = new Date() } = {}) {
     const { branchStoreId, requestIds = [], products = [] } = ours.get(number) || {};
     return { number, readyAt, by: lastPickupDay(readyAt), ...siteOneStop(branchIn(text) || branchStoreId), requestIds, products: part ? [] : products, part };
   });
-  const reasons = await endedOrders(conn, orders, since);
+  const ends = await endedOrders(conn, orders, since);
   return orders.map((order) => {
-    const ended = reasons.get(order.number) || null;
-    return { ...order, ended, waiting: !ended && order.by >= etDateString(now) };
+    const { why: ended = null, at: endedAt = null } = ends.get(order.number) || {};
+    return { ...order, ended, endedAt, waiting: !ended && order.by >= etDateString(now) };
   });
 }
 
@@ -170,18 +169,41 @@ async function keptUntil(stopKey, { number, ...options } = {}) {
   return waiting.map(({ by }) => by).sort()[0] || null;
 }
 
-/** Someone has the order. The stop added for it is over too, once nothing else waits at that branch. */
+// Once nothing waits at a branch, the stop added for it is over, as of when the last order there was collected. Under lockStore. `tapped`:
+// by this request, so every stop there came before it. Else one added since is another trip, and stays.
+async function endStopsAt(trx, { stopKey, tapped = false, now }) {
+  const there = (await readyOrders({ conn: trx, now })).filter((order) => order.stopKey === stopKey);
+  const last = Math.max(0, ...there.map(({ endedAt }) => endedAt));
+  if (!last || there.some(({ waiting }) => waiting)) return;
+  await endStops(trx, { stopKey, now: new Date(last), addedBy: tapped ? null : new Date(last) });
+}
+
+/** Someone has the order. SiteOne's invoice for it can be in before the tap. */
 async function pickUp({ number, technicianId = null, now = new Date(), conn = db }) {
   return conn.transaction(async (trx) => {
     const order = (await readyOrders({ conn: trx, now })).find((one) => one.number === number);
     if (!order) throw stopError('No such order is ready.', 404);
-    if (order.ended) return { number };
-    await lockStore(trx, order.stopKey);
-    await trx('siteone_pickups').insert({ order_number: number, picked_up_at: now, picked_up_by: technicianId }).onConflict('order_number').merge();
-    const left = (await waitingOrders({ conn: trx, now })).some(({ stopKey }) => stopKey === order.stopKey);
-    if (!left) await endStops(trx, { stopKey: order.stopKey, now });
+    const { stopKey, ended } = order;
+    await lockStore(trx, stopKey);
+    if (!ended) await trx('siteone_pickups').insert({ order_number: number, picked_up_at: now, picked_up_by: technicianId }).onConflict('order_number').merge();
+    await endStopsAt(trx, { stopKey, tapped: !ended, now });
     return { number };
   });
+}
+
+/** Nobody has to tap for an order its invoice says was collected: the five-minute pass ends the stop added for it. Never throws. */
+async function endCollectedStops({ now = new Date(), conn = db } = {}) {
+  try {
+    const stops = await conn('calendar_reminders').where({ status: 'active' }).where('reminder_date', '>=', etDateString(now)).whereLike('stop_key', 'siteone:%').distinct('stop_key as stopKey');
+    for (const { stopKey } of stops) {
+      await conn.transaction(async (trx) => {
+        await lockStore(trx, stopKey);
+        await endStopsAt(trx, { stopKey, now });
+      });
+    }
+  } catch (err) {
+    logger.warn(`[siteone-ready] stops for collected orders not ended: ${err.message}`);
+  }
 }
 
 /**
@@ -216,4 +238,4 @@ async function readySettled(conn, numbers) {
 
 const SITEONE_READY_KIND = { prefix: 'siteone-ready:', category: 'inventory', load: () => loadReady(), settled: readySettled };
 
-module.exports = { readyOrders, waitingOrders, keptUntil, pickUp, readyLines, loadReady, SITEONE_READY_KIND };
+module.exports = { readyOrders, waitingOrders, keptUntil, pickUp, endCollectedStops, readyLines, loadReady, SITEONE_READY_KIND };

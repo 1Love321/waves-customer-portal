@@ -8,7 +8,7 @@ const { randomUUID } = require('node:crypto');
 const knex = require('knex');
 
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
-const { readyOrders, keptUntil, pickUp, readyLines, loadReady, SITEONE_READY_KIND } = require('../services/procurement/siteone-ready');
+const { readyOrders, keptUntil, pickUp, endCollectedStops, readyLines, loadReady, SITEONE_READY_KIND } = require('../services/procurement/siteone-ready');
 const { lockStore } = require('../services/truck-stops');
 
 jest.setTimeout(30000);
@@ -47,7 +47,7 @@ postgres('SiteOne orders ready to pick up', () => {
     return requests;
   }
   const stop = (over = {}) => insert('calendar_reminders', {
-    kind: 'reminder', title: 'Stop at SiteOne (Lakewood Ranch)', reminder_date: '2027-01-08', reminder_time: '13:00', duration_minutes: 15, assigned_to_id: sam, created_by_id: sam, status: 'active', stop_key: 'siteone:238', lat: 27.4, lng: -82.4, ...over,
+    kind: 'reminder', title: 'Stop at SiteOne (Lakewood Ranch)', reminder_date: '2027-01-08', reminder_time: '13:00', duration_minutes: 15, assigned_to_id: sam, created_by_id: sam, status: 'active', stop_key: 'siteone:238', lat: 27.4, lng: -82.4, created_at: at('08T12:00:00'), ...over,
   });
   const statusesOf = async (...ids) => {
     const rows = await trx('calendar_reminders').whereIn('id', ids).select('id', 'status');
@@ -96,12 +96,14 @@ postgres('SiteOne orders ready to pick up', () => {
     await stop({ status: 'completed', completed_at: at('08T13:00:00') });
     await invoice('900000001-001', at('08T13:00:00'));
     await ready('M900000001', at('08T14:00:00'));
+    await ready('M900000006', at('08T14:05:00'), { body_html: '<p>6055 Clark Center Ave</p>' }); // at the other branch
     await invoice('900000005-001', at('08T14:10:00')); // another order's
-    expect(await waiting()).toEqual(['M900000001']);
+    expect(await waiting()).toEqual(['M900000001', 'M900000006']);
     await end();
     expect((await read())[1]).toMatchObject({ number: 'M900000001', ended: reason, waiting: false });
+    expect(await waiting()).toEqual(['M900000006']);
     await ready('M900000001', at('08T14:45:00'));
-    expect(await waiting()).toEqual(['M900000001']);
+    expect(await waiting()).toEqual(['M900000001', 'M900000006']);
   });
 
   test('the branch is the one street the email names, else the one the order was sent to, else the usual one', async () => {
@@ -216,7 +218,7 @@ postgres('SiteOne orders ready to pick up', () => {
   });
 
   test('the last order picked up at a branch ends the stops there, today\'s as done, and touches nothing else', async () => {
-    const [today, later, other, reminder] = [await stop(), await stop({ reminder_date: '2027-01-11' }), await stop({ stop_key: 'siteone:9' }), await stop({ stop_key: null, title: 'Call the printer' })];
+    const [today, later, other, reminder] = [await stop(), await stop({ reminder_date: '2027-01-11', created_at: at('08T15:00:00.400') }), await stop({ stop_key: 'siteone:9' }), await stop({ stop_key: null, title: 'Call the printer' })]; // the second was added while the tap was on its way
     const all = () => statusesOf(today, later, other, reminder);
     await ready('M900000001', at('08T14:00:00'));
     await ready('M900000002', at('08T14:01:00'));
@@ -224,6 +226,43 @@ postgres('SiteOne orders ready to pick up', () => {
     expect(await all()).toEqual(['active', 'active', 'active', 'active']);
     await pickUp({ number: 'M900000002', technicianId: sam, now: NOW, conn: trx });
     expect(await all()).toEqual(['completed', 'dismissed', 'active', 'active']);
+  });
+
+  test('the invoice of the last order at a branch ends the stops there too, as of when it came; one added since stays', async () => {
+    await ready('M900000001', at('08T14:00:00'));
+    await ready('M900000002', at('08T14:01:00'));
+    const [today, later, since, other, gas] = [await stop(), await stop({ reminder_date: '2027-01-11' }), await stop({ reminder_date: '2027-01-12', created_at: at('08T14:41:00') }), await stop({ stop_key: 'siteone:9' }), await stop({ stop_key: 'gas' })];
+    const passed = async () => { await endCollectedStops({ conn: trx, now: NOW }); return statusesOf(today, later, since, other, gas); };
+    expect(await passed()).toEqual(['active', 'active', 'active', 'active', 'active']);
+    await invoice('900000001-001', at('08T14:30:00'));
+    expect(await passed()).toEqual(['active', 'active', 'active', 'active', 'active']);
+    await invoice('900000002-001', at('08T14:40:00'));
+    await stop({ status: 'completed', completed_at: at('08T14:45:00') }); // Done on a stop after it says nothing new
+    expect(await passed()).toEqual(['completed', 'dismissed', 'active', 'active', 'active']);
+    expect(await trx('calendar_reminders').where({ id: today }).first('completed_at')).toEqual({ completed_at: at('08T14:40:00') });
+  });
+
+  test('Picked up, tapped once the invoice is in, ends the stop at once, and not one added since', async () => {
+    await ready('M900000001', at('08T14:00:00'));
+    const added = await stop();
+    await invoice('900000001-001', at('08T14:30:00'));
+    await pickUp({ number: 'M900000001', technicianId: sam, now: at('08T14:32:00'), conn: trx });
+    expect(await statusesOf(added)).toEqual(['completed']);
+    const since = await stop({ created_at: at('08T14:31:00') });
+    await pickUp({ number: 'M900000001', technicianId: sam, now: NOW, conn: trx });
+    expect([await statusesOf(since), await trx('siteone_pickups').select('order_number')]).toEqual([['active'], []]);
+  });
+
+  test('a pass that cannot read ends nothing and never throws', async () => {
+    expect(await endCollectedStops({ conn: () => { throw new Error('down'); } })).toBeUndefined();
+  });
+
+  test('Done on a stop after the last day says nothing of an order SiteOne no longer keeps', async () => {
+    const [line] = await portalOrder(at('08T12:00:00'));
+    await ready('M900000001', at('08T14:00:00'));
+    await stop({ reminder_date: '2027-01-18', status: 'completed', completed_at: at('18T15:00:00') });
+    expect((await read(at('18T16:00:00')))[0]).toMatchObject({ ended: null, waiting: false });
+    expect((await readyLines({ conn: trx, now: at('18T16:00:00') })).get(line).state).toBe('ordered');
   });
 
   test('an order at a branch we have no address for ends no reminder', async () => {
