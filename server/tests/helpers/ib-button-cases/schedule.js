@@ -180,7 +180,7 @@ module.exports = {
       return s;
     },
     input: (s) => ({ appointment_id: s.visit.id, service_id: s.extra.id, price: 95 }),
-    card: () => [/Visit total: \$149\.00 → \$244\.00, before any tax/, /Nothing is sent, charged or billed now/],
+    card: [/Visit total: \$149\.00 → \$244\.00, before any tax/, /Nothing is sent, charged or billed now/],
     read: async (h, s) => ({ price: (await theVisit(h, s)).price, lines: (await h.db('scheduled_service_addons').where({ scheduled_service_id: s.visit.id })).map((a) => `${a.service_id === s.extra.id}:${Number(a.estimated_price)}:${a.recurring_pattern}`).join() }),
     expect: () => ({ price: 244, lines: 'true:95:one_time' }),
   }),
