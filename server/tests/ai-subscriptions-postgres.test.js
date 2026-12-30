@@ -16,7 +16,7 @@ postgres('AI subscriptions (PostgreSQL)', () => {
   const knex = require('knex');
   const { readUsage } = require('../services/agent-control/usage-read');
   const AiCredits = require('../services/ai-credits');
-  const { label, list } = require('../services/ai-subscriptions');
+  const { changeCredit, label, list } = require('../services/ai-subscriptions');
   const NOW = new Date('2035-06-20T15:00:00Z');
   let admin;
   let conn;
@@ -309,6 +309,19 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     expect(credits).toMatchObject([{ plan: 'Bigger', account: 'b@example.com', left: 150.2 }]);
     await label(id, {}, { now: NOW, conn });
     expect((await read()).credits).toMatchObject([{ plan: 'Bigger', account: 'b@example.com' }]);
+  });
+
+  test("a credit moved to another account takes its plan along, unless that account has a plan of its own", async () => {
+    const id = await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    await label(id, { plan: 'Big', account: 'a@example.com' }, { now: NOW, conn });
+    const saved = await credit();
+    await changeCredit(saved.id, { ...CREDIT, account: 'b@example.com' }, { now: NOW, conn });
+    expect((await read()).subscriptions).toMatchObject([{ id, account: 'b@example.com', amount: 200 }]);
+    const other = await book('2035-06-12', 'ANTHROPIC* CLAUDE SUB', 100);
+    await label(other, { plan: 'Small', account: 'c@example.com' }, { now: NOW, conn });
+    await changeCredit(saved.id, { ...CREDIT, account: 'c@example.com' }, { now: NOW, conn });
+    expect((await read()).subscriptions.map((s) => s.account).sort()).toEqual(['b@example.com', 'c@example.com']);
+    await expect(changeCredit(id, CREDIT, { conn })).rejects.toMatchObject({ status: 404 });
   });
 
   test('a credit names the plan that renews nearest its day, never one that ended months ago', async () => {

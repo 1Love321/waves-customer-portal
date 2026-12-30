@@ -268,13 +268,18 @@ async function list({ now = new Date(), conn = db } = {}) {
   };
 }
 
+async function subsNow(conn) {
+  const charges = withoutDoubles(await readCharges(conn)).filter((c) => c.kind.plan);
+  return withCredits(onePerAccount(subscriptionsOf(charges)), await AiCredits.list({ conn }));
+}
+
+const allCharges = (sub) => [...sub.charges, ...(sub.before || [])];
+
 /** Name a subscription's plan and account. Kept on every charge it has, so a charge taken out of the books does not lose it. */
 async function label(id, body = {}, { now = new Date(), conn = db } = {}) {
   const plan = textOrNull(body?.plan, 60, 'Plan');
   const account = textOrNull(body?.account, 120, 'Account');
-  const charges = withoutDoubles(await readCharges(conn)).filter((c) => c.kind.plan);
-  const subs = withCredits(onePerAccount(subscriptionsOf(charges)), await AiCredits.list({ conn }));
-  const sub = subs.find((s) => [...s.charges, ...(s.before || [])].some((c) => c.ids.includes(id)));
+  const sub = (await subsNow(conn)).find((s) => allCharges(s).some((c) => c.ids.includes(id)));
   if (!sub) throw wrong('That subscription is not in the books anymore.', 404);
   const rowsOf = (list, planFor) => list.flatMap((c) => c.ids.map((expense_id) => ({ expense_id, plan: planFor(c), account, updated_at: now })));
   // A plan it replaced moves to the new account with it and keeps its own name.
@@ -288,4 +293,23 @@ async function label(id, body = {}, { now = new Date(), conn = db } = {}) {
   return { saved: true };
 }
 
-module.exports = { label, list };
+/** Save a credit he changed. Its plan's charges follow it to a new account, or the plan would show once for each of the two. */
+async function changeCredit(id, body, { now = new Date(), conn = db } = {}) {
+  const subs = await subsNow(conn);
+  return conn.transaction(async (trx) => {
+    const saved = await AiCredits.change(id, body, { now, conn: trx });
+    const next = (await AiCredits.list({ conn: trx })).find((c) => c.id === id);
+    const sub = subs.find((s) => s.credit?.id === id && s.charges.length);
+    const account = next.account.toLowerCase();
+    const samePlan = sub && next.price && next.company === sub.credit.company;
+    // An account that has a plan of its own keeps it: the credit was saved on the wrong one.
+    const taken = subs.some((s) => s !== sub && s.charges[0]?.kind.name === PRODUCTS[next.company] && accountOf(s) === account);
+    if (samePlan && !taken) {
+      await trx('ai_subscription_labels').whereIn('expense_id', allCharges(sub).flatMap((c) => c.ids))
+        .whereRaw('lower(account) = ?', [sub.credit.account.toLowerCase()]).update({ account: next.account, updated_at: now });
+    }
+    return saved;
+  });
+}
+
+module.exports = { changeCredit, label, list };

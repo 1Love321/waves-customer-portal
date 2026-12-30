@@ -90,7 +90,7 @@ const saves = (work) => async (req, res, next) => {
 router.put('/subscriptions/:id', ownerOnly, saves((req) => AiSubscriptions.label(req.params.id, req.body)));
 // The credit left on each account, which he reads on the company's page (services/ai-credits.js).
 router.post('/credits', ownerOnly, saves((req) => AiCredits.add(req.body)));
-router.put('/credits/:id', ownerOnly, saves((req) => AiCredits.change(req.params.id, req.body)));
+router.put('/credits/:id', ownerOnly, saves((req) => AiSubscriptions.changeCredit(req.params.id, req.body)));
 router.delete('/credits/:id', ownerOnly, saves((req) => AiCredits.remove(req.params.id)));
 
 // Models tab: every AI lane resolved against the live registry
