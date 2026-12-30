@@ -151,18 +151,19 @@ const CONNECTION_PLACES = [
     get_content_decay_alerts`],
   ['search_console dataforseo', 'get_content_workflow_brief'],
   ['sendgrid', 'get_email_suppressions check_email_suppression update_customer bulk_update_customers'],
-  ['stripe sendgrid', 'refund_payment'],
   ['sentry', 'get_sentry_top_issues get_sentry_new_issues get_sentry_issue_detail resolve_sentry_issue ignore_sentry_issue assign_sentry_issue'],
   ['stripe', `get_stripe_balance get_payout_history get_payout_details get_cash_flow get_fee_analysis list_pending_payouts get_unreconciled_payouts
     export_payouts get_stripe_webhook_endpoints get_stripe_webhook_failures get_stripe_payment_intents send_payout cancel_payout
-    remove_saved_payment_method void_invoice unvoid_invoice merge_customers`],
+    remove_saved_payment_method void_invoice unvoid_invoice merge_customers delete_duplicate_customer
+    apply_account_credit set_customer_bill_to switch_visit_to_annual_prepay`],
   ['twilio', `get_twilio_alerts get_twilio_failed_messages get_sms_stats get_conversation_thread get_unanswered_threads search_messages get_customer_texts
     get_customer_text_status get_call_log get_partner_call_history list_call_partners get_todays_activity list_agent_review_drafts draft_sms draft_sms_reply list_queued_messages send_sms reply_via_sms
     schedule_sms approve_agent_review_draft revise_agent_review_draft place_call`],
-  ['twilio sendgrid', `trace_message trigger_review_request send_autopay_setup_link send_invoice send_estimate send_contract new_contract resend_receipt
-    send_invoice_reminder_now schedule_invoice_send create_appointment reschedule_appointment move_stops_to_day quick_move
-    book_plan_visits mark_en_route repair_closeout accept_estimate`],
-  ['stripe twilio sendgrid', 'charge_saved_card record_payment create_payment_plan cancel_plan cancel_appointment complete_visit'],
+  ['twilio sendgrid', `trace_message trigger_review_request send_autopay_setup_link send_estimate send_contract new_contract resend_receipt
+    create_appointment reschedule_appointment move_stops_to_day quick_move
+    book_plan_visits mark_en_route`],
+  ['stripe twilio sendgrid', `charge_saved_card record_payment refund_payment create_payment_plan cancel_plan cancel_appointment complete_visit
+    repair_closeout accept_estimate send_invoice send_invoice_reminder_now schedule_invoice_send`],
 ];
 // Where a social post goes decides what it needs. A page not named here needs every switch.
 const SOCIAL_CONNECTIONS = { facebook: ['meta'], linkedin: ['linkedin'], google: ['google_business'] };

@@ -111,3 +111,12 @@ test('every SEO look-up that reads a Search Console or ranking table needs that 
   });
   expect(missing).toEqual([]);
 });
+
+// Each of these can text or email the customer and check, charge, refund or cancel a payment at Stripe, in its own handler.
+test.each(['refund_payment', 'accept_estimate', 'send_invoice', 'send_invoice_reminder_now', 'schedule_invoice_send', 'repair_closeout', 'record_payment', 'charge_saved_card', 'complete_visit', 'cancel_appointment', 'cancel_plan'])(
+  '%s needs Stripe, Twilio and SendGrid', (id) => {
+    expect(areasFor(action(id))).toEqual(expect.arrayContaining(['stripe', 'twilio', 'sendgrid']));
+  });
+
+test.each(['apply_account_credit', 'set_customer_bill_to', 'switch_visit_to_annual_prepay', 'delete_duplicate_customer', 'merge_customers', 'void_invoice'])(
+  '%s can end an open checkout, so it needs Stripe', (id) => { expect(areasFor(action(id))).toContain('stripe'); });
