@@ -14,6 +14,7 @@ const db = require('../models/db');
 const logger = require('./logger');
 const { fitAction } = require('./admin-alert-names');
 const { excludeHeld } = require('./visit-hold');
+const { nextSendWindowOpenET } = require('./messaging/send-window');
 const { etDateString, dateOnlyString } = require('../utils/datetime-et');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
 const { splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
@@ -59,12 +60,13 @@ function billsPayer(visit, customer) {
 
 // Typed text that may hold a code or a unit the parser could not take off never leaves the office. Each part is read alone, so a
 // "Gate Rd" beside a service name is not mistaken for one.
-const UNIT_LEFT = /#|\b(apt|apartment|unit|ste|suite|bldg|building)\b|\b(lot|spc|space|floor)\s*\d/i;
+const UNIT = /#|\b(apt|apartment|unit|ste|suite|bldg|building|lot|spc|space|floor)\b\.?\s*([a-z]{0,3}\d|[a-z]\b)/i;
+const UNIT_WORD = /\b(apt|apartment|unit|ste|suite|bldg|building)\b/i;
 function plainEnough({ service, street, property }) {
   const { redactFreeTextAccessCodes } = require('./technician-visit-scope');
   const road = street.replace(/^\d+[A-Za-z]?\s+/, '');
-  if (!service || road === street || UNIT_LEFT.test(road)) return false;
-  return [service, road, property.slice(street.length)].every((part) => !/\d{4,}/.test(part) && redactFreeTextAccessCodes(part) === part);
+  if (!service || road === street || UNIT_WORD.test(road)) return false;
+  return [service, road, property.slice(street.length)].every((part) => !/\d{4,}/.test(part) && !UNIT.test(part) && redactFreeTextAccessCodes(part) === part);
 }
 
 // Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
@@ -238,7 +240,8 @@ async function sendOn(channel, visitId) {
     if (!notice) return;
     const key = await claimKey(notice);
     const outcome = channel === 'email' ? null : await sendText(notice, key);
-    if (outcome?.code === 'QUIET_HOURS_HOLD' && outcome.nextAllowedAt) await holdText(notice, outcome.nextAllowedAt);
+    // A hold at the provider itself, as the window closes, carries no time.
+    if (outcome?.code === 'QUIET_HOURS_HOLD') await holdText(notice, outcome.nextAllowedAt || nextSendWindowOpenET());
     if (outcome ? accepted(outcome) : await sendEmail(notice, key)) await markSent(visitId, channel);
   } catch (err) {
     logger.warn(`[payer-visit-notice] visit ${visitId} ${channel} not sent: ${err.code || err.name || 'error'}`); // never the address

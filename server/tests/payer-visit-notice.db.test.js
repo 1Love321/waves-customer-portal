@@ -135,7 +135,9 @@ postgres('telling the payer about a booked visit', () => {
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
     await db('customers').where({ id: customerId }).update({ address_line1: '1200 Garden Gate Dr' });
-    expect((await book({ serviceType: 'Pest Control, gate code 4411' })).body.warnings.join(' ')).toContain('check the address and service name');
+    for (const serviceType of ['Pest Control, gate code 4411', 'Pest Control - Unit 4B', 'Pest Control Apt B']) {
+      expect((await book({ serviceType })).body.warnings.join(' ')).toContain('check the address and service name');
+    }
     expect(await notices()).toHaveLength(0);
     for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E'].entries()) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
@@ -184,6 +186,16 @@ postgres('telling the payer about a booked visit', () => {
     expect(await bells()).toHaveLength(1);
     await db('payers').where({ id: payer.id }).update({ active: false });
     expect(await bells()).toEqual([]); // they no longer pay, so nobody is told to call them
+  });
+
+  test('the window closing as the text reaches the provider: it waits for the morning too', async () => {
+    const provider = require('../services/twilio').sendSMS;
+    provider.mockImplementationOnce(async () => ({ success: false, preSendBlocked: true, deliveryOutcome: 'not_sent', code: 'QUIET_HOURS_HOLD', retryable: true }));
+    await db('payers').where({ id: payer.id }).update({ ap_email: null });
+    await book();
+    const [row] = await db('sms_log').where({ customer_id: customerId, status: 'scheduled' });
+    expect(new Date(row.scheduled_for).getTime()).toBeGreaterThan(Date.now());
+    expect(mockText).not.toHaveBeenCalled();
   });
 
   test('booked at night: the email goes, and the text waits for the morning and is checked again', async () => {
