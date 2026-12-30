@@ -3897,6 +3897,7 @@ router.post('/', async (req, res, next) => {
     } = req.body;
     if (!name) return res.status(400).json({ error: 'Product name is required' });
     const initialStock = numberOrNull(inventoryOnHand);
+    if (initialStock) await truckSplitChanges.refuseTotal();
     const lowStock = numberOrNull(lowStockThreshold);
     if ((initialStock != null || lowStock != null) && !inventoryUnit) {
       return res.status(400).json({ error: 'Inventory unit is required when stock values are set' });
@@ -4206,6 +4207,7 @@ router.put('/:id', async (req, res, next) => {
       }
 
       if (stockChanged) {
+        await truckSplitChanges.refuseTotal(trx);
         assertStockEditStart(req.body, stockBefore);
         upd.inventory_on_hand = nextStock;
         upd.inventory_unit = nextUnit;

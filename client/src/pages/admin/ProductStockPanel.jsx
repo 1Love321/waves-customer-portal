@@ -251,7 +251,7 @@ export default function ProductStockPanel({ product, showToast, onInventoryChang
   };
   return (
     <>
-      <StockAdjustment key={`${product.inventoryUnit}/${product.unitWeightOz}`} product={product} showToast={showToast} onSaved={onSaved} />
+      <StockAdjustment key={[product.inventoryUnit, product.unitWeightOz, ...trucksOf(product).map((truck) => truck.technicianId)].join("/")} product={product} showToast={showToast} onSaved={onSaved} />
       <DetailSection title="Movement History">
         {loading && <div className="text-ink-secondary text-ui-body">Loading movements...</div>}
         {!loading && error && <LoadRetry what="movement history" error={error} onRetry={load} />}

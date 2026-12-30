@@ -65,7 +65,8 @@ function isCountCorrection(movement) {
   if (!movement || movement.movement_type !== 'correction') return false;
   const meta = parseMetadata(movement.metadata);
   const source = typeof meta.source === 'string' ? meta.source : '';
-  if (NOT_COUNT_SOURCES.has(source)) return false;
+  // An amount added to or taken off one truck, whatever its reason says (truck-split-changes.js).
+  if (NOT_COUNT_SOURCES.has(source) || meta.truckChange) return false;
   if (validDate(meta.countedAt)) return true;
   if (sourceIsCount(source, meta.setTotal)) return true;
   return typeof meta.reason === 'string' && COUNT_REASON_RE.test(meta.reason);
@@ -77,8 +78,16 @@ function countTime(movement) {
   return counted || validDate(movement?.created_at);
 }
 
-// The product's newest count corrections, newest first: [{ id, countedAt, truckId, technicianId }]. A count with a truckId is
-// of that technician's truck alone (truck-split.js).
+// Whose stock a count speaks for: null for everything, else { technician id: when }. The office's count of one truck
+// (truck-split-changes.js) set the total from the other trucks' own counts too, so it has those at their own times.
+function trucksCounted(row, countedAt) {
+  const { truckId, otherTrucksCountedAt } = parseMetadata(row.metadata);
+  if (!truckId) return null;
+  const others = Object.entries(otherTrucksCountedAt || {}).map(([technicianId, at]) => [technicianId, new Date(at)]);
+  return { ...Object.fromEntries(others), [row.technician_id]: countedAt };
+}
+
+// The product's newest count corrections, newest first: [{ id, countedAt, trucks }].
 async function recentCounts(conn, productId) {
   if (!productId) return [];
   const rows = await conn('product_inventory_movements')
@@ -86,20 +95,20 @@ async function recentCounts(conn, productId) {
     .orderBy('created_at', 'desc')
     .limit(RECENT_CORRECTIONS)
     .select('id', 'movement_type', 'metadata', 'created_at', 'technician_id');
-  return (rows || []).filter(isCountCorrection)
-    .map((row) => ({ id: row.id, countedAt: countTime(row), truckId: parseMetadata(row.metadata).truckId, technicianId: row.technician_id }))
-    .filter((count) => count.countedAt);
+  return (rows || []).filter((row) => isCountCorrection(row) && countTime(row))
+    .map((row) => ({ id: row.id, countedAt: countTime(row), trucks: trucksCounted(row, countTime(row)) }));
 }
 
-// The newest of them that speaks for this technician's stock: a count of everything, or of their own truck. A count of
-// someone else's truck says nothing about it, so with no technician only a count of everything will do.
-const countFor = (counts, technicianId = null) => counts
-  .find((count) => !count.truckId || (technicianId != null && String(count.technicianId) === String(technicianId))) || null;
+// The newest of them that speaks for this technician's stock, { id, countedAt }. A count of someone else's truck says
+// nothing about it, so with no technician only a count of everything will do.
+function countFor(counts, technicianId = null) {
+  const count = counts.find(({ trucks }) => !trucks || trucks[technicianId]);
+  return count ? { id: count.id, countedAt: count.trucks ? count.trucks[technicianId] : count.countedAt } : null;
+}
 
 // The product's newest count of everything, or null when it has never been counted.
 async function latestCount(conn, productId) {
-  const count = countFor(await recentCounts(conn, productId));
-  return count && { id: count.id, countedAt: count.countedAt };
+  return countFor(await recentCounts(conn, productId));
 }
 
 // The first start time the visit recorded, or null (a never-checked-in visit).

@@ -50,6 +50,13 @@ const tryStartTrucks = () => startTrucks().catch((err) => {
   return false;
 });
 
+const trucksChanged = () => refuse('The trucks changed. Check the amounts and send it again.', 409, 'trucks_changed');
+
+/** Refuses one number for the whole company while the stock is split: it names no truck. */
+async function refuseTotal(conn = db) {
+  if (await splitTrucks(conn)) throw refuse('Save it without an amount, then count it on a truck.', 409, 'count_a_truck');
+}
+
 const lockProduct = async (trx, id) => {
   const product = await trx('products_catalog').where({ id }).forUpdate().first();
   if (!product) throw refuse('Product not found', 404, 'product_not_found');
@@ -60,11 +67,14 @@ const lockProduct = async (trx, id) => {
 async function countTruck(trx, { product, input, truck, options }) {
   const { trucks, unnamed } = (await splitOf([product], trx)).get(product.id);
   if (unnamed > 0) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
-  const others = trucks.filter((other) => other.technicianId !== truck.technicianId).map((other) => other.raw);
+  const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
+  const others = rest.map((other) => other.raw);
   // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too.
   const total = others.includes(null) ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal);
+  // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
+  const otherTrucksCountedAt = others.includes(null) ? {} : Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
   const saved = await operations.adjustStock(product.id, { ...input, setTotal: Math.max(0, round4(total)) }, {
-    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, countedAt: new Date().toISOString() },
+    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString() },
   });
   await truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: saved.product, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
   return saved;
@@ -75,7 +85,7 @@ async function adjustForOffice(productId, { technicianId, ...input }, options = 
   return db.transaction(async (trx) => {
     const split = await splitTrucks(trx);
     // A form opened with two trucks and sent after one of them stopped: its count is of a truck, not of everything.
-    if (!split && technicianId) throw refuse('The trucks changed. Check the amounts and send it again.', 409, 'trucks_changed');
+    if (!split && technicianId) throw trucksChanged();
     if (!split) return operations.adjustStock(productId, input, { ...options, trx });
     const truck = split.trucks.find((row) => row.technicianId === technicianId);
     if (!truck) throw refuse('Pick a truck.');
@@ -84,7 +94,7 @@ async function adjustForOffice(productId, { technicianId, ...input }, options = 
     const replay = await operations.savedAdjustment(trx, product, key);
     if (replay) return replay;
     const named = { ...options, trx, technicianId, idempotencyKey: undefined, extraMetadata: key || {} };
-    if (input.setTotal === undefined) return operations.adjustStock(productId, input, named);
+    if (input.setTotal === undefined) return operations.adjustStock(productId, input, { ...named, extraMetadata: { ...key, truckChange: true } });
     if (typeof input.setTotal !== 'number' || !(input.setTotal >= 0)) throw refuse('A count must be zero or more', 400, 'invalid_input');
     return countTruck(trx, { product, input, truck, options: named });
   });
@@ -94,6 +104,7 @@ async function adjustForOffice(productId, { technicianId, ...input }, options = 
 async function moveBetweenTrucks(productId, input, options = {}) {
   return db.transaction(async (trx) => {
     const split = await splitTrucks(trx);
+    if (!split && await truckStock.trucksStartedAt(trx)) throw trucksChanged();
     const working = (id) => split.trucks.some((truck) => truck.technicianId === id);
     if (split && !(working(input.fromTechnicianId) && working(input.toTechnicianId))) throw refuse('Pick both trucks.');
     const key = operations.idempotencyOf(input, options);
@@ -102,4 +113,4 @@ async function moveBetweenTrucks(productId, input, options = {}) {
   });
 }
 
-module.exports = { startTrucks, tryStartTrucks, adjustForOffice, moveBetweenTrucks };
+module.exports = { startTrucks, tryStartTrucks, refuseTotal, adjustForOffice, moveBetweenTrucks };

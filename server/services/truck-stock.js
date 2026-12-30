@@ -67,7 +67,8 @@ function latestCounts(conn, technicianIds, { productIds, since } = {}) {
 
 // `fromStart`: nobody has counted it on this truck, it is what the truck began with.
 const amountRows = (counts, moves) => counts.map((count) => ({ technicianId: count.technician_id, productId: count.product_id, name: count.name,
-  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: count.metadata?.source === OPENING_SOURCE }));
+  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: count.metadata?.source === OPENING_SOURCE,
+  countedAt: isCounted(count) ? count.created_at : null }));
 
 /** When the second truck started, or null. Set once, by the opening rows of truck-split.js. */
 async function trucksStartedAt(conn = db) {
@@ -86,7 +87,8 @@ async function startedCounts(conn, technicianIds, products, startedAt) {
 }
 
 /**
- * Each technician's amount of each product since the second truck started: [{ technicianId, productId, name, unit, amount }].
+ * Each technician's amount of each product since the second truck started: [{ technicianId, productId, name, unit, amount,
+ * countedAt }], `countedAt` null until someone counts it on that truck.
  * `amount` is below zero when more was used than the truck was known to hold, and null when its units do not convert.
  * `products`: products_catalog rows { id, name, inventory_unit }.
  */
