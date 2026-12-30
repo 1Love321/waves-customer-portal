@@ -77,24 +77,29 @@ function countTime(movement) {
   return counted || validDate(movement?.created_at);
 }
 
-const isOtherTruck = (row, technicianId) => Boolean(technicianId && parseMetadata(row.metadata).truckId) && String(row.technician_id) !== String(technicianId);
-
-// The product's newest count correction, or null when it has never been counted. With a technician, a count of someone
-// else's truck (truck-split.js) is not theirs: it says nothing about what came off their own.
-async function latestCount(conn, productId, technicianId) {
-  if (!productId) return null;
+// The product's newest count corrections, newest first: [{ id, countedAt, truckId, technicianId }]. A count with a truckId is
+// of that technician's truck alone (truck-split.js).
+async function recentCounts(conn, productId) {
+  if (!productId) return [];
   const rows = await conn('product_inventory_movements')
     .where({ product_id: productId, movement_type: 'correction' })
     .orderBy('created_at', 'desc')
     .limit(RECENT_CORRECTIONS)
     .select('id', 'movement_type', 'metadata', 'created_at', 'technician_id');
-  for (const row of rows || []) {
-    if (!isCountCorrection(row) || isOtherTruck(row, technicianId)) continue;
-    const countedAt = countTime(row);
-    const { truckId } = parseMetadata(row.metadata);
-    if (countedAt) return { id: row.id, countedAt, ...(truckId ? { truckId } : {}) };
-  }
-  return null;
+  return (rows || []).filter(isCountCorrection)
+    .map((row) => ({ id: row.id, countedAt: countTime(row), truckId: parseMetadata(row.metadata).truckId, technicianId: row.technician_id }))
+    .filter((count) => count.countedAt);
+}
+
+// The newest of them that speaks for this technician's stock: a count of everything, or of their own truck. A count of
+// someone else's truck says nothing about it, so with no technician only a count of everything will do.
+const countFor = (counts, technicianId = null) => counts
+  .find((count) => !count.truckId || (technicianId != null && String(count.technicianId) === String(technicianId))) || null;
+
+// The product's newest count of everything, or null when it has never been counted.
+async function latestCount(conn, productId) {
+  const count = countFor(await recentCounts(conn, productId));
+  return count && { id: count.id, countedAt: count.countedAt };
 }
 
 // The first start time the visit recorded, or null (a never-checked-in visit).
@@ -136,11 +141,11 @@ function usedBeforeCount({ scheduledService, serviceRecord } = {}, count) {
 // The one call the usage writers make. Returns the metadata to stamp on a
 // stock-unchanged usage movement, or null for a normal deduction.
 async function stockHoldFor(conn, productId, visit) {
-  let count = await latestCount(conn, productId);
-  if (!count) return null;
+  const counts = await recentCounts(conn, productId);
+  if (!counts.length) return null;
   // `visit` may be a function, so a writer holding only ids reads the visit's times after a count is known.
   const resolved = typeof visit === 'function' ? await visit() : visit;
-  if (count.truckId) count = await latestCount(conn, productId, resolved?.scheduledService?.technician_id);
+  const count = countFor(counts, resolved?.scheduledService?.technician_id);
   if (!count || !usedBeforeCount(resolved, count)) return null;
   return {
     stockUnchanged: 'used_before_latest_count',
@@ -168,6 +173,8 @@ const COUNTED_USAGE_WARNING = 'This visit was done before the latest count, whic
 module.exports = {
   isCountCorrection,
   countTime,
+  recentCounts,
+  countFor,
   latestCount,
   visitStartedAt,
   usedBeforeCount,

@@ -10,6 +10,9 @@
 - A truck's amount is worked out from the stock history (`server/services/truck-stock.js`). There is no second balance to keep.
 - Stock that names nobody asks which truck got it. It is never guessed, and a truck cannot be counted while the question is open.
 - Counting a truck sets that truck, and the company total becomes the trucks together. A technician's count of their own truck changes no company stock; a mismatch shows in red and rings the office.
+- A truck is low at the number the office typed for it in Edit, or else at what that technician's visits booked in the next 7 days take. The office's Low Stock and the low-stock bell include a truck that is low.
+- A technician is sent only their own truck's amount and low state: product list, Order, Forecast. The company total less their own would give away the other truck's.
+- The Monday list checks each technician against their own truck, and says what the other truck can spare before it says buy.
 - Finishing a visit never waits on a truck's count. It follows the same rules as before.
 - A truck page lists what was counted, moved or bought, and what today's visits use. The company's whole list at the start would bury them.
 

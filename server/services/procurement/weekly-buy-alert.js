@@ -36,6 +36,7 @@ const num = (n) => String(Number(Number(n).toFixed(Number(n) < 1 ? 4 : 2)));
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 const plural = (n, one, many) => (n === 1 ? one : many);
 const hasContent = (group) => group.items.length > 0 || group.warnings.length > 0;
+const inWords = (item) => ({ ...item, unit: String(item.unit || '').replace(/_/g, ' ') });
 const moveText = ({ move, unit }) => (move ? `, or move ${num(move.quantity)} ${unit} from ${move.from}, who has ${num(move.spare)} to spare` : '');
 const coveredLine = (item) => `${item.name}: nothing to buy (need ${num(item.needQty)} ${item.unit}, on the truck ${num(item.onHand)} ${item.unit})`;
 
@@ -72,7 +73,7 @@ function partsOf(list) {
     { ...list.unassigned, heading: 'For visits with no technician' },
     ...(list.lowStock ? [{ ...list.lowStock, heading: 'Also low', low: true }] : []),
   ];
-  return named.filter((part) => hasContent(part) || part.covered);
+  return named.filter((part) => hasContent(part) || part.covered?.length);
 }
 
 // One product on two technicians' lists is one product to buy: its packs add up when they are the same pack.
@@ -125,8 +126,8 @@ function detailFor(whole, list) {
 function partLines(group) {
   const lines = [
     ...(group.low ? [] : [`Preferred store: ${group.supplyStore || 'not set'} (each line names the vendor its pack and price come from)`]),
-    ...group.items.map(itemLine),
-    ...(group.covered || []).map(coveredLine),
+    ...group.items.map(inWords).map(itemLine),
+    ...(group.covered || []).map(inWords).map(coveredLine),
   ];
   if (group.estTotalCents != null || group.unpricedLines) lines.push(`Estimated total: ${totalText(group)}`);
   // List-wide warnings are already on every group they affect (weekly-buy-list.js warnGroups).

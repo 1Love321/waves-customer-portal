@@ -358,9 +358,12 @@ function planGroups({ groups, products, techs, trucks = new Map() }) {
     if (groups.get(key).taurusLeft) notes.get(key).push(`Taurus SC is left out of ${groups.get(key).taurusLeft} ${plural(groups.get(key).taurusLeft, 'visit', 'visits')}: the home reached the label's yearly limit, or its count is unavailable.`);
   }
   applySpareFloor({ order, lines, groups });
+  // Short on one truck and not on this one: said, so nobody buys it for both.
   const shortOnATruck = new Set([...lines.values()].flat().filter((line) => line.truck && line.short > 0).map((line) => line.pid));
+  const coveredBy = (key) => lines.get(key).filter((line) => line.truck && !(line.short > 0) && shortOnATruck.has(line.pid))
+    .map((line) => ({ name: line.product.name, needQty: line.need, onHand: line.onHand, unit: line.product.unit }));
   const out = new Map();
-  for (const key of order) out.set(key, groupEntry({ key, group: groups.get(key), lines: lines.get(key), notes: notes.get(key), sharing, techs, shortOnATruck }));
+  for (const key of order) out.set(key, groupEntry({ key, group: groups.get(key), lines: lines.get(key), notes: notes.get(key), sharing, techs, covered: coveredBy(key) }));
   return out;
 }
 
@@ -413,7 +416,7 @@ const WARNING_TEXT = [
 function itemOf(l, cents) {
   return {
     productId: l.pid, name: l.product.name, needQty: l.need, unit: l.product.unit,
-    onHand: l.onHand ?? Math.max(0, l.product.onHand ?? 0), ...(l.truck && { truck: l.truck }), ...(l.move && { move: l.move }), onOrder: l.product.onOrder, shortQty: l.short,
+    onHand: l.onHand, truck: l.truck, move: l.move, onOrder: l.product.onOrder, shortQty: l.short,
     packs: l.packs, packLabel: l.label,
     // What those packs hold, in the stock unit: a spare container, or `least` of a thing counted by the piece, is bought
     // with nothing short.
@@ -438,7 +441,7 @@ function totalsOf(items) {
 // pack on its price row is bought in its catalog container, priced only when the row's own size reads as that container.
 function lowItem({ product, need, short, size }) {
   const least = product.countOrder || size?.unit === 'each' ? 1 : 0;
-  const line = { pid: product.id, product, need, short, least, reasons: ['low_stock'], ...packsFor(product, short) };
+  const line = { pid: product.id, product, need, short, least, onHand: Math.max(0, product.onHand ?? 0), reasons: ['low_stock'], ...packsFor(product, short) };
   if (line.packs != null || !size?.isPack) return itemOf(line, costCents(product, line.packs));
   const packs = Math.max(1, Math.ceil(short / size.amountPerUnit - NOISE));
   const { parsePackIntoUnit } = require('../inventory-order-sizes');
@@ -446,13 +449,11 @@ function lowItem({ product, need, short, size }) {
   return itemOf({ ...line, packs, packSize: size.amountPerUnit, label: size.label }, samePack ? costCents(product, packs) : null);
 }
 
-function groupEntry({ key, group, lines, notes, sharing, techs, shortOnATruck = new Set() }) {
+function groupEntry({ key, group, lines, notes, sharing, techs, covered }) {
   const tech = key === UNASSIGNED ? null : techs.get(key);
   const items = [];
-  const covered = []; // short on the other truck and not on this one: said, so nobody buys it for both
   for (const l of lines.sort((a, b) => a.product.name.localeCompare(b.product.name))) {
     if (sharing.get(l.pid) > 1) notes.push(`${l.product.name}: one company count is shared by ${sharing.get(l.pid)} lists, given out by first visit.`);
-    if (l.truck && !(l.short > 0) && shortOnATruck.has(l.pid)) covered.push({ name: l.product.name, needQty: l.need, onHand: l.onHand, unit: l.product.unit });
     if (!(l.packs > 0 || (l.short > 0 && (l.product.hold || l.packs == null)))) continue;
     items.push(itemOf(l, costCents(l.product, l.packs)));
   }
@@ -461,7 +462,7 @@ function groupEntry({ key, group, lines, notes, sharing, techs, shortOnATruck = 
     technicianName: tech?.name || (key === UNASSIGNED ? null : 'Technician'),
     supplyStore: tech?.supplyStore || null,
     items,
-    ...(covered.length ? { covered } : {}),
+    covered,
     ...totalsOf(items),
     notes: [...new Set(notes)],
     warnings: [...WARNING_TEXT.filter(([read]) => read(group)).map(([read, text]) => text(read(group))), ...[...group.extra].sort()],

@@ -9,6 +9,7 @@ const productPhotos = require('../services/product-photos');
 const { largeProductPicture, productThumb } = require('../services/product-thumbs');
 const { eligibleVendorPricing } = require('../services/vendor-pricing-eligibility');
 const inventoryOperations = require('../services/inventory-operations');
+const truckSplit = require('../services/truck-split');
 const truckLimits = require('../services/truck-limits');
 const truckSplitChanges = require('../services/truck-split-changes');
 const { countActiveRestockRequests, restockMeta, whereActiveRestock } = require('../services/inventory-restock-queue');
@@ -928,6 +929,18 @@ const STOCK_RULES = new Map([
 // An archived product is switched off with no stock too, and Archived must still list it.
 const LISTED_SQL = '(active IS NOT FALSE OR archived_at IS NOT NULL OR COALESCE(inventory_on_hand, 0) <> 0)';
 
+// In Stock and Low Stock once there are two trucks: a technician's are about their own truck, and the office's Low Stock has
+// each product that is low on any truck. Null when the company's own rule is all there is.
+async function truckStockRule(stock, { techRole, technicianId }) {
+  if (!['in', 'low'].includes(stock)) return null;
+  if (techRole !== 'admin') {
+    const own = await truckLimits.ownTruckIds(technicianId);
+    return own && ((q) => q.whereIn('id', own[stock]));
+  }
+  const low = stock === 'low' ? await truckLimits.lowTruckIds() : [];
+  return low.length ? (q) => q.where((either) => either.whereRaw(STOCK_RULES.get('low')).orWhereIn('id', low)) : null;
+}
+
 function buildInventoryListQuery(params, isAdminRequest) {
   const { search, category, stock, sort } = params;
   // A technician's list carries no price or pricing flag, so a sort or a
@@ -956,6 +969,16 @@ function buildInventoryListQuery(params, isAdminRequest) {
   return query.whereNull('merged_into_id').whereRaw('(archived_at IS NOT NULL) = ?', [stock === 'archived']);
 }
 
+// How many GET / lists under a stock tab: `company` by the company's own rule, else counted by the trucks'.
+async function stockCount(stock, viewer, company) {
+  const onTrucks = await truckStockRule(stock, viewer);
+  if (!onTrucks) return parseInt(company || 0);
+  const query = buildInventoryListQuery({ listed: '1' }, viewer.techRole === 'admin');
+  onTrucks(query);
+  const [{ count }] = await query.clearOrder().count('* as count');
+  return parseInt(count);
+}
+
 // =========================================================================
 // GET / — Dashboard: all products with pricing
 // =========================================================================
@@ -963,9 +986,9 @@ router.get('/', async (req, res, next) => {
   try {
     const { page = 1, limit = 50 } = req.query;
     const isAdminRequest = req.techRole === 'admin';
-    // In Stock and Low Stock are about the technician's own truck once there are two.
-    const ownIds = !isAdminRequest && ['in', 'low'].includes(req.query.stock) ? (await truckLimits.ownTruckIds(req.technicianId))?.[req.query.stock] : null;
-    const query = buildInventoryListQuery({ ...req.query, ...(ownIds && { stock: undefined }) }, isAdminRequest).modify((q) => { if (ownIds) q.whereIn('id', ownIds); });
+    const onTrucks = await truckStockRule(req.query.stock, req);
+    const query = buildInventoryListQuery({ ...req.query, ...(onTrucks && { stock: undefined }) }, isAdminRequest);
+    if (onTrucks) onTrucks(query);
 
     const offset = (parseInt(page) - 1) * parseInt(limit);
     const countQuery = query.clone().clearOrder().clearSelect().count('* as count');
@@ -2437,12 +2460,17 @@ router.get('/:productId/movements', async (req, res, next) => {
     const product = await db('products_catalog').where({ id: req.params.productId }).first();
     if (!product) return res.status(404).json({ error: 'Product not found' });
 
+    // A delivery still waiting for its truck is always in the list, however old: until it has one, a count is refused.
+    const split = await truckSplit.splitTrucks();
+    const unnamed = split ? (await truckSplit.unnamedRestocks(db, split.startedAt, [product.id])).map((restock) => restock.id) : [];
+    const newest = db('product_inventory_movements').where({ product_id: product.id }).orderBy('created_at', 'desc')
+      .limit(Math.min(parseInt(req.query.limit || '100'), 250)).select('id');
     const rows = await db('product_inventory_movements as pim')
       .leftJoin('service_records as sr', 'pim.service_record_id', 'sr.id')
       .leftJoin('scheduled_services as ss', 'pim.scheduled_service_id', 'ss.id')
       .leftJoin('customers as c', 'pim.customer_id', 'c.id')
       .leftJoin('technicians as t', 'pim.technician_id', 't.id')
-      .where('pim.product_id', req.params.productId)
+      .where((q) => q.whereIn('pim.id', newest).orWhereIn('pim.id', unnamed))
       .select(
         'pim.*',
         'sr.service_date',
@@ -2452,8 +2480,7 @@ router.get('/:productId/movements', async (req, res, next) => {
         'c.last_name',
         't.name as technician_name'
       )
-      .orderBy('pim.created_at', 'desc')
-      .limit(Math.min(parseInt(req.query.limit || '100'), 250));
+      .orderBy('pim.created_at', 'desc');
 
     res.json({
       movements: rows.map(r => ({
@@ -2565,7 +2592,7 @@ router.post('/:productId/adjust', requireAdmin, async (req, res, next) => {
     }, { actorId: req.technicianId, source: 'admin_manual_adjustment', allowConversion: false, idempotencyKey: body.idempotencyKey });
     res.json({ success: true, product: mapProduct(result.product), movement: result.movement, ...(result.replayed ? { replayed: true } : {}) });
   } catch (err) {
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     next(err);
   }
 });
@@ -2749,6 +2776,8 @@ router.get('/stats', async (req, res, next) => {
       db.raw('(SELECT COUNT(*) FROM products_catalog WHERE archived_at IS NOT NULL AND merged_into_id IS NULL) as archived'),
     );
 
+    const stock = { inStock: await stockCount('in', req, productStats.in_stock), lowStock: await stockCount('low', req, productStats.low_stock) };
+
     // A count that cannot be read is null, and the page shows it as unknown:
     // a zero would read as "nothing waiting" (metrics audit 2026-11-01).
     const countOrNull = async (label, read) => {
@@ -2784,15 +2813,13 @@ router.get('/stats', async (req, res, next) => {
     // product totals, low stock, and open restock counts. Pricing averages
     // and the approval counts belong to hidden owner-only workspaces.
     if (req.techRole !== 'admin') {
-      const own = await truckLimits.ownTruckIds(req.technicianId);
       return res.json({
         products: {
           total: parseInt(productStats.total_products),
           // The pricing flag is owner-only (A17): no priced / needs-price split.
           priced: null,
           needsPrice: null,
-          inStock: own ? own.in.length : parseInt(productStats.in_stock || 0),
-          lowStock: own ? own.low.length : parseInt(productStats.low_stock || 0),
+          ...stock,
           missingDocuments: parseInt(productStats.missing_documents),
           avgPrice: null,
         },
@@ -2805,8 +2832,7 @@ router.get('/stats', async (req, res, next) => {
         total: parseInt(productStats.total_products),
         priced: parseInt(productStats.priced),
         needsPrice: parseInt(productStats.needs_price),
-        inStock: parseInt(productStats.in_stock || 0),
-        lowStock: parseInt(productStats.low_stock || 0),
+        ...stock,
         missingDocuments: parseInt(productStats.missing_documents),
         archived: parseInt(productStats.archived || 0),
         avgPrice: productStats.avg_price,

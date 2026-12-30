@@ -74,6 +74,8 @@ async function countTruck(trx, { product, input, truck, options }) {
 async function adjustForOffice(productId, { technicianId, ...input }, options = {}) {
   return db.transaction(async (trx) => {
     const split = await splitTrucks(trx);
+    // A form opened with two trucks and sent after one of them stopped: its count is of a truck, not of everything.
+    if (!split && technicianId) throw refuse('The trucks changed. Check the amounts and send it again.', 409, 'trucks_changed');
     if (!split) return operations.adjustStock(productId, input, { ...options, trx });
     const truck = split.trucks.find((row) => row.technicianId === technicianId);
     if (!truck) throw refuse('Pick a truck.');

@@ -26,6 +26,7 @@ const { splitWithMarks } = require('../services/truck-limits');
 const { KINDS } = require('../services/attention-bell-kinds');
 const { buildStockOutlook } = require('../services/procurement/stock-outlook');
 const { buildWeeklyBuyList } = require('../services/procurement/weekly-buy-list');
+const { wholeOf, detailFor } = require('../services/procurement/weekly-buy-alert');
 const { etDateString } = require('../utils/datetime-et');
 
 jest.setTimeout(60000);
@@ -136,6 +137,12 @@ postgres('each truck on its own', () => {
     as('technician', alex);
     expect((await get(`?stock=low&search=${name}`)).products).toHaveLength(1);
     const alexLow = (await get('/stats')).products.lowStock;
+    as('admin', sam);
+    expect((await get(`?stock=low&search=${name}`)).products).toHaveLength(1);
+    const officeLow = (await get('/stats')).products.lowStock;
+    booked({});
+    expect(officeLow - (await get('/stats')).products.lowStock).toBe(1);
+    booked({ [alex]: { need: 48, held: 18 } });
     as('technician', sam);
     expect((await get(`?stock=low&search=${name}`)).products).toEqual([]);
     expect(alexLow - (await get('/stats')).products.lowStock).toBe(1);
@@ -162,6 +169,13 @@ postgres('each truck on its own', () => {
       expect(mine(sam)).toBeUndefined();
       expect(part(sam).covered).toContainEqual(expect.objectContaining({ name: (await row()).name, needQty: 60, onHand: 130 }));
       expect(mine(alex)).toMatchObject({ needQty: 50, onHand: 18, shortQty: 32, truck: 'Alex', move: { from: 'Sam', spare: 70, quantity: 32 } });
+      const built = await buildWeeklyBuyList({ knex: trx });
+      const said = detailFor(wholeOf(built), built).split('\n').filter((line) => line.startsWith('For ') || (line.includes(mine(alex).name) && !line.startsWith('- ')));
+      const under = Object.fromEntries([0, 2].map((i) => [said[i], said[i + 1].replace(mine(alex).name, 'Sign')])); // either may come first
+      expect(under).toEqual({
+        'For Sam Sample': 'Sign: nothing to buy (need 60 fl oz, on the truck 130 fl oz)',
+        'For Alex Sample': 'Sign: buy about 32 fl oz, no pack or price on file (need 50 fl oz, on the truck 18 fl oz), or move 32 fl oz from Sam, who has 70 to spare',
+      });
     });
 
     test('stock with no truck named yet covers a need once, and visits with no technician use what the trucks have over', async () => {
@@ -182,8 +196,8 @@ postgres('each truck on its own', () => {
       const { mine, part } = await list();
       const [short] = [mine(sam), mine(alex)].filter(Boolean);
       expect(short).toMatchObject({ onHand: 148, shortQty: 32 });
-      expect(short).not.toHaveProperty('truck');
-      expect(part(sam)).not.toHaveProperty('covered');
+      expect(short.truck).toBeUndefined();
+      expect(part(sam).covered).toEqual([]);
     });
 
     test("the suggested mark is that technician's booked week", async () => {

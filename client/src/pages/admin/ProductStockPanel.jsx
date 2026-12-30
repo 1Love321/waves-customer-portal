@@ -9,7 +9,7 @@ import { useIntelligenceBarActions } from "../../hooks/useIntelligenceBarPageDat
 import { shownStock, storedStock } from "../../lib/bait-blocks";
 import { formatETDate } from "../../lib/timezone";
 import { readStock, stockInOunces } from "../../lib/dry-ounces";
-import { RestockTruck, TruckFields, TruckPreview, trucksOf } from "./truckStock";
+import { needsTruck, RestockTruck, TruckFields, TruckPreview, trucksOf } from "./truckStock";
 import { DetailSection, LoadRetry, adminFetch, unitText } from "./inventoryCompactHelpers";
 
 // One key per draft: the server applies a draft once, so a repeat send (a
@@ -59,6 +59,9 @@ function stockAfter(onHand, { movementType, quantity }) {
   return Number(((onHand ?? 0) + (movementType === "damaged_lost" ? -amount : amount)).toFixed(4));
 }
 
+// Refused before anything was saved, for a reason the message names: the draft stays.
+const NOT_SAVED = ["restock_needs_truck", "trucks_changed"];
+
 function useStockDraft({ product, showToast, onSaved }) {
   const [draft, setDraft] = useState(() => newDraft());
   const [saving, setSaving] = useState(false);
@@ -86,8 +89,9 @@ function useStockDraft({ product, showToast, onSaved }) {
       // A failure keeps the draft's key, so sending it again cannot apply it
       // twice. A 409 ends the draft (its key was already saved with other
       // values, or the save did not verify): start a new one, show the history.
-      if (e.status !== 409) {
+      if (e.status !== 409 || NOT_SAVED.includes(e.code)) {
         showToast?.(`Failed: ${e.message}`);
+        if (e.code === "trucks_changed") await onSaved();
         return;
       }
       showToast?.("Not applied. Check Movement History: an earlier send of this adjustment may already be saved.");
@@ -185,7 +189,7 @@ const MOVEMENTS_SHOWN = 10;
 function MovementList({ movements, product, onSaved, showToast }) {
   const [showAll, setShowAll] = useState(false);
   if (movements.length === 0) return null;
-  const rows = showAll ? movements : movements.slice(0, MOVEMENTS_SHOWN);
+  const rows = movements.filter((m, i) => showAll || i < MOVEMENTS_SHOWN || needsTruck(m, product));
   return (
     <>
       <ul className="m-0 list-none p-0">

@@ -131,6 +131,19 @@ describe('the stock form', () => {
   });
 });
 
+it('keeps a count the server would not take yet, and says what to do first', async () => {
+  const showToast = await openProduct();
+  const answer = fetch.getMockImplementation();
+  const why = 'Stock came in with no truck named. Pick its truck under Movement History first, then count.';
+  fetch.mockImplementation(async (url, opts) => (opts?.method === 'POST' ? response({ error: why, code: 'restock_needs_truck' }, 409) : answer(url, opts)));
+  choose('Type', 'count');
+  choose('Truck', 'sam');
+  choose('Counted on the truck (fl oz)', '120');
+  fireEvent.click(screen.getByRole('button', { name: 'Save count' }));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(`Failed: ${why}`));
+  expect(screen.getByLabelText('Counted on the truck (fl oz)')).toHaveValue(120);
+});
+
 describe('Movement History', () => {
   const restock = (over) => ({ id: 'm1', movementType: 'restock', quantity: 78, unit: 'fl_oz', stockBefore: 70, stockAfter: 148, createdAt: '2027-03-02T12:00:00.000Z', ...over });
 

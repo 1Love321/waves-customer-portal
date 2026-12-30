@@ -11,6 +11,7 @@ function shareCompany(needs) {
   for (const need of needs) {
     const { pid, product } = need;
     if (!left.has(pid)) left.set(pid, Math.max(0, product.onHand ?? 0) + product.onOrder);
+    need.onHand = Math.max(0, product.onHand ?? 0);
     need.take = Math.min(left.get(pid), need.need);
     left.set(pid, exact(left.get(pid) - need.take));
   }
@@ -22,38 +23,31 @@ function shareCompany(needs) {
  * offered to a list that is still short, never promised twice. `splits`: truck-split.js splitOf().
  */
 function shareTrucks(needs, splits) {
-  const trucks = new Map();
-  const pool = new Map();
-  for (const { pid, product } of needs) {
-    if (pool.has(pid)) continue;
-    const split = splits.get(pid);
-    pool.set(pid, product.onOrder + split.unnamed);
-    trucks.set(pid, split.trucks.map(({ technicianId, name, amount }) => ({ key: technicianId, name, left: amount ?? 0 })));
-  }
+  const stock = new Map(needs.map(({ pid, product }) => [pid, {
+    shared: { left: product.onOrder + splits.get(pid).unnamed },
+    trucks: splits.get(pid).trucks.map(({ technicianId, name, amount }) => ({ technicianId, name, left: amount ?? 0 })),
+  }]));
   const draw = (need, from) => {
     const taken = Math.min(from.left, exact(need.need - need.take));
     from.left = exact(from.left - taken);
     need.take = exact(need.take + taken);
   };
+  const ownOf = (need) => stock.get(need.pid).trucks.filter(({ technicianId }) => technicianId === need.key);
   for (const need of needs) {
-    const own = trucks.get(need.pid).find(({ key }) => key === need.key);
-    Object.assign(need, { take: 0, onHand: own?.left ?? 0, truck: own?.name || null });
-    if (own) draw(need, own);
+    const [own = { left: 0 }] = ownOf(need);
+    Object.assign(need, { take: 0, onHand: own.left, truck: own.name });
+    draw(need, own);
   }
-  for (const need of needs) {
-    const shared = { left: pool.get(need.pid) };
-    draw(need, shared);
-    pool.set(need.pid, shared.left);
-  }
+  for (const need of needs) draw(need, stock.get(need.pid).shared);
   for (const need of needs.filter(({ truck }) => !truck)) {
-    need.onHand = trucks.get(need.pid).reduce((sum, { left }) => exact(sum + left), 0);
-    for (const other of trucks.get(need.pid)) draw(need, other);
+    const { trucks } = stock.get(need.pid);
+    need.onHand = trucks.reduce((sum, { left }) => exact(sum + left), 0);
+    for (const truck of trucks) draw(need, truck);
   }
-  for (const need of needs) {
-    const short = exact(need.need - need.take);
-    const [from] = [...trucks.get(need.pid)].sort((a, b) => b.left - a.left);
-    if (!(short > 0) || !need.truck || !(from.left > 0)) continue;
-    need.move = { from: from.name, spare: from.left, quantity: Math.min(short, from.left) };
+  for (const need of needs.filter(({ truck, need: all, take }) => truck && exact(all - take) > 0)) {
+    const [from] = [...stock.get(need.pid).trucks].sort((a, b) => b.left - a.left);
+    if (!(from.left > 0)) continue;
+    need.move = { from: from.name, spare: from.left, quantity: Math.min(exact(need.need - need.take), from.left) };
     from.left = exact(from.left - need.move.quantity);
   }
 }

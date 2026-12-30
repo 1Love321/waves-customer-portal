@@ -4,7 +4,7 @@
  * truck: a full bottle would read low. A product a technician has no visit for has no mark.
  */
 const db = require('../models/db');
-const { splitOf } = require('./truck-split');
+const { splitTrucks, splitOf } = require('./truck-split');
 const { currentStockOutlook } = require('./procurement/stock-outlook');
 const { convertInventoryQuantity, normalizeInventoryUnit } = require('./inventory-units');
 
@@ -52,11 +52,24 @@ async function ownTruck(technicianId, products, conn = db) {
   return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
 }
 
+const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+
+/** Each truck that is low: [{ product, truck }], none with one truck. */
+async function lowTrucks(conn = db) {
+  if (!await splitTrucks(conn)) return [];
+  const products = await stocked(conn);
+  const splits = await splitWithMarks(products, conn);
+  return products.flatMap((product) => (splits.get(product.id)?.trucks || []).filter(({ low }) => low).map((truck) => ({ product, truck })));
+}
+
+const lowTruckIds = async (conn = db) => [...new Set((await lowTrucks(conn)).map(({ product }) => product.id))];
+
 /** The ids behind a technician's own In Stock and Low Stock, or null with one truck: { in: [id], low: [id] }. */
 async function ownTruckIds(technicianId, conn = db) {
-  const products = await conn('products_catalog').where('tech_selectable', true).whereRaw('active IS NOT FALSE').whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+  if (!await splitTrucks(conn)) return null;
+  const products = await stocked(conn).where('tech_selectable', true);
   const own = await ownTruck(technicianId, products, conn);
-  if (!own) return null;
+  if (!own) return { in: [], low: [] };
   const idsWhere = (test) => products.map(({ id }) => id).filter((id) => test(own.get(id)));
   return { in: idsWhere(({ amount }) => amount > 0), low: idsWhere(({ low }) => low) };
 }
@@ -77,4 +90,4 @@ async function saveMarks(trx, product, marks, actorId) {
   });
 }
 
-module.exports = { splitWithMarks, ownTruck, ownTruckIds, saveMarks };
+module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, saveMarks };
