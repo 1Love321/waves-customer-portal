@@ -238,11 +238,19 @@ postgres('add_visit_service on real Postgres', () => {
     expect(byName.error).not.toMatch(/Close names/);
   });
 
-  test('a service the accepted estimate already put in the price is refused by name, and the others are named on the card', async () => {
-    const mix = (names) => booked({ notes: `Gate is open\nAccepted service mix: ${names}.\nCall first` });
-    expect(words(await run(await mix('General Pest Control, Flea Treatment')))).toMatch(/Its price already covers, from the accepted estimate: General Pest Control, Flea Treatment\. Check .* is not one of these/);
-    expect(await run(await mix(`General Pest Control, ${nest.name}`))).toMatchObject({ code: 'service_already_on_visit' });
-    expect(words(await run(await booked()))).not.toMatch(/accepted estimate/);
+  test('services sold together on one estimate: a one-time visit is refused, a plan visit names them on the card', async () => {
+    const mix = (names, over) => booked({ notes: `Gate is open\nAccepted service mix: ${names}.\nCall first`, ...over });
+    expect(await run(await mix('Paper Wasps + Flea Treatment'))).toMatchObject({ code: 'visit_sold_as_bundle' });
+    expect(words(await run(await mix('4x Pest Control + 9x Lawn Care', { is_recurring: true })))).toMatch(/Its accepted estimate sold: 4x Pest Control \+ 9x Lawn Care\. Check .* is not one of these/);
+    expect(words(await run(await mix('4x Pest Control')))).not.toMatch(/accepted estimate/);
+  });
+
+  test('a two-treatment package and a billing-only guarantee are refused at any price', async () => {
+    const v = await booked();
+    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee']) {
+      const { id } = await db('services').where({ service_key }).first();
+      expect(await run(v, { service_id: id })).toMatchObject({ code: 'service_booked_on_its_own' });
+    }
   });
 
   test('a warning the Schedule save gives is passed on', async () => {

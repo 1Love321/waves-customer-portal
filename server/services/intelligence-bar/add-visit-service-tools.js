@@ -24,6 +24,8 @@ const { UUID_RE } = require('./task-context');
 const { dateOnly } = require('../visit-groups');
 const { resolveBillingLane } = require('../billing-lane');
 const { isAlwaysFreeServiceType } = require('../no-cost-visit-types');
+const { isPackageFollowUpServiceKey } = require('../package-followup-booking');
+const { BILLING_ONLY_KEYS } = require('../job-card');
 const { isAreaAddOnCatalogKey } = require('../pricing-engine/constants');
 const { ibAddVisitServiceLive } = require('../../config/feature-gates');
 const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('./earlier-bills');
@@ -109,6 +111,8 @@ function priceOf(service, givenCents) {
   if (service.billing_type !== 'one_time') return onSchedule(`${service.name} is a plan service, and this adds one-time services only.`, 'plan_service');
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
   if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
+  // These need more than a line: a second treatment booked with them, or a check of the job they ride on.
+  if (isPackageFollowUpServiceKey(service.service_key) || BILLING_ONLY_KEYS.has(service.service_key)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, or with another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
   const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -131,6 +135,10 @@ async function loadVisit(id) {
   return customer ? { row, customer, addons, property } : null;
 }
 
+// Two or more services sold together on the visit's accepted estimate: slot-reservation.js keeps them as this line of the notes.
+const soldTogether = (row) => /^Accepted service mix: (.+ \+ .+?)\.?$/m.exec(row.notes || '')?.[1].slice(0, 300) || null;
+const ofPlan = (row) => Boolean(row.is_recurring || row.recurring_parent_id);
+
 // Not a visit that can still take a service: finished, called off, or free.
 function visitRefusal(row) {
   const status = text(row.status).toLowerCase();
@@ -141,6 +149,8 @@ function visitRefusal(row) {
   if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
   // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
   if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
+  // One price for all of them, and only the first is on the visit by its catalog id.
+  if (!ofPlan(row) && soldTogether(row)) return onSchedule(`That visit's price already covers several services from its estimate: ${soldTogether(row)}.`, 'visit_sold_as_bundle');
   if (!(Number(row.estimated_price) > 0)) return onSchedule('That visit has no price of its own, so there is no old total to add to.', 'visit_unpriced');
   return null;
 }
@@ -225,12 +235,9 @@ async function totalFor(visit, body, cents) {
   return { newCents: toCents(total), rise, lineName: added.serviceName };
 }
 
-// What the accepted estimate already put in the visit's price: slot-reservation.js keeps it as this line of the notes.
-const soldMix = (row) => /^Accepted service mix: (.+?)\.?$/m.exec(row.notes || '')?.[1].trim().slice(0, 300) || null;
-
 function alreadyOn({ row, addons }, service) {
   const same = (line, name) => String(line.service_id || '') === String(service.id) || line.service_key_snapshot === service.service_key || text(name).toLowerCase() === text(service.name).toLowerCase();
-  return same(row, row.service_type) || addons.some((a) => same(a, a.service_name)) || (soldMix(row) || '').toLowerCase().includes(text(service.name).toLowerCase());
+  return same(row, row.service_type) || addons.some((a) => same(a, a.service_name));
 }
 
 // The visit's own address, else the saved home it is booked for, else the customer's.
@@ -289,7 +296,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     customer_id: String(customer.id),
     customer_name: personName(customer),
     visit: { date: dateOnly(row.scheduled_date), start: row.window_start ? String(row.window_start).slice(0, 5) : null, address: visitAddress(visit), services: [row.service_type, ...addons.map((a) => a.service_name)].map(text).filter(Boolean) },
-    already_in_price: soldMix(row),
+    sold_together: soldTogether(row),
     added_service: total.lineName, // the name the save stores, which a misting refill makes from its solution
     added_price: dollars(price.cents),
     price_source: price.given ? 'request' : 'catalog',
@@ -297,7 +304,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     old_total: dollars(toCents(row.estimated_price)),
     new_total: dollars(total.newCents),
     total_goes_up_by: dollars(total.rise),
-    one_of_a_plan: Boolean(row.is_recurring || row.recurring_parent_id),
+    one_of_a_plan: ofPlan(row),
     under_way: !['pending', 'confirmed'].includes(text(row.status).toLowerCase()) || !['scheduled', null, undefined].includes(row.track_state),
     billed_to: billing.payer?.name || null,
     also_booked: await ownVisits(row, service),
@@ -322,7 +329,7 @@ function cardLines(p) {
   return [
     line('customer', `Visit: ${p.customer_name}, ${v.date}${v.start ? ` at ${v.start}` : ''}, ${v.address}`),
     line('operational', `Already on it: ${v.services.join(', ')}`),
-    ...(p.already_in_price ? [line('billing', `Its price already covers, from the accepted estimate: ${p.already_in_price}. Check ${p.added_service} is not one of these.`)] : []),
+    ...(p.sold_together ? [line('billing', `Its accepted estimate sold: ${p.sold_together}. Check ${p.added_service} is not one of these.`)] : []),
     line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),

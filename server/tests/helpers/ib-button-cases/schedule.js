@@ -176,7 +176,7 @@ module.exports = {
     gates: ['GATE_IB_ADD_VISIT_SERVICE'],
     seed: async (cast) => {
       const s = await booked(cast, { primary_line_price: 149, create_invoice_on_complete: true });
-      s.extra = await cast.db('services').where({ is_active: true, pricing_type: 'variable', billing_type: 'one_time' }).whereNot('service_key', 'like', 'area_addon%').whereNotIn('service_key', ['mosquito_misting_refill']).orderBy('service_key').first();
+      s.extra = await cast.db('services').where({ is_active: true, pricing_type: 'variable', billing_type: 'one_time' }).whereNot('service_key', 'like', 'area_addon%').whereNotIn('service_key', ['mosquito_misting_refill', ...require('../../../services/package-followup-booking').PACKAGE_FOLLOWUP_SERVICE_KEYS]).orderBy('service_key').first();
       return s;
     },
     input: (s) => ({ appointment_id: s.visit.id, service_id: s.extra.id, price: 95 }),
