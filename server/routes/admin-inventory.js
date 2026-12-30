@@ -974,9 +974,9 @@ function buildInventoryListQuery(params, isAdminRequest) {
 async function stockCount(stock, viewer, company) {
   const onTrucks = await truckStockRule(stock, viewer);
   if (!onTrucks) return parseInt(company || 0);
-  const query = buildInventoryListQuery({ listed: '1' }, viewer.techRole === 'admin');
-  onTrucks(query);
-  const [{ count }] = await query.clearOrder().count('* as count');
+  const listed = buildInventoryListQuery({ listed: '1' }, viewer.techRole === 'admin');
+  onTrucks(listed);
+  const [{ count }] = await listed.clearOrder().count('* as count');
   return parseInt(count);
 }
 
@@ -4254,7 +4254,7 @@ router.put('/:id', async (req, res, next) => {
       const lockedSizeChanged = (upd.container_size !== undefined && (upd.container_size || null) !== (locked.container_size || null))
         || (upd.unit_size_oz !== undefined && numberOrNull(upd.unit_size_oz) !== numberOrNull(locked.unit_size_oz));
       await trx('products_catalog').where({ id: req.params.id }).update(upd);
-      if (req.body.truckLimits !== undefined) await truckLimits.saveMarks(trx, { ...locked, ...upd }, req.body.truckLimits, req.technicianId);
+      await truckLimits.saveMarks(trx, { ...locked, ...upd }, req.body.truckLimits, req.technicianId);
       await auditWateringRuleChange(req, locked, wateringPatch, trx);
       await auditMowHoldDaysChange(req, locked, mowHoldPatch, trx);
       if (stockChanged) {
@@ -4277,9 +4277,8 @@ router.put('/:id', async (req, res, next) => {
         // A count back to zero or above closes the product's open shortfall alert.
         await inventoryOperations.clearStockShortfallAlert(trx, req.params.id, after, movementUnit);
       }
-      // A changed catalog size changes how vendor rows scale (per-oz size or
-      // count) — recalculate so the fix lands without an operator re-saving
-      // a vendor price (Codex #3974 r1 P2), in this transaction (r4 P1).
+      // A changed catalog size changes how vendor rows scale (per-oz size or count): recalculate in this
+      // transaction, so the fix lands without an operator re-saving a vendor price (Codex #3974 r1 P2, r4 P1).
       if (lockedSizeChanged) await recalcBestPrice(req.params.id, trx);
       return trx('products_catalog').where({ id: req.params.id }).first();
     });

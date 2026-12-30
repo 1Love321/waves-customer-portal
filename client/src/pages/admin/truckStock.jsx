@@ -93,22 +93,22 @@ export function TruckPreview({ product, draft, after }) {
 const limitKey = (technicianId) => `lowAt:${technicianId}`;
 export const limitFields = (product) => Object.fromEntries(trucksOf(product).map(({ technicianId, typedLowAt }) => [limitKey(technicianId), shownStock(product, typedLowAt ?? "").amount]));
 
-/** Takes the limits out of an edit's changes, as the server wants them: undefined when none changed. */
-export function takeLimits(product, changes) {
-  const changed = trucksOf(product).filter(({ technicianId }) => limitKey(technicianId) in changes);
-  if (!changed.length) return undefined;
-  return changed.map(({ technicianId }) => {
-    const typed = changes[limitKey(technicianId)];
-    delete changes[limitKey(technicianId)];
-    return { technicianId, lowAt: typed === "" ? null : Number(storedStock(product, typed)) };
-  });
+/** An edit's changes as the server wants them: each truck's limit that changed goes under `truckLimits`. */
+export function withLimits(product, changes) {
+  const body = { ...changes };
+  for (const { technicianId } of trucksOf(product)) {
+    const typed = body[limitKey(technicianId)];
+    delete body[limitKey(technicianId)];
+    if (typed !== undefined) (body.truckLimits ||= []).push({ technicianId, lowAt: typed === "" ? null : Number(storedStock(product, typed)) });
+  }
+  return body;
 }
 
 export function TruckLimits({ product, form, set, amountLabel }) {
   return trucksOf(product).map(({ technicianId, name, suggestedLowAt }) => (
     <Field key={technicianId} label={amountLabel(`${name} low at`)}>
       <Input type="number" inputMode="decimal" step="0.0001" min="0" value={form[limitKey(technicianId)]} onChange={set(limitKey(technicianId))}
-        placeholder={suggestedLowAt == null ? "" : String(shownStock(product, suggestedLowAt).amount)} />
+        placeholder={suggestedLowAt == null ? "" : `Auto: ${shownStock(product, suggestedLowAt).amount}`} />
     </Field>
   ));
 }

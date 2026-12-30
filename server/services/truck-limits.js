@@ -48,7 +48,8 @@ async function splitWithMarks(products, conn = db) {
 async function ownTruck(technicianId, products, conn = db) {
   const splits = await splitWithMarks(products, conn);
   if (!splits.size) return null;
-  const own = (product) => splits.get(product.id).trucks.find((truck) => truck.technicianId === technicianId);
+  // One that has to be counted has no amount to go by: "Not counted", never "0 left".
+  const own = (product) => splits.get(product.id).trucks.find((truck) => truck.technicianId === technicianId && !truck.countIt);
   return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
 }
 
@@ -74,8 +75,10 @@ async function ownTruckIds(technicianId, conn = db) {
   return { in: idsWhere(({ amount }) => amount > 0), low: idsWhere(({ low }) => low) };
 }
 
-/** Saves the marks the office typed, { technicianId, lowAt } each; no amount goes back to the suggested one. Under the product's lock. */
+/** Saves the marks the office typed, if any: { technicianId, lowAt } each; no amount goes back to the suggested one. Under the product's lock. */
 async function saveMarks(trx, product, marks, actorId) {
+  if (marks === undefined) return;
+  if (!Array.isArray(marks)) throw refuse('Send a list of low marks.');
   const { trucks = [] } = (await splitOf([product], trx)).get(product.id) || {};
   for (const { technicianId, lowAt } of marks) {
     if (!trucks.some((truck) => truck.technicianId === technicianId)) throw refuse('Pick a truck that is in use.');

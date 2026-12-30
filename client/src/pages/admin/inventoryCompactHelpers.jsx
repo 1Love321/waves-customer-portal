@@ -108,7 +108,7 @@ export function ProductForm({ title, form, setForm, saving, onCancel, onSave, ch
         {/* With two trucks a count names its truck, in the stock form (truckStock.jsx). */}
         {!form.onTrucks && box("inventoryOnHand", amountLabel("On hand"), AMOUNT)}
         {!form.inBlocks && <Field label="Stock unit"><UnitSelect value={form.inventoryUnit} onChange={set("inventoryUnit")} /></Field>}
-        {box("lowStockThreshold", amountLabel("Low at"), AMOUNT)}
+        {box("lowStockThreshold", amountLabel(form.onTrucks ? "Total low at" : "Low at"), AMOUNT)}
         {limits?.({ form, set, amountLabel })}
         {"labelUrl" in form && DOCUMENT_LINKS.map(([key, label]) => (
           <Field key={key} label={label} className="col-span-2"><Input type="url" inputMode="url" value={form[key]} onChange={set(key)} /></Field>

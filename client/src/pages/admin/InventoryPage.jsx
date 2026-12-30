@@ -56,7 +56,7 @@ import {
   unitText,
 } from "./inventoryCompactHelpers";
 import ProductPhoto, { BesideProductPhoto } from "../../components/ProductPhoto";
-import { limitFields, takeLimits, TruckLimits, TruckLines, trucksOf } from "./truckStock";
+import { limitFields, TruckLimits, TruckLines, trucksOf, withLimits } from "./truckStock";
 import ProductStockPanel from "./ProductStockPanel";
 import { blocksPerStockUnit, shownStock, storedStock } from "../../lib/bait-blocks";
 import { readStock } from "../../lib/dry-ounces";
@@ -1655,12 +1655,11 @@ export function ProductsTab({
     }
     for (const field of STOCK_AMOUNTS) if (field in changes) Object.assign(changes, { [field]: storedStock(start.product, changes[field]) }, blocksPerStockUnit(start.product) && { expectedInventoryUnit: start.product.inventoryUnit });
     if ("inventoryOnHand" in changes) changes.inventoryOnHandBefore = start.held;
-    const truckLimits = takeLimits(start.product, changes);
     setSaving(true);
     try {
       await adminFetch(`/admin/inventory/${p.id}`, {
         method: "PUT",
-        body: JSON.stringify({ ...changes, truckLimits }),
+        body: JSON.stringify(withLimits(start.product, changes)),
       });
       showToast("Product updated");
       setEditing(null);
