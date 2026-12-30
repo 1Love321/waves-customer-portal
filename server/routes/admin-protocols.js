@@ -1655,11 +1655,9 @@ router.get('/completion-actions', async (req, res, next) => {
       if (rounds) {
         month = MONTH_ABBR[rounds.month - 1];
         appointmentMonth = MONTH_ABBR[rounds.realMonth - 1];
-        const stepVisit = program?.visits?.find((v) => v.month === month) || visit;
-        ({ visit } = stepVisit ? await visitForPlan(db, stepVisit, roundsVisit, null, { track: program, trackKey: track }) : { visit });
-      } else if (roundsVisit && visit?.cadenceVariants) {
-        ({ visit } = await visitForPlan(db, visit, roundsVisit));
+        visit = program?.visits?.find((v) => v.month === month) || visit;
       }
+      if (visit) ({ visit } = await visitForPlan(db, visit, roundsVisit, null, { track: program, trackKey: track }));
     } else {
       // Raw month (see /match): an unusable value keeps the rule visit.
       // The lawn close-out sends its visit as scheduledServiceId: a booked assessment under a lawn name is matched by it too.
