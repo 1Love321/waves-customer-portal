@@ -854,7 +854,7 @@ describe('Customer360ProfileV2 profile state', () => {
     expect(screen.getByText('Current customer message')).toBeInTheDocument();
   });
 
-  it('renders the service-addresses panel for admins only (technicians never call the requireAdmin properties endpoint)', async () => {
+  it('shows the service addresses to both roles, and only an admin may add one', async () => {
     const fetchFor = () => vi.fn((url) => {
       const path = String(url);
       if (path.endsWith('/admin/payers')) return response({ payers: [] });
@@ -864,15 +864,13 @@ describe('Customer360ProfileV2 profile state', () => {
       return response({});
     });
 
-    // Technician (beforeEach role): no panel, no properties request.
-    const techFetch = fetchFor();
-    vi.stubGlobal('fetch', techFetch);
+    // Technician (beforeEach role).
+    vi.stubGlobal('fetch', fetchFor());
     render(<Customer360ProfileV2 customerId="customer-a" onClose={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: 'Avery Customer' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Property' }));
-    await screen.findByText('Access');
-    expect(screen.queryByTestId('customer-properties-panel')).not.toBeInTheDocument();
-    expect(techFetch.mock.calls.some(([u]) => String(u).endsWith('/properties'))).toBe(false);
+    expect(await screen.findByTestId('customer-properties-panel')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add service address' })).not.toBeInTheDocument();
     cleanup();
 
     // Admin: panel renders and loads the list.

@@ -47,7 +47,11 @@ function sourceRules(payer) {
   const notPayers = (source) => ({
     query: (...args) => source.query(...args).whereNotIn('inv.id', [...payer.payerInvoiceIds]),
   });
-  const estimate = (source) => plain(source, `Estimate ${source.key.slice('estimate_'.length)}`);
+  // A declined estimate is left out whole: created and sent alone would read as still open.
+  const estimate = (source) => ({
+    ...plain(source, `Estimate ${source.key.slice('estimate_'.length)}`),
+    query: (...args) => source.query(...args).whereRaw("est.status IS DISTINCT FROM 'declined'"),
+  });
   const asIs = () => ({});
   return {
     service: asIs, scheduled: asIs, review: asIs,
@@ -57,8 +61,8 @@ function sourceRules(payer) {
     // Only the emails: a note is the office's own.
     interaction: (source) => ({
       query: (...args) => source.query(...args).where('i.interaction_type', 'email_outbound'),
-      search: "coalesce(nullif(i.subject, ''), 'Email')",
-      map: (row) => ({ id: row.event_key, type: 'interaction', title: row.subject || 'Email', description: '', date: row.event_at, metadata: {} }),
+      search: "'Email: ' || coalesce(i.subject, '')",
+      map: (row) => ({ id: row.event_key, type: 'interaction', title: `Email: ${row.subject || 'no subject'}`, description: '', date: row.event_at, metadata: {} }),
     }),
     sms: (source) => showing(source, ['m.message_type', 'm.metadata', 'm.twilio_sid', 'conv.contact_phone'], readableTexts),
     payment: (source) => showing(source, ['p.payer_id', 'p.metadata', 'p.stripe_payment_intent_id', 'p.stripe_charge_id'],

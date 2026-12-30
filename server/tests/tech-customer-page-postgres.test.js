@@ -19,7 +19,7 @@ jest.mock('../middleware/admin-auth', () => ({
 
 const { randomUUID } = require('node:crypto');
 const express = require('express');
-const { etDateString } = require('../utils/datetime-et');
+const { etDateString, addETDays } = require('../utils/datetime-et');
 
 jest.setTimeout(120000);
 
@@ -58,14 +58,14 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
     const id = randomUUID();
     return (await trx('technicians').insert({ id, name: 'Synthetic Tech', email: `${id}@example.invalid`, role: 'technician', active: true }).returning('*'))[0];
   }
-  async function client(tech) {
+  async function client(tech, visit = {}) {
     const id = randomUUID();
     await trx('customers').insert({
       id, first_name: 'Route', last_name: 'Sample', phone: PHONE, email: 'route@example.invalid',
       address_line1: '12 Sample Way', city: 'Bradenton', state: 'FL', zip: '34205',
     });
     await trx('scheduled_services').insert({
-      id: randomUUID(), customer_id: id, technician_id: tech.id, scheduled_date: etDateString(new Date()), service_type: 'Quarterly Pest Control', status: 'confirmed',
+      id: randomUUID(), customer_id: id, technician_id: tech.id, scheduled_date: etDateString(new Date()), service_type: 'Quarterly Pest Control', status: 'confirmed', ...visit,
     });
     return id;
   }
@@ -85,11 +85,52 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
   test("a colleague's customer answers not found, the technician's own opens, and the office opens both", async () => {
     const mine = await client(mockStaff);
     const theirs = await client(await technician());
-    for (const path of ['timeline']) {
+    for (const path of ['timeline', 'properties', 'home-note']) {
       expect([path, (await call(`/${mine}/${path}`)).status]).toEqual([path, 200]);
       expect([path, (await call(`/${theirs}/${path}`)).status]).toEqual([path, 404]);
       expect([path, (await asAdmin(() => call(`/${theirs}/${path}`))).status]).toEqual([path, 200]);
     }
+  });
+
+  test("a colleague's customer takes no note and no photo", async () => {
+    const theirs = await client(await technician());
+    const body = { body: 'x', data: 'AAAA', expectedCustomerId: theirs };
+    expect((await call(`/${theirs}/home-note`, 'PUT', body)).status).toBe(404);
+    expect((await call(`/${theirs}/home-note/photos`, 'POST', body)).status).toBe(404);
+    expect((await call(`/${theirs}/home-note/photos/${randomUUID()}`, 'DELETE')).status).toBe(404);
+    expect(await trx('home_notes').where({ customer_id: theirs })).toEqual([]);
+  });
+
+  test('the home note opens in full, and for writing, only around the visit; other days its codes are blank', async () => {
+    const today = await client(mockStaff);
+    const save = (id, text) => call(`/${id}/home-note`, 'PUT', { body: text, expectedCustomerId: id });
+    expect((await save(today, 'Dog in the yard. Gate code 4821')).status).toBe(200);
+    expect((await call(`/${today}/home-note`)).body).toMatchObject({ editable: true, note: { body: 'Dog in the yard. Gate code 4821' } });
+
+    const later = await client(mockStaff, { scheduled_date: etDateString(addETDays(new Date(), 5)) });
+    await asAdmin(() => save(later, 'Dog in the yard. Gate code 4821'));
+    const { body } = await call(`/${later}/home-note`);
+    expect(body).toMatchObject({ editable: false, note: { body: 'Dog in the yard. Gate code (shown from the day before your visit)' } });
+    expect(JSON.stringify(body)).not.toContain('4821');
+    expect(body.photos).toBeUndefined();
+    expect(await save(later, 'Overwritten')).toMatchObject({ status: 403, body: { code: 'home_note_read_only' } });
+    expect((await trx('home_notes').where({ customer_id: later }).first()).body).toContain('4821');
+  });
+
+  test('another home on the account shows only with a visit there, by allow-list', async () => {
+    const id = await client(mockStaff);
+    const home = async (address_line1, fields = {}) => (await trx('customer_properties').insert({
+      customer_id: id, address_line1, city: 'Bradenton', state: 'FL', zip: '34205', address_key: address_line1, ...fields,
+    }).returning('*'))[0];
+    await home('12 Sample Way', { is_primary: true, county_facts: { owner: 'SECRET owner' } });
+    const [visited] = [await home('14 Sample Way'), await home('16 Elsewhere Rd')];
+    const addresses = async () => (await call(`/${id}/properties`)).body.properties.map((row) => row.address_line1);
+    expect(await addresses()).toEqual(['12 Sample Way']);
+    await trx('scheduled_services').insert({ customer_id: id, technician_id: mockStaff.id, property_id: visited.id, scheduled_date: etDateString(new Date()), service_type: 'Lawn', status: 'confirmed' });
+    expect(await addresses()).toEqual(['12 Sample Way', '14 Sample Way']);
+    expect(JSON.stringify((await call(`/${id}/properties`)).body)).not.toMatch(/SECRET|Elsewhere/);
+    expect((await asAdmin(() => call(`/${id}/properties`))).body.properties).toHaveLength(3);
+    expect((await call(`/${id}/properties`, 'POST', { address_line1: '1 New St' })).status).toBe(403);
   });
 
   test('the history shows the work, texts and bills, and none of what stays with the office', async () => {
@@ -107,6 +148,7 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
     ]);
     await trx('activity_log').insert({ customer_id: id, action: 'SECRET action', description: 'SECRET' });
     await trx('estimates').insert({ id: randomUUID(), token: randomUUID(), status: 'declined', customer_id: id, declined_at: minutesAgo(3), sent_at: minutesAgo(60), created_at: minutesAgo(90) });
+    await trx('estimates').insert({ id: randomUUID(), token: randomUUID(), status: 'sent', customer_id: id, sent_at: minutesAgo(60), created_at: minutesAgo(90) });
     const [payer] = await trx('payers').insert({ display_name: 'SECRET payer' }).returning('*');
     await invoice(id, { invoice_number: 'WPC-OWN', service_type: 'Pest' });
     await invoice(id, { invoice_number: 'SECRET-PAYER', payer_id: payer.id });
@@ -117,8 +159,9 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
 
     const { body } = await call(`/${id}/timeline`);
     const titles = body.timeline.map((row) => row.title);
-    for (const title of ['SMS received', 'Phone call', 'Prep guide', 'Estimate created', 'Estimate sent', 'Invoice WPC-OWN created', 'Payment · paid: $100.00', 'Scheduled: Quarterly Pest Control']) expect(titles).toContain(title);
+    for (const title of ['SMS received', 'Phone call', 'Email: Prep guide', 'Estimate created', 'Estimate sent', 'Invoice WPC-OWN created', 'Payment · paid: $100.00', 'Scheduled: Quarterly Pest Control']) expect(titles).toContain(title);
     expect(titles.filter((title) => title === 'Phone call')).toHaveLength(2);
+    expect(titles.filter((title) => title === 'Estimate sent')).toHaveLength(1);
     expect(titles.filter((title) => title === 'SMS received')).toHaveLength(1);
     expect(JSON.stringify(body)).not.toMatch(/SECRET|4111|landlord|declined|777/i);
 
