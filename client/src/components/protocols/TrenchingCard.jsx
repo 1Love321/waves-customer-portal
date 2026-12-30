@@ -39,6 +39,7 @@ function Bring({ product, mix, parts, pictures, steps, layer }) {
       <Item url={pictures.hammer} name="Rotary hammer" note="Milwaukee M18, not bought yet" />
       <Item url={pictures.bit} name="Masonry bit, 9/16 in" note="Not bought yet" />
       <Item url={pictures.kit} name="Slab injector, side-spray tip" note="In the VersaGun kit" />
+      <Item url={pictures.plugs} name="Hole plugs, 9/16 in" note="Not bought yet" />
       <Item name="Concrete patch" />
     </RowCard>}
     <RowCard title="Site">

@@ -73,7 +73,8 @@ it("treats inside where termites are, and logs the gallons on each wall", () => 
 it("says which drilling tools are not bought yet, and not the patch we have", () => {
   show();
   expect(section("Drill").getByText("Milwaukee M18, not bought yet")).toBeInTheDocument();
-  expect(section("Drill").getByText("Not bought yet")).toBeInTheDocument();
+  expect(section("Drill").getAllByText("Not bought yet")).toHaveLength(2);
+  expect(section("Drill").getByText("Hole plugs, 9/16 in")).toBeInTheDocument();
   expect(section("Dig").getByText("B&G VersaGun kit, not bought yet")).toBeInTheDocument();
   expect(section("Drill").getByText("Concrete patch")).toBeInTheDocument();
 });
