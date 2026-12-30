@@ -92,11 +92,13 @@ postgres('stock split between two trucks', () => {
     await moveOver(48);
     const onTruck = await stockOnTrucks([{ id: samTruck, technicianId: sam }], trx);
     expect(onTruck[sam].find(({ productId }) => productId === product)).toMatchObject({ amount: 100, fromStart: true });
+    await adjust({ technicianId: sam, movementType: 'restock', quantity: 5 }); // bought since: the truck page lists it
+    expect((await stockOnTrucks([{ id: samTruck, technicianId: sam }], trx))[sam].find(({ productId }) => productId === product)).toEqual(expect.not.objectContaining({ fromStart: true }));
     // A truck in the shop and back again is not a new start.
     await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
     expect(await split.splitOf([await row()])).toEqual(new Map());
     expect(await start()).toBe(false);
-    expect((await amounts()).sort((a, b) => a - b)).toEqual([0, 0, 48, 100]);
+    expect((await amounts()).sort((a, b) => a - b)).toEqual([0, 0, 48, 105]);
   });
 
   // Trucks come oldest record first: [Alex, Sam, unnamed, difference].
@@ -212,13 +214,14 @@ postgres('stock split between two trucks', () => {
     expect([await amounts(), await total()]).toEqual([[90, 40, 0, 0], 130]);
   });
 
-  test('the first driver leaves before the other truck was ever counted: nothing is written off', async () => {
+  test.each([['their truck', 0], ['the other truck', 1]])('the first driver leaves before the other truck was ever counted, and %s is counted first', async (_, first) => {
     await start();
     const joe = await technician('Joe Sample', '2026-03-01');
     await trx('equipment').where({ id: samTruck }).update({ assigned_to: joe });
-    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 10 });
-    expect(await total()).toBe(158);
-    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 138 });
+    const counts = [{ technicianId: joe, setTotal: 138 }, { technicianId: alex, setTotal: 10 }];
+    await adjust({ ...counts[first], movementType: 'correction' });
+    expect(await total()).toBe(148);
+    await adjust({ ...counts[1 - first], movementType: 'correction' });
     expect([(await read()).difference, await total()]).toEqual([0, 148]);
   });
 
@@ -245,6 +248,8 @@ postgres('stock split between two trucks', () => {
     await start();
     await insert('product_inventory_movements', { product_id: product, movement_type: 'restock', quantity: 2, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw('clock_timestamp()') });
     await expect(adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 })).rejects.toMatchObject({ code: 'restock_needs_truck' });
+    await trx('products_catalog').where({ id: product }).update({ active: false }); // archived, with stock left: still asked
+    await expect(adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 })).rejects.toMatchObject({ code: 'restock_needs_truck' });
   });
 
   test('Ask Waves cannot set one number for the whole company, and the first count of a new product is not lost', async () => {
@@ -258,7 +263,10 @@ postgres('stock split between two trucks', () => {
     expect(await total()).toBe(148);
     // Traps a visit puts back are not the office's change: closing out never waits on a truck.
     await operations.adjustStock(product, { movementType: 'correction', quantity: 2, unit: 'fl_oz' }, { trx, source: TRAPS_RETURNED_SOURCE });
-    expect(await total()).toBe(150);
+    // Nor is undoing a delivery that was logged by mistake.
+    const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 7 }, { trx, source: 'inventory_agent' });
+    await operations.adjustStock(product, { movementType: 'correction', quantity: -7 }, { trx, source: 'inventory_agent_undo', extraMetadata: { undoOfMovementId: movement.id } });
+    expect([await total(), (await read()).waiting]).toEqual([150, 0]);
     product = await newProduct(null);
     await recordTruckCount({ technicianId: sam, truckId: samTruck, productId: product, quantity: 6, unit: 'fl oz', actor: { id: sam, role: 'technician' } }, trx);
     expect((await stockOnTrucks([{ id: samTruck, technicianId: sam }], trx))[sam]).toContainEqual(expect.objectContaining({ productId: product, amount: 6 }));

@@ -105,6 +105,15 @@ describe('the stock form', () => {
     expect(sent('/adjust')[0]).toMatchObject({ technicianId: 'sam', movementType: 'correction', setTotal: 100 });
   });
 
+  it.each([['148', 'Total 148 → 148'], ['0', 'Total 148 → 148'], ['160', 'Total 148 → 160']])('counts %s on a truck whose last driver left stock on it', async (typed, text) => {
+    product.truckStock = split({ trucks: [truck('sam', 'Sam', 0, { assumed: true }), truck('alex', 'Alex', 0, { assumed: true })], difference: 148, leftBehind: 148 });
+    await openProduct();
+    choose('Type', 'count');
+    choose('Truck', 'sam');
+    choose('Counted on the truck (fl oz)', typed);
+    expect(screen.getByText(/Sam 0 →/).parentElement).toHaveTextContent(text);
+  });
+
   it('sends nothing until a truck is picked', async () => {
     const showToast = await openProduct();
     choose('Amount (fl oz)', '5');
