@@ -30,7 +30,9 @@ export function RowList({ children }) {
 
 // `children` is the button on a check that needs him. Only there does the row link its chat: that is where he would answer.
 export function CheckRow({ check, children }) {
-  const time = when(check.answer ? check.answered_at : check.due_at);
+  // A repeating job that has not started shows when it runs.
+  const planned = check.job && !check.claimed_at ? check.run_at : check.due_at;
+  const time = when(check.answer ? check.answered_at : planned);
   const late = children && !check.answer;
   const link = children && check.chat_link;
   return (

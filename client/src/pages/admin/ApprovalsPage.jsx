@@ -60,19 +60,23 @@ function ApprovalDialog({ open, next, onClose, onDecided, onNext }) {
 }
 
 function CheckForYou({ check, onDone }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [failed, setFailed] = useState("");
-  const done = async () => {
-    setBusy(true);
+  const send = async (step) => {
+    setBusy(step);
     try {
-      await adminFetch(`/admin/agents/checks/${check.id}/done`, { method: "POST" });
+      await adminFetch(`/admin/agents/checks/${check.id}/${step}`, { method: "POST" });
       onDone();
-    } catch (err) { setFailed(err.message || "That was not saved."); setBusy(false); }
+    } catch (err) { setFailed(err.message || "That was not saved."); setBusy(""); }
   };
+  const neverStarted = check.job && check.answer && !check.claimed_at;
   return (
     <>
       <CheckRow check={check}>
-        <Button className="shrink-0" loading={busy} aria-label={`Done: ${check.what}`} onClick={done}>Done</Button>
+        <span className="flex shrink-0 flex-col gap-2">
+          {neverStarted && <Button loading={busy === "retry"} disabled={!!busy} aria-label={`Retry: ${check.what}`} onClick={() => send("retry")}>Retry</Button>}
+          <Button variant={neverStarted ? "secondary" : undefined} loading={busy === "done"} disabled={!!busy} aria-label={`Done: ${check.what}`} onClick={() => send("done")}>Done</Button>
+        </span>
       </CheckRow>
       {failed && <li className="px-4 pb-3"><ActionFeedback error>{failed}</ActionFeedback></li>}
     </>

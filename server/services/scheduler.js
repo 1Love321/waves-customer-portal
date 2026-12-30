@@ -1822,8 +1822,14 @@ function initScheduledJobs() {
     }
   }, { timezone: 'America/New_York' });
 
-  // EVERY 5 MIN — mark deploy-killed SEO pipeline/site-audit runs as failed.
+  // EVERY 5 MIN — start the owner's repeating Claude jobs (claude-jobs.js; off without CLAUDE_JOBS_KEY_1), then mark
+  // deploy-killed SEO pipeline/site-audit runs as failed.
   cron.schedule('*/5 * * * *', async () => {
+    try {
+      await runExclusive('claude-jobs', () => require('./claude-jobs').sweep());
+    } catch (err) {
+      logger.error(`[claude-jobs] sweep failed (${err.code || err.name || 'error'})`);
+    }
     try {
       const { reapStaleSeoRuns } = require('./seo/seo-pipeline-runs');
       const result = await reapStaleSeoRuns();

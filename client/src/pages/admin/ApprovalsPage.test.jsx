@@ -26,7 +26,7 @@ function serve(items, refuse = {}, checks = []) {
     if (refuse[name]) return answer({ error: refuse[name] }, 409);
     if (name.startsWith('waiting')) return answer({ waiting });
     if (name === 'checks') return answer({ needsYou, waiting: [], answered: [] });
-    if (name === 'done') { needsYou = []; return answer({ done: true }); }
+    if (name === 'done' || name === 'retry') { needsYou = []; return answer({ done: true }); }
     const { pending_action_id: id } = JSON.parse(options.body);
     if (name === 'show-again') return answer({ pendingAction: card('fresh') });
     waiting = waiting.filter((one) => one.id !== id);
@@ -111,6 +111,31 @@ test('a check with no answer says so and links its chat; Done puts it away', asy
   expect(screen.queryByText('All done')).not.toBeInTheDocument();
   await press('Done: Did the route save?');
   expect(await screen.findByText('All done')).toBeInTheDocument();
+});
+
+const job = { id: 'run-1', job: 'weekly-flaky-tests', what: 'Weekly flaky test fixes', chat: 'Weekly flaky test fixes', due_at: '2027-01-02T18:23:00Z', run_at: '2027-01-02T06:23:00Z', answer: 'Neither Claude account started this job.', answered_at: '2027-01-02T07:00:00Z' };
+test('a job no account started can be tried again', async () => {
+  serve([], {}, [{ ...job, claimed_at: null }]);
+  page();
+  await press('Retry: Weekly flaky test fixes');
+  expect(await screen.findByText('All done')).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([path, options]) => path.endsWith('/admin/agents/checks/run-1/retry') && options.method === 'POST')).toBe(true);
+});
+
+test('a refused Retry says why and leaves both buttons usable', async () => {
+  serve([], { retry: 'That one cannot be tried again now.' }, [{ ...job, claimed_at: null }]);
+  page();
+  await press('Retry: Weekly flaky test fixes');
+  expect(await screen.findByText('That one cannot be tried again now.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry: Weekly flaky test fixes' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Done: Weekly flaky test fixes' })).toBeEnabled();
+});
+
+test('a job that started has no Retry, because a second one would do the work twice', async () => {
+  serve([], {}, [{ ...job, claimed_at: '2027-01-02T06:24:00Z' }]);
+  page();
+  expect(await screen.findByRole('button', { name: 'Done: Weekly flaky test fixes' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry: Weekly flaky test fixes' })).toBeNull();
 });
 
 test('never says All done while the checks did not load', async () => {

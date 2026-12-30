@@ -6,7 +6,7 @@
  * owner's portal key. He reads both in Agents and never has to open the chat again.
  *
  * Late is worked out at each read, so nothing polls: a check with no answer an hour after its time waits on the owner, and
- * the 5:30 AM Morning Ops email names it (agent-lines.js). What a chat writes here is shown as text and never acted on.
+ * the 5:30 AM Morning Ops email names it (agent-lines.js). A repeating job's run is a check too (claude-jobs.js). What a chat writes here is shown as text and never acted on.
  */
 const db = require('../models/db');
 const logger = require('./logger');
@@ -18,7 +18,7 @@ const MAX_ROWS = 100;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const CHAT_LINK = /^https:\/\/claude\.ai\/[\w/-]+$/;
 const EXACT_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-const FIELDS = ['id', 'what', 'chat', 'chat_link', 'due_at', 'answer', 'needs_you', 'answered_at'];
+const FIELDS = ['id', 'what', 'chat', 'chat_link', 'due_at', 'answer', 'needs_you', 'answered_at', 'job', 'run_at', 'claimed_at'];
 
 const wrong = (error) => ({ error, code: 'invalid_input' });
 const text = (value, max) => (typeof value === 'string' && value.trim() && value.trim().length <= max ? value.trim() : null);

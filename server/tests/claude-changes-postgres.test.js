@@ -294,6 +294,135 @@ suite('a change Claude asks for', () => {
     });
   });
 
+  describe('a repeating job the portal starts', () => {
+    const Jobs = { sweep: (now) => require('../services/claude-jobs').sweep(now) };
+    const realFetch = global.fetch;
+    let asked; let answers;
+    const minutes = (n) => new Date(Date.now() + n * 60000);
+    const runs = () => db('agent_checks').where({ technician_id: owner }).whereNotNull('job').orderBy('run_at');
+    const retry = (id, as = staff()) => send('POST', `/api/admin/agents/checks/${id}/retry`, as);
+    const take = async ({ run, start }) => (await use('start_job', { run, start, chat_link: 'https://claude.ai/code/session_9' }));
+    const openBells = async () => (await bells()).filter((bell) => !bell.done_at);
+    // The planned run, moved so it is due now.
+    const due = async () => {
+      await Jobs.sweep();
+      const [run] = await runs();
+      await db('agent_checks').where({ id: run.id }).update({ run_at: minutes(-1) });
+      return run.id;
+    };
+    beforeEach(async () => {
+      await db('agent_checks').where({ technician_id: owner }).del();
+      Object.assign(process.env, { CLAUDE_JOBS_TASK_1: 'trig_one', CLAUDE_JOBS_KEY_1: 'key-one', CLAUDE_JOBS_TASK_2: 'trig_two', CLAUDE_JOBS_KEY_2: 'key-two' });
+      asked = [];
+      answers = { trig_one: 200, trig_two: 200 };
+      global.fetch = jest.fn(async (url, options) => {
+        const task = /routines\/(\w+)\/fire/.exec(url)?.[1];
+        if (!task) return realFetch(url, options);
+        const [, run, start] = /Run: (\S+)\nStart: (\S+)$/.exec(JSON.parse(options.body).text);
+        asked.push({ task, key: options.headers.authorization, run, start });
+        if (answers[task] === 'silent') throw new Error('timeout');
+        return { status: answers[task] };
+      });
+    });
+    afterEach(() => { global.fetch = realFetch; });
+
+    test('without a key for the first account nothing is planned or started', async () => {
+      delete process.env.CLAUDE_JOBS_KEY_1;
+      await Jobs.sweep();
+      expect(await runs()).toEqual([]);
+      expect(asked).toEqual([]);
+    });
+
+    test('the next run is planned once, and nothing starts before its time', async () => {
+      await Jobs.sweep();
+      await Jobs.sweep();
+      expect(await runs()).toHaveLength(1);
+      expect(asked).toEqual([]);
+      expect((await send('GET', '/api/admin/agents/checks', staff())).body.waiting).toMatchObject([{ job: 'weekly-flaky-tests', claimed_at: null }]);
+    });
+
+    test('a due run is asked of the first account once, and the session that takes it keeps it', async () => {
+      const id = await due();
+      await Jobs.sweep();
+      await Jobs.sweep();
+      expect(asked).toMatchObject([{ task: 'trig_one', key: 'Bearer key-one', run: id }]);
+      expect(await take(asked[0])).toMatchObject({ data: { go: true, job: 'weekly-flaky-tests' } });
+      expect(await take(asked[0])).toMatchObject({ data: { go: true } });
+      await Jobs.sweep(minutes(30));
+      expect(asked).toHaveLength(1);
+      await use('answer_check', { id, answer: 'Two tests fixed.', needs_you: false });
+      expect(await openBells()).toEqual([]);
+      expect(await runs()).toHaveLength(2); // this run and the next one
+      expect((await take(asked[0])).data).toMatchObject({ go: false });
+    });
+
+    test('with no start in 15 minutes the second account is asked, and only one of the two gets the run', async () => {
+      const id = await due();
+      await Jobs.sweep();
+      await Jobs.sweep(minutes(14));
+      expect(asked).toHaveLength(1);
+      await Jobs.sweep(minutes(16));
+      expect(asked.map(({ task, run }) => [task, run])).toEqual([['trig_one', id], ['trig_two', id]]);
+      const both = await Promise.all(asked.map(take));
+      expect(both.filter(({ data }) => data.go)).toHaveLength(1);
+    });
+
+    test('a refusal goes to the second account at once, but no answer waits, because the first may have started', async () => {
+      answers.trig_one = 400;
+      await due();
+      await Jobs.sweep();
+      expect(asked.map(({ task }) => task)).toEqual(['trig_one', 'trig_two']);
+      await db('agent_checks').where({ technician_id: owner }).del();
+      asked = [];
+      answers.trig_one = 'silent';
+      await due();
+      await Jobs.sweep();
+      expect(asked.map(({ task }) => task)).toEqual(['trig_one']);
+    });
+
+    test('when neither starts it the owner is told, and Retry asks again', async () => {
+      Object.assign(answers, { trig_one: 400, trig_two: 401 });
+      const id = await due();
+      await Jobs.sweep();
+      expect(await openBells()).toHaveLength(1);
+      expect((await send('GET', '/api/admin/agents/checks', staff())).body.needsYou).toMatchObject([{ id, claimed_at: null, answer: expect.stringContaining('Neither Claude account') }]);
+      await Jobs.sweep();
+      expect(asked).toHaveLength(2);
+      expect((await retry(id, staff(other))).status).toBe(403);
+      Object.assign(answers, { trig_one: 200 });
+      expect((await retry(id)).status).toBe(200);
+      expect(await openBells()).toEqual([]);
+      expect((await retry(id)).status).toBe(409);
+      await Jobs.sweep(minutes(1));
+      expect(asked.slice(2)).toMatchObject([{ task: 'trig_one', run: id }]);
+      expect(await runs()).toHaveLength(1);
+    });
+
+    test('a session that starts late still takes the run, and the bell closes', async () => {
+      const id = await due();
+      await Jobs.sweep();
+      await Jobs.sweep(minutes(16));
+      await Jobs.sweep(minutes(32));
+      expect(await openBells()).toHaveLength(1);
+      expect((await take(asked[0])).data).toMatchObject({ go: true });
+      expect(await openBells()).toEqual([]);
+      expect(await db('agent_checks').where({ id }).first()).toMatchObject({ answer: null, needs_you: false });
+    });
+
+    test('a run that started and never answered rings once, and links its chat', async () => {
+      const id = await due();
+      await Jobs.sweep();
+      await take(asked[0]);
+      await db('agent_checks').where({ id }).update({ due_at: minutes(-1) });
+      await Jobs.sweep();
+      const [bell] = await openBells();
+      await Jobs.sweep(minutes(5));
+      expect(await openBells()).toEqual([bell]);
+      expect(await db('agent_checks').where({ id }).first()).toMatchObject({ needs_you: true, chat_link: 'https://claude.ai/code/session_9', answer: expect.stringContaining('did not finish') });
+      expect((await retry(id)).status).toBe(409);
+    });
+  });
+
   describe('a check a chat promised', () => {
     const list = (as = staff()) => send('GET', '/api/admin/agents/checks', as);
     const soon = () => new Date(Date.now() + 3600000).toISOString();

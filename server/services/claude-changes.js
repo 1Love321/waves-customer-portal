@@ -17,6 +17,7 @@ const ActionRegistry = require('./intelligence-bar/action-registry');
 const { areasFor, labelOf } = require('./claude-access-areas');
 const ScreenChanges = require('./claude-screen-changes');
 const AgentChecks = require('./agent-checks');
+const ClaudeJobs = require('./claude-jobs');
 const db = require('../models/db');
 
 const SCOPE = Object.freeze({ role: 'admin', context: 'platform', fullAccess: true });
@@ -145,6 +146,6 @@ const MAKE = [
   ...ScreenChanges.TOOLS,
 ];
 
-const toolsFor = (actor) => [...FIND, ...(actor.asksFirst ? ASK : MAKE), ...AgentChecks.TOOLS];
+const toolsFor = (actor) => [...FIND, ...(actor.asksFirst ? ASK : MAKE), ...AgentChecks.TOOLS, ...ClaudeJobs.TOOLS];
 
 module.exports = { toolsFor, canAsk, suggestChange };
