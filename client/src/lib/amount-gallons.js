@@ -77,7 +77,6 @@ export function tankGallonsPatches(rows, row, each, patch) {
 /** A tapped strength: the gallons entered stay and the amounts follow, or an amount entered stays and the gallons follow. */
 export function strengthPatches(rows, row, level, method) {
   const patches = levelPatches(rows, row, level);
-  if (row.ownMix) return patches;
   const next = rows.map((item) => ({ ...item, ...patches[item.productId] }));
   const lead = inTank(next, next.find((item) => item.productId === row.productId)).find((item) => item.amountTyped);
   return lead ? { ...patches, ...matesPatches(next, lead, method) } : patches;

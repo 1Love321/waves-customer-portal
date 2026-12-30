@@ -159,14 +159,15 @@ export function autoSizedRateUnit(row, typed, fallbackUnit) {
 
 export function mergeRowPatch(row, change) {
   if (!change) return row;
+  const isAmount = 'totalAmount' in change || 'amountUnit' in change;
   // An amount typed over the worked-out one no longer belongs to those gallons.
-  const patch = 'totalAmount' in change || 'amountUnit' in change ? { ...(!row?.ownMix && { sprayedGallons: '', gallonsOther: false }), workedGallons: null, ...change } : change;
+  const patch = isAmount ? { ...(!row?.ownMix && { sprayedGallons: '', gallonsOther: false }), workedGallons: null, ...change } : change;
   if ('rateInput' in patch) {
     const autoSized = patch.rateAutoSized === true;
     const nextUnit = 'rateUnitOverride' in patch ? patch.rateUnitOverride : (autoSized ? null : (row?.rateUnitOverride ?? null));
     return { ...row, ...patch, rateAutoSized: autoSized, rateUnitOverride: nextUnit };
   }
-  if (row?.rateAutoSized && ('totalAmount' in patch || 'amountUnit' in patch) && patch.rateAutoSized !== true) {
+  if (row?.rateAutoSized && isAmount && patch.rateAutoSized !== true) {
     return { ...row, ...patch, rateInput: null, rateMethod: null, rateUnitOverride: null, rateAutoSized: false };
   }
   return { ...row, ...patch };

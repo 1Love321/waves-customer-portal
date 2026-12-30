@@ -11,7 +11,7 @@ import { isChemicalAreaAddOnKey } from '../../lib/areaAddOns';
 import { amountPatches, gallonsShown, onOffPatches, ownMixPatches, pickerRow, strengthPatches, tankGallonsPatches } from '../../lib/amount-gallons';
 import { fieldName } from '../../lib/field-names';
 import { PEST_TABS, boxedSurfactant, isOut, openingTab, pestCards, rowTab, stockWords, surfactantText } from '../../lib/pest-product-tabs';
-import { crosscheckWarning, eachGallon, gallonChoicesOf, pestAmountText, rateText, sharesGallons, unitName, visitFeet } from '../../lib/pest-sheet-rows';
+import { crosscheckWarning, eachGallon, gallonChoicesOf, pestAmountText, rateText, sharesGallons, tankMates, unitName, visitFeet } from '../../lib/pest-sheet-rows';
 import { needsLabel } from '../../lib/spray-gallons';
 import AmountTile, { useAmountTap } from './AmountTile';
 import { ProductWarning } from '../ProductWarnings';
@@ -70,10 +70,17 @@ function SurfactantAmount({ row, rows, open, locked, onScale }) {
   return text ? <p className="tech-tank-surfactant">Surfactant <strong>{text}</strong></p> : null;
 }
 
-// The amount of a spray: the gallons work it out, and it them.
+// The amount of a spray: the gallons work it out, and it them. On a phone, one of several in a tank goes by its name.
 function SprayAmount({ row, rows, method, locked, onScale }) {
   const id = useId();
-  return <AmountEntry id={id} row={row} locked={locked} oneUnit onChange={({ totalAmount }) => onScale(amountPatches(rows, row, method, totalAmount))} />;
+  const named = useSlides() && tankMates(rows, row).length > 1;
+  return <AmountEntry id={id} row={row} locked={locked} oneUnit label={named ? fieldName(row.name) : undefined} onChange={({ totalAmount }) => onScale(amountPatches(rows, row, method, totalAmount))} />;
+}
+
+// Under the last amount of the tank it is for.
+function TankMix({ row, rows, method, locked, onScale }) {
+  if (row.sharedTank && tankMates(rows, row).at(-1) !== row) return null;
+  return <OwnMix label="Different mix" name={`Different mix: ${askedNames(rows, row)}`} checked={!!row.ownMix} locked={locked} onChange={() => onScale(ownMixPatches(rows, row, method))} />;
 }
 
 // A spray: its rate, its gallons and its amount. On a phone the question names the product.
@@ -81,21 +88,24 @@ function SprayLine({ row, rows, each, method, locked, onScale }) {
   const phone = useSlides();
   const amount = <SprayAmount row={row} rows={rows} method={method} locked={locked} onScale={onScale} />;
   if (sharesGallons(rows, row)) {
-    return <><p className="tech-visit-muted">{phone && `${fieldName(row.name)}: `}{rateText(row, each)}</p>{amount}</>;
+    const strength = !row.ownMix && <p className="tech-visit-muted">{rateText(row, each)}</p>;
+    return <>{!phone && strength}{amount}{phone && strength}{row.sharedTank && <TankMix {...{ row, rows, method, locked, onScale }} />}</>;
   }
-  const line = [!row.levels?.includes(each.amount) && rateText(row, each), row.sizeText].filter(Boolean).join(' · ');
+  // A mix of its own has none of the line's strengths.
+  const levels = row.ownMix ? null : row.levels;
+  const line = [!row.ownMix && !levels?.includes(each.amount) && rateText(row, each), row.sizeText].filter(Boolean).join(' · ');
   const options = gallonChoicesOf(rows, row);
   const asked = phone ? { ask: `Gallons sprayed: ${askedNames(rows, row)}`, hint: line } : { ask: 'Gallons sprayed' };
   return (
     <>
       {!phone && line && <p className="tech-visit-muted">{line}</p>}
-      {row.levels && <LevelPicker row={row} rows={rows} each={each} method={method} locked={locked} onScale={onScale} />}
+      {levels && <LevelPicker row={row} rows={rows} each={each} method={method} locked={locked} onScale={onScale} />}
       <GallonsPicker
         row={pickerRow(row, each, options)} {...asked} options={options} planned={row.plannedGallons || null} showPlan locked={locked}
         onChange={(patch) => onScale(tankGallonsPatches(rows, row, each, patch))}
       />
       {amount}
-      <OwnMix label="Different mix" name={`Different mix: ${askedNames(rows, row)}`} checked={!!row.ownMix} locked={locked} onChange={() => onScale(ownMixPatches(rows, row, method))} />
+      <TankMix {...{ row, rows, method, locked, onScale }} />
     </>
   );
 }
@@ -107,7 +117,7 @@ const sharedLabel = (row) => (row.sharedTank ? 'Same tank' : 'With Crosscheck');
 
 function lineDetail(rows, row, shown, each) {
   if (!shown) return 'Not used';
-  return !hasAmount(row) && sharesGallons(rows, row) ? sharedLabel(row) : pestAmountText({ ...row, plannedGallons: gallonsShown(row, each, gallonChoicesOf(rows, row)) || (row.ownMix ? null : row.plannedGallons) });
+  return !row.ownMix && !hasAmount(row) && sharesGallons(rows, row) ? sharedLabel(row) : pestAmountText({ ...row, plannedGallons: gallonsShown(row, each, gallonChoicesOf(rows, row)) || (row.ownMix ? null : row.plannedGallons) });
 }
 
 const NOT_USED = { off: true, added: false };
