@@ -32152,5 +32152,15 @@ module.exports.bookingCreatesWaveGuardCoverage = bookingCreatesWaveGuardCoverage
 // Same handler as PUT /:id/update-details — see updateVisitDetails above.
 module.exports.updateVisitDetails = updateVisitDetails;
 module.exports.assertApprovedRepriceState = assertApprovedRepriceState;
+// The money that save would store for a body, without saving: the edit screen's own preview handler, as registered above.
+module.exports.previewVisitDetails = function previewVisitDetails({ id, body }) {
+  const { route } = router.stack.find((layer) => layer.route?.path === '/:id/update-details/preview' && layer.route.methods.post);
+  return new Promise((resolve, reject) => {
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(json) { resolve({ status: this.statusCode, json }); return this; } };
+    // A refusal the screen shows (a 4xx) is an answer here; anything else is a failure.
+    const refused = (err) => (err?.statusCode < 500 ? resolve({ status: err.statusCode, json: { error: err.message, code: err.code } }) : reject(err));
+    primePercentDiscountExclusions().catch(() => {}).then(() => route.stack.at(-1).handle({ params: { id }, body, techRole: 'admin' }, res, refused)).catch(reject);
+  });
+};
 module.exports.lockStopIfPriceOrReprice = lockStopIfPriceOrReprice;
 module.exports.formatUnfinishedPriorVisitRow = formatUnfinishedPriorVisitRow;

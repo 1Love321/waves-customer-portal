@@ -130,7 +130,7 @@ const CHANGE_PLACES = [
   ['customers marketing', 'submit_review_reply'],
   ['money equipment', 'approve_price run_price_lookup price_store_order buy_store_order'],
   ['customers schedule messages', 'move_stops_to_day quick_move mark_en_route trigger_review_request'],
-  ['customers schedule money', 'reprice_future_visits switch_visit_to_annual_prepay create_invoice split_visit'],
+  ['customers schedule money', 'reprice_future_visits add_visit_service switch_visit_to_annual_prepay create_invoice split_visit'],
   ['customers messages money', `create_customer_link send_autopay_setup_link resend_receipt send_estimate send_invoice pause_invoice_reminders resume_invoice_reminders
     stop_invoice_reminders send_invoice_reminder_now schedule_invoice_send update_lead_status bulk_update_leads update_lead_contact send_contract new_contract`],
   ['customers schedule messages money', 'create_appointment reschedule_appointment cancel_appointment cancel_plan repair_closeout book_plan_visits accept_estimate complete_visit convert_lead'],
