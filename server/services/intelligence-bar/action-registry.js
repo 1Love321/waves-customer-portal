@@ -428,8 +428,10 @@ const EVERY_PAGE_TOOL_NAMES = Object.freeze([
 // emails and texts) ride the pages that write those; Communications has them
 // by domain. Not every page: the Estimates list stays under 40 tools.
 const QUICK_LINKS = 'search_quick_links';
+// Schedule actions said while looking at a customer (owner 2026-10-07 re-price, 2026-11-05 prepay switch, 2026-12-30 add a service).
+const VISIT_PRICE_TOOLS = ['reprice_future_visits', 'switch_visit_to_annual_prepay', 'add_visit_service'];
 const PAGE_EXTRA_TOOL_NAMES = Object.freeze({
-  customers: ['accept_estimate', 'book_plan_visits', 'send_estimate', QUICK_LINKS], dashboard: ['accept_estimate', 'book_plan_visits', 'send_estimate', QUICK_LINKS],
+  customers: ['accept_estimate', 'book_plan_visits', 'send_estimate', QUICK_LINKS, ...VISIT_PRICE_TOOLS], dashboard: ['accept_estimate', 'book_plan_visits', 'send_estimate', QUICK_LINKS, ...VISIT_PRICE_TOOLS],
   schedule: [QUICK_LINKS, 'get_product_info'], dispatch: [QUICK_LINKS, 'get_product_info'], procurement: ['get_product_info'], seo: [QUICK_LINKS], blog: [QUICK_LINKS],
   email: [QUICK_LINKS], reviews: [QUICK_LINKS], leads: [QUICK_LINKS],
 });
@@ -451,12 +453,6 @@ function pageTools(context, scope) {
   if (context === 'revenue' || context === 'dashboard') for (const name of ['send_invoice', 'record_payment', 'create_invoice', 'edit_invoice', 'archive_invoice', 'unarchive_invoice', 'unvoid_invoice']) common.add(name);
   // The bell's Explain button. Typed questions find the tool by discovery, so no page carries it all the time.
   if (scope?.pageData?.alert_id) common.add('explain_alert');
-  // reprice_future_visits (domain schedule) also rides the Customers page and dashboard (owner 2026-10-07).
-  if (context === 'customers' || context === 'dashboard') common.add('reprice_future_visits');
-  // add_visit_service (domain schedule) also rides the Customers page and dashboard (owner 2026-12-30).
-  if (context === 'customers' || context === 'dashboard') common.add('add_visit_service');
-  // switch_visit_to_annual_prepay (domain schedule) also rides the Customers page and dashboard (owner 2026-11-05).
-  if (context === 'customers' || context === 'dashboard') common.add('switch_visit_to_annual_prepay');
   return [...actions.values()]
     .filter(a => allowed(a, { ...scope, context }) && a.approval !== 'confirmed_endpoint' && (context === 'agent_estimate' || common.has(a.id) || a.domain === domain))
     .map(a => a.definition);
