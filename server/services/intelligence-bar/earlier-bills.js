@@ -12,19 +12,24 @@
  * It only warns. A read that fails throws, so the card is refused rather than shown without the check.
  */
 const { canonicalizeStreetWords, normalizeZip, stripTrailingUnit, streetKey, STREET_SUFFIX_CANON, DIRECTIONAL_CANON } = require('../customer-property-address-keys');
-const { addETDays, startOfETDay, etCalendarDayOf } = require('../../utils/datetime-et');
+const { addETDays, startOfETDay, etDateString } = require('../../utils/datetime-et');
 
 const WINDOW_DAYS = 60;
 const MAX_SHOWN = 5;
 const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
 // A bill that was only sent, opened or went overdue since the card is not a change, so the card says one word for those.
-const STATE = { draft: 'draft', scheduled: 'set to send', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
+const STATE = { draft: 'draft', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
 const toCents = (amount) => Math.round(Number(amount || 0) * 100);
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+// A scheduled bill with no send time, or out of tries, is parked for a person: nothing will send it.
+function statusWord(invoice) {
+  if (invoice.status !== 'scheduled') return STATE[invoice.status] || invoice.status;
+  return invoice.scheduled_send_at && Number(invoice.scheduled_send_attempts || 0) < 5 ? 'set to send' : 'on hold, not sent';
+}
 function stateOf(invoice) {
   const paid = toCents(invoice.amount_paid);
   const credit = toCents(invoice.credit_applied);
-  return [STATE[invoice.status] || invoice.status, paid > 0 && `${dollars(paid)} paid so far`, credit > 0 && `${dollars(credit)} credit used`].filter(Boolean).join(', ');
+  return [statusWord(invoice), paid > 0 && `${dollars(paid)} paid so far`, credit > 0 && `${dollars(credit)} credit used`].filter(Boolean).join(', ');
 }
 const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
 
@@ -124,7 +129,7 @@ async function findEarlierBills(conn, { customer, payerId = null, scheduledServi
     .where((bill) => { bill.whereIn('invoices.customer_id', customerIds); if (payerId) bill.orWhere({ 'invoices.payer_id': payerId }); })
     .whereNotIn('invoices.status', NO_LONGER_OWED).where('invoices.created_at', '>=', since).orderBy('invoices.created_at', 'desc').orderBy('invoices.id')
     .select('visit.service_address_line1 as visit_line1', 'property.address_line1 as property_line1', ...['id', 'customer_id', 'invoice_number', 'status', 'total',
-      'amount_paid', 'credit_applied', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id'].map((column) => `invoices.${column}`));
+      'amount_paid', 'credit_applied', 'scheduled_send_at', 'scheduled_send_attempts', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id'].map((column) => `invoices.${column}`));
   const context = {
     customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))), neighborIds: new Set(neighbors.map((r) => String(r.id))),
     marks: addresses.map(({ line1 }) => streetMark(line1)).filter(Boolean),
@@ -132,7 +137,7 @@ async function findEarlierBills(conn, { customer, payerId = null, scheduledServi
   const except = new Set(exceptInvoiceIds.map(String));
   return invoices.filter((row) => !except.has(String(row.id))).map((row) => ({
     id: String(row.id), number: row.invoice_number || 'an invoice with no number', state: stateOf(row),
-    cents: toCents(row.total), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
+    cents: toCents(row.total), date: etDateString(row.created_at), tie: tieOf(row, context),
   })).filter((bill) => bill.tie).sort((a, b) => /no visit$/.test(a.tie) - /no visit$/.test(b.tie));
 }
 

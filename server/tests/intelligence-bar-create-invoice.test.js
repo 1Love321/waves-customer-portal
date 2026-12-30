@@ -498,7 +498,7 @@ describe('a draft bill to the payer who pays on receipt', () => {
     mockEarlierBills.mockResolvedValue([bill]);
     const warned = await preview();
     expect(text(warned)).toMatch(/Check it is not billed twice: WPC-2099-0009 \(\$126\.00, unpaid, made 2099-01-02\) is on a customer record that matches the payer and is linked to no visit\./);
-    expect(mockEarlierBills).toHaveBeenLastCalledWith(db, { customer: expect.objectContaining({ id: CUST }), payerId: 'payer-1', exceptInvoiceIds: [] });
+    expect(mockEarlierBills).toHaveBeenLastCalledWith(db, { customer: expect.objectContaining({ id: CUST }), payerId: 'payer-1', scheduledServiceId: null, exceptInvoiceIds: [] });
     expect(await confirm(clear)).toMatchObject({ code: 'preview_changed' });
     expect(Invoices.createInvoiceFromBar).not.toHaveBeenCalled();
     // The same read runs again inside the create transaction, on its connection.
@@ -655,6 +655,11 @@ describe('recheckApprovedScope (inside the create transaction)', () => {
     // A card that already named that invoice still passes while it is unchanged.
     const named = await approvedOf();
     await expect(recheck(named)).resolves.toBeUndefined();
+    // Money that came in on it since the card, with its status and total unchanged, is a change too.
+    state.invoices[0].amount_paid = '20.00';
+    await expect(recheck(named)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
+    expect((await preview(lineInput({ service_record_id: REC }))).effects.map((e) => e.text).join('\n')).toMatch(/WPC-2099-0009 \(draft, \$60\.00, \$20\.00 already paid or credited\) already bills this visit/);
+    state.invoices[0].amount_paid = null;
     state.invoices[0].status = 'sent';
     await expect(recheck(named)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
   });

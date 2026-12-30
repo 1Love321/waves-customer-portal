@@ -85,7 +85,7 @@ postgres('earlier bills for the same job', () => {
       await bill(stranger, { payer_id: payerId, notes });
     }
     expect(await found()).toEqual([]);
-    await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Heron', status: 'scheduled' });
+    await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Heron', status: 'scheduled', scheduled_send_at: new Date(Date.now() + 86400000) });
     expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))).toEqual([{ kind: 'billing', text: expect.stringMatching(/\(\$95\.00, set to send, made .*\) is on another customer record and seems to name this address\./) }]);
   });
 
@@ -115,6 +115,13 @@ postgres('earlier bills for the same job', () => {
     expect(tie(await found({ scheduledServiceId: visitId }))).toEqual([[id, true]]);
   });
 
+  test('a bill made at midnight UTC shows the Eastern day it was made', async () => {
+    const { etDateString, addETDays } = require('../utils/datetime-et');
+    const midnight = new Date(`${etDateString(addETDays(new Date(), -3))}T00:00:00Z`);
+    await bill(home, { created_at: midnight });
+    expect((await findEarlierBills(trx, { customer: home, payerId }))[0].date).toBe(etDateString(addETDays(new Date(), -4)));
+  });
+
   test('north and south are different streets, and a direction left out still matches', async () => {
     await trx('customers').where({ id: home.id }).update({ address_line1: '4120 N Example Main Rd' });
     home.address_line1 = '4120 N Example Main Rd';
@@ -140,6 +147,12 @@ postgres('earlier bills for the same job', () => {
     expect(await pin()).not.toEqual(partPaid);
     await trx('invoices').where({ id }).update({ credit_applied: 0, status: 'scheduled' });
     expect(await pin()).not.toEqual(partPaid);
+    const parked = await pin();
+    expect(parked[0]).toContain('on hold, not sent');
+    await trx('invoices').where({ id }).update({ scheduled_send_at: new Date(Date.now() + 86400000) });
+    expect((await pin())[0]).toContain('set to send');
+    await trx('invoices').where({ id }).update({ scheduled_send_attempts: 5 });
+    expect(await pin()).toEqual(parked);
   });
 
   test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {

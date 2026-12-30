@@ -117,7 +117,7 @@ const customerPin = (customer, name) => `${name || ''}|${customer.city || ''}`;
 // send_invoice refuses a payer's invoice, so a payer's draft is sent from the page.
 const howToSend = (billedTo) => (billedTo ? 'Send it from the Invoices page.' : 'To send it, use send_invoice afterwards.');
 const billedToText = (billedTo) => (billedTo ? `, billed to ${billedTo}` : '');
-const invoicePin = (i) => `${i.id}:${i.status}:${i.total}`;
+const invoicePin = (i) => `${i.id}:${i.status}:${i.total}:${i.covered}`;
 
 // A real calendar day written YYYY-MM-DD.
 function validDay(value) {
@@ -238,8 +238,9 @@ async function liveInvoicesOnVisit(conn, serviceRecordId, scheduledServiceId) {
       if (scheduledServiceId) this.orWhere({ scheduled_service_id: scheduledServiceId });
     })
     .whereNotIn('status', ['void', 'canceled', 'cancelled'])
-    .select('id', 'invoice_number', 'status', 'total');
-  return existing.map((r) => ({ id: r.id, number: r.invoice_number, status: r.status, total: cents(r.total) })).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    .select('id', 'invoice_number', 'status', 'total', 'amount_paid', 'credit_applied');
+  const covered = (r) => cents(r.amount_paid || 0) + cents(r.credit_applied || 0);
+  return existing.map((r) => ({ id: r.id, number: r.invoice_number, status: r.status, total: cents(r.total), covered: covered(r) })).sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
 
 // What the card shows and pins of the service record, and what the transaction re-reads under a row lock.
@@ -342,7 +343,7 @@ function planEffects({ name, city, mode, totals, dueDate, visit, payer }) {
       ? `${mode === 'from_visit' ? 'It bills' : 'It links'} the ${visit.service_type || 'service'} visit of ${visit.date || 'no date'}; the visit itself is not changed.`
       : 'It is not linked to a visit.' },
     ...(visit && visit.invoices.length
-      ? [{ kind: 'billing', text: `Check before approving: ${visit.invoices.map((i) => `${i.number} (${i.status}, ${money(i.total / 100)})`).join(', ')} already ${visit.invoices.length === 1 ? 'bills' : 'bill'} this visit.` }]
+      ? [{ kind: 'billing', text: `Check before approving: ${visit.invoices.map((i) => `${i.number} (${i.status}, ${money(i.total / 100)}${i.covered > 0 ? `, ${money(i.covered / 100)} already paid or credited` : ''})`).join(', ')} already ${visit.invoices.length === 1 ? 'bills' : 'bill'} this visit.` }]
       : []),
     { kind: 'billing', text: 'The Invoices page can edit the draft or void it.' },
   ];
