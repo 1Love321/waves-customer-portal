@@ -18,7 +18,7 @@ const { detectServiceLine } = require('./service-report/service-line-configs');
 const { pestLabels } = require('./reservice-request');
 const { etCalendarDayOf } = require('../utils/datetime-et');
 const { normalizeApplicationMethod } = require('../../shared/application-method.cjs');
-const { estimatedAreaIds } = require('./lawn-weed-mix');
+const { withoutEstimatedAreas } = require('./lawn-weed-mix');
 
 const SERVICE_KEY = 'lawn_re_service';
 // The application methods the sheet offers on a lawn row, in screen order: the
@@ -167,14 +167,13 @@ async function loadLastVisit(svc, knex, visitDate, catalogIds, methodValues = ne
   const seen = new Set();
   const products = [];
   // Square feet that visit worked out are not a measurement to start from.
-  const estimated = estimatedAreaIds(record.structured_notes);
-  for (const row of rows) {
+  for (const row of withoutEstimatedAreas(rows, record.structured_notes)) {
     const id = row.product_id == null ? null : String(row.product_id);
     if (!id || !catalogIds.has(id) || seen.has(id)) continue;
     seen.add(id);
     const unit = quantityUnit(row.amount_unit);
     const recordedMethod = normalizeApplicationMethod(row.application_method);
-    const areaValue = estimated.has(id.toLowerCase()) ? null : positiveOrNull(row.area_value);
+    const areaValue = positiveOrNull(row.area_value);
     products.push({
       productId: row.product_id,
       name: row.product_name,
