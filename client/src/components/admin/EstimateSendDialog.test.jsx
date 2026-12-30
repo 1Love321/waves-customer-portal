@@ -353,6 +353,27 @@ describe('saved estimate send confirmation',()=>{
   expect(screen.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
  });
 
+ it('stops when a channel change finds another saved version than the one opened',async()=>{
+  vi.stubGlobal('fetch',vi.fn((url)=>json({...preview,canAttachPdf:true,...(String(url).includes('attachPdf=1')?{}:{editVersion:'b'.repeat(64)})})));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message');
+  expect(await screen.findByText(/This offer changed since the editor loaded/)).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+ });
+
+ it('keeps Retry after a failed reload while staff edit the text',async()=>{
+  let up=false;
+  vi.stubGlobal('fetch',vi.fn((url)=>String(url).includes('attachPdf=1')||up?json({...preview,canAttachPdf:true}):json({error:'Preview refresh failed'},500)));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message');
+  expect(await screen.findByText('Preview refresh failed')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox',{name:'Text message'}),{target:{value:'My own words'}});
+  up=true;
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  expect(screen.queryByText('Preview refresh failed')).not.toBeInTheDocument();
+ });
+
  it('keeps words typed in the text while turning Email off reloads the preview',async()=>{
   let finish;
   vi.stubGlobal('fetch',vi.fn((url)=>String(url).includes('attachPdf=1')

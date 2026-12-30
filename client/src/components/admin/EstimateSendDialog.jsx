@@ -330,13 +330,14 @@ export default function EstimateSendDialog({ request, onClose }) {
   const [previewReady, setPreviewReady] = useState(false);
   const [previewRetryKey, setPreviewRetryKey] = useState(0); const [syncedEdit, setSyncedEdit] = useState(null);
   const [pickedMethod, setPickedMethod] = useState(""); const method = chosenChannel(pickedMethod, preview, request.allowedChannels);
-  // The saved version under review when the PDF could not be made: the next try goes without it, on that version only.
-  const [withoutPdfSince, setWithoutPdfSince] = useState("");
+  const [pdfFailed, setPdfFailed] = useState(false);
+  // The version staff opened. A later reload that finds another one stops the send; their own edit here moves it.
+  const [openedVersion, setOpenedVersion] = useState(""); const [previewError, setPreviewError] = useState("");
   const [attachServiceGuideKey, setAttachServiceGuideKey] = useState("");
   const [selectedProductDocs, setSelectedProductDocs] = useState([]);
   // The estimate PDF goes on every email (owner 2026-12-30). A service guide takes its place, because a first
   // email carries one PDF; and when the PDF could not be made, the next try goes without it.
-  const attachPdf = !attachServiceGuideKey && !withoutPdfSince;
+  const attachPdf = !attachServiceGuideKey && !pdfFailed;
   // An estimate that cannot carry a PDF reads the same either way, so changing channel never reloads it.
   const previewWithPdf = preview && !preview.canAttachPdf ? true : attachPdf && method !== "sms";
   const [scheduledAt, setScheduledAt] = useState("");
@@ -358,7 +359,7 @@ export default function EstimateSendDialog({ request, onClose }) {
   useEffect(() => {
     const controller = new AbortController();
     const opts = { headers: headers(), signal: controller.signal };
-    setPreviewLoading(true);
+    setPreviewLoading(true); setPreviewError("");
     setPreviewReady(false);
     const req = previewWithPdf
       ? fetch(`${API_BASE}/admin/estimates/${request.id}/send-preview?attachPdf=1`, opts)
@@ -373,7 +374,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         if (!response.ok) throw new Error(parsed.data.error || "Could not load the saved estimate.");
         if (!parsed.ok) throw new Error("The server returned an unreadable estimate preview.");
         if (!controller.signal.aborted) {
-          setPreview(parsed.data);
+          setPreview(parsed.data); setOpenedVersion((version) => version || parsed.data.editVersion);
           setSmsDraft((prev) => (smsEditedNow.current ? prev : (parsed.data?.messages?.sms || "")));
           setPreviewReady(true);
           setPreviewLoading(false);
@@ -381,7 +382,7 @@ export default function EstimateSendDialog({ request, onClose }) {
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setError(err.message);
+          setPreviewError(err.message);
           setPreviewReady(false);
           setPreviewLoading(false);
         }
@@ -434,7 +435,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         attempt.current = null;
         if (verdict.clearProductDocs) setSelectedProductDocs([]);
         if (verdict.clearServiceGuide) setAttachServiceGuideKey("");
-        setWithoutPdfSince((since) => since || (verdict.pdfFailed && preview.editVersion));
+        setPdfFailed((failed) => failed || verdict.pdfFailed);
         if (verdict.reloadPreview) setPreviewRetryKey((k) => k + 1);
         setError(verdict.error);
         return;
@@ -456,7 +457,7 @@ export default function EstimateSendDialog({ request, onClose }) {
   // (the server refuses too), and point the operator at the contact to fix.
   const smsBlocked = !!preview?.smsBlockReason && method !== "email";
   const ccOffered = ["email", "both"].includes(method);
-  const reviewedVersion = resolveExpectedEditVersion(syncedEdit, request, { editVersion: withoutPdfSince });
+  const reviewedVersion = resolveExpectedEditVersion(syncedEdit, request, { editVersion: openedVersion });
   const stale = reviewedVersion && preview?.editVersion && reviewedVersion !== preview.editVersion;
   const notice = [request.warning, preview?.requiresEngineReview ? preview.blockReason : "", preview?.uncertainAttempt ? "An earlier send has an uncertain outcome. Check the conversation and email delivery records; another send could duplicate it." : ""].filter(Boolean).join(" ");
   const needsAcknowledgment = !!notice;
@@ -466,12 +467,11 @@ export default function EstimateSendDialog({ request, onClose }) {
       <Dialog open onClose={requestClose} size="lg">
         <DialogHeader onClose={requestClose} closeDisabled={busy}><DialogTitle>Review and send</DialogTitle></DialogHeader>
         <DialogBody className="text-16 text-ink-primary">
-        {!preview && !error && <ActionFeedback className="py-6">Loading saved recipient and message…</ActionFeedback>}
-        {error && <ActionFeedback error className="my-4">
-          {error}
-          {preview && !previewReady && !previewLoading && !outcome && (
-            <div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => { setError(""); setPreviewRetryKey((k) => k + 1); }}>Retry</Button></div>
-          )}
+        {!preview && !previewError && <ActionFeedback className="py-6">Loading saved recipient and message…</ActionFeedback>}
+        {error && <ActionFeedback error className="my-4">{error}</ActionFeedback>}
+        {previewError && <ActionFeedback error className="my-4">
+          {previewError}
+          <div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => setPreviewRetryKey((k) => k + 1)}>Retry</Button></div>
         </ActionFeedback>}
         {preview && <div className="space-y-4">
           <div className="border-b border-zinc-200 pb-2 break-words">
@@ -481,7 +481,7 @@ export default function EstimateSendDialog({ request, onClose }) {
           </div>
           {preview.needsPhotos && <ActionFeedback>No photos yet</ActionFeedback>}
           {[preview.smsBlockReason, preview.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
-          <FieldFindingSendSection estimateId={request.id} preview={preview} expectedEditVersion={resolveExpectedEditVersion(syncedEdit, request, preview)} locked={locked} scheduledAt={scheduledAt} onInitSchedule={(val) => setScheduledAt((prev) => prev || val)} onSendNow={() => setScheduledAt("")} onResetSchedule={(val) => { setScheduledAt(val); setOfferTreatToday(false); }} onMutating={(m) => { inFlight.current = m; sendingLabel.current = "Saving…"; setBusy(m); setPreviewReady(!m); }} onUpdated={(res) => { inFlight.current = false; setBusy(false); setSmsEdited(false); setSyncedEdit((prev) => nextSyncedEdit(prev, request.id, res)); setPreviewRetryKey((k) => k + 1); }} />
+          <FieldFindingSendSection estimateId={request.id} preview={preview} expectedEditVersion={resolveExpectedEditVersion(syncedEdit, request, preview)} locked={locked} scheduledAt={scheduledAt} onInitSchedule={(val) => setScheduledAt((prev) => prev || val)} onSendNow={() => setScheduledAt("")} onResetSchedule={(val) => { setScheduledAt(val); setOfferTreatToday(false); }} onMutating={(m) => { inFlight.current = m; sendingLabel.current = "Saving…"; setBusy(m); setPreviewReady(!m); }} onUpdated={(res) => { inFlight.current = false; setBusy(false); setSmsEdited(false); setOpenedVersion(""); setSyncedEdit((prev) => nextSyncedEdit(prev, request.id, res)); setPreviewRetryKey((k) => k + 1); }} />
           <fieldset disabled={locked} className="border-0 p-0 min-w-0">
             <legend className="font-medium mb-2">Send by</legend>
             <SwitchRow label="Text" detail={formatPhone(preview.customerPhone) || "No phone saved"} checked={texting} disabled={isChannelDisabled("sms", preview, request.allowedChannels)} onChange={(on) => setPickedMethod(channelFor(on, emailing))} />
