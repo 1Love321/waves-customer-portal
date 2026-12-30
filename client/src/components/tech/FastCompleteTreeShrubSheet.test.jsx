@@ -870,12 +870,28 @@ describe('13-0-13 treated square feet (the county cap needs an area)', () => {
     expect(body.products.find((p) => p.productId === 'orn')).toMatchObject({ areaValue: 800, areaUnit: 'sqft' });
   });
 
-  test('no recorded bed area: the field is blank and Complete is held until the tech enters one', async () => {
+  test('the pounds work out the square feet and they the pounds; past the beds it warns, and worked-out feet are marked', async () => {
+    const orn = 'LESCO 13-0-13 60% PolyPlus Landscape';
+    const request = await ready(withOrn(1200));
+    const pounds = () => within(editorFor(orn)).getByLabelText('How much?').value;
+    enterAmount(orn, 6);
+    expect([areaField().value, areaField().placeholder]).toEqual(['', 'about 800']);
+    fireEvent.change(areaField(), { target: { value: '1000' } });
+    expect(pounds()).toBe('7.5');
+    enterAmount(orn, 10);
+    expect(within(editorFor(orn)).getByText('The beds are 1,200 sq ft.')).toBeTruthy();
+    expect(within(editorFor(orn)).getByText(/over the county limit/)).toBeTruthy();
+    enterAmount(orn, 6);
+    expect(within(editorFor(orn)).queryByText(/over the county limit/)).toBeNull();
+    const [sent] = (await completeBody(request)).products.filter((p) => p.productId === 'orn');
+    expect(sent).toMatchObject({ totalAmount: 6, areaValue: 800, sprayEntry: { entered: 'amount', typed: ['amount'], estimatedSqft: 800 } });
+  });
+
+  test('no recorded bed area: the pounds alone work one out, marked for the office to check; square feet of 0 hold Complete', async () => {
     const request = await ready(withOrn(null));
     enterAmount('LESCO 13-0-13 60% PolyPlus Landscape', 9);
-    expect(areaField().value).toBe('');
-    expect(screen.getByText('Enter the treated square feet for LESCO 13-0-13 60% PolyPlus Landscape.')).toBeTruthy();
-    expect(completeButton().disabled).toBe(true);
+    expect(areaField().placeholder).toBe('about 1,200');
+    expect(completeButton().disabled).toBe(false);
     fireEvent.change(areaField(), { target: { value: '0' } });
     expect(completeButton().disabled).toBe(true);
     fireEvent.change(areaField(), { target: { value: '1000' } });
@@ -902,7 +918,8 @@ describe('13-0-13 treated square feet (the county cap needs an area)', () => {
     enterAmount(orn, 12);
     expect(line().textContent).toBe(`${orn} rate 10 lb/1k is over the county limit of 7.5 lb/1k (0.75 lb per 100 sq ft). It will be recorded and the office will review it.`);
     expect(line().textContent).not.toMatch(/label max/);
-    // A smaller treated area raises the rate; a larger one clears it.
+    // At a rate of its own the pounds and the square feet stand apart: a smaller area raises the rate, a larger one clears it.
+    fireEvent.click(within(editorFor(orn)).getByRole('switch', { name: 'Different rate' }));
     fireEvent.change(areaField(), { target: { value: '2000' } });
     expect(line()).toBeNull();
     fireEvent.change(areaField(), { target: { value: '1000' } });

@@ -73,30 +73,30 @@ function NotInStock({ products, isOn, draw }) {
 }
 
 // More than the whole lawn is a slip somewhere, and every amount follows it. Worked-out feet stand in the empty box, to type over.
-function SqftTreated({ label = 'Sq ft treated', sqft: { value, about, over }, lawnSqft, locked, onChange }) {
+export function SqftTreated({ label = 'Sq ft treated', place = 'lawn is', sqft: { value, about, over }, lawnSqft, locked, onChange }) {
   return (
     <>
       <ValueRow label={label} min="1" disabled={locked} value={value} placeholder={about} onChange={(e) => onChange(e.target.value)} />
-      {over && <p className="tech-visit-warning" role="status">The lawn is {lawnSqft.toLocaleString('en-US')} sq ft.</p>}
+      {over && <p className="tech-visit-warning" role="status">The {place} {lawnSqft.toLocaleString('en-US')} sq ft.</p>}
     </>
   );
 }
 
 // It went down at another strength than its rate: what was put down and the size are entered apart, and neither works out the other.
-const OwnMix = ({ label, name = label, checked, locked, onChange }) => (
+export const OwnMix = ({ label, name = label, checked, locked, onChange }) => (
   <div className="tech-tank-mix"><SwitchRow label={label} name={name} checked={checked} disabled={locked} onChange={onChange} /></div>
 );
 
 // One product's amount on one line. One that shares no tank has its rate and its own square feet too. The rate also shows when the amount is
 // more than the whole lawn takes: it is then what the lawn got.
-function Amount({ entry, lawnSqft, locked, onArea, onAmount, onOwnMix }) {
+export function Amount({ entry, label, lawnSqft, locked, onArea, onAmount, onOwnMix }) {
   const id = useId();
   const { row, rate, byGallons, sqft } = entry;
   // Worked-out grams read as they do on the card; the record keeps the whole number.
   const shown = entry.shown.amountUnit === 'g' && !row.typedAmount && hasAmount(entry.shown) ? { ...entry.shown, totalAmount: Number(Number(entry.shown.totalAmount).toPrecision(3)) } : entry.shown;
   return (
     <div role="group" aria-label={`Amount of ${row.name}`} className="tech-hand-amount">
-      <AmountEntry id={id} label={fieldName(row.name)} row={shown} locked={locked} oneUnit onChange={(patch) => onAmount(entry, patch)} />
+      <AmountEntry id={id} label={label || fieldName(row.name)} row={shown} locked={locked} oneUnit onChange={(patch) => onAmount(entry, patch)} />
       {(!byGallons || sqft?.over) && rate && <p className="tech-visit-muted">{rate}</p>}
       {!byGallons && sqft && <SqftTreated sqft={sqft} lawnSqft={lawnSqft} locked={locked} onChange={(text) => onArea(entry, text)} />}
       {!tankKeyOf(row) && sqft && entry.strong && <OwnMix label="Different rate" name={`Different rate: ${fieldName(row.name)}`} checked={row.tankEntry === 'mix'} locked={locked} onChange={() => onOwnMix(entry, !row.ownMix)} />}

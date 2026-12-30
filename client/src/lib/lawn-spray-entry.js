@@ -183,7 +183,7 @@ export const withGallonsArea = (rows) => rows.map((row) => {
 });
 
 // Null when no water rate says how many gallons an amount or the square feet took.
-function gallonsTook(row, asEntered) {
+export function gallonsTook(row, asEntered) {
   if (!['amount', 'sqft'].includes(row.tankEntry)) return asEntered;
   if (!treatedSqftOf(row)) return gallonsOf(row, MOST_LAWN_GALLONS);
   return row.waterKnown ? (treatedSqftOf(row) * row.plannedCarrierGalPer1000) / 1000 : null;

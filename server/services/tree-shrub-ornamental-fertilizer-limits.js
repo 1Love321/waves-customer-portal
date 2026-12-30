@@ -18,6 +18,8 @@
  * blocks; a failed read is logged and flags nothing, except an unreadable history, which is flagged as unchecked.
  */
 const logger = require('./logger');
+const { estimatedAreaIds } = require('./lawn-weed-mix');
+const { detectServiceLine } = require('./service-report/service-line-configs');
 const { inferTreeShrubOrdinanceZone } = require('./tree-shrub-closeout');
 const {
   ORNAMENTAL_13_0_13, treeShrubDueReason, loadTreeShrubApplicationHistory, hasUnidentifiedApplication, UNIDENTIFIED_PRODUCT_REASON,
@@ -156,6 +158,20 @@ async function unreadableRowsFindings(database, names, ids) {
   return (resolved === null ? [productsUnavailableFinding()] : [auditUnavailableFinding(resolved)]).filter(Boolean);
 }
 
+/**
+ * The rows with any square feet the sheet worked out from the pounds replaced. Those always come to exactly the cap, so they say nothing of
+ * it: the pounds are judged over the home's beds, and with no bed size on file the cap is unchecked, unless the row is over it as recorded.
+ */
+async function withKnownAreas({ rows, svc, record, database }) {
+  const estimated = estimatedAreaIds(record.structured_notes);
+  const isEstimated = (row) => estimated.has(String(row.product_id).toLowerCase());
+  if (!rows.some(isEstimated)) return rows;
+  const { bedSqft } = ['tree_shrub', 'palm'].includes(detectServiceLine(svc.service_type)) ? await require('./tree-shrub-fast-context').loadBedSqft(svc, database) : { bedSqft: null };
+  // Whole square feet can read a hair over.
+  const isOver = (row) => ratePer1000(row) > CAP_LB_PER_1000 * 1.01;
+  return rows.map((row) => (!isEstimated(row) || (!bedSqft && isOver(row)) ? row : { ...row, area_value: bedSqft }));
+}
+
 /** The rows of the record, or null when the read failed (logged). */
 async function readRecordedRows(database, recordId) {
   try {
@@ -182,7 +198,7 @@ async function flagOrnamentalFertilizer({ svc, record, database, advisory, notif
     const rows = await readRecordedRows(database, record.id);
     if (rows === null) return await reportFindings({ svc, record, advisory, notify, findings: await unreadableRowsFindings(database, submittedProductNames || [], submittedProductIds || []) });
     if (!rows.length) return advisory;
-    const findings = rateFindings(rows);
+    const findings = rateFindings(await withKnownAreas({ rows, svc, record, database }));
     const serviceDate = record.service_date || svc.scheduled_date;
     try {
       const history = await loadTreeShrubApplicationHistory({ db: database, scheduled: svc, excludeRecordId: record.id });
