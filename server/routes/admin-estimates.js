@@ -1585,6 +1585,11 @@ async function reviewedEmailContentStale(reviewedMessages, estimateRow, { sendMe
   return typeof email.text === 'string' && /\$/.test(email.text);
 }
 
+// Saved in last_send_error when a scheduled send fails, so the next review knows to go without the PDF.
+const ESTIMATE_PDF_FAILED_MESSAGE = 'Could not make the estimate PDF. Nothing was sent.';
+const lastPdfWarning = (estimate) => (estimate.status === 'send_failed' && estimate.last_send_error === ESTIMATE_PDF_FAILED_MESSAGE
+  ? 'The estimate PDF could not be made last time. The email goes without it.' : null);
+
 const previewYardFindingFlag = (flag) => (flag ? { yardFinding: true } : {});
 async function buildEstimateSendPreview(estimate, { attachPdf = false } = {}) {
   const firstName = await estimateGreetingFirstName(db, estimate);
@@ -1604,10 +1609,12 @@ async function buildEstimateSendPreview(estimate, { attachPdf = false } = {}) {
   const library = delivery.library;
   // The Review and send window asks for the PDF on every email (owner 2026-12-30);
   // a caller that does not ask gets the link only.
-  const canAttachPdf = !proposalMode
+  // A proposal carries its own PDF; canAttachDeliveryPdf answers false for one.
+  const pdfWarning = lastPdfWarning(estimate);
+  const canAttachPdf = !pdfWarning
     && !!String(estimate.customer_email || '').trim()
     && await emailPdfCopy().canAttachDeliveryPdf(estimate);
-  const pdfCopy = !proposalMode && await emailPdfCopy().deliveryPdfCopyDecision(estimate, db, { attachPdf: attachPdf === true });
+  const pdfCopy = canAttachPdf && await emailPdfCopy().deliveryPdfCopyDecision(estimate, db, { attachPdf: attachPdf === true });
   if (library?.activeVersion) {
     // The reviewer sees the PDF line the customer gets when the copy is attached.
     const pdfNote = pdfCopy ? require('../services/pdf/estimate-doc-pdf').ESTIMATE_EMAIL_PDF_NOTES.delivery : '';
@@ -1636,6 +1643,7 @@ async function buildEstimateSendPreview(estimate, { attachPdf = false } = {}) {
     uncertainAttempt: uncertain,
     proposalMode: !!proposalMode,
     canAttachPdf: !!canAttachPdf,
+    pdfWarning,
     attachPdf: !!(attachPdf && pdfCopy),
     availableServiceGuides,
     groupVersions: estimate.estimate_group_id ? Object.fromEntries((await db('estimates')
@@ -3888,7 +3896,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
     if (preBuiltDeliveryPdf.requiredFailed) {
       await releaseGroupSiblingClaims(claimedGroupSiblings, { restoreUpdatedAt: true });
       throw Object.assign(
-        new Error('Could not make the estimate PDF. Nothing was sent.'),
+        new Error(ESTIMATE_PDF_FAILED_MESSAGE),
         { statusCode: 422, code: 'ESTIMATE_PDF_FAILED' },
       );
     }

@@ -340,6 +340,44 @@ describe('saved estimate send confirmation',()=>{
  });
 
 
+ it('stops when the saved estimate changed while the PDF failure reloaded it',async()=>{
+  let failed=false;
+  vi.stubGlobal('fetch',vi.fn((url,opts)=>{
+   if(opts?.method==='POST'){failed=true;return json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422);}
+   return json({...preview,canAttachPdf:true,...(failed?{editVersion:'b'.repeat(64),customerEmail:'other@example.invalid'}:{})});
+  }));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Email');
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  expect(await screen.findByText(/This offer changed since the editor loaded/)).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+ });
+
+ it('keeps words typed in the text while turning Email off reloads the preview',async()=>{
+  let finish;
+  vi.stubGlobal('fetch',vi.fn((url)=>String(url).includes('attachPdf=1')
+   ?json({...preview,canAttachPdf:true}):new Promise(resolve=>{finish=()=>resolve({ok:true,status:200,json:async()=>({...preview,canAttachPdf:true})});})));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message');
+  await waitFor(()=>expect(finish).toBeTypeOf('function'));
+  fireEvent.change(screen.getByRole('textbox',{name:'Text message'}),{target:{value:'My own words'}});
+  finish();
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  expect(screen.getByRole('textbox',{name:'Text message'})).toHaveValue('My own words');
+ });
+
+ it('says so when the last scheduled send could not make the PDF, and sends without it',async()=>{
+  const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?json({sent:true,channels:{email:{ok:true,real:true}}})
+   :json({...preview,canAttachPdf:false,pdfWarning:'The estimate PDF could not be made last time. The email goes without it.'}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Email');
+  expect(screen.getByText(/could not be made last time/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await waitFor(()=>expect(fetcher.mock.calls.filter(([,o])=>o?.method==='POST')).toHaveLength(1));
+  expect(JSON.parse(fetcher.mock.calls.find(([,o])=>o?.method==='POST')[1].body)).not.toHaveProperty('attachPdf');
+ });
+
  it('leaves the proposal PDF to the server when proposalMode is true',async()=>{
   const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?json({sent:true,channels:{email:{ok:true,real:true}}}):json({...preview,canAttachPdf:false,proposalMode:true}));
   vi.stubGlobal('fetch',fetcher);

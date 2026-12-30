@@ -330,19 +330,20 @@ export default function EstimateSendDialog({ request, onClose }) {
   const [previewReady, setPreviewReady] = useState(false);
   const [previewRetryKey, setPreviewRetryKey] = useState(0); const [syncedEdit, setSyncedEdit] = useState(null);
   const [pickedMethod, setPickedMethod] = useState(""); const method = chosenChannel(pickedMethod, preview, request.allowedChannels);
-  const [pdfFailed, setPdfFailed] = useState(false);
+  // The saved version under review when the PDF could not be made: the next try goes without it, on that version only.
+  const [withoutPdfSince, setWithoutPdfSince] = useState("");
   const [attachServiceGuideKey, setAttachServiceGuideKey] = useState("");
   const [selectedProductDocs, setSelectedProductDocs] = useState([]);
   // The estimate PDF goes on every email (owner 2026-12-30). A service guide takes its place, because a first
   // email carries one PDF; and when the PDF could not be made, the next try goes without it.
-  const attachPdf = !attachServiceGuideKey && !pdfFailed;
+  const attachPdf = !attachServiceGuideKey && !withoutPdfSince;
   // An estimate that cannot carry a PDF reads the same either way, so changing channel never reloads it.
   const previewWithPdf = preview && !preview.canAttachPdf ? true : attachPdf && method !== "sms";
   const [scheduledAt, setScheduledAt] = useState("");
   const [offerTreatToday, setOfferTreatToday] = useState(false); const [showPhotoAssessment, setShowPhotoAssessment] = useState(true);
   const [ccInput, setCcInput] = useState("");
   const [smsDraft, setSmsDraft] = useState("");
-  const [smsEdited, setSmsEdited] = useState(false);
+  const [smsEdited, setSmsEdited] = useState(false); const smsEditedNow = useRef(false); smsEditedNow.current = smsEdited;
   const [acknowledged, setAcknowledged] = useState(false);
   const [palmCount, setPalmCount] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
@@ -373,7 +374,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         if (!parsed.ok) throw new Error("The server returned an unreadable estimate preview.");
         if (!controller.signal.aborted) {
           setPreview(parsed.data);
-          setSmsDraft((prev) => (smsEdited ? prev : (parsed.data?.messages?.sms || "")));
+          setSmsDraft((prev) => (smsEditedNow.current ? prev : (parsed.data?.messages?.sms || "")));
           setPreviewReady(true);
           setPreviewLoading(false);
         }
@@ -433,7 +434,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         attempt.current = null;
         if (verdict.clearProductDocs) setSelectedProductDocs([]);
         if (verdict.clearServiceGuide) setAttachServiceGuideKey("");
-        setPdfFailed((failed) => failed || verdict.pdfFailed);
+        setWithoutPdfSince((since) => since || (verdict.pdfFailed && preview.editVersion));
         if (verdict.reloadPreview) setPreviewRetryKey((k) => k + 1);
         setError(verdict.error);
         return;
@@ -455,7 +456,8 @@ export default function EstimateSendDialog({ request, onClose }) {
   // (the server refuses too), and point the operator at the contact to fix.
   const smsBlocked = !!preview?.smsBlockReason && method !== "email";
   const ccOffered = ["email", "both"].includes(method);
-  const stale = resolveExpectedEditVersion(syncedEdit, request) && preview?.editVersion && resolveExpectedEditVersion(syncedEdit, request) !== preview.editVersion;
+  const reviewedVersion = resolveExpectedEditVersion(syncedEdit, request, { editVersion: withoutPdfSince });
+  const stale = reviewedVersion && preview?.editVersion && reviewedVersion !== preview.editVersion;
   const notice = [request.warning, preview?.requiresEngineReview ? preview.blockReason : "", preview?.uncertainAttempt ? "An earlier send has an uncertain outcome. Check the conversation and email delivery records; another send could duplicate it." : ""].filter(Boolean).join(" ");
   const needsAcknowledgment = !!notice;
   const submitLabel = attempt.current ? "Retry" : scheduledAt ? "Schedule" : "Send";
@@ -478,7 +480,7 @@ export default function EstimateSendDialog({ request, onClose }) {
             <a className="inline-flex items-center min-h-11 text-ink-primary underline u-focus-ring" href={preview.previewPath} target="_blank" rel="noopener noreferrer">Preview</a>
           </div>
           {preview.needsPhotos && <ActionFeedback>No photos yet</ActionFeedback>}
-          {[preview.smsBlockReason, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
+          {[preview.smsBlockReason, preview.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
           <FieldFindingSendSection estimateId={request.id} preview={preview} expectedEditVersion={resolveExpectedEditVersion(syncedEdit, request, preview)} locked={locked} scheduledAt={scheduledAt} onInitSchedule={(val) => setScheduledAt((prev) => prev || val)} onSendNow={() => setScheduledAt("")} onResetSchedule={(val) => { setScheduledAt(val); setOfferTreatToday(false); }} onMutating={(m) => { inFlight.current = m; sendingLabel.current = "Saving…"; setBusy(m); setPreviewReady(!m); }} onUpdated={(res) => { inFlight.current = false; setBusy(false); setSmsEdited(false); setSyncedEdit((prev) => nextSyncedEdit(prev, request.id, res)); setPreviewRetryKey((k) => k + 1); }} />
           <fieldset disabled={locked} className="border-0 p-0 min-w-0">
             <legend className="font-medium mb-2">Send by</legend>
