@@ -6513,6 +6513,9 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
   try {
     const { profile, selectedServices, options, lead, operatorSetupFeeWaiver, operatorFirstVisitDiscount } = req.body;
     if (!profile) return res.status(400).json({ error: 'Profile required' });
+    // A technician pricing an estimate of a client on their route changes prices as the office does. Only the server sets
+    // this, once tech-price-terms.js has settled what they may change.
+    const officePrices = req.techRole === 'admin' || req._technicianPriceTerms === true;
     const turfConfirmation = needsTurfManualConfirmation(profile, selectedServices || [], options || {});
     if (turfConfirmation) {
       return res.status(400).json({
@@ -6530,7 +6533,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     const FirstVisitDiscount = require('../services/estimate-first-visit-discount');
     let previewFirstVisitDiscount = null;
     if (operatorFirstVisitDiscount !== undefined && operatorFirstVisitDiscount !== null) {
-      if (req.techRole !== 'admin') {
+      if (!officePrices) {
         return res.status(403).json({ error: 'Only an admin can apply a first-visit discount.' });
       }
       if (typeof operatorFirstVisitDiscount !== 'object') {
@@ -6546,7 +6549,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     // admin-only, requires a non-empty internal reason, and zeroes the fee before mapping.
     let manualSetupFeeWaived = false;
     if (operatorSetupFeeWaiver && operatorSetupFeeWaiver.waiveSetupFee === true) {
-      if (req.techRole !== 'admin') {
+      if (!officePrices) {
         return res.status(403).json({ error: 'Only an admin can waive the WaveGuard setup fee.' });
       }
       if (!String(operatorSetupFeeWaiver.internalReason || '').trim()) {
@@ -6572,7 +6575,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     } else if (options?.moveEstimateId) {
       // Reopening a saved new-home estimate: its revise carries the stored
       // waiver whatever the move's status now, so its preview does too.
-      if (req.techRole !== 'admin') return res.status(403).json({ error: 'Only an admin can price a new-home estimate.' });
+      if (!officePrices) return res.status(403).json({ error: 'Only an admin can price a new-home estimate.' });
       const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const stored = UUID.test(String(options.moveEstimateId))
         ? await require('../models/db')('estimates').where({ id: String(options.moveEstimateId) }).first('customer_id', 'estimate_data')
@@ -6640,7 +6643,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
     v1Input = await require('../services/pricing-engine/trusted-catalog-pricing')
       .withTrustedCatalogPricing(v1Input);
     let fleaRecord = null, storedBlobForPriceRaise = null; await require('../services/termite-bait-length-source').setPreviewBaitLength(v1Input, req); await require('../services/estimate-tree-shrub-knob-replay').keepIntakePriceLists(v1Input, req._intakeEstimateId);
-    if (options?.reviseEstimateId && req.techRole === 'admin') {
+    if (options?.reviseEstimateId && officePrices) {
       const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if (UUID.test(String(options.reviseEstimateId))) {
         const storedRow = await require('../models/db')('estimates').where({ id: String(options.reviseEstimateId) }).first('status', 'sent_at', 'address', 'pricing_authority', 'estimate_data');
@@ -6655,7 +6658,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
         }
       }
     }
-    const v1 = require('../services/pricing-engine/line-price-raises').generateWithPriceRaiseGuard(require('../services/estimate-flea-size-replay').generateWithFleaRecord, require('../services/pricing-engine/operator-price-adjustments').bindGenerateEstimateAdjustments(pricingEngine.generateEstimate, req._operatorAdjustmentsAllowed), v1Input, fleaRecord, { enforce: true, isAdmin: req.techRole === 'admin', storedEstimateData: storedBlobForPriceRaise });
+    const v1 = require('../services/pricing-engine/line-price-raises').generateWithPriceRaiseGuard(require('../services/estimate-flea-size-replay').generateWithFleaRecord, require('../services/pricing-engine/operator-price-adjustments').bindGenerateEstimateAdjustments(pricingEngine.generateEstimate, req._operatorAdjustmentsAllowed), v1Input, fleaRecord, { enforce: true, isAdmin: officePrices, storedEstimateData: storedBlobForPriceRaise });
     // The same zeroing the save-time recompute applies to a waived setup fee
     // (pest initialFee + solo mosquito membershipSetupFeeWaived), before the mapper sums it.
     const setupFeeWaivedByOperatorOrMove = moveSetupFeeWaived || manualSetupFeeWaived;
@@ -6701,7 +6704,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
       }
     } catch (_) { /* a convenience flag; the save decides */ }
     // Shared gate flags exposed to Admin EstimateToolViewV2 independently of replayed line stamps.
-    Object.assign(mapped, require('../config/feature-gates').lawnV2FeatureFlags(), { bedBugMethodPrices: require('../services/bed-bug-method-prices').bedBugMethodPrices(v1Input, req.techRole), beetleFurnitureAdvice: furnitureReplaceAdvice(v1Input.services) }); require('../services/pricing-engine/line-price-raises').attachAdminPriceRaiseFlag(mapped, req.techRole);
+    Object.assign(mapped, require('../config/feature-gates').lawnV2FeatureFlags(), { bedBugMethodPrices: require('../services/bed-bug-method-prices').bedBugMethodPrices(v1Input, req.techRole), beetleFurnitureAdvice: furnitureReplaceAdvice(v1Input.services) }); require('../services/pricing-engine/line-price-raises').attachAdminPriceRaiseFlag(mapped, officePrices ? 'admin' : req.techRole);
     // The linked member's current services at the tier this quote moves
     // them to, for staff to tick (owner 2026-10-30 option B). Read-only; a
     // failure only leaves the list off.

@@ -3,6 +3,7 @@
  * a customer on their route, whoever made it, and a new one started from a Waves Assessment visit of theirs. It gives the
  * walk-up estimator (tech-walkup-estimates.js) a scope that needs no intake row: `estimate-<id>` or `visit-<id>` in place
  * of the intake id. The route is read again on every request, so a customer who leaves it closes with the next one.
+ * They edit, price and send it as the office does (owner 2026-12-30, "limits off"); tech-price-terms.js has the prices.
  */
 const db = require('../models/db');
 const logger = require('./logger');
@@ -86,38 +87,18 @@ function scopeFrom({ id, customer, estimate = null, visit = null, home = null, d
   };
 }
 
-// Whether the saved discount is one from the Discounts list at the amount the list has now. The office can pick one and then
-// change its amount; that is a price the office set.
-async function isListDiscount(database, data) {
-  const inputs = isObj(data.inputs) ? data.inputs : {};
-  if (!inputs.manualDiscountPreset || inputs.manualDiscountPreset === '__custom__') return false;
-  const { resolveCatalogDiscount } = require('./pricing-engine/tech-catalog-discount');
-  // Read as the technician: one they may not give is refused at their save, so it is the office's price.
-  const row = await resolveCatalogDiscount(database, inputs.manualDiscountPreset)
-    .catch((err) => { if (err.failClosed) return null; throw err; });
-  const stored = require('./estimate-manual-discount-replay').storedManualDiscountCandidates(data).filter((discount) => Number(discount?.value) > 0);
-  const same = (type, value) => type === row.type && Number(value) === row.value;
-  return Boolean(row) && same(inputs.manualDiscountType, inputs.manualDiscountValue) && stored.every((discount) => same(discount.type, discount.value));
-}
-
 // The technician tool parked these for the office: the text did not go, or may have (tech-estimate-send.js).
 const EARLIER_SEND = ['tech_send_uncertain', 'tech_send_not_sent'];
 
-// The walk-up intake behind an estimate (its consent and send limit still hold) and what the technician tool held it for.
-async function sendRecords(database, estimate, who) {
+// The walk-up intake behind an estimate: its consent and send limit still hold.
+async function sendRecords(database, estimate) {
   if (!estimate) return {};
-  const intake = await database('tech_walkup_intakes').where({ estimate_id: estimate.id }).orderBy('created_at', 'desc').first('id', 'technician_id', 'typed_by_tech', 'send_count', 'revoked_at');
+  const intake = await database('tech_walkup_intakes').where({ estimate_id: estimate.id }).orderBy('created_at', 'desc').first('id', 'typed_by_tech', 'send_count', 'revoked_at');
   if (intake?.revoked_at) throw refuse(404, 'Estimate not found.', 'NOT_FOUND');
-  const tool = await database('tech_estimates').where({ estimate_id: estimate.id }).first('office_first_reasons');
-  const Raises = require('./tech-estimate-price-raises');
-  const raised = tool && Raises.recurringOrInstallRaiseMap(Raises.appliedRaisesFromEstimate(estimate));
   return {
-    list_discount: await isListDiscount(database, dataOf(estimate)),
     walkup_intake_id: intake?.id || null,
     typed_by_tech: intake?.typed_by_tech === true,
-    own_walkup: Boolean(intake) && intake.technician_id === who.technicianId,
     send_count: intake?.send_count || 0,
-    held_for: [...(EARLIER_SEND.includes(estimate.last_send_error) ? ['earlier_send'] : []), ...(Array.isArray(tool?.office_first_reasons) ? tool.office_first_reasons : []), ...(raised ? ['engine_review'] : [])],
   };
 }
 
@@ -143,7 +124,7 @@ async function loadVisitScope(database, id, visitId, who, forUpdate) {
   const customer = await routeCustomer(database, who, visit.customer_id);
   const home = await visitHome(database, visit, customer);
   const found = await visitEstimate(database, visit);
-  return { ...scopeFrom({ id, customer, visit, home, ...found }), ...(await sendRecords(database, found.estimate, who)) };
+  return { ...scopeFrom({ id, customer, visit, home, ...found }), ...(await sendRecords(database, found.estimate)) };
 }
 
 async function loadClientScope({ database = db, scopeId, technicianId, isAdmin = false, forUpdate = false }) {
@@ -153,35 +134,7 @@ async function loadClientScope({ database = db, scopeId, technicianId, isAdmin =
   const estimate = await database('estimates').where({ id: rowId }).whereNull('archived_at').first();
   if (!estimate || estimate.source === CHECKOUT_SOURCE) throw notFound();
   const customer = await routeCustomer(database, who, estimate.customer_id);
-  return { ...scopeFrom({ id: scopeId, customer, estimate }), ...(await sendRecords(database, estimate, who)) };
-}
-
-// A credit on one service is always typed by the office, and may be stored only with the prices.
-const credits = (from) => ({ serviceSpecificDiscounts: from?.serviceSpecificDiscounts, serviceSpecificCredits: from?.serviceSpecificCredits });
-
-// A price the office set by hand. A technician's save prices without it, so it would be lost without a word. A discount
-// from the Discounts list is not one: the save names it and the server reads its amount again.
-function officeSetPrice(data, fromList) {
-  const inputs = { ...data.inputs };
-  const options = { ...data.engineRequest?.options };
-  const engineInputs = { ...data.engineInputs }; // an AI draft keeps its price here
-  // What the engine worked out, and the website's own record of its setup fee, are not prices the office typed.
-  const kept = { ...data, result: { ...credits(data.result), totals: credits(data.result?.totals) }, engineResult: { summary: credits(data.engineResult?.summary) }, setupFeeQuote: undefined, inputs, engineInputs, summary: { ...data.summary }, engineRequest: { ...data.engineRequest, options } };
-  if (fromList) {
-    for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
-    delete options.manualDiscount;
-    delete engineInputs.manualDiscount;
-    delete kept.summary.manualDiscount;
-  }
-  if (require('./returning-setup-fee-waiver').returningSetupFeeWaiverOf(data)) delete kept.operatorPriceAdjustment;
-  const { findActiveOperatorPriceAdjustment } = require('./pricing-engine/operator-price-adjustments');
-  const { storedManualDiscountCandidates } = require('./estimate-manual-discount-replay');
-  const raises = require('./pricing-engine/line-price-raises').storedLinePriceOverridesOf(data);
-  return Boolean(findActiveOperatorPriceAdjustment({ estimateData: kept }))
-    || Object.keys(raises || {}).length > 0
-    || (!fromList && Number(inputs.manualDiscountValue) > 0)
-    || (!fromList && storedManualDiscountCandidates(data).some((discount) => Number(discount?.value ?? discount?.amount) > 0))
-    || Boolean(inputs.tierExtensionPick);
+  return { ...scopeFrom({ id: scopeId, customer, estimate }), ...(await sendRecords(database, estimate)) };
 }
 
 // Older notes can be office text the technician is not shown, so their save leaves such a note as it was, still hidden.
@@ -192,61 +145,52 @@ function keptOfficeNote(scope, written = '') {
   return kept;
 }
 
-// What our work costs and earns, and reasons the office wrote for itself. The public page's filter keeps some of these.
-const OFFICE_KEY = /internalReason$|margin$|^margin|costs?$|^costFloor(?!Applied)|^labor|^material|^burden|^overhead/i;
+// What our work costs and earns. The public page's filter keeps some of these.
+const COST_KEY = /margin$|^margin|costs?$|^costFloor(?!Applied)|^labor|^material|^burden|^overhead/i;
+// Why a price was changed is the office's own note. The technician sees that there is one, never what it says.
+const REASON_KEY = /internalReason$|^priceOverrideReason$|SetupFeeReason$|^firstVisitDiscountReason$/i;
 
-// What a technician's page gets of a priced result, a request or the saved inputs, at any depth.
-function forTechnician(value) {
+// What a technician's page gets of a priced result, a request or the saved inputs, at any depth. `savedReasons`: a price just
+// worked out for them, where only the reasons already saved are hidden and the rest are what they typed.
+function forTechnician(value, { savedReasons = null } = {}) {
   if (!isObj(value) && !Array.isArray(value)) return value;
-  return JSON.parse(JSON.stringify(value, (key, item) => (OFFICE_KEY.test(key) ? undefined : item)));
+  const { REASON_ON_FILE } = require('./tech-price-terms');
+  const shown = (reason) => (reason && (!savedReasons || savedReasons.includes(reason)) ? REASON_ON_FILE : reason);
+  const shownRaise = (entry) => (isObj(entry) ? { ...entry, reason: savedReasons ? shown(entry.reason) : REASON_ON_FILE } : entry);
+  return JSON.parse(JSON.stringify(value, (key, item) => {
+    if (COST_KEY.test(key)) return undefined;
+    if (REASON_KEY.test(key)) return shown(item);
+    if (key !== 'linePriceOverrides' || !isObj(item)) return item;
+    return Object.fromEntries(Object.entries(item).map(([service, entry]) => [service, shownRaise(entry)]));
+  }));
 }
-const inputsForTechnician = (inputs) => forTechnician(inputs && officeNote(inputs) ? { ...inputs, notes: '' } : inputs);
+function inputsForTechnician(inputs) {
+  if (!inputs) return inputs;
+  const reason = Number(inputs.manualDiscountValue) > 0 ? { manualDiscountInternalReason: inputs.manualDiscountInternalReason || 'none' } : {};
+  return forTechnician({ ...inputs, ...reason, ...(officeNote(inputs) ? { notes: '' } : {}) });
+}
 
-const isCommercial = (estimate, data) => String(estimate.category || '').toUpperCase() === 'COMMERCIAL'
-  || require('./estimate-delivery-options').isCommercialEstimateData(data)
-  || require('./estimate-proposal').isCommercialProposalData(data);
+// A priced result for a technician: the public page's filter, with the line prices the raise card works from.
+function resultForTechnician(result, options) {
+  const { stripInternalMarginFieldsDeep } = require('../routes/estimate-public');
+  const { INTERNAL_PRICE_OVERRIDE_KEYS } = require('./pricing-engine/line-price-raises');
+  return forTechnician(stripInternalMarginFieldsDeep(result, 0, INTERNAL_PRICE_OVERRIDE_KEYS), options);
+}
 
-// Why a technician may look at this estimate but not save it. Null when they may.
-function officeEditBlock({ estimate, list_discount: fromList }) {
+// A client's estimate as the technician's builder reopens it, with the price changes already on it.
+function editSourceForTechnician(estimate, inputs, result) {
+  const Terms = require('./tech-price-terms');
   const data = dataOf(estimate);
-  if (isCommercial(estimate, data)) return 'The office edits commercial estimates.';
-  if (estimate.estimate_group_id || data.move) return 'The office edits this estimate.';
-  return officeSetPrice(data, fromList) ? 'The office set this price. Ask them to change it.' : null;
-}
-
-// The most one-time work the customer can say yes to. A one-time alternative to a plan is priced by their page, not saved.
-async function oneTimeDollars(estimate, data) {
-  const saved = Number(estimate.onetime_total) || 0;
-  if (!estimate.show_one_time_option) return saved;
-  const page = require('../routes/estimate-public');
-  return Math.max(saved, Number(page.oneTimeChoiceAmountForEstimate(estimate, data, await page.buildPricingBundle(estimate))) || 0);
-}
-
-// A line the price engine wants a person to check, as the technician tool judges it (tech-estimate-price.js).
-function linesNeedCheck(data) {
-  const lines = [data.engineResult?.lineItems, data.result?.lineItems].find(Array.isArray) || [];
-  return lines.some((line) => require('./estimator-engine/draft-builder').lineNeedsReviewBeforeExactPrice(line));
-}
-
-// What the quote itself decides, so a corrected quote clears it. Any other reason it was held for stays.
-const QUOTE_REASONS = ['engine_review', 'one_time_over_limit', 'termite', 'commercial', 'grouped'];
-const lastingHolds = (scope) => scope.held_for.filter((reason) => !QUOTE_REASONS.includes(reason));
-
-// Why the office sends this one: the same limits as an estimate a technician makes on a visit, and any it was held for there.
-// Their own walk-up quote has none, from either page (owner 2026-12-20).
-async function officeSendReasons(estimate, scope, heldFor = scope.held_for) {
-  if (scope.own_walkup) return [];
-  const data = dataOf(estimate);
-  const { isTermiteTreatmentEstimate, isWdoInspectionEstimate } = require('./wdo-positive-finding-alert');
-  const { ONE_TIME_HOLD_DOLLARS } = require('./tech-estimate-price');
-  return [...new Set([
-    ...heldFor,
-    (await oneTimeDollars(estimate, data)) > ONE_TIME_HOLD_DOLLARS && 'one_time_over_limit',
-    (isTermiteTreatmentEstimate(estimate) || isWdoInspectionEstimate(estimate)) && 'termite',
-    isCommercial(estimate, data) && 'commercial',
-    (data.estimatorEngine?.lane === 'yellow' || require('./termite-bait-length-source').uncheckedBaitLength(data) || linesNeedCheck(data)) && 'engine_review',
-    estimate.estimate_group_id && 'grouped',
-  ].filter(Boolean))];
+  const { raises, waiver, firstVisit } = Terms.termsOf(data);
+  return {
+    inputs: inputsForTechnician(inputs),
+    result: inputs && result ? resultForTechnician(result) : null,
+    priceRaiseAvailable: Terms.controls().raises,
+    draftPriceRaises: Object.keys(raises).length ? forTechnician({ linePriceOverrides: raises }).linePriceOverrides : null,
+    operatorFirstVisitDiscount: firstVisit && { amount: firstVisit.amount, label: firstVisit.label, internalReason: Terms.REASON_ON_FILE },
+    operatorSetupFeeWaiver: waiver && { waived: true, internalReason: Terms.REASON_ON_FILE },
+    moveEstimate: data.move ? { moveId: null, moveOutDate: null, moveInDate: null } : null,
+  };
 }
 
 // The office extends one that ran out. The nightly job marks it later, so its date decides.
@@ -257,50 +201,66 @@ const STALE = 'ESTIMATE_REVIEW_STALE';
 const versionOf = (estimate) => require('./admin-estimate-persistence').estimateEditVersion(estimate);
 
 // The save checks this same version again under its row lock, so what is judged here is what it changes.
-function assertClientEditable(scope, isAdmin, expectedEditVersion) {
+function assertClientEditable(scope, expectedEditVersion) {
   if (!expectedEditVersion || expectedEditVersion !== versionOf(scope.estimate)) throw refuse(409, 'This estimate changed. Open it again before saving.', STALE);
-  const block = isAdmin ? null : officeEditBlock(scope);
-  if (block) throw refuse(409, block, 'OFFICE_EDITS');
 }
 
-// What the office reviews an AI draft by. The save itself decides about the send and re-price markers beside it.
-const REVIEW_KEYS = ['laneReasons', 'reviewNotes', 'evidence', 'constraintFlags', 'operationalNotes', 'propertyFacts', 'propertyFactsV2', 'comps', 'calibration', 'composer'];
-
-// An AI draft flagged for the office's review stays flagged after a technician's save, with what the office reviews it by.
-async function keepReview(trx, prior, saved) {
-  const engine = dataOf(prior).estimatorEngine;
-  if (engine?.lane !== 'yellow') return saved;
-  const data = dataOf(saved);
-  const review = Object.fromEntries(REVIEW_KEYS.filter((key) => key in engine).map((key) => [key, engine[key]]));
-  const [row] = await trx('estimates').where({ id: saved.id })
-    .update({ estimate_data: JSON.stringify({ ...data, estimatorEngine: { ...data.estimatorEngine, ...review, lane: 'yellow' } }) }).returning('*');
-  return row;
-}
-
-// A technician's save, in its own transaction: still their customer now that it is priced, still flagged, and held for the
-// office wherever it can be sent from. The technician tool sends by the holds stored on its own record.
-async function finishTechnicianSave(trx, scope, technician, saved) {
+// The last step of a technician's save, in its own transaction: still their customer now that it is priced, and the owner
+// told of every price they changed.
+async function finishTechnicianSave(trx, scope, { priceTerms, saved: { estimate, reused }, technician, removalReason, dryRun }) {
+  // The office's save, a walk-up quote, or a draft answered from an earlier tap, which told the owner then.
+  if (!priceTerms || reused === true) return;
   await routeCustomer(trx, { technicianId: technician.id }, scope.customer_id);
-  const estimate = await keepReview(trx, scope.estimate, saved);
-  const holds = (await officeSendReasons(estimate, scope, lastingHolds(scope))).filter((reason) => reason !== 'earlier_send');
-  await trx('tech_estimates').where({ estimate_id: estimate.id }).update({ office_first_reasons: JSON.stringify(holds) });
-  return estimate;
+  await require('./tech-price-terms').recordPriceChanges(trx, { before: scope.estimate, estimate, technician, removalReason, dryRun });
 }
 
-// A saved change shows on a sent estimate's page at once, with no Send to hold it. So the limits apply to the save too.
-async function assertLiveRevisionAllowed(scope, saved, isAdmin) {
-  if (isAdmin || !saved || !isLive(scope.estimate) || !(await officeSendReasons(saved, scope, lastingHolds(scope))).length) return;
-  throw refuse(409, 'The customer already has this estimate, and the office must check this change. Ask them to make it.', 'OFFICE_EDITS');
+// Every home a send of this estimate goes out with: the customer's one link shows them all. The technician sees each one
+// before it goes, and all of them must be of customers on their route.
+const GROUP_OFF_ROUTE = 'GROUP_OFF_ROUTE';
+async function groupHomes(database, estimate, who) {
+  if (!estimate.estimate_group_id) return null;
+  const homes = await database('estimates').where({ estimate_group_id: estimate.estimate_group_id }).whereNull('archived_at').orderBy('id');
+  for (const customerId of new Set(homes.map((home) => home.customer_id))) {
+    await routeCustomer(database, who, customerId).catch((err) => {
+      throw err.code === 'ESTIMATE_NOT_FOUND' ? refuse(409, 'One of the homes on this estimate is not on your route. Ask the office to send it.', GROUP_OFF_ROUTE) : err;
+    });
+  }
+  return homes;
+}
+
+function groupVersions(homes) {
+  const { estimateOfferVersion } = require('./estimate-offer-version');
+  return Object.fromEntries(homes.map((home) => [home.id, estimateOfferVersion(home)]));
+}
+
+async function presentGroup(database, estimate, who) {
+  // One home off their route: this one can still be edited, and the send says why it cannot go.
+  const homes = await groupHomes(database, estimate, who).catch((err) => { if (err.code !== GROUP_OFF_ROUTE) throw err; });
+  if (!homes) return {};
+  const { estimateRow } = require('./tech-own-estimates');
+  return {
+    group: {
+      homes: homes.map((home) => {
+        const { id, address, status, monthlyTotal, oneTimeTotal, oneTimeInstead } = estimateRow(home);
+        return { id, address, status, monthlyTotal, oneTimeTotal, oneTimeInstead };
+      }),
+      versions: groupVersions(homes),
+    },
+  };
 }
 
 // What the page needs beyond the intake fields. An estimate that cannot be edited is shown, previewed and sent as it is.
-function presentClientScope(scope, isAdmin) {
+async function presentClientScope(scope, who, database = db) {
   const { estimate } = scope;
+  const { raises, discounts } = require('./tech-price-terms').controls();
   // A walk-up quote keeps its own send limit.
-  const base = { clientEstimate: true, expiresAt: null, ...(scope.walkup_intake_id ? {} : { sendCount: 0, maxSends: null }) };
+  const base = {
+    clientEstimate: true, expiresAt: null, canRaisePrices: raises, canDiscount: discounts,
+    ...(scope.walkup_intake_id ? {} : { sendCount: 0, maxSends: null }),
+  };
   if (!estimate) return base;
-  const persistence = require('./admin-estimate-persistence');
-  const block = persistence.estimateReviseBlock(estimate)?.message || (isAdmin ? null : officeEditBlock(scope));
+  Object.assign(base, await presentGroup(database, estimate, who));
+  const block = require('./admin-estimate-persistence').estimateReviseBlock(estimate)?.message;
   if (!block) return base;
   const { opens, estimateRow } = require('./tech-own-estimates');
   return {
@@ -326,7 +286,15 @@ async function ring(work, estimateId) {
   }
 }
 
-async function assertClientSendable({ scope, technician, isAdmin, expectedEditVersion, attemptKey }) {
+// An earlier send that failed, or may have gone, is the office's to finish.
+async function assertNotParked(homes, technician) {
+  const parked = homes.find((home) => EARLIER_SEND.includes(home.last_send_error));
+  if (!parked) return;
+  const rang = await ring(() => require('./tech-estimate-office-bell').ringOfficeFirst({ estimate: parked, detailed: ['earlier_send'], technician }), parked.id);
+  throw refuse(409, `The office sends this one. ${rang ? 'They have it on their list.' : 'Ask them to send it.'}`, 'OFFICE_SENDS');
+}
+
+async function assertClientSendable({ database, scope, technician, isAdmin, body, attemptKey }) {
   const { estimate } = scope;
   if (!estimate) throw refuse(400, 'Save an estimate before sending.', 'ESTIMATE_NOT_SAVED');
   // A retry of a send already recorded: the office's send answers it from its record and sends nothing again.
@@ -334,22 +302,34 @@ async function assertClientSendable({ scope, technician, isAdmin, expectedEditVe
   if (Array.isArray(attempts) && attempts.some((attempt) => attempt?.key === attemptKey)) return;
   if (!sendable(estimate)) throw refuse(409, 'This estimate can no longer be sent.', 'ESTIMATE_NOT_SENDABLE');
   // The office's send checks this version again under its lock, so what passed here is what goes out.
-  if (!expectedEditVersion || expectedEditVersion !== versionOf(estimate)) throw refuse(409, 'This estimate changed. Open it again before sending.', STALE);
-  const reasons = isAdmin ? [] : await officeSendReasons(estimate, scope);
-  // Only a price the server worked out goes out from a phone. Saving an older draft gives it one.
-  if (!isAdmin && estimate.pricing_authority !== 'SERVER') {
-    if (!isLive(estimate) && !officeEditBlock(scope)) throw refuse(409, 'This is an older price. Save the estimate, then send it.', 'ESTIMATE_PRICE_OLD');
-    reasons.push('engine_review');
+  if (!body.expectedEditVersion || body.expectedEditVersion !== versionOf(estimate)) throw refuse(409, 'This estimate changed. Open it again before sending.', STALE);
+  if (isAdmin) return;
+  // Only a price the server worked out goes out the first time from a phone. Saving an older draft gives it one.
+  if (estimate.pricing_authority !== 'SERVER' && !isLive(estimate) && !require('./admin-estimate-persistence').estimateReviseBlock(estimate)) {
+    throw refuse(409, 'This is an older price. Save the estimate, then send it.', 'ESTIMATE_PRICE_OLD');
   }
-  if (!reasons.length) return;
-  const rang = await ring(() => require('./tech-estimate-office-bell').ringOfficeFirst({ estimate, detailed: [...new Set(reasons)], technician }), estimate.id);
-  throw refuse(409, `The office sends this one. ${rang ? 'They have it on their list.' : 'Ask them to send it.'}`, 'OFFICE_SENDS');
+  const homes = await groupHomes(database, estimate, { technicianId: technician.id });
+  // The send checks these again under its lock.
+  if (homes && JSON.stringify(groupVersions(homes)) !== JSON.stringify(body.groupVersions)) throw refuse(409, 'This goes out with more than one home. Open it again before sending.', STALE);
+  await assertNotParked(homes || [estimate], technician);
 }
 
-function sendAnswer({ status, json }) {
+// The office's screens name their own next step. A technician checks the same thing on the estimate itself.
+const AI_DRAFT_CHECK = 'This price was worked out from a call or the website. Check the sizes and prices before you send it.';
+function reviewMessage(error, estimate) {
+  const data = dataOf(estimate);
+  if (data.estimatorEngine?.lane !== 'yellow') return error;
+  // The office's words carry its own reasons. The station check, when there is one, comes after them.
+  const bait = require('./termite-bait-length-source').uncheckedBaitLength(data) ? String(error).lastIndexOf('The county walls') : -1;
+  return bait < 0 ? AI_DRAFT_CHECK : `${AI_DRAFT_CHECK} ${String(error).slice(bait)}`;
+}
+
+function sendAnswer({ status, json }, estimate) {
   const { sent, replayed, channels, error, code } = isObj(json) ? json : {};
   // An earlier try with no recorded result: the page must not call that "not sent".
-  if (status >= 400 && (!channels || code === 'SEND_OUTCOME_UNCERTAIN')) throw refuse(status, error || 'Estimate could not be sent.', code || 'SEND_REJECTED');
+  if (status >= 400 && (!channels || code === 'SEND_OUTCOME_UNCERTAIN')) {
+    throw refuse(status, code === 'ENGINE_REVIEW_REQUIRED' ? reviewMessage(error, estimate) : error || 'Estimate could not be sent.', code || 'SEND_REJECTED');
+  }
   const uncertain = Object.values(channels || {}).some((ch) => ch?.uncertain === true);
   return { ok: sent === true, sent: sent === true, uncertain, replayed: replayed === true, sendCount: 0, maxSends: null, channels: channels || {} };
 }
@@ -368,10 +348,9 @@ async function handToOffice(database, id, technician, attemptKey, { uncertain, c
 
 async function sendClientEstimate({ database = db, scopeId, technician, isAdmin = false, channel, attemptKey, body = {}, sendEstimate = null }) {
   if (!['sms', 'email', 'both'].includes(channel)) throw refuse(400, 'Channel must be sms, email, or both.', 'INVALID_CHANNEL');
-  const { estimateMatchesConsentedRecipients } = require('./tech-walkup-estimates');
+  const { estimateMatchesConsentedRecipients, buildOfficeHandlerSendBody } = require('./tech-walkup-estimates');
   const scope = await loadClientScope({ database, scopeId, technicianId: technician.id, isAdmin });
-  const { expectedEditVersion } = body;
-  await assertClientSendable({ scope, technician, isAdmin, expectedEditVersion, attemptKey });
+  await assertClientSendable({ database, scope, technician, isAdmin, body, attemptKey });
   // The office can change the phone or email while the page is open. It goes only to the one on the screen.
   if (!estimateMatchesConsentedRecipients(scope.estimate, channel, body.shownPhone, body.shownEmail)) {
     throw refuse(409, 'The phone or email on this estimate changed. Open it again before sending.', STALE);
@@ -387,12 +366,9 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
       estimateId: scope.estimate_id,
       technicianId: technician.id,
       sendFn: sendEstimate,
-      body: {
-        sendMethod: channel, idempotencyKey: attemptKey, expectedEditVersion,
-        confirmedPalmCount: body.confirmedPalmCount,
-      },
+      body: buildOfficeHandlerSendBody(channel, attemptKey, body),
       extraSendOptions: { techEstimateSend: {} },
-    }));
+    }), scope.estimate);
   } catch (err) {
     // It stopped with no answer: one that may have reached the customer is the office's to check.
     const { manualSendAttempts } = dataOf(await database('estimates').where({ id: scope.estimate_id }).first());
@@ -408,14 +384,14 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
 module.exports = {
   isClientScopeId,
   loadClientScope,
-  officeEditBlock,
-  officeSendReasons,
+  dataOf,
   visitLink,
   keptOfficeNote,
-  inputsForTechnician,
   forTechnician,
+  resultForTechnician,
+  editSourceForTechnician,
+  reviewMessage,
   assertClientEditable,
-  assertLiveRevisionAllowed,
   finishTechnicianSave,
   presentClientScope,
   sendClientEstimate,

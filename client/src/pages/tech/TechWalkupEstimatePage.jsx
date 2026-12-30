@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import AdminCommandHeader from '../../components/admin/AdminCommandHeader';
 import EstimateToolViewV2 from '../admin/EstimateToolViewV2';
-import { ActionFeedback, Button, Card, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
+import { ActionFeedback, Button, Card, Dialog, DialogBody, DialogHeader, DialogTitle, Field, Input, UiSurface } from '../../components/ui';
 import { getAdminAuthToken } from '../../lib/adminAuth';
 import { formatPhone } from '../../lib/formatPhone';
 import { TECHNICIAN_HOME } from '../../lib/fieldView';
@@ -18,6 +18,17 @@ function newSendAttemptKey() {
   return `ws-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+async function fetchIntake(intakeId) {
+  const token = getAdminAuthToken();
+  const res = await fetch(`${API_BASE}/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || 'Walk-up intake unavailable.');
+  return data;
+}
+
 async function fetchWalkupEditVersion(intakeId, estimateId) {
   if (!intakeId || !estimateId) return null;
   const token = getAdminAuthToken();
@@ -26,7 +37,7 @@ async function fetchWalkupEditVersion(intakeId, estimateId) {
   return typeof data?.editVersion === 'string' ? data.editVersion : null;
 }
 
-async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey, shownPhone, shownEmail }) {
+async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey, shownPhone, shownEmail, ...confirmed }) {
   const token = getAdminAuthToken();
   const res = await fetch(`${API_BASE}/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}/send`, {
     method: 'POST',
@@ -37,6 +48,7 @@ async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempote
       ...(expectedEditVersion ? { expectedEditVersion } : {}),
       shownPhone,
       shownEmail,
+      ...confirmed,
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -140,14 +152,79 @@ function WalkupSendButtons({ intake, sending, disabled = false, onSend }) {
   );
 }
 
-function WalkupSendWarningAck({ warning, acknowledged, disabled, onChange }) {
+function WalkupSendWarningAck({ warning, label = 'I reviewed this pricing warning and still want to send.', acknowledged, disabled, onChange }) {
   if (!warning) return null;
   return (
     <div className="space-y-2">
       <ActionFeedback error>{warning}</ActionFeedback>
       <FieldSwitchRow className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-hover)] p-3"
-        label="I reviewed this pricing warning and still want to send." checked={acknowledged} disabled={disabled} onChange={onChange} />
+        label={label} checked={acknowledged} disabled={disabled} onChange={onChange} />
     </div>
+  );
+}
+
+// A client's estimate can cover more than one home, on one link. Read when Send opens: every home and its price as it is now.
+function useSendGroup(open, intake) {
+  const wanted = open && intake?.clientEstimate === true;
+  const [group, setGroup] = useState({ state: 'loading' });
+  const load = useCallback(async () => {
+    setGroup({ state: 'loading' });
+    try {
+      const fresh = await fetchIntake(intake.intakeId);
+      setGroup({ state: 'ready', ...fresh.group });
+    } catch {
+      setGroup({ state: 'failed' });
+    }
+  }, [intake?.intakeId]);
+  useEffect(() => { if (wanted) void load(); }, [wanted, load]);
+  return wanted ? { ...group, load } : { state: 'ready' };
+}
+
+function GroupHomes({ group }) {
+  if (group.state === 'loading') return <p role="status" className="m-0 text-14 text-[var(--text-secondary)]">Loading estimate…</p>;
+  if (group.state === 'failed') return <ActionFeedback error onRetry={group.load}>The estimate did not load.</ActionFeedback>;
+  if (!(group.homes?.length > 1)) return null;
+  return (
+    <section aria-label="Homes on this estimate" className="rounded-[14px] border border-[var(--border-subtle)] p-3.5 text-14 space-y-2">
+      <div className="font-medium text-[var(--text-primary)]">{group.homes.length} homes go together</div>
+      {group.homes.map((home) => (
+        <div key={home.id}>
+          <div className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{home.address}</div>
+          <div className="text-[var(--text-secondary)]">{[stateOf(home), priceOf(home)].filter(Boolean).join(' · ')}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// What the server asks to be checked before a client's estimate goes: a price it flagged, or palms counted from a photo.
+const NO_CHECKS = { review: '', reviewed: false, palmsAsked: '', palms: '' };
+const palmsTyped = (checks) => /^\d+$/.test(checks.palms.trim());
+const checksOpen = (checks) => Boolean((checks.review && !checks.reviewed) || (checks.palmsAsked && !palmsTyped(checks)));
+function checkedFields(checks, group) {
+  return {
+    ...(checks.review ? { acknowledgeEngineReview: true } : {}),
+    ...(checks.palmsAsked ? { confirmedPalmCount: Number(checks.palms) } : {}),
+    ...(group.versions ? { groupVersions: group.versions } : {}),
+  };
+}
+function askedCheck(err) {
+  if (err?.code === 'ENGINE_REVIEW_REQUIRED') return { review: err.message, reviewed: false };
+  if (err?.code === 'PALM_COUNT_REQUIRED') return { palmsAsked: err.message, palms: '' };
+  return null;
+}
+
+function SendChecks({ checks, disabled, onChange }) {
+  return (
+    <>
+      <WalkupSendWarningAck warning={checks.review} label="I checked this price" acknowledged={checks.reviewed} disabled={disabled} onChange={(reviewed) => onChange({ reviewed })} />
+      {checks.palmsAsked && (
+        <div className="space-y-2">
+          <ActionFeedback error>{checks.palmsAsked}</ActionFeedback>
+          <Field label="Palms counted"><Input inputMode="numeric" value={checks.palms} disabled={disabled} onChange={(event) => onChange({ palms: event.target.value })} /></Field>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -157,6 +234,8 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
   const [outcome, setOutcome] = useState(null);
   const [warningAck, setWarningAck] = useState(false);
   const [activeEditVersion, setActiveEditVersion] = useState(expectedEditVersion);
+  const [checks, setChecks] = useState(NO_CHECKS);
+  const group = useSendGroup(open, intake);
   const attemptKeysRef = useRef({});
 
   useEffect(() => {
@@ -164,6 +243,7 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
     setError('');
     setOutcome(null);
     setWarningAck(false);
+    setChecks(NO_CHECKS);
     setActiveEditVersion(expectedEditVersion);
     attemptKeysRef.current = {};
   }, [open, warning, expectedEditVersion]);
@@ -176,7 +256,14 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
     const nextVer = await fetchWalkupEditVersion(intake.intakeId, estimateId || intake.estimateId);
     if (nextVer) setActiveEditVersion(nextVer);
   };
-  const warningBlocksSend = Boolean(warning) && !warningAck;
+  const warningBlocksSend = (Boolean(warning) && !warningAck) || group.state !== 'ready' || checksOpen(checks);
+  const sendRefused = async (err, channel) => {
+    if (shouldDropAttemptKeyOnError(err)) delete attemptKeysRef.current[channel];
+    if (err?.code === 'SEND_OUTCOME_UNCERTAIN') { onSent?.({ uncertain: true }); await refreshDialogVersion(); }
+    const asked = intake.clientEstimate ? askedCheck(err) : null;
+    if (asked) setChecks((now) => ({ ...now, ...asked }));
+    else setError(err?.message || 'Could not send estimate.');
+  };
   const sendVia = async (channel) => {
     if (sending || warningBlocksSend) return;
     setSending(true);
@@ -184,15 +271,13 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
     const key = attemptKeysRef.current[channel] || newSendAttemptKey();
     attemptKeysRef.current[channel] = key;
     try {
-      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key, shownPhone: intake.phone, shownEmail: intake.email });
+      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key, shownPhone: intake.phone, shownEmail: intake.email, ...checkedFields(checks, group) });
       if (!data?.uncertain) delete attemptKeysRef.current[channel];
       const summary = summarizeWalkupSendOutcome(data);
       onSent?.(data);
       if (summary.isError) { await refreshDialogVersion(); setError(summary.text); } else setOutcome(summary);
     } catch (err) {
-      if (shouldDropAttemptKeyOnError(err)) delete attemptKeysRef.current[channel];
-      if (err?.code === 'SEND_OUTCOME_UNCERTAIN') { onSent?.({ uncertain: true }); await refreshDialogVersion(); }
-      setError(err?.message || 'Could not send estimate.');
+      await sendRefused(err, channel);
     } finally {
       setSending(false);
     }
@@ -211,19 +296,15 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
           {intake.email && <div className="text-[var(--text-secondary)]">Email: {intake.email}</div>}
           {intake.maxSends !== null && <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>}
         </div>
-        {intake.typedByTech && (
-          <ActionFeedback>
-            Entered by technician. Email delivery only (no on-device SMS consent).
-          </ActionFeedback>
-        )}
-        {!outcome && (
-          <WalkupSendWarningAck warning={warning} acknowledged={warningAck} disabled={sending} onChange={setWarningAck} />
-        )}
-        {error && <ActionFeedback error>{error}</ActionFeedback>}
-        {outcome ? (
-          <ActionFeedback>{outcome.text}</ActionFeedback>
-        ) : (
-          <WalkupSendButtons intake={intake} sending={sending} disabled={warningBlocksSend} onSend={sendVia} />
+        {intake.typedByTech && <ActionFeedback>Entered by technician. Email delivery only (no on-device SMS consent).</ActionFeedback>}
+        {outcome ? <ActionFeedback>{outcome.text}</ActionFeedback> : (
+          <>
+            <GroupHomes group={group} />
+            <WalkupSendWarningAck warning={warning} acknowledged={warningAck} disabled={sending} onChange={setWarningAck} />
+            <SendChecks checks={checks} disabled={sending} onChange={(change) => setChecks((now) => ({ ...now, ...change }))} />
+            {error && <ActionFeedback error>{error}</ActionFeedback>}
+            <WalkupSendButtons intake={intake} sending={sending} disabled={warningBlocksSend} onSend={sendVia} />
+          </>
         )}
       </DialogBody>
     </Dialog>
@@ -241,13 +322,7 @@ function useWalkupIntakeLoader(intakeId) {
     setLoading(true);
     setError('');
     try {
-      const token = getAdminAuthToken();
-      const res = await fetch(`${API_BASE}/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        cache: 'no-store',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || 'Walk-up intake unavailable.');
+      const data = await fetchIntake(intakeId);
       setIntake(data);
       setInitialEdit((prev) => (
         prev.intakeId === intakeId && prev.estimateId ? prev : { intakeId, estimateId: data.estimateId || '' }
@@ -269,7 +344,7 @@ function useWalkupIntakeLoader(intakeId) {
   return { intake, setIntake, initialEditEstimateId, loading, error, loadIntake };
 }
 
-// An estimate the technician may not edit (the office set its price, or the customer has answered): what it is, the
+// An estimate nobody may edit now (the customer has answered, or it is on its way): what it is, the
 // customer's page, and Send while it can still go.
 function ReadOnlyClientEstimate({ intake, onSend, onBack }) {
   const { readOnly } = intake;

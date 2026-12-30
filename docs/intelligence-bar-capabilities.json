@@ -29634,7 +29634,7 @@
       },
       "baselineFingerprint": "MltIGr06GsEWiVkLlTi23M8f-T03rjO9CUi7E9p1sBk",
       "status": "partially_verified",
-      "reviewedFingerprint": "FzpLALEhAjnmb9FCm0uzTH78RnCvId8G9t5WeRCihXI",
+      "reviewedFingerprint": "gzvhxHvQs42V1pY4b5IQdvWjws2i0NHNodR-i7uakfQ",
       "tools": [
         "get_customer_estimate_context",
         "save_customer_estimate"

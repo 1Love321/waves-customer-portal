@@ -31008,12 +31008,13 @@ const { OPERATOR_TERMITE_TERMS_KEY, includedRowLabel, operatorTermiteTermsReplay
 // the one-time sanitizer above reads priced rows of the top-level list only.
 const STRIPPED_INTERNAL_KEYS = new Set(['marginFloorMonthly', 'deadAnimalTier', 'onSiteMinutes', 'termiteTermsApplied', OPERATOR_TERMITE_TERMS_KEY, ...INTERNAL_PRICE_OVERRIDE_KEYS]);
 const isWdoStaffNote = (value) => typeof value === 'string' && value.startsWith(WDO_STAFF_NOTE_MARKER);
-function stripInternalMarginFieldsDeep(value, depth = 0) {
+// `keep`: internal keys a staff page needs (a technician's price raises); never passed for a customer.
+function stripInternalMarginFieldsDeep(value, depth = 0, keep = null) {
   if (depth > 6 || !value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.filter((entry) => !isWdoStaffNote(entry)).map((entry) => stripInternalMarginFieldsDeep(entry, depth + 1));
+  if (Array.isArray(value)) return value.filter((entry) => !isWdoStaffNote(entry)).map((entry) => stripInternalMarginFieldsDeep(entry, depth + 1, keep));
   const out = {};
   for (const [key, nested] of Object.entries(value)) {
-    if (STRIPPED_INTERNAL_KEYS.has(key)) continue;
+    if (STRIPPED_INTERNAL_KEYS.has(key) && !keep?.has(key)) continue;
     if (isWdoStaffNote(nested)) continue;
     // Internal evidence frozen into the send snapshot (one-time pest rule): never customer-facing.
     if (key === 'bandPricedPest' || key === 'oneTimePestCurrentServices' || key === 'oneTimePestChoice') continue;
@@ -31021,7 +31022,7 @@ function stripInternalMarginFieldsDeep(value, depth = 0) {
     if (key === 'pricingKnobs' && value.service === 'area_addon') continue;
     if (key === 'pricingKnobs' && value.service === 'area_addon_fire_ant_yard') continue;
     if (key === 'pricingKnobs' && value.service === 'plugging') continue;
-    out[key] = stripInternalMarginFieldsDeep(nested, depth + 1);
+    out[key] = stripInternalMarginFieldsDeep(nested, depth + 1, keep);
   }
   return out;
 }

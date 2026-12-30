@@ -520,7 +520,7 @@ async function resolveIntakeCustomerBinding(intake, database = db) {
   return { effectiveCustomerId: null, identityConflict: true };
 }
 
-function presentScopedIntake(intake, { canRaiseEstimatePrices = false } = {}) {
+function presentScopedIntake(intake) {
   const normalized = normalizeLeadWebhookPhone(intake.consent_phone_normalized);
   return {
     intakeId: intake.id,
@@ -542,8 +542,6 @@ function presentScopedIntake(intake, { canRaiseEstimatePrices = false } = {}) {
     maxSends: WALKUP_MAX_SENDS,
     firstSentAt: intake.first_sent_at || null,
     expiresAt: intake.expires_at,
-    canRaiseEstimatePrices,
-    ...(intake.client_scope ? clientEstimates.presentClientScope(intake, canRaiseEstimatePrices) : {}),
   };
 }
 
@@ -584,8 +582,30 @@ function sanitizeCallerEstimateData(rawEstimateData, isAdmin) {
   return adminCopy;
 }
 
-function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdForCreate, isRevise, effectiveCustomerId }) {
-  const ed = sanitizeCallerEstimateData(rawEstimateData, isAdmin);
+function scopedInputs(inputs, intake, { isAdmin, leadId, effectiveCustomerId }) {
+  return {
+    ...inputs,
+    customerId: effectiveCustomerId,
+    leadId,
+    customerName: intakeCustomerName(intake),
+    customerPhone: intake.consent_phone_normalized,
+    customerEmail: intake.submitted_email || '',
+    address: intake.submitted_address,
+    propertyId: intake.property_id || null,
+    billByInvoice: intake.bill_by_invoice === true,
+    notes: isAdmin ? (inputs.notes || '') : technicianNote(intake, inputs.notes),
+    ...(!isAdmin && clientEstimates.keptOfficeNote(intake) ? { clientNoteShown: false } : {}),
+  };
+}
+
+// The estimate data a save starts from. On a client's estimate the technician's price terms are already settled.
+function callerEstimateData(rawEstimateData, intake, isAdmin, priceTerms) {
+  if (!priceTerms) return sanitizeCallerEstimateData(rawEstimateData, isAdmin);
+  return require('./tech-price-terms').withTerms(asObjOrNull(rawEstimateData) || {}, clientEstimates.dataOf(intake.estimate), priceTerms);
+}
+
+function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdForCreate, isRevise, effectiveCustomerId, priceTerms }) {
+  const ed = callerEstimateData(rawEstimateData, intake, isAdmin, priceTerms);
   if (isPlainObject(ed.engineRequest)) {
     const rawOpts = isPlainObject(ed.engineRequest.options) ? ed.engineRequest.options : {};
     ed.engineRequest = {
@@ -606,21 +626,9 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
     ed.engineInputs = { ...ed.engineInputs, address: intake.submitted_address };
   }
   if (isPlainObject(ed.inputs)) {
-    ed.inputs = {
-      ...ed.inputs,
-      customerId: effectiveCustomerId,
-      leadId: isRevise ? null : (leadIdForCreate || null),
-      customerName: intakeCustomerName(intake),
-      customerPhone: intake.consent_phone_normalized,
-      customerEmail: intake.submitted_email || '',
-      address: intake.submitted_address,
-      propertyId: intake.property_id || null,
-      billByInvoice: intake.bill_by_invoice === true,
-      notes: isAdmin ? (ed.inputs.notes || '') : technicianNote(intake, ed.inputs.notes),
-      ...(!isAdmin && clientEstimates.keptOfficeNote(intake) ? { clientNoteShown: false } : {}),
-    };
+    ed.inputs = scopedInputs(ed.inputs, intake, { isAdmin, leadId: isRevise ? null : (leadIdForCreate || null), effectiveCustomerId });
   }
-  return sanitizePersistedEstimateDataForDisallowedAdjustments(ed, Boolean(isAdmin));
+  return sanitizePersistedEstimateDataForDisallowedAdjustments(ed, Boolean(isAdmin || priceTerms));
 }
 
 function assertAdjustmentPolicyForTech(raw, isAdmin) {
@@ -657,11 +665,26 @@ function savedNote(intake, raw, isAdmin) {
   return written;
 }
 
-function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
-  const { isAdmin = false, leadIdForCreate = undefined, isRevise = false } = opts;
-  const effectiveCustomerId = resolveEffectiveCustomerForScope(intake, opts);
+// All a technician's page sends beside the estimate data, when they price a client's estimate.
+const CLIENT_BODY_KEYS = ['notes', 'satelliteUrl', 'showOneTimeOption', 'offerTiers', 'offerTiersDeclined', 'expectedEditVersion', 'dryRun', 'estimateData'];
+
+// The prices a technician's save ends up with. Null for the office, and for a walk-up quote: list discounts only.
+async function clientPriceTerms(database, intake, rawEstimateData, isAdmin) {
+  if (isAdmin || !intake.client_scope) return null;
+  return require('./tech-price-terms').settleTerms({ database, posted: asObjOrNull(rawEstimateData) || {}, saved: clientEstimates.dataOf(intake.estimate) });
+}
+
+function callerBody(rawBody, isAdmin, priceTerms) {
   const raw = isPlainObject(rawBody) ? rawBody : {};
+  if (priceTerms) return Object.fromEntries(CLIENT_BODY_KEYS.filter((key) => key in raw).map((key) => [key, raw[key]]));
   assertAdjustmentPolicyForTech(raw, isAdmin);
+  return raw;
+}
+
+function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
+  const { isAdmin = false, leadIdForCreate = undefined, isRevise = false, priceTerms = null } = opts;
+  const effectiveCustomerId = resolveEffectiveCustomerForScope(intake, opts);
+  const raw = callerBody(rawBody, isAdmin, priceTerms);
   const {
     customerId: _c, leadId: _l, customerName: _n, customerPhone: _p, customerEmail: _e,
     propertyId: _pr, groupWithEstimateId: _g, estimateGroupId: _eg, estimate_group_id: _eg2,
@@ -675,6 +698,7 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     ...rest,
     ...draftField,
     ...adminConfirmField,
+    ...(priceTerms ? require('./tech-price-terms').memberPick(clientEstimates.dataOf(intake.estimate)) : {}),
     customerId: effectiveCustomerId,
     leadId: isRevise ? undefined : leadIdForCreate,
     customerName: intakeCustomerName(intake),
@@ -686,7 +710,7 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     notes: savedNote(intake, raw, isAdmin),
     estimateData: {
       ...scopeEstimateDataToIntake(raw.estimateData, intake, {
-        isAdmin, leadIdForCreate, isRevise, effectiveCustomerId,
+        isAdmin, leadIdForCreate, isRevise, effectiveCustomerId, priceTerms,
       }),
       ...clientEstimates.visitLink(intake),
     },
@@ -751,7 +775,21 @@ async function assertOwnedWalkupEstimateResult(trx, intake, saved) {
   }
 }
 
-async function createWalkupEstimateInSavepoint(trx, { persistence, scopedBody, technician, isAdmin, now }) {
+// A walk-up quote takes no price change from a technician. A client's estimate is priced as the office prices it, with the
+// terms settled above; its termite terms stay the ones the office saved.
+function savePermissions(isAdmin, priceTerms) {
+  const prices = isAdmin || Boolean(priceTerms);
+  return {
+    requireServerPricing: !isAdmin,
+    disallowPriceAdjustments: !prices,
+    waiveSetupFeeAllowed: !isAdmin && Boolean(priceTerms),
+    termiteTermsAllowed: false,
+    priceRaiseAllowed: prices,
+  };
+}
+
+async function createWalkupEstimateInSavepoint(trx, { persistence, scopedBody, technician, isAdmin, priceTerms, now }) {
+  const permissions = savePermissions(isAdmin, priceTerms);
   const run = (conn) => persistence.createOrReuseAdminEstimate({
     database: conn,
     body: scopedBody,
@@ -759,16 +797,13 @@ async function createWalkupEstimateInSavepoint(trx, { persistence, scopedBody, t
     technician,
     now,
     requireLivePricing: true,
-    requireServerPricing: !isAdmin,
-    disallowPriceAdjustments: !isAdmin,
+    ...permissions,
     savePolicy: {
-      requireServerPricing: !isAdmin,
-      disallowPriceAdjustments: !isAdmin,
+      requireServerPricing: permissions.requireServerPricing,
+      disallowPriceAdjustments: permissions.disallowPriceAdjustments,
       disallowLeadDraftReuse: true,
     },
     moveAllowed: false,
-    waiveSetupFeeAllowed: false,
-    priceRaiseAllowed: isAdmin,
   });
   return typeof trx.transaction === 'function' ? trx.transaction(run) : run(trx);
 }
@@ -777,11 +812,13 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
-  if (intake.client_scope) clientEstimates.assertClientEditable(intake, isAdmin, body?.expectedEditVersion);
+  if (intake.client_scope) clientEstimates.assertClientEditable(intake, body?.expectedEditVersion);
   const dryRun = body?.dryRun === true;
   const binding = await resolveIntakeCustomerBinding(intake, trx);
+  const priceTerms = await clientPriceTerms(trx, intake, body?.estimateData, isAdmin);
   const scopedBody = buildScopedEstimateBody(intake, body, {
     isAdmin,
+    priceTerms,
     isRevise: true,
     effectiveCustomerId: binding.effectiveCustomerId,
     identityConflict: binding.identityConflict,
@@ -795,13 +832,9 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
     now,
     dryRun,
     requireLivePricing: true,
-    requireServerPricing: !isAdmin,
-    disallowPriceAdjustments: !isAdmin,
-    waiveSetupFeeAllowed: false,
-    priceRaiseAllowed: isAdmin,
+    ...savePermissions(isAdmin, priceTerms),
   });
-  if (intake.client_scope && !isAdmin && !dryRun) saved.estimate = await clientEstimates.finishTechnicianSave(trx, intake, technician, saved.estimate);
-  if (intake.client_scope) await clientEstimates.assertLiveRevisionAllowed(intake, saved.estimate, isAdmin);
+  await clientEstimates.finishTechnicianSave(trx, intake, { priceTerms, saved, technician, removalReason: body?.priceChangeReason, dryRun });
   if (!dryRun && intakeEarnsCreatorCredit(intake) && saved.estimate?.id) {
     await creditCreator(trx, saved.estimate, { technicianId: intake.technician_id, now });
   }
@@ -825,8 +858,10 @@ async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now
   }
   const binding = await resolveIntakeCustomerBinding(intake, trx);
   const leadIdForCreate = await resolveSafeLeadIdForWalkupCreate(trx, intake, binding.identityConflict);
+  const priceTerms = await clientPriceTerms(trx, intake, body?.estimateData, isAdmin);
   const makeScoped = (leadId) => buildScopedEstimateBody(intake, body, {
     isAdmin,
+    priceTerms,
     leadIdForCreate: leadId,
     isRevise: false,
     effectiveCustomerId: binding.effectiveCustomerId,
@@ -835,15 +870,16 @@ async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now
   let saved;
   try {
     saved = await createWalkupEstimateInSavepoint(trx, {
-      persistence, scopedBody: makeScoped(leadIdForCreate), technician, isAdmin, now,
+      persistence, scopedBody: makeScoped(leadIdForCreate), technician, isAdmin, priceTerms, now,
     });
   } catch (err) {
     if (!leadIdForCreate || err?.code !== 'LEAD_ALREADY_HAS_DRAFT') throw err;
     saved = await createWalkupEstimateInSavepoint(trx, {
-      persistence, scopedBody: makeScoped(undefined), technician, isAdmin, now,
+      persistence, scopedBody: makeScoped(undefined), technician, isAdmin, priceTerms, now,
     });
   }
   await assertOwnedWalkupEstimateResult(trx, intake, saved);
+  await clientEstimates.finishTechnicianSave(trx, intake, { priceTerms, saved, technician });
   if (saved.estimate?.id && !intake.client_scope) {
     await trx('tech_walkup_intakes')
       .where({ id: intake.id })
@@ -920,6 +956,7 @@ function editSourceNote(estimate, inputs, isAdmin) {
 }
 
 function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVersion, isAdmin, effectiveCustomerId }) {
+  const client = intake.client_scope && !isAdmin;
   const { stripInternalMarginFieldsDeep } = require('../routes/estimate-public');
   const inputs = asObjOrNull(estData.inputs);
   const shown = isAdmin ? (value) => value : clientEstimates.forTechnician;
@@ -951,11 +988,12 @@ function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVe
     sealSpotPrice: require('./pricing-engine/seal-spot-price').savedSealSpotPrice(estimate),
     billByInvoice: false,
     satelliteUrl: estimate.satellite_url || null,
-    inputs: intake.client_scope && !isAdmin ? clientEstimates.inputsForTechnician(inputs) : inputs,
+    inputs,
     result: cleanResult,
     engineRequest: inputs ? rawReq : null,
     engineProfile,
     ...(intake.client_scope ? { draftRequestedServices: require('./estimate-draft-requested-services').draftRequestedServicesFromEstimate(estimate, estData, inputs) } : {}),
+    ...(client ? clientEstimates.editSourceForTechnician(estimate, inputs, estData.result) : {}),
     addressUnverified: formatAddressUnverifiedForEditSource(estData),
     customer: null,
   };
@@ -972,8 +1010,7 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');
   const estData = estimateDataForReopen(parseStoredEstimateJson(estimate.estimate_data));
-  const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(intake) : null;
-  const block = persistence.estimateReviseBlock(estimate, estData, now()) || (officeBlock && { message: officeBlock });
+  const block = persistence.estimateReviseBlock(estimate, estData, now());
   // Nothing opens in the builder, so the office's own inputs and prices stay on the server.
   if (block && intake.client_scope) return { id: estimate.id, status: estimate.status, editable: false, blockReason: block.message, editVersion: persistence.estimateEditVersion(estimate) };
   return buildScopedEditSourcePayload({
@@ -1206,12 +1243,14 @@ async function refundWalkupSendSlot(database, intakeId) {
     .catch(() => {});
 }
 
-function buildOfficeHandlerSendBody(channel, attemptKey, rawBody, isAdmin = false) {
+// What the page confirmed goes with it: the version, every home of a group, the palm count, and a flagged price they checked.
+function buildOfficeHandlerSendBody(channel, attemptKey, rawBody) {
   return {
     sendMethod: channel,
     idempotencyKey: attemptKey,
     ...(rawBody?.expectedEditVersion ? { expectedEditVersion: rawBody.expectedEditVersion } : {}),
-    ...(isAdmin && rawBody?.acknowledgeEngineReview === true ? { acknowledgeEngineReview: true } : {}),
+    ...(isPlainObject(rawBody?.groupVersions) ? { groupVersions: rawBody.groupVersions } : {}),
+    ...(rawBody?.acknowledgeEngineReview === true ? { acknowledgeEngineReview: true } : {}),
     ...(rawBody?.confirmedPalmCount !== undefined ? { confirmedPalmCount: rawBody.confirmedPalmCount } : {}),
   };
 }
@@ -1222,13 +1261,19 @@ function isPreDispatchRejection(reply) {
   return !reply.json?.channels;
 }
 
-async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, database, reserved, technician, attemptKey, sendEstimate, extraSendOptions }) {
+// The email goes instead of the text only while the estimate still says what the technician reviewed. The text try left its
+// own marks on the row, so the offer is compared, and the send then holds the row to this exact version.
+async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions }) {
+  const { estimateOfferVersion } = require('./estimate-offer-version');
+  const current = await database('estimates').where({ id: reserved.intake.estimate_id }).first();
+  if (!current || estimateOfferVersion(current) !== estimateOfferVersion(reserved.estimate)) return { fallbackEmailed: false, emailChannels: {} };
+  const expectedEditVersion = require('./admin-estimate-persistence').estimateEditVersion(current);
   const fb = await executeEstimateSend({
     database,
     estimateId: reserved.intake.estimate_id,
     technicianId: technician.id,
     sendFn: sendEstimate || null,
-    body: { sendMethod: 'email', idempotencyKey: `${attemptKey}:stop-email` },
+    body: buildOfficeHandlerSendBody('email', `${attemptKey}:stop-email`, { ...body, expectedEditVersion }),
     extraSendOptions,
   });
   const emailed = Boolean(fb.status < 300 && (fb.json?.channels?.email?.ok || fb.json?.sent));
@@ -1262,7 +1307,8 @@ async function throwPreDispatchRejection(database, reserved, primary) {
   const json = isPlainObject(primary.json) ? primary.json : {};
   const code = json.code || (primary.status === 409 ? 'ESTIMATE_ALREADY_SENDING' : 'SEND_REJECTED');
   const extra = json.channels ? { channels: json.channels } : {};
-  throw new WalkupError(primary.status, json.error || 'Estimate could not be sent.', code, extra);
+  const message = code === 'ENGINE_REVIEW_REQUIRED' ? clientEstimates.reviewMessage(json.error, reserved.estimate) : json.error;
+  throw new WalkupError(primary.status, message || 'Estimate could not be sent.', code, extra);
 }
 
 function shouldAttemptStopEmailFallback({ primarySent, smsChannel, hitStop, channel, intake }) {
@@ -1328,7 +1374,8 @@ async function sendWalkupEstimate(opts) {
     estimateId: reserved.intake.estimate_id,
     technicianId: technician.id,
     sendFn: sendEstimate,
-    body: buildOfficeHandlerSendBody(channel, attemptKey, body, isAdmin),
+    // A flagged price on a walk-up quote stays with the office; a client's own estimate is the technician's to check.
+    body: buildOfficeHandlerSendBody(channel, attemptKey, isAdmin || onRoute ? body : { ...body, acknowledgeEngineReview: undefined }),
     extraSendOptions,
   });
 
@@ -1341,7 +1388,7 @@ async function sendWalkupEstimate(opts) {
   let fallbackEmailed = false;
   if (shouldAttemptStopEmailFallback({ primarySent: primaryJson.sent, smsChannel, hitStop, channel, intake: reserved.intake })) {
     const fb = await tryStopEmailFallbackViaOfficeHandler({
-      executeEstimateSend, database, reserved, technician, attemptKey, sendEstimate, extraSendOptions,
+      executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions,
     });
     fallbackEmailed = fb.fallbackEmailed;
     channels = { ...channels, ...fb.emailChannels };
@@ -1405,6 +1452,8 @@ module.exports = {
   pickCorroboratedWalkupCustomer,
   resolveIntakeCustomerBinding,
   estimateMatchesConsentedRecipients,
+  buildOfficeHandlerSendBody,
+  clientPriceTerms,
   verifyWalkupDeliveryUnderClaim,
   throwWalkupClaimAbort,
   walkupEstimateSmsOverrides,
