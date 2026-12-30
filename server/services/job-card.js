@@ -1542,6 +1542,13 @@ function branchOverrideIds(plan) {
     .flatMap((item) => [item.product?.id, item.substitution?.originalProductId]).filter(Boolean).map(String));
 }
 
+// With two trucks a short product's block names no amount: the plan counts the company's stock.
+async function planOnTruck(plan, dbh) {
+  const gate = plan?.propertyGate;
+  if (!gate?.blocks?.some(({ code }) => code === 'inventory_insufficient_stock') || !await require('./truck-split').splitTrucks(dbh)) return plan;
+  return { ...plan, propertyGate: { ...gate, blocks: require('./truck-limits').withoutAmounts(gate.blocks) } };
+}
+
 /** { plan } or { plan: null, error } — a failed build is its own block. */
 async function loadLawnPlan(serviceId, { dbh = db, deps = {}, now = new Date(), selectedConditionalProductIds = [] } = {}) {
   // strict: the plan engine's own catalog read throws instead of reading
@@ -1552,7 +1559,7 @@ async function loadLawnPlan(serviceId, { dbh = db, deps = {}, now = new Date(), 
   try {
     const plan = await build(selectedConditionalProductIds);
     const branchIds = selectedConditionalProductIds.length ? branchOverrideIds(plan) : null;
-    return { plan: branchIds ? await build(selectedConditionalProductIds.filter((id) => !branchIds.has(String(id)))) : plan };
+    return { plan: await planOnTruck(branchIds ? await build(selectedConditionalProductIds.filter((id) => !branchIds.has(String(id)))) : plan, dbh) };
   } catch (err) {
     logger.warn(`[job-card] plan unavailable for ${serviceId}: ${err.message}`);
     return { plan: null, error: err };
@@ -1580,13 +1587,6 @@ function planBlocksOf({ plan, blocks }) {
   if (blocks) return blocks;
   if (!plan) return [PLAN_UNAVAILABLE];
   return (plan.propertyGate?.blocks || []).map((b) => ({ code: b.code || null, message: clean(b.message, 200), ...(b.productId ? { productId: b.productId } : {}) })).filter((b) => b.message);
-}
-
-// With two trucks a short product's block names no amount: the plan counts the company's stock.
-async function planBlocksOnTruck(loaded, dbh) {
-  const gate = loaded.plan?.propertyGate;
-  if (!gate?.blocks?.some(({ code }) => code === 'inventory_insufficient_stock') || !await require('./truck-split').splitTrucks(dbh)) return planBlocksOf(loaded);
-  return planBlocksOf({ ...loaded, plan: { ...loaded.plan, propertyGate: { ...gate, blocks: require('./truck-limits').withoutAmounts(gate.blocks) } } });
 }
 
 /**
@@ -1676,7 +1676,7 @@ async function resolveVisitProducts({ facts, protocols, catalog, dbh = db, deps 
     // The plan's blocking conditions (ordinance blackout, calibration,
     // inventory, missing profile / area, PGR on stressed turf) ride along:
     // a blocked plan shows its products but no amounts.
-    const blocks = await planBlocksOnTruck(loaded, dbh);
+    const blocks = planBlocksOf(loaded);
     const structured = plan.protocol?.structured;
     const procedure = isServingProtocol(structured) && structured.grassTrack === gate.trackKey && structured.window ? {
       name: structured.name,
@@ -2976,7 +2976,7 @@ async function mixForProduct(productId, gallons, { serviceId, equipmentSystemId 
   // closeout applies (manager approvals: off-protocol, unselected
   // conditional, PGR on stressed turf, label max rate, rotation) plus the
   // ordinance blackout — the search is not a way around the plan.
-  const planWide = plan ? await planBlocksOnTruck(plan, dbh) : [];
+  const planWide = plan ? planBlocksOf(plan) : [];
   const unselectedBase = planned ? null : unselectedBaseBlock(plan?.plan, product);
   const productBlocks = plan?.plan
     ? [
