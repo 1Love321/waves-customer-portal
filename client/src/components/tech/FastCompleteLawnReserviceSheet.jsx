@@ -782,7 +782,7 @@ function WeedMixLine({ mix, ctx, products, locked, warningsOf, stopOf }) {
   const each = perGallonLine(shown);
   return (
     <LawnProductLine
-      row={{ productId: key, name: 'Weed spots', pictures: shown.map((row) => row.productId) }} state={on ? 'on' : 'waiting'} detail={spotGallonsText(entries[0])} locked={locked} stop={mine.map(stopOf).find(Boolean)} notes={[...new Set(notes)]}
+      row={{ productId: key, name: 'Weed spots', pictures: shown.map((row) => row.productId) }} state={on ? 'on' : 'waiting'} detail={spotGallonsText(entries[0])} locked={locked} stop={shown.map(stopOf).find(Boolean)} notes={[...new Set(notes)]}
       onTap={on ? () => mine.forEach((row) => removeRow(row.productId)) : undefined}
     >
       {each && <p className="tech-visit-muted">{each}</p>}

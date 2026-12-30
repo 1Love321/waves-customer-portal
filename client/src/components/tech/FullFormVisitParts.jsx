@@ -8,7 +8,6 @@ import { VisitDetailsContext } from './FastCompleteHeaderParts';
 import { BesideProductPhoto } from '../ProductPhoto';
 import { VisitCustomerMessages } from './CustomerMessages';
 import { keepsClassicCompleteSheet } from '../../lib/classic-complete-sheet';
-import { protocolTrackForLawnType } from '../../lib/lawn-track';
 import { bahiaStop } from '../../lib/quiet-notes';
 
 export function FullFormContact({ service, contact, request, onViewDetails }) {
@@ -21,10 +20,10 @@ export function FullFormContact({ service, contact, request, onViewDetails }) {
 }
 
 // The product's picture and name on their own line above its rate and amount. The earlier layout keeps the name alone.
-// On a lawn recorded as Bahia, Celsius and Blindside say to stay off it. A warning, never a block.
-export function AppliedProductName({ service, product, style }) {
-  const stop = bahiaStop(product.name, protocolTrackForLawnType(service?.lawnType) === 'bahia');
-  return <><ProductTitle service={service} product={product} style={style} />{stop && <span role="status" className="text-14 text-alert-fg" style={{ flex: '1 1 100%' }}>{stop}</span>}</>;
+// `onBahia`: the visit's own lawn is recorded as Bahia (GET completion-actions), so Celsius and Blindside say to stay off it. A warning, never a block.
+export function AppliedProductName({ onBahia, ...named }) {
+  const stop = bahiaStop(named.product.name, onBahia);
+  return <><ProductTitle {...named} />{stop && <span role="status" className="text-14 text-alert-fg" style={{ flex: '1 1 100%' }}>{stop}</span>}</>;
 }
 
 function ProductTitle({ service, product, style }) {

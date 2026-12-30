@@ -61,3 +61,8 @@ describe('loadLawnGrass', () => {
     expect(await loadLawnGrass({ lawnSqft: 4200 }, dbWith({}))).toBeNull();
   });
 });
+
+test('the visit grass for the full form: a failed read is null, never an error that holds back the plan', async () => {
+  const { visitGrassType } = require('../services/job-card-lawn-grass');
+  await expect(visitGrassType('visit-1', () => { throw new Error('offline'); })).resolves.toBeNull();
+});

@@ -28,6 +28,16 @@ async function visitGrassProfile({ serviceId, customerId }, dbh) {
   return require('./lawn-product-grass-warnings').loadVisitGrassProfile(visit || { customer_id: customerId }, dbh);
 }
 
+/** The grass recorded for a visit's own lawn, for the full form's Bahia line, or null. A failed read never holds back the plan it rides with. */
+async function visitGrassType(serviceId, dbh) {
+  try {
+    return (await visitGrassProfile({ serviceId }, dbh)).grassType;
+  } catch (err) {
+    logger.warn(`[job-card] visit grass unavailable: ${err.message}`);
+    return null;
+  }
+}
+
 async function loadLawnGrass({ customerId, serviceId = null, lawnSqft }, dbh) {
   if (!customerId) return null;
   try {
@@ -44,4 +54,4 @@ async function loadLawnGrass({ customerId, serviceId = null, lawnSqft }, dbh) {
   }
 }
 
-module.exports = { lawnGrassState, loadLawnGrass, visitGrassProfile };
+module.exports = { lawnGrassState, loadLawnGrass, visitGrassProfile, visitGrassType };

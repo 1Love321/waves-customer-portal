@@ -1616,6 +1616,10 @@ router.get('/lawn/window', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// The booked visit's own recorded grass: the full form's Bahia line goes by it, not by the older customer text.
+const bookedLawnGrass = async (programKey, visit) => (programKey === 'lawn' && visit
+  ? { grassType: await require('../services/job-card-lawn-grass').visitGrassType(visit.id, db) } : {});
+
 // GET /api/admin/protocols/completion-actions — targeted completion chips
 // derived from the protocol program + matched product catalog rows.
 router.get('/completion-actions', async (req, res, next) => {
@@ -1723,6 +1727,7 @@ router.get('/completion-actions', async (req, res, next) => {
       actions,
       ...settled.warningFields,
       ...v13Extra,
+      ...(await bookedLawnGrass(programKey, await visitOnce())),
     }));
   } catch (err) { next(err); }
 });

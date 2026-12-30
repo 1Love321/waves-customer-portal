@@ -7,6 +7,7 @@ const { isTechnicianRequest, technicianCurrentVisitFilter } = require('../servic
 const { stripKeysDeep, deepStripPriceTokens } = require('../services/protocol-reader');
 const db = require('../models/db');
 const { describeLine, ALTERNATE_ADDRESS_BLOCK } = require('../services/job-card');
+const { visitGrassType } = require('../services/job-card-lawn-grass');
 const { stampedDivergesSql } = require('../services/stamped-address');
 const Joi = require('joi');
 
@@ -115,10 +116,10 @@ router.get('/:serviceId', async (req, res, next) => {
   try {
     if (!(await completionScopeAllowed(req))) return res.status(404).json({ error: 'Visit not found' });
     // The address read runs with the build, so the visit-scope check below stays the last read.
-    const [plan, notice] = await Promise.all([buildPlanForService(req.params.serviceId, plannerOptions(req)), addressNotice(req.params.serviceId)]);
+    const [plan, notice, grassType] = await Promise.all([buildPlanForService(req.params.serviceId, plannerOptions(req)), addressNotice(req.params.serviceId), visitGrassType(req.params.serviceId, db)]);
     if (!(await completionScopeAllowed(req))) return res.status(404).json({ error: 'Visit not found' });
     if (plan.completionDefaults) res.set('Cache-Control', 'private, no-store');
-    res.json({ plan: projectPlanResponse(plan, { technician: isTechnicianRequest(req), notice }) });
+    res.json({ plan: { ...projectPlanResponse(plan, { technician: isTechnicianRequest(req), notice }), grassType } });
   } catch (err) {
     next(err);
   }
@@ -128,10 +129,10 @@ router.post('/:serviceId/build', async (req, res, next) => {
   try {
     if (!(await completionScopeAllowed(req))) return res.status(404).json({ error: 'Visit not found' });
     // The address read runs with the build, so the visit-scope check below stays the last read.
-    const [plan, notice] = await Promise.all([buildPlanForService(req.params.serviceId, plannerOptions(req)), addressNotice(req.params.serviceId)]);
+    const [plan, notice, grassType] = await Promise.all([buildPlanForService(req.params.serviceId, plannerOptions(req)), addressNotice(req.params.serviceId), visitGrassType(req.params.serviceId, db)]);
     if (!(await completionScopeAllowed(req))) return res.status(404).json({ error: 'Visit not found' });
     if (plan.completionDefaults) res.set('Cache-Control', 'private, no-store');
-    res.json({ plan: projectPlanResponse(plan, { technician: isTechnicianRequest(req), notice }) });
+    res.json({ plan: { ...projectPlanResponse(plan, { technician: isTechnicianRequest(req), notice }), grassType } });
   } catch (err) {
     next(err);
   }

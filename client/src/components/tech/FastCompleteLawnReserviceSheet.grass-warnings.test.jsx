@@ -105,4 +105,11 @@ describe('FastCompleteLawnReserviceSheet grass & product warnings', () => {
     await screen.findByRole('button', { name: /^Talak 7\.9%/ });
     expect(screen.queryAllByText(note)).toHaveLength(times);
   });
+
+  it('the weed mix says Celsius stays off Bahia beside its amounts, before it is on the visit', async () => {
+    const weedMix = { mixes: [{ items: [{ productId: 'celsius', name: 'Celsius WG', ratePer1000: 0.057, unit: 'oz', carrierGalPer1000: 2 }], note: null }], sprays: [] };
+    const request = vi.fn(async (reqPath) => (reqPath.endsWith('/lawn-reservice/fast-context') ? { ...CONTEXT, weedMix, lastVisitProducts: null } : {}));
+    render(<ProductWarningsProvider value={false}><FastCompleteLawnReserviceSheet service={{ id: 'svc-lawn', customerName: 'Pat Jones', serviceType: 'Lawn Re-Service', address: '123 Main St' }} request={request} onClose={() => {}} /></ProductWarningsProvider>);
+    expect((await screen.findByRole('group', { name: 'Weed spots' })).textContent).toMatch(/Celsius: Not on Bahia\. Use Three-Way/);
+  });
 });

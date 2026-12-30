@@ -21,6 +21,13 @@ describe.each(NOT_ON_BAHIA)('%s on a Bahia lawn', (name) => {
     expect(finishWarnings(name)).toMatch(/Use Three-Way for broadleaf weeds, Certainty for sedge/);
   });
 
+  test('a patch of Bahia in a St. Augustine lawn: keep off it, with no Three-Way, which is not for St. Augustine', () => {
+    const lawn = { grassType: 'st_augustine', otherGrasses: ['bahiagrass'] };
+    expect(finishWarnings(name, lawn)).toMatch(/NOT labeled for Bahiagrass/);
+    expect(finishWarnings(name, lawn)).not.toMatch(/Three-Way/);
+    expect(withGrassNotes([{ name }], lawn)[0].grassNote).toBe('Keep it off the Bahia patches.');
+  });
+
   test('a St. Augustine lawn gets neither line', () => {
     expect(withGrassNotes([{ name }], { grassType: 'st_augustine' })[0].grassNote).toBeUndefined();
     expect(finishWarnings(name, { grassType: 'st_augustine' })).toBe('');

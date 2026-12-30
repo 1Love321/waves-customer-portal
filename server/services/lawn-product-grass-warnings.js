@@ -31,6 +31,9 @@ async function profileAppliesToProperty(knex, customerId, propertyId, strict = f
 
 const KNOWN_GRASS_TYPES = new Set(['st_augustine', 'bermuda', 'zoysia', 'bahia']);
 
+// What to use instead on a lawn that is Bahia. Left out for a patch of it in another lawn: Three-Way is not for St. Augustine.
+const ON_BAHIA_USE = ' Use Three-Way for broadleaf weeds, Certainty for sedge.';
+
 const PRODUCT_GRASS_RULES = Object.freeze([
   Object.freeze({
     key: 'celsius_wg',
@@ -38,9 +41,9 @@ const PRODUCT_GRASS_RULES = Object.freeze([
     pattern: '\\bcelsius\\b',
     restrictOn: Object.freeze(['bahia', 'carpetgrass']),
     cautionOn: Object.freeze([]),
-    restrictedMessage: 'Celsius WG: NOT labeled for Bahiagrass. Do not spray on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.',
+    restrictedMessage: `Celsius WG: NOT labeled for Bahiagrass. Do not spray on Bahia.${ON_BAHIA_USE}`,
     restrictedByGrass: Object.freeze({
-      bahia: 'Celsius WG: NOT labeled for Bahiagrass. Do not spray on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.',
+      bahia: `Celsius WG: NOT labeled for Bahiagrass. Do not spray on Bahia.${ON_BAHIA_USE}`,
       carpetgrass: 'Celsius WG kills carpetgrass. Do not spray on carpetgrass patches.',
     }),
     cautionMessage: '',
@@ -62,9 +65,9 @@ const PRODUCT_GRASS_RULES = Object.freeze([
     pattern: '\\bblindside\\b',
     restrictOn: Object.freeze(['bahia', 'carpetgrass']),
     cautionOn: Object.freeze([]),
-    restrictedMessage: 'Blindside: NOT labeled for Bahiagrass (severe turf injury). Do not use on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.',
+    restrictedMessage: `Blindside: NOT labeled for Bahiagrass (severe turf injury). Do not use on Bahia.${ON_BAHIA_USE}`,
     restrictedByGrass: Object.freeze({
-      bahia: 'Blindside: NOT labeled for Bahiagrass (severe turf injury). Do not use on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.',
+      bahia: `Blindside: NOT labeled for Bahiagrass (severe turf injury). Do not use on Bahia.${ON_BAHIA_USE}`,
       carpetgrass: 'Blindside: NOT labeled for carpetgrass (severe turf injury). Do not spray on carpetgrass patches.',
     }),
     cautionMessage: '',
@@ -389,7 +392,7 @@ function resolveRuleForGrass(rule, { grassType = null, otherGrasses = [], cultiv
   const pushUnique = (msg) => { if (msg && !messages.includes(msg)) messages.push(msg); };
   pushUnique(known ? confirmedVarietyMessage(rule, known, cultivar) || messageForGrass(rule, known) : rule.unknownGrassMessage);
   for (const patch of patchGrassesOf(known, otherGrasses)) {
-    pushUnique(messageForGrass(rule, patch));
+    pushUnique(messageForGrass(rule, patch).replace(ON_BAHIA_USE, ''));
   }
   if (rule.bermudaPatchMessage && Array.isArray(otherGrasses) && otherGrasses.includes('bermudagrass') && known !== 'bermuda') {
     pushUnique(rule.bermudaPatchMessage);
