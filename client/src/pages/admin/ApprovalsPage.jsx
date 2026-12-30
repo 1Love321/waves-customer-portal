@@ -12,12 +12,13 @@ import { adminFetch } from "../../utils/admin-fetch";
 import { AllDone, promiseItem, RowList, useAgentChecks, when } from "./agents/AgentChecks";
 import { AnswerCard, auditItem, questionItem, useAgentBoard } from "./agents/AgentBoard";
 
+// A row with no card to open shows all of its words.
 function Row({ item, busy, onReview }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <span className="min-w-0 flex-1">
         <span className="block text-16 font-medium text-ink-primary [overflow-wrap:anywhere]">{item.title}</span>
-        {item.fact && <span className={`mt-1 line-clamp-2 text-14 [overflow-wrap:anywhere] ${item.late ? "text-alert-fg" : "text-ink-secondary"}`}>{item.fact}</span>}
+        {item.fact && <span className={`mt-1 text-14 [overflow-wrap:anywhere] ${onReview ? "line-clamp-2" : "block whitespace-pre-wrap"} ${item.late ? "text-alert-fg" : "text-ink-secondary"}`}>{item.fact}</span>}
       </span>
       {onReview && <Button className="shrink-0" loading={busy === item.id} disabled={Boolean(busy)} aria-label={`Review: ${item.title}`} onClick={() => onReview(item)}>Review</Button>}
     </li>

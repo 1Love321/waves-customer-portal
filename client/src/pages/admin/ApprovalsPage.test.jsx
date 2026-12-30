@@ -141,7 +141,7 @@ test('promises still coming and those answered are only read', async () => {
   serve([], {}, [], undefined, { waiting: [{ ...promise, id: 'w', what: 'Is the list right?' }], answered: [{ ...promise, id: 'a', what: 'Did the backup finish?', answer: 'Yes.' }] });
   page();
   expect(await screen.findByText(/^Jan 5, 6:45/)).toBeInTheDocument();
-  expect(screen.getByText('Yes.')).toBeInTheDocument();
+  expect(screen.getByText('Yes.')).not.toHaveClass('line-clamp-2');
   expect(screen.queryByRole('button', { name: /^Review/ })).not.toBeInTheDocument();
   expect(screen.queryByText('Route chat')).not.toBeInTheDocument();
 });
