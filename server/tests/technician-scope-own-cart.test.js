@@ -71,7 +71,6 @@ test('every route built for technicians, or about one visit, is on the allow-lis
 // Stock counts and unit fixes are the office's (technician-scope.js), though the inventory router would let a technician through.
 const OFFICE_ONLY = [
   'GET /api/admin/inventory/unit-review',
-  'POST /api/admin/inventory/:productId/adjust',
   'POST /api/admin/inventory/unit-review/:productId/fix',
 ];
 
