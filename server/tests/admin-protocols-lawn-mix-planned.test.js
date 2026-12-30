@@ -145,7 +145,7 @@ test.each([['D_Bahia', 1], ['D', 1], ['bahia', 1], ['A_St_Aug_Sun', 0]])('a shee
 });
 
 // Conflicting records: a sheet opened from a visit goes by that visit's own lawn, not the track the screen asked for.
-test.each([['bahia', 'A_St_Aug_Sun', 1], ['st_augustine', 'D_Bahia', 0], [null, 'D_Bahia', 1]])('a visit whose own lawn is %s, asked for as %s, gets the Bahia line %s time(s)', async (grass, track, times) => {
+test.each([['bahia', 'A_St_Aug_Sun', 1], ['st_augustine', 'D_Bahia', 0], [null, 'D_Bahia', 0]])('a visit whose own lawn is %s, asked for as %s, gets the Bahia line %s time(s)', async (grass, track, times) => {
   protocols.lawn.bahia = protocols.lawn.st_augustine;
   visit.primary = 'Celsius WG ($5.20)';
   const booked = { id: '00000000-0000-4000-8000-000000000001', customer_id: 'cust-1', scheduled_date: '2030-07-15', service_type: 'Lawn Care' };

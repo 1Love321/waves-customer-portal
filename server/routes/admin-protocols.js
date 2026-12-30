@@ -1231,10 +1231,11 @@ function rigNeutralItems(items, equipment) {
 // the restriction on every gated row), then the cadence and limit warnings.
 // A Bahia lawn plans from the shared program, so its sheet keeps the lawn's own grass and says which products stay off it and what to use
 // instead. A warning, never a block (owner 2026-12-30).
-// A sheet opened from a visit goes by that visit's own lawn; one with no visit, or a lawn with no grass on file, by the track asked for.
+// A sheet opened from a visit goes by that visit's own lawn, and claims nothing when that lawn has no grass on file (the track asked for
+// can be the customer's other property). Only a sheet with no visit goes by the track asked for.
 async function sheetGrass(track, visit) {
-  const booked = visit && await require('../services/job-card-lawn-grass').visitGrassType(visit.id, db);
-  return isBahiaGrass(booked || track) ? 'bahia' : null;
+  const grass = visit ? await require('../services/job-card-lawn-grass').visitGrassType(visit.id, db) : track;
+  return isBahiaGrass(grass) ? 'bahia' : null;
 }
 const notOnBahiaWarnings = (lawnGrass, items) => (lawnGrass !== 'bahia' ? [] : items.flatMap(({ product }) => {
   const note = product && require('../config/grass-notes').grassNotes(product.name)?.bahia;
@@ -2579,6 +2580,13 @@ router.get('/by-month/product', async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+// The shared program as a Bahia lawn reads it: under its own name, with what stays off it first in the notes.
+function programForTrack(requested, program) {
+  if (!isBahiaGrass(requested)) return program;
+  const bahia = require('../config/grass-notes').programOnBahia(program);
+  return { ...bahia, notes: [bahia.safety_rules[0], ...bahia.notes] };
+}
+
 // GET /api/admin/protocols/programs — WaveGuard lawn + service-line protocols
 router.get('/programs', async (req, res, next) => {
   try {
@@ -2599,7 +2607,7 @@ router.get('/programs', async (req, res, next) => {
     const resolvedTrack = plannedLawnTrack(TRACK_MAP[track] || track);
     const lawn = lawnProtocols();
     if (resolvedTrack && lawn[resolvedTrack]) {
-      return res.json(protocolCatalogForViewer(req, { track: lawn[resolvedTrack] }));
+      return res.json(protocolCatalogForViewer(req, { track: programForTrack(resolvedTrack === 'bahia' ? null : track, lawn[resolvedTrack]) }));
     }
 
     // Return summary of all tracks

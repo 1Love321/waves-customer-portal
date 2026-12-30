@@ -35,6 +35,15 @@ test.each(['st_augustine', 'bermuda', 'zoysia'])('%s: December carries no swaps 
   }
 });
 
+test.each(['bahia', 'D_Bahia'])('%s: the shared program under its own name, with what stays off Bahia first in the notes', async (key) => {
+  for (const name of GATES) process.env[name] = 'true';
+  const [bahia, plain] = [(await track(key, 'admin')).track, (await track('st_augustine', 'admin')).track];
+  expect(bahia.name).toBe('Waves Lawn Program v13 (Bahia)');
+  expect(bahia.notes).toEqual(['Celsius WG and Blindside: Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.', ...plain.notes]);
+  expect(bahia.visits).toEqual(plain.visits);
+  expect(JSON.stringify(plain)).not.toContain('Not on Bahia');
+});
+
 test.each(GATES.slice(1))('%s off: December still has no swaps key anywhere in the payload', async (off) => {
   for (const name of GATES) process.env[name] = 'true';
   delete process.env[off];

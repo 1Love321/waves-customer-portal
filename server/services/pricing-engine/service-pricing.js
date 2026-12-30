@@ -2145,6 +2145,15 @@ function matchGrassTrack(grassType) {
   return null;
 }
 
+// A new lawn plan reads every name for Bahia (Argentine, Pensacola, 'D_Bahia') as Bahia. A value that names another grass too still parks
+// for review, and a quote saved before 2026-12-30 is read as it was sold.
+function lawnPlanTrack(grassType, options) {
+  const matched = matchGrassTrack(grassType);
+  if (matched || options.legacyBahiaLawnPrice === true) return matched;
+  const onlyBahia = !/augustine|floratam|bermuda|zoysia|mix/i.test(grassType);
+  return onlyBahia && require('../lawn-program').isBahiaGrass(grassType) ? 'bahia' : null;
+}
+
 function normalizeGrassType(grassType) {
   return matchGrassTrack(grassType) || 'st_augustine';
 }
@@ -2526,7 +2535,7 @@ function priceLawnCare(property, options = {}) {
   const { costPlusBasis, costPlusKnobs, marketSchedule } = lawnPriceBasis(options);
 
   const requestedGrassType = String(track || '').trim();
-  const matchedTrack = matchGrassTrack(track);
+  const matchedTrack = lawnPlanTrack(track, options);
   // An EXPLICIT unmatched grass type (paspalum etc.) prices off the
   // St. Augustine table as before but must say so and park for review —
   // never a silent substitution. An empty/absent track is the ordinary

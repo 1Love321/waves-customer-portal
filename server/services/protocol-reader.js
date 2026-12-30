@@ -88,8 +88,10 @@ function normalizeLawnTrack(value) {
 // A bahia lawn is answered with the shared program, so the answer names the grass asked about and the products its label leaves out.
 function sharedProgramGrass(requested, track) {
   if (track === 'bahia' || !isBahiaGrass(requested)) return {};
-  const { rules } = require('./lawn-product-grass-warnings').activeGrassProductRules({ grassType: 'bahia', otherGrasses: [] });
-  return { grass: 'bahia', product_warnings: rules.map(({ message }) => message) };
+  // "St. Augustine with Bahia patches" is a St. Augustine lawn: the patches are kept off, with no whole-lawn replacement.
+  const grass = require('./lawn-grass-context').normalizeGrassType(requested);
+  const { rules } = require('./lawn-product-grass-warnings').activeGrassProductRules({ grassType: grass, otherGrasses: grass === 'bahia' ? [] : ['bahiagrass'] });
+  return { grass, product_warnings: rules.map(({ message }) => message) };
 }
 
 function normalizeProtocolKey(value) {
