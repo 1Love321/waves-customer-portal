@@ -483,11 +483,15 @@ function makeAdapter(config) {
     // (offerFromSnapshot enforces the size gate so a default variant can't be
     // reported as the requested pack).
     const offer = offerFromSnapshot(snapshot, { targetOz: targetOzOf(product) });
-    const packs = otherSizeOffers([...(snapshot.variants || []), ...variantsFromOptionCards(snapshot.optionCardTexts)], targetOzOf(product)).map((other) => ({
-      price: other.price, currency: other.currency, availability: other.availability, name: snapshot.title || null, quantity: other.quantity,
-      source_url: page.url(), text: snapshot.bodyText || null, competing_same_size: other.competingSameSize, price_type: config.priceType || 'public',
+    // source_url is the PROOF link: exactly where the price was read. vendor_id is the real vendors.id (UUID) a DB vendor
+    // row provides as `.id`, NOT the adapter slug (selectAdapterKey decides that; the two are independent).
+    const about = {
+      source_url: page.url(), text: snapshot.bodyText || null, price_type: config.priceType || 'public',
       vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id,
-    }));
+    };
+    const variants = [...(snapshot.variants || []), ...variantsFromOptionCards(snapshot.optionCardTexts)];
+    const packs = otherSizeOffers(variants, targetOzOf(product))
+      .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: snapshot.title, competing_same_size: competingSameSize }));
     if (!offer || offer.price == null) return withOtherPacks(null, packs);
 
     // When JSON-LD priced the offer but didn't state availability, fall back to the
@@ -515,18 +519,11 @@ function makeAdapter(config) {
       availability,
       name,
       quantity,
-      source_url: page.url(), // the PROOF link — exactly where the price was read
-      text: snapshot.bodyText || null,
       // True when the page had multiple same-size JSON-LD offers and the winner was
       // chosen by price — verifyMatch then won't let a page-body EPA alone verify it
       // (the EPA might belong to a different product on the page).
       competing_same_size: !!offer.competingSameSize,
-      price_type: config.priceType || 'public',
-      // The real vendors.id (UUID) the /report worker keys on — a DB vendor row
-      // provides `.id`. This is NOT the adapter slug (selectAdapterKey decides that
-      // from host/name/url; the two are independent).
-      vendor_id: vendor.vendor_id || vendor.id,
-      vendor: vendor.name || vendor.vendor_id || vendor.id,
+      ...about,
     }, packs);
   }
 
