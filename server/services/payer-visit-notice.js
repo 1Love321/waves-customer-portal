@@ -58,18 +58,15 @@ function billsPayer(visit, customer) {
   return kind === 'payer' && Number(amount) > 0;
 }
 
-// Typed text that may hold a code or a unit the parser could not take off never leaves the office. Each part is read alone, so a
-// "Gate Rd" beside a service name is not mistaken for one.
-const UNIT = /#|\b(apt|apartment|unit|ste|suite|bldg|building|lot|spc|space|floor)\b\.?\s*([a-z]{0,3}\d|[a-z]\b)/i;
-const UNIT_WORD = /\b(apt|apartment|unit|ste|suite|bldg|building)\b/i;
-const NOT_A_SERVICE = /[$@]|https?:|www\.|\d\s*(dollars|usd)\b/i;
-function plainEnough({ service, street, property }, customer) {
+// The street is typed text, so it may hold a code or a unit the parser could not take off. Every number after the house number has
+// to be part of the road's name ("41st St", "State Road 70"); anything else never leaves the office.
+const ROAD_NUMBER = /\b\d+(st|nd|rd|th)\b|\b(road|rd|route|rt|highway|hwy|sr|cr|us)[\s-]*\d{1,3}\b/gi;
+const UNIT = /#|\b(apt|apartment|unit|ste|suite|bldg|building)\b/i;
+function plainEnough({ service, street, home }) {
   const { redactFreeTextAccessCodes } = require('./technician-visit-scope');
   const road = street.replace(/^\d+[A-Za-z]?\s+/, '');
-  const words = service.toLowerCase().split(/[^a-z']+/);
-  if (NOT_A_SERVICE.test(service) || [customer.first_name, customer.last_name].some((name) => clean(name) && words.includes(clean(name).toLowerCase()))) return false;
-  if (!service || road === street || UNIT_WORD.test(road)) return false;
-  return [service, road, property.slice(street.length)].every((part) => !/\d{4,}/.test(part) && !UNIT.test(part) && redactFreeTextAccessCodes(part) === part);
+  if (!service || road === street || UNIT.test(road)) return false;
+  return [road.replace(ROAD_NUMBER, ''), clean(home.city)].every((part) => !/\d/.test(part) && redactFreeTextAccessCodes(part) === part);
 }
 
 // Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
@@ -78,13 +75,14 @@ function refusalOf({ visit, customer, payer, facts, payerId, to }) {
   const day = dateOnlyString(visit.scheduled_date);
   if (day < etDateString() || (facts.until && sameDayWindowElapsed(day, facts.until))) return `${NOT_TOLD}: its time has passed.`;
   if (!billsPayer(visit, customer)) return `${NOT_TOLD}: it has no price, so no bill goes to them.`;
-  if (!plainEnough(facts, customer)) return `${NOT_TOLD}: check the address and service name.`;
+  if (!plainEnough(facts)) return `${NOT_TOLD}: check the address and service name.`;
   return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
 }
 
-// What is said and to whom, as one hash.
-const wordsOf = ({ visit, customer, channel, to, facts }) => crypto.createHash('sha256')
-  .update(JSON.stringify([channel, to, customer.id, dateOnlyString(visit.scheduled_date), facts])).digest('hex');
+// What is said and to whom, as one hash. `until` stands for the arrival time, because whether it is said can change until it goes.
+function wordsOf({ visit, customer, channel, to, facts: { arrival: _said, ...fixed } }) {
+  return crypto.createHash('sha256').update(JSON.stringify([channel, to, customer.id, dateOnlyString(visit.scheduled_date), fixed])).digest('hex');
+}
 
 /**
  * In the booking's transaction. The form sends the id of the payer it showed, never an address. Only a signed-in admin's own
@@ -145,19 +143,23 @@ function arrivalText(start) {
 // "1200 Sample Lane" from "1200 Sample Lane Apt 4" and "Apt 4, 1200 Sample Lane": a unit can hold a code, so none is named.
 const streetOf = (line) => splitStreetLineUnit(splitUnitFirstLine(line)?.rest || line).street;
 
-// The visit's facts as the payer reads them: the service name exactly as stored, the home as the technician's stop shows it.
+// The visit's facts as the payer reads them: the service only by a name from our own list ('' when it is typed text), the home as
+// the technician's stop shows it, the arrival time only when the customer is told one too.
 async function factsOf({ visit, customer }, conn = db) {
   const home = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
   const start = await require('./reservation-arrival').arrivalStartForService(conn, visit);
   const street = streetOf(clean(home.line1));
+  const service = clean(visit.service_type).replace(/ Service$/, ''); // "Quarterly Pest Control", as approved
+  const listed = service && await conn('services').whereIn('name', [service, `${service} Service`]).first('id');
+  const dayOnly = await require('./time-display').dayOnlyVisit(conn, visit);
   return {
-    service: clean(visit.service_type),
+    service: listed ? service : '',
     street,
     property: [street, home.city].map(clean).filter(Boolean).join(', '),
     dateLabel: visit.is_recurring ? 'First visit' : 'Date',
     date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
       .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
-    arrival: arrivalText(start),
+    arrival: dayOnly ? '' : arrivalText(start),
     until: arrivalWindowRange(start)?.split('-')[1] || '', // not said: when the arrival time is over
     home, // not said: tells two units of one street address apart
   };

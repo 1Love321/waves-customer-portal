@@ -26,6 +26,7 @@ process.env.GATE_SMS_SEND_WINDOW = 'true'; // read once, when the gates load
 
 postgres('telling the payer about a booked visit', () => {
   let tried; let booked = 0;
+  const timeTold = () => jest.spyOn(require('../services/time-display'), 'dayOnlyVisit').mockResolvedValue(false); // the customer has a time
   let db; let server; let customerId; let payer; let suffix;
   const notices = () => db('payer_visit_notices as n').join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where({ 'v.customer_id': customerId }).select('n.*');
   const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -40,7 +41,7 @@ postgres('telling the payer about a booked visit', () => {
   };
   const book = async (body = {}) => {
     const res = await call('/', {
-      customerId, scheduledDate: DATE, windowStart: '08:00', serviceType: 'Quarterly Pest Control', estimatedPrice: 89, sendConfirmationSms: false,
+      customerId, scheduledDate: DATE, windowStart: '08:00', serviceType: 'Quarterly Pest Control Service', estimatedPrice: 89, sendConfirmationSms: false,
       payerId: payer.id, notifyPayerId: payer.id, ...body,
     });
     if (res.status !== 201) throw new Error(`not booked: ${res.status} ${JSON.stringify(res.body)}`);
@@ -95,7 +96,9 @@ postgres('telling the payer about a booked visit', () => {
   afterAll(async () => { await new Promise((resolve) => { server.close(resolve); }); await require('../models/marker-db')().destroy(); await db.destroy(); });
 
   test('the payer gets one email and one text, in the approved words, with nothing about the customer or the price', async () => {
+    const told = timeTold();
     expect((await book({ internalNotes: 'Gate code 4411' })).status).toBe(201);
+    told.mockRestore();
     expect(mockEmail).toHaveBeenCalledTimes(1);
     expect(mockText).toHaveBeenCalledTimes(1);
     const [to, text, options] = mockText.mock.calls[0];
@@ -115,10 +118,12 @@ postgres('telling the payer about a booked visit', () => {
 
   test('a payer with only a phone is only texted; a repeating series is told once, for its first visit', async () => {
     await db('payers').where({ id: payer.id }).update({ ap_email: null });
+    const told = timeTold();
     await book({ isRecurring: true, recurringPattern: 'quarterly', recurringCount: 3, createInvoice: true });
     expect(mockEmail).not.toHaveBeenCalled();
     expect(mockText).toHaveBeenCalledTimes(1);
     expect(mockText.mock.calls[0][1]).toContain('First visit: Tuesday, January 13, arriving 8:00 to 10:00 AM.');
+    told.mockRestore();
     expect(await notices()).toHaveLength(1); // three visits, one notice
   });
 
@@ -130,16 +135,16 @@ postgres('telling the payer about a booked visit', () => {
   });
 
   test('a code or a stray unit in the address or service name: nothing is said, and the office is told to look', async () => {
-    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411']) {
+    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34']) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
     await db('customers').where({ id: customerId }).update({ address_line1: '1200 Garden Gate Dr' });
-    for (const serviceType of ['Pest Control, gate code 4411', 'Pest Control - Unit 4B', 'Pest Control Apt B', 'Pest Control - $89', 'Pest Control for Synthetic']) {
+    for (const serviceType of ['Pest Control, gate code 4411', 'Pest Control - Unit 4B', 'Pest Control Apt B', 'Pest Control - $89', 'Pest Control for Synthetic', 'Pest Control - gate 12-34']) {
       expect((await book({ serviceType })).body.warnings.join(' ')).toContain('check the address and service name');
     }
     expect(await notices()).toHaveLength(0);
-    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E'].entries()) {
+    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E', '1200 US Hwy 301 N'].entries()) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       await book({ windowStart: `${10 + i}:00` });
       expect(mockText.mock.calls[i][1]).toContain(` at ${line}. `);
@@ -252,6 +257,12 @@ postgres('telling the payer about a booked visit', () => {
     await Promise.all([book({ windowStart: '14:00' }), book({ windowStart: '14:00' })]);
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
     expect(await bells()).toEqual([]);
+  });
+
+  test('further out than a day the customer is told only the day: so is the payer', async () => {
+    await book();
+    expect(words().text).not.toContain('Arrival');
+    expect(mockText.mock.calls[0][1]).toBe('Hello! Waves booked Quarterly Pest Control at 1200 Sample Lane. Date: Tuesday, January 13. The bill comes to you. Questions? Reply here.');
   });
 
   test('booked today for a time already over: nothing goes out', async () => {
