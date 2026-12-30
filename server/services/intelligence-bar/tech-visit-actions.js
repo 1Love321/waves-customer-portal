@@ -105,11 +105,16 @@ function feeOf(fee, waive) {
 async function takenAlong(visit, skip) {
   const serviceId = visit.id;
   const { applyCallFollowUpCancelFilter, PACKAGE_FOLLOWUP_SOURCE_ACTION } = require('../call-booking-catalog');
-  const linked = applyCallFollowUpCancelFilter(db('scheduled_services'), serviceId).orderBy('id').select('scheduled_date', 'service_type');
+  const linked = applyCallFollowUpCancelFilter(db('scheduled_services'), serviceId).orderBy('id').select('id', 'scheduled_date', 'service_type');
   if (skip) linked.where({ source_action: PACKAGE_FOLLOWUP_SOURCE_ACTION });
-  const visits = (await linked).map((row) => `Also cancels the linked visit on ${dateOnlyString(row.scheduled_date)}: ${row.service_type}`);
-  const bills = await require('../invoice').previewInvoiceVoidForCancelledService(serviceId);
-  const credits = await require('../inspection-credit').previewInspectionCreditReversalForBooking(serviceId, { voidedInvoiceIds: bills.map(({ id }) => id) }) || [];
+  const alsoCanceled = await linked;
+  const visits = alsoCanceled.map((row) => `Also cancels the linked visit on ${dateOnlyString(row.scheduled_date)}: ${row.service_type}`);
+  const [bills, credits] = [[], []];
+  for (const id of [serviceId, ...alsoCanceled.map((row) => row.id)]) { // a linked visit's own bill and credit go too
+    const voided = await require('../invoice').previewInvoiceVoidForCancelledService(id);
+    bills.push(...voided);
+    credits.push(...await require('../inspection-credit').previewInspectionCreditReversalForBooking(id, { voidedInvoiceIds: voided.map((bill) => bill.id) }) || []);
+  }
   const makeUp = !skip && require('../recurring-series-cancel-reseed').cancelMayReseedPlan(visit);
   return [
     ...visits, ...bills.map((bill) => `Voids the unpaid bill ${bill.invoice_number}`),
@@ -245,6 +250,10 @@ async function visitItFinishes(invoiceId) {
   return visit && `Also finishes the visit on ${visit.date}, with no report: ${visit.serviceType}`;
 }
 
+/** Whether the app sends a receipt for cash or a check: only when no other money is on the bill. */
+const receiptGoesOut = async (invoiceId) => checkoutTenderReceiptLive()
+  && require('../invoice-manual-payment').checkoutTenderIsSoleMoney(db, await db('invoices').where({ id: invoiceId }).first());
+
 async function previewPayment(input, who, signIn) {
   const saved = input.how === 'saved_card';
   if (!saved && !await mayRecord(who)) return refusal(`The office has not turned on payments for this technician. ${ASK_OFFICE}`, 'not_allowed');
@@ -254,7 +263,7 @@ async function previewPayment(input, who, signIn) {
   const shown = { preview: true, tool: 'take_visit_payment', how: input.how, name: nameOf(customer), number: bill.invoice_number, owed: bill.amount_due, note: 'PREVIEW ONLY: no money moved.' };
   if (!saved) {
     const finishes = await visitItFinishes(bill.id);
-    return { ...shown, total: bill.amount_due, finishes, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: checkoutTenderReceiptLive(), _version: { invoiceId: bill.id, total: Number(bill.amount_due), finishes } };
+    return { ...shown, total: bill.amount_due, finishes, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: await receiptGoesOut(bill.id), _version: { invoiceId: bill.id, total: Number(bill.amount_due), finishes } };
   }
   const { card, quote, failed: noCard } = await cardToCharge({ bill, customer }, input, who, signIn);
   if (noCard) return noCard;
@@ -273,7 +282,8 @@ async function takePayment(input, who, signIn) {
   const { answer, ...failed } = approved.paymentMethodId
     ? await callApp('POST', `/api/admin/invoices/${approved.invoiceId}/charge-card`, signIn, { paymentMethodId: approved.paymentMethodId, expectedTotal: approved.total })
     : await callApp('POST', `/api/admin/invoices/${approved.invoiceId}/record-payment`, signIn, { method: input.how, reference: input.check_number || null, note: null, sendReceipt: false, checkoutTender: true, totalSeen: approved.total });
-  return answer ? { success: true, amount: approved.total, how: input.how } : failed;
+  if (!answer) return failed;
+  return { success: true, amount: approved.total, how: input.how, ...(answer.receipt?.manual ? { warning: 'Payment recorded. No receipt went out for this payment.' } : {}) };
 }
 
 // ─── What the cards say ─────────────────────────────────────────

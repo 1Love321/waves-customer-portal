@@ -95,6 +95,10 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     const card = await run('cancel_my_visit', ask);
     expect(words(card)).toContain('Also cancels the linked visit on 2027-03-04: Second Treatment');
     expect(words(card)).toContain(`Voids the unpaid bill ${bill.invoice_number}`);
+    const [linkedBill] = await trx('invoices').insert({ customer_id: mine.customer_id, scheduled_service_id: (await trx('scheduled_services').where({ parent_service_id: mine.id }).first('id')).id,
+      invoice_number: `TSL-${mine.id.slice(0, 8)}`, token: randomUUID().replace(/-/g, ''), status: 'sent', subtotal: 60, total: 60 }).returning('*');
+    expect(await run('cancel_my_visit', { ...ask, confirmed: true, _verified_visit: card._version })).toMatchObject({ code: 'preview_changed' });
+    expect(words(await run('cancel_my_visit', ask))).toContain(`Voids the unpaid bill ${linkedBill.invoice_number}`);
     app['/card-hold?skip=1'] = [200, { skip: { eligible: true } }];
     const voids = `Voids the unpaid bill ${bill.invoice_number}`;
     expect((await run('cancel_my_visit', { ...ask, action: 'skip' })).also).toEqual([voids]); // a skip leaves a call's follow-up
@@ -156,6 +160,26 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(asked).toEqual([[`/invoices/${bill.id}/record-payment`, expect.objectContaining({ method: 'cash', checkoutTender: true, totalSeen: 149 })]]);
     await trx('technicians').where({ id: TECH }).update({ can_manage_billing: false });
     expect(await run('take_visit_payment', { invoice_id: bill.id, how: 'cash' })).toMatchObject({ code: 'not_allowed' });
+  });
+
+  test('a receipt is promised only when no other money is on the bill, and one that did not go out is said', async () => {
+    const input = { invoice_id: bill.id, how: 'cash' };
+    const receipt = async () => (await run('take_visit_payment', input)).notifies_customer;
+    process.env.GATE_CHECKOUT_TENDER_RECEIPT = 'true';
+    try {
+      const card = await run('take_visit_payment', input);
+      expect(words(card)).toContain('The customer gets a receipt');
+      app['/record-payment'] = [200, { ok: true, receipt: { queued: true } }];
+      expect(await run('take_visit_payment', { ...input, confirmed: true, _verified_payment: card._version })).not.toHaveProperty('warning');
+      app['/record-payment'] = [200, { ok: true, receipt: { manual: true } }];
+      expect(await run('take_visit_payment', { ...input, confirmed: true, _verified_payment: card._version })).toMatchObject({ success: true, warning: expect.stringContaining('No receipt went out') });
+      await trx('invoices').where({ id: bill.id }).update({ credit_applied: 20 });
+      expect(await receipt()).toBe(false);
+      await trx('invoices').where({ id: bill.id }).update({ credit_applied: 0 });
+      expect(await receipt()).toBe(true);
+      await trx('payments').insert({ customer_id: mine.customer_id, payment_date: '2027-01-02', amount: 20, status: 'refunded', metadata: JSON.stringify({ invoice_id: bill.id }) });
+      expect(await receipt()).toBe(false);
+    } finally { delete process.env.GATE_CHECKOUT_TENDER_RECEIPT; }
   });
 
   test('cash for a past visit says it also finishes that visit; if that changes, a new card; a year paid ahead goes to the office', async () => {
