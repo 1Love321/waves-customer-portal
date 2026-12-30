@@ -687,9 +687,12 @@ postgres('products saved on a finished visit', () => {
     await save(f, { products: [{ id: first.id, productId: first.productId, totalAmount: 5 }] });
     expect(await shelf()).toEqual([[f.productIds.first, 5]]);
     await mockPg('lawn_protocol_service_completions').where({ service_record_id: recordId }).del();
+    // One that went down another way is taken off and recorded again in one save: the report still has it.
+    await save(f, { removed: [first.id], products: [line(f, 'first', 5, { applicationMethod: 'perimeter_spray' })] });
+    expect(await reported()).toEqual([f.productIds.first]);
     const { joinedReportPdfSignature } = require('../services/service-report/pdf-storage');
     expect((await record(f)).pdf_storage_key).toBeNull();
-    expect(joinedReportPdfSignature(await record(f))).toBe('-lp1');
+    expect(joinedReportPdfSignature(await record(f))).toBe('-lp2');
     await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ report_view_token: null, structured_notes: '{}' });
     const late = (await readLateProducts(f.serviceId)).products.find((row) => row.productId === f.productIds.late);
     await save(f, { removed: [late.id] });

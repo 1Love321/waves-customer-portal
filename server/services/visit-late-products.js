@@ -426,7 +426,9 @@ function nextNotes(visit, changes, saveKey) {
     return rows.length || notes[key] ? { [key]: { v: 1, rows } } : {};
   };
   const productIds = (list) => list.map(({ saved, removedRow }) => (saved || removedRow)).filter((row) => !row.area_addon_key).map((row) => row.product_id);
-  const addedIds = productIds(changes.filter(({ saved, edited }) => saved && !edited));
+  // Taken off and recorded again in one save (it went down another way), it is the product the report had.
+  const again = new Set(productIds(changes.filter(({ removedRow }) => removedRow)));
+  const addedIds = productIds(changes.filter(({ saved, edited }) => saved && !edited)).filter((id) => !again.has(id));
   // One taken off again stays named: a report being read right then may still hold its line.
   const lateIds = [...new Set([...(notes.lateProductIds || []), ...(visit.reported ? addedIds : [])])];
   return {
