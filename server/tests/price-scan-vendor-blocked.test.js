@@ -414,6 +414,7 @@ describe('a page that lists several pack sizes', () => {
       const from = { '@type': 'AggregateOffer', name: 'Zorvex TC Insecticide 2.5 gal', lowPrice: 15, priceCurrency: 'USD' };
       const found = await read([], '1 gal', page(offer('Zorvex TC Insecticide 1 gal', 90), offer('Zorvex TC Insecticide 2.5 gal', 180), from));
       expect(found.other_packs.map((pack) => pack.price)).toEqual([180]);
+      expect((await read([], '1 gal', page(from))) || null).toBeNull();
     });
     test('a lone pack the page calls sold out is sold out', async () => {
       const found = await read([], '1 gal', page(offer('Zorvex TC Insecticide 2.5 gal', 180)), { availabilityText: 'Out of stock' });

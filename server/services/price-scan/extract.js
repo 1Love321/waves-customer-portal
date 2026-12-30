@@ -505,7 +505,7 @@ function packsOfSnapshot(snapshot) {
   const variants = sizedVariants(snapshot);
   if (variants.length) return packsOfVariants(variants);
   const offers = dedupeExactOffers(collectJsonLdOffers(snapshot.jsonLd || []));
-  if (offers.length > 1) return packsOfOffers(offers);
+  if (offers.length > 1 || offers[0]?.aggregate) return packsOfOffers(offers);
   const targetOz = [offers[0]?.ownName, offers[0]?.name, snapshot.title].map(ouncesOf).find(Boolean);
   const offer = targetOz && offerFromSnapshot(snapshot, { targetOz, sizeTolerance: SAME_PACK });
   return offer ? [{ ...offer, quantity: sizeOf([offer.name, snapshot.title].find(ouncesOf)), competingSameSize: false }] : [];
