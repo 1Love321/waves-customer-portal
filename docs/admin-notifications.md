@@ -1168,6 +1168,13 @@ changed the phone on the record.", `detail` the old and the new value, link and 
 `bell: true`, area Customers, headline "Customers — check <name>, a new customer", why "<Tech> added this customer.", `detail` the phone and
 address, link and subject the customer, done-when `admin_reviewed`, who `person`, dedupeKey `tech-add-customer:<customer id>`.
 
+**A technician changed the price of an estimate** (owner 2026-12-30; `server/services/tech-price-terms.js`, `GATE_TECH_PRICE_CHANGES` for a raise,
+`GATE_TECH_ESTIMATE_DISCOUNTS` for a discount, a setup-fee waiver or first-visit money off). One row per save that changes one of them, written with the
+save, so neither is kept without the other: category `estimate` with `bell: true`, area Estimates, headline
+"Estimates — check <Tech>'s price change for <name>", why "<Tech> changed the price: no discount to 10% off, “<reason>”." (the reason is left out when it does not
+fit; `detail` always has every change, its reason, and the totals before and after), link and subject the estimate, done-when `admin_reviewed`, who
+`person`, dedupeKey `tech-price-change:<estimate id>:<its version>`. A preview, or a save that changes none of them, rings nothing.
+
 **A technician changed a visit's price** (owner 2026-12-23; `server/services/tech-price-changes.js`, `GATE_TECH_PRICE_CHANGES`). One row per
 change, never folded into an earlier one: category `billing` with `bell: true`, area Billing, headline "Billing — check <name>'s new visit
 price", why "<Tech> changed the Dec 23 visit from $135.00 to $110.00: <reason>" (the reason is left out of the why when it does not fit or

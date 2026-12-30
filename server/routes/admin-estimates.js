@@ -561,14 +561,15 @@ async function reconcilePublishedGroupSiblings(estimate, ordinaryGroupExpiry) {
 
 // What delivery's assertEstimateSendable refuses on a never-issued sibling, so the schedule hears it now (pre-push P1):
 // a barrel tile roof with no eave footage, or a termite station count nobody checked.
-function unreadySiblingCode(sibling) {
+function unreadySiblingCode(sibling, homesReviewed) {
   const data = parseEstimateData(sibling.estimate_data);
   if (data?.proposal?.enabled !== true && estimateNeverIssued(sibling)
     && require('../services/estimate-roof-style-replay').estimateHasUnmeasuredBarrelExclusion(data)) return 'BARREL_EAVE_FOOTAGE_REQUIRED';
-  return require('../services/termite-bait-length-source').siblingBaitUnchecked(sibling, data) ? 'BAIT_COUNT_UNCHECKED' : null;
+  // `homesReviewed`: a technician's check named every home, at the versions the group lock compared.
+  return homesReviewed !== true && require('../services/termite-bait-length-source').siblingBaitUnchecked(sibling, data) ? 'BAIT_COUNT_UNCHECKED' : null;
 }
 
-async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend = false, forUpdate = false, sendAt = null } = {}) {
+async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend = false, forUpdate = false, sendAt = null, homesReviewed } = {}) {
   if (!estimate?.estimate_group_id) return null;
   // Two sets are judged (never re-claimed): the PUBLISHABLE siblings this
   // send would publish (draft / scheduled / send_failed, unlocked) and every
@@ -613,7 +614,7 @@ async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend 
     // group claim would refuse it at delivery, so a schedule hears it now.
     if (['draft', 'scheduled', 'send_failed'].includes(sibling.status)) {
       try { assertSatellitePalmCountTyped(sibling, palmCountGateFor(sibling)); } catch (err) { return { sibling, statusCode: 409, code: err.code }; }
-      const code = unreadySiblingCode(sibling);
+      const code = unreadySiblingCode(sibling, homesReviewed);
       if (code) return { sibling, statusCode: 409, code };
     }
     // A sibling under a clarify re-price hold blocks the group at REQUEST
@@ -957,9 +958,8 @@ function assertNoReviewPending(data) {
     const reasons = (data.estimatorEngine.laneReasons || []).join('; ');
     messages.push(`This AI draft is flagged for review${reasons ? ` (${reasons})` : ''}. Open AI Draft Review on the estimate, then confirm the send.`);
   }
-  if (require('../services/termite-bait-length-source').uncheckedBaitLength(data)) {
-    messages.push('The county walls and the roof photo do not settle the termite station count. Check it on the photo, then confirm the send. To change it, type the length in the termite bait "Perimeter LF Override" box and save.');
-  }
+  const { uncheckedBaitLength, BAIT_CHECK } = require('../services/termite-bait-length-source');
+  if (uncheckedBaitLength(data)) messages.push(BAIT_CHECK);
   if (messages.length) throw Object.assign(new Error(messages.join(' ')), { statusCode: 409, code: 'ENGINE_REVIEW_REQUIRED' });
 }
 
@@ -3185,7 +3185,7 @@ async function assertReviewedEstimateGroup(database, estimate, expectedVersions)
   }
 }
 
-async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null } = {}) {
+async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null, homesReviewed, serverPricesOnly } = {}) {
   // Mid-send check, sibling enumeration, and the claims run in ONE
   // transaction under a group-scoped advisory xact lock (codex #3244 r8):
   // without it, two overlapping immediate sends of different members could
@@ -3227,7 +3227,7 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
     // gate before this send hands the customer the group link. Same verdict
     // the schedule route applied at request time; here it runs under the
     // group lock on the rows the claims below will actually publish beside.
-    const blockingSibling = await findGroupSiblingBlockingSend(estimate, { database: trx, autoSend, sendAt: new Date() });
+    const blockingSibling = await findGroupSiblingBlockingSend(estimate, { database: trx, autoSend, sendAt: new Date(), homesReviewed });
     if (blockingSibling) {
       const err = new Error(blockingSiblingMessage(blockingSibling, 'sending this group (the group link shows every property together)'));
       err.statusCode = blockingSibling.statusCode;
@@ -3292,7 +3292,8 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
       // says nothing about a sibling's palms, and a scheduled sibling is held
       // to the count its own schedule recorded.
       assertEstimateSendable(sibling, {
-        engineReviewAcknowledged: ['scheduled', 'sending'].includes(String(sibling.status || '')),
+        // A technician's send names every home in one check, at the versions this lock just compared.
+        engineReviewAcknowledged: [homesReviewed, ['scheduled', 'sending'].includes(String(sibling.status || ''))].includes(true),
         ...palmCountGateFor(sibling),
       });
       // A sibling under a clarify re-price hold is not publishable either
@@ -3330,7 +3331,7 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
         // between loses the race here.
         .modify((q) => {
           if (autoSend) q.whereRaw(SERVER_PRICING_AUTHORITY_SQL);
-          else if (gatedSendAuthorityPredicateApplies()) q.whereRaw(GATED_SEND_AUTHORITY_SQL);
+          else if ([serverPricesOnly, gatedSendAuthorityPredicateApplies()].includes(true)) q.whereRaw(GATED_SEND_AUTHORITY_SQL);
         })
         .update({ status: 'sending', updated_at: trx.fn.now() });
       if (won) claimed.push(sibling);
@@ -3817,7 +3818,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
       callerPreClaimed: options.callerPreClaimed === true,
       autoSend: options.autoSend === true,
       reviewedEditVersion: options.reviewedEditVersion,
-      reviewedGroupVersions: options.reviewedGroupVersions,
+      reviewedGroupVersions: options.reviewedGroupVersions, homesReviewed: options.homesReviewed, serverPricesOnly: options.serverPricesOnly,
     });
     claimedGroupSiblings = groupClaim.claimed;
     estimate = groupClaim.anchor;

@@ -31006,21 +31006,21 @@ const { OPERATOR_TERMITE_TERMS_KEY, includedRowLabel, operatorTermiteTermsReplay
 // The access tier and the on-site minutes leave every row here (the top-level list, the per-service copy, custom quotes);
 // the one-time sanitizer above reads priced rows of the top-level list only.
 const STRIPPED_INTERNAL_KEYS = new Set(['marginFloorMonthly', 'deadAnimalTier', 'onSiteMinutes', 'termiteTermsApplied', OPERATOR_TERMITE_TERMS_KEY, ...INTERNAL_PRICE_OVERRIDE_KEYS]);
+const INTERNAL_KNOB_SERVICES = new Set(['area_addon', 'area_addon_fire_ant_yard', 'plugging']);
 const isWdoStaffNote = (value) => typeof value === 'string' && value.startsWith(WDO_STAFF_NOTE_MARKER);
-function stripInternalMarginFieldsDeep(value, depth = 0) {
+// `keep`: internal keys a staff page needs (a technician's price raises); never passed for a customer.
+function stripInternalMarginFieldsDeep(value, depth = 0, keep = null) {
   if (depth > 6 || !value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.filter((entry) => !isWdoStaffNote(entry)).map((entry) => stripInternalMarginFieldsDeep(entry, depth + 1));
+  if (Array.isArray(value)) return value.filter((entry) => !isWdoStaffNote(entry)).map((entry) => stripInternalMarginFieldsDeep(entry, depth + 1, keep));
   const out = {};
   for (const [key, nested] of Object.entries(value)) {
-    if (STRIPPED_INTERNAL_KEYS.has(key)) continue;
+    if (STRIPPED_INTERNAL_KEYS.has(key) && !keep?.has(key)) continue;
     if (isWdoStaffNote(nested)) continue;
     // Internal evidence frozen into the send snapshot (one-time pest rule): never customer-facing.
     if (key === 'bandPricedPest' || key === 'oneTimePestCurrentServices' || key === 'oneTimePestChoice') continue;
     // An area add-on row's price knobs include the target margin: internal, like the margin floor.
-    if (key === 'pricingKnobs' && value.service === 'area_addon') continue;
-    if (key === 'pricingKnobs' && value.service === 'area_addon_fire_ant_yard') continue;
-    if (key === 'pricingKnobs' && value.service === 'plugging') continue;
-    out[key] = stripInternalMarginFieldsDeep(nested, depth + 1);
+    if (key === 'pricingKnobs' && INTERNAL_KNOB_SERVICES.has(value.service)) continue;
+    out[key] = stripInternalMarginFieldsDeep(nested, depth + 1, keep);
   }
   return out;
 }

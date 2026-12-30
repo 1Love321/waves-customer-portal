@@ -51,6 +51,10 @@ postgres('earlier bills for the same job', () => {
     await trx('customers').where({ id: manager.id }).update({ email: null });
     const byHand = await bill(manager);
     expect(await found()).toEqual([]);
+    const { ap_email: apEmail } = await trx('payers').where({ id: payerId }).first('ap_email');
+    await trx('notification_prefs').insert({ customer_id: manager.id, billing_email: apEmail.toUpperCase() });
+    expect((await found()).map((b) => b.id)).toEqual([byHand]);
+    await trx('notification_prefs').where({ customer_id: manager.id }).del();
     await trx('payers').where({ id: payerId }).update({ ap_phone: '(941) 555-0142' });
     await trx('customers').where({ id: manager.id }).update({ phone: '+19415550142' });
     expect((await found()).map((b) => b.id)).toEqual([byHand]);
@@ -122,6 +126,15 @@ postgres('earlier bills for the same job', () => {
     expect((await findEarlierBills(trx, { customer: home, payerId }))[0].date).toBe(etDateString(addETDays(new Date(), -4)));
   });
 
+  test('a visit at this address on an account that is tied to no payer counts; the same house number on another street does not', async () => {
+    const visitId = randomUUID();
+    await trx('scheduled_services').insert({ id: visitId, customer_id: stranger.id, scheduled_date: '2099-01-05', service_type: 'Pest visit', service_address_line1: '4120 Example Heron Dr', service_address_zip: '34205' });
+    const id = await bill(stranger, { scheduled_service_id: visitId });
+    expect(await found({ payerId: null })).toEqual([{ id, tie: 'is on another customer record and seems to name this address' }]);
+    await trx('scheduled_services').where({ id: visitId }).update({ service_address_line1: '4120 Sample Finch Dr' });
+    expect(await found({ payerId: null })).toEqual([]);
+  });
+
   test('north and south are different streets, and a direction left out still matches', async () => {
     await trx('customers').where({ id: home.id }).update({ address_line1: '4120 N Example Main Rd' });
     home.address_line1 = '4120 N Example Main Rd';
@@ -148,7 +161,8 @@ postgres('earlier bills for the same job', () => {
     await trx('invoices').where({ id }).update({ credit_applied: 0, status: 'scheduled' });
     expect(await pin()).not.toEqual(partPaid);
     const parked = await pin();
-    expect(parked[0]).toContain('on hold, not sent');
+    expect(parked[0]).toContain('on hold');
+    expect(parked[0]).not.toContain('not sent');
     await trx('invoices').where({ id }).update({ scheduled_send_at: new Date(Date.now() + 86400000) });
     expect((await pin())[0]).toContain('set to send');
     await trx('invoices').where({ id }).update({ scheduled_send_attempts: 5 });
