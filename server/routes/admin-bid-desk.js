@@ -13,7 +13,7 @@ const { parseETDateTime, validCalendarDate, etParts, etWallClockOccurrences } = 
 const { closeDoneAlerts } = require('../services/bid-desk/close-alerts');
 const { errorTag } = require('../services/bid-kit-log');
 const multer = require('multer');
-const { loadDraft, startDraft, saveAnswer, draftPacket, approvePacket } = require('../services/bid-desk/draft');
+const { loadDraft, startDraft, startSavedQuote, saveAnswer, draftPacket, approvePacket } = require('../services/bid-desk/draft');
 const { PacketError } = require('../services/bid-desk/packet');
 const { MAX_BYTES } = require('../services/bid-desk/draft-reader');
 const { bidDraftLive } = require('../config/feature-gates');
@@ -329,6 +329,18 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
+async function closeAlertsOf(trx, bid, updated) {
+  try {
+    await trx.raw('SAVEPOINT bid_desk_close_alerts');
+    await closeDoneAlerts(trx, bid.id, bid, updated);
+    await trx.raw('RELEASE SAVEPOINT bid_desk_close_alerts');
+  } catch (err) {
+    // The save stands; an alert left open is closed by hand. Class and code only (row values stay out of logs).
+    await trx.raw('ROLLBACK TO SAVEPOINT bid_desk_close_alerts').catch(() => {});
+    logger.warn(`[bid-desk] closing done alerts for ${bid.id} failed: ${err?.name || 'Error'}${err?.code ? ` ${err.code}` : ''}`);
+  }
+}
+
 // The Bid desk's save step (the page's Save decision and date edits, and the bell's No bid / Bid buttons in
 // services/bid-desk/alert-buttons.js, so a tap has the page's checks). The read, the write, the fresh read and the
 // closing of done alerts run under one bid-row lock: intake and the owed-bell delivery lock the same row, so an
@@ -367,16 +379,9 @@ async function saveBidUpdate(trx, bidId, value, { precheck = null } = {}) {
     .modify((q) => { if (fenced) q.whereRaw("date_trunc('milliseconds', updated_at) = ?::timestamptz", [value.expected_updated_at]); })
     .update({ ...patch, updated_at: trx.raw('clock_timestamp()') });
   if (!written) return { status: 409, body: { error: dateFenced ? DATE_CHANGED : BID_CHANGED } };
+  if (patch.status === 'bid' && bid.status !== 'bid') await startSavedQuote(trx, bid.id);
   const updated = await trx('bid_opportunities').where({ id: bid.id }).first(columnsFor());
-  try {
-    await trx.raw('SAVEPOINT bid_desk_close_alerts');
-    await closeDoneAlerts(trx, bid.id, bid, updated);
-    await trx.raw('RELEASE SAVEPOINT bid_desk_close_alerts');
-  } catch (err) {
-    // The save stands; an alert left open is closed by hand. Class and code only (row values stay out of logs).
-    await trx.raw('ROLLBACK TO SAVEPOINT bid_desk_close_alerts').catch(() => {});
-    logger.warn(`[bid-desk] closing done alerts for ${bid.id} failed: ${err?.name || 'Error'}${err?.code ? ` ${err.code}` : ''}`);
-  }
+  await closeAlertsOf(trx, bid, updated);
   return { status: 200, body: { ok: true, bid: present(updated) } };
 }
 

@@ -1350,6 +1350,14 @@ async function runGoogleLsaSyncTick() {
   }
 }
 
+// After each bid intake the portal reads one new bid by itself (GATE_BID_AUTO_READ, dark; paid AI under a monthly limit, once
+// per bid). Its own lock, so a long read never holds the next intake. It sends nothing.
+async function readNewBid() {
+  if (!gateEnvValue('GATE_BID_AUTO_READ')) return;
+  await runExclusive('bid-auto-read', () => require('./bid-desk/auto-read').runBidAutoRead())
+    .catch((err) => logger.error(`[bid-auto-read] run failed: ${require('./bid-kit-log').errorTag(err)}`));
+}
+
 function initScheduledJobs() {
   const { isEnabled, logGateStatus } = require('../config/feature-gates');
   logGateStatus();
@@ -2326,7 +2334,7 @@ function initScheduledJobs() {
     await runExclusive('permit-sync', () => require('./property-lookup/permit-sync-run').runPermitSyncSteps({ afterKill }))
       .catch((err) => logger.error(`Permit sync lease failed: ${err.message}`));
   };
-  cron.schedule('41 7 * * 1', () => runPermitSyncTick(), { timezone: 'America/New_York' });
+  cron.schedule('41 7 * * 1', () => Promise.all([runPermitSyncTick(), require('./county-photo-check').weeklyTick()]), { timezone: 'America/New_York' });
   registerDeployKillRetry('permit-sync', () => runPermitSyncTick({ afterKill: true }));
   // Catch-up: when this week's report step has not committed (2026-11-09:
   // the county refused both downloads with HTTP 403 and the tables stayed a
@@ -3521,9 +3529,7 @@ function initScheduledJobs() {
     }
   }, { timezone: 'America/New_York' });
 
-  // EVERY 15 MIN — Bid Desk intake: files bid invites found in new `emails` rows as
-  // bid opportunities and sends the 7-day and 2-day reminders for due dates the operator confirmed. No AI call; it
-  // posts admin notifications only and sends nothing to a buyer, contractor or customer. runExclusive records the job health.
+  // EVERY 15 MIN — Bid Desk intake: files bid invites found in new `emails` rows, sends due-date reminders, then runs readNewBid.
   cron.schedule('0 3,18,33,48 * * * *', async () => {
     try {
       const lockRes = await runExclusive('bid-desk-intake', async () => {
@@ -3532,15 +3538,15 @@ function initScheduledJobs() {
       });
       if (lockRes?.skipped === true && lockRes.reason !== 'lease_held') {
         const { recordJobStart, recordJobEnd } = require('../utils/cron-lock');
-        const startedAt = Date.now();
         const error = new Error(`bid-desk-intake tick skipped: ${lockRes.reason || 'no_connection'}`);
         await recordJobStart('bid-desk-intake').catch(() => {});
-        await recordJobEnd('bid-desk-intake', startedAt, error).catch(() => {});
+        await recordJobEnd('bid-desk-intake', Date.now(), error).catch(() => {});
         throw error;
       }
     } catch (err) {
       logger.error(`[bid-desk] tick failed: ${err.message}`);
     }
+    await readNewBid();
   }, { timezone: 'America/New_York' });
 
   // DAILY 7:25 AM ET — Bid Desk SAM.gov reader (needs SAM_GOV_API_KEY):
