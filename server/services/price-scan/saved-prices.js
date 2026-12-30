@@ -16,10 +16,10 @@ const { quantityToOz, priceCosts, lockVendorPrice, saveVendorPrice } = require('
 const { convertToOz } = require('../product-costing');
 const { raiseAdminAlertWithReopen, closeAdminAlertKeys } = require('../admin-alert-episodes');
 const { composeAdminAlert } = require('../admin-alert-compose');
-const { packAmount } = require('./extract');
+const { packAmount, extractCountToken } = require('./extract');
 const { isUnavailable } = require('./compare');
 const { asinFromUrl } = require('./adapters/amazon-business');
-const { readAtSql } = require('./invoice-check');
+const { readAtSql, ouncesIn } = require('./invoice-check');
 const { nameAnd } = require('./quote-alert');
 
 const SOURCE = 'price_check';
@@ -138,13 +138,25 @@ function siteOneProblem(row, reading, lookup) {
   return AGREED.has(row.price_type) ? 'agreed' : null;
 }
 
+// SiteOne may list a 30 lb bag where we save the price of a pound, or one trap where we save a box of 12. The same price per
+// pound or per piece is no change.
+function isSameRate(row, { title, price }) {
+  const ours = packAmount(packOf(row));
+  if (!ours) return false;
+  const theirs = ours.per === 'each' ? packAmount(extractCountToken(title))?.amount ?? 1 : ouncesIn(title);
+  const rate = savedPriceOf(row) / ours.amount;
+  return theirs > 0 && Math.abs(price / theirs - rate) <= rate * 0.005;
+}
+
 function siteOneAnswer(row, { readingOf, lookup }, now) {
   const reading = readingOf(row);
   if (!reading || reading.read_on < etDateString(addETDays(now, -1))) return null;
   if (reading.read_on <= etDateString(new Date(row.price_read_at || 0))) return {}; // saved after it was read: nothing newer to say
   if (reading.status === 'not_sold') return { gone: 'is no longer sold' };
-  if (reading.status === 'by_request') return { gone: 'is sold on request only' };
-  return { price: Number(reading.price), readAt: new Date(`${reading.read_on}T17:00:00Z`), url: row.vendor_product_url, problem: siteOneProblem(row, reading, lookup) };
+  if (reading.status === 'by_request') return {}; // no price is shown, so there is none to compare
+  const problem = siteOneProblem(row, reading, lookup);
+  if (problem === 'item' && isSameRate(row, reading)) return {};
+  return { price: Number(reading.price), readAt: new Date(`${reading.read_on}T17:00:00Z`), url: row.vendor_product_url, problem };
 }
 
 // ---- what to do about it ----------------------------------------------------
