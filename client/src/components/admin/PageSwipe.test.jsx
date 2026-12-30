@@ -355,11 +355,11 @@ it('keeps a switch turned in a form, by a tap on its words, until it is turned b
   expect(went()).toEqual(['two']);
 });
 
-it("keeps a technician screen's switch turned in a form", () => {
+it("keeps a technician screen's switch turned in a form by a tap on its knob, which takes no focus on an iPhone", () => {
   const Field = () => { const [on, setOn] = useState(false); return <FieldSwitchRow label="Text customer" checked={on} onChange={setOn} />; };
   render(<Tabbed><Field /></Tabbed>);
   const box = screen.getByRole('switch');
-  fireEvent.pointerDown(box);
+  fireEvent.pointerDown(box.firstChild);
   fireEvent.click(box);
   go(-150);
   expect(opened).not.toHaveBeenCalled();

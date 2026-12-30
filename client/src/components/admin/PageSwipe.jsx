@@ -144,7 +144,7 @@ function useUnsavedFields(boxRef) {
     const onFocus = ({ target }) => noteNow(target);
     // A tick on an iPhone takes no focus, so it is noted as the finger comes down on it or its words.
     const onPress = ({ target }) => {
-      const field = target.closest?.('label')?.control || target;
+      const field = target.closest?.('label')?.control || target.closest?.(SWITCHES) || target;
       if (field.matches?.(`${TICKS}, ${SWITCHES}`)) noteNow(field);
     };
     // Heard only after it changed.
