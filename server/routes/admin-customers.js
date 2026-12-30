@@ -14,7 +14,7 @@ const { canonicalStoredPropertyType } = require('../services/pricing-engine/comm
 const router = express.Router();
 const db = require('../models/db');
 const { LIFETIME_REVENUE_SQL, lifetimeRevenueFor } = require('../services/customer-lifetime-revenue');
-const { technicianCurrentVisitFilter, technicianCustomerIdsSubquery, technicianServicesCustomer } = require('../services/technician-visit-scope');
+const { isTechnicianRequest, ownCustomerOnly, technicianCurrentVisitFilter, technicianCustomerIdsSubquery, technicianServicesCustomer } = require('../services/technician-visit-scope');
 const { readsAllMessages } = require('../services/tech-messages');
 const LeadScorer = require('../services/lead-scorer');
 const { adminAuthenticate, requireTechOrAdmin, requireAdmin } = require('../middleware/admin-auth');
@@ -3580,13 +3580,14 @@ router.post('/:id/properties/:propertyId/primary', requireAdmin, async (req, res
 });
 
 // GET /api/admin/customers/:id/timeline — unified customer timeline
-router.get('/:id/timeline', requireAdmin, async (req, res, next) => {
+router.get('/:id/timeline', ownCustomerOnly, async (req, res, next) => {
   try {
     const customerId = req.params.id;
     const customer = await db('customers').where({ id: customerId }).whereNull('deleted_at').first();
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
+    if (isTechnicianRequest(req)) return res.json(await require('../services/customers/tech-customer-history').techCustomerTimeline(customerId, req.query || {}));
     const history = require('../services/customer-history');
-    res.json(await history.listCustomerTimeline(db, customerId, req.query || {}));
+    return res.json(await history.listCustomerTimeline(db, customerId, req.query || {}));
   } catch (err) {
     if (err?.status === 400) return res.status(400).json({ error: err.message });
     next(err);

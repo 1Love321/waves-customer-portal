@@ -8541,10 +8541,10 @@ function CustomerRecordLayout({
           {activeTab === "comms" && (
             <>
               {sections.services}
-              {/* Staff-wide, like the commitments API and its bells; only the history timeline stays admin-only. */}
+              {/* Staff-wide, like the commitments API and its bells. The server leaves the office's part out of a technician's history. */}
               <OwedCommitmentsSummary customerId={customerId} source="sms" />
               {sections.engagement}
-              {isAdmin && sections.activity}
+              {sections.activity}
             </>
           )}
           {activeTab === "property" && (
@@ -9752,7 +9752,7 @@ export default function Customer360ProfileV2({
     setHistorySearch("");
   }, [customerId, setTimelineFilter, setTimelineSearch]);
   const history = useCustomerHistory({
-    customerId, kind: "timeline", enabled: [isAdmin, !loading, String(profileCustomerId) === String(customerId)].every(Boolean),
+    customerId, kind: "timeline", enabled: [!loading, String(profileCustomerId) === String(customerId)].every(Boolean),
     query: new URLSearchParams({ type: timelineFilter === "notes" ? "interaction" : timelineFilter, search: historySearch }).toString(),
     revision: profileVersion,
   });
@@ -10009,7 +10009,7 @@ export default function Customer360ProfileV2({
     ),
     activity: (
       <Customer360Activity
-        missingSources={timelineMissingSources}
+        technician={!isAdmin} missingSources={timelineMissingSources}
         timeline={historySearch === timelineSearch.trim() ? timeline : []}
         filter={timelineFilter}
         onFilter={setTimelineFilter}

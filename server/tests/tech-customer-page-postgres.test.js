@@ -1,0 +1,169 @@
+// Real migrated PostgreSQL, synthetic records, rolled back after every test. A technician opens the office's customer page
+// for the customers on their route and nobody else's, without what stays with the office (owner 2026-12-30).
+const SKIP = !process.env.DATABASE_URL;
+const postgres = SKIP ? describe.skip : describe;
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
+jest.mock('../models/db', () => {
+  const db = (...args) => db.connection(...args);
+  db.raw = (...args) => db.connection.raw(...args);
+  db.transaction = (...args) => db.connection.transaction(...args);
+  Object.defineProperty(db, 'fn', { get: () => db.connection.fn });
+  return db;
+});
+let mockStaff;
+jest.mock('../middleware/admin-auth', () => ({
+  adminAuthenticate: (req, _res, next) => { Object.assign(req, { technician: mockStaff, technicianId: mockStaff.id, techRole: mockStaff.role }); next(); },
+  requireTechOrAdmin: (_req, _res, next) => next(),
+  requireAdmin: (req, res, next) => (req.techRole === 'admin' ? next() : res.status(403).json({ error: 'Admin access required' })),
+}));
+
+const { randomUUID } = require('node:crypto');
+const express = require('express');
+const { etDateString } = require('../utils/datetime-et');
+
+jest.setTimeout(120000);
+
+const PHONE = '+19415550142';
+const minutesAgo = (n) => new Date(Date.now() - n * 60000);
+
+postgres("a technician's customer page against migrated PostgreSQL", () => {
+  let database;
+  let trx;
+  let server;
+  let base;
+
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL);
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('Use a disposable local or CI database');
+    database = require('knex')({ client: 'pg', connection: process.env.DATABASE_URL, pool: { min: 0, max: 4 } });
+    const app = express();
+    app.use(express.json());
+    app.use('/c', require('../routes/admin-customers'));
+    app.use((err, _req, res, _next) => res.status(500).json({ error: err.message }));
+    server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    base = `http://127.0.0.1:${server.address().port}/c`;
+  });
+  beforeEach(async () => {
+    trx = await database.transaction();
+    require('../models/db').connection = trx;
+    mockStaff = await technician();
+  });
+  afterEach(async () => { if (trx) await trx.rollback(); });
+  afterAll(async () => {
+    if (server) await new Promise((resolve) => { server.close(resolve); });
+    await database?.destroy();
+  });
+
+  async function technician() {
+    const id = randomUUID();
+    return (await trx('technicians').insert({ id, name: 'Synthetic Tech', email: `${id}@example.invalid`, role: 'technician', active: true }).returning('*'))[0];
+  }
+  async function client(tech) {
+    const id = randomUUID();
+    await trx('customers').insert({
+      id, first_name: 'Route', last_name: 'Sample', phone: PHONE, email: 'route@example.invalid',
+      address_line1: '12 Sample Way', city: 'Bradenton', state: 'FL', zip: '34205',
+    });
+    await trx('scheduled_services').insert({
+      id: randomUUID(), customer_id: id, technician_id: tech.id, scheduled_date: etDateString(new Date()), service_type: 'Quarterly Pest Control', status: 'confirmed',
+    });
+    return id;
+  }
+  async function call(path, method = 'GET', body = undefined) {
+    const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  }
+  const asAdmin = async (work) => { const staff = mockStaff; mockStaff = { ...staff, role: 'admin' }; try { return await work(); } finally { mockStaff = staff; } };
+
+  async function conversation(customerId, channel) {
+    const id = randomUUID();
+    await trx('conversations').insert({ id, channel, customer_id: customerId, contact_phone: PHONE });
+    return (body, fields = {}) => trx('messages').insert({ id: randomUUID(), conversation_id: id, channel, direction: 'inbound', author_type: 'customer', body, ...fields });
+  }
+  const invoice = async (customerId, fields) => (await trx('invoices').insert({ id: randomUUID(), token: randomUUID(), customer_id: customerId, total: 100, status: 'sent', created_at: minutesAgo(5), ...fields }).returning('*'))[0];
+
+  test("a colleague's customer answers not found, the technician's own opens, and the office opens both", async () => {
+    const mine = await client(mockStaff);
+    const theirs = await client(await technician());
+    for (const path of ['timeline']) {
+      expect([path, (await call(`/${mine}/${path}`)).status]).toEqual([path, 200]);
+      expect([path, (await call(`/${theirs}/${path}`)).status]).toEqual([path, 404]);
+      expect([path, (await asAdmin(() => call(`/${theirs}/${path}`))).status]).toEqual([path, 200]);
+    }
+  });
+
+  test('the history shows the work, texts and bills, and none of what stays with the office', async () => {
+    const id = await client(mockStaff);
+    const text = await conversation(id, 'sms');
+    const voice = await conversation(id, 'voice');
+    await text('Ants are back in the kitchen');
+    await text('My card is 4111 1111 1111 1111');
+    await text('Statement for the landlord', { direction: 'outbound', message_type: 'payer_statement' });
+    await voice('SECRET transcript', { ai_summary: 'SECRET summary', duration_seconds: 65 });
+    await trx('call_log').insert({ id: randomUUID(), customer_id: id, call_summary: 'SECRET old call', disposition: 'SECRET outcome' });
+    await trx('customer_interactions').insert([
+      { customer_id: id, interaction_type: 'note', subject: 'SECRET note', body: 'SECRET' },
+      { customer_id: id, interaction_type: 'email_outbound', subject: 'Prep guide', body: 'SECRET email words' },
+    ]);
+    await trx('activity_log').insert({ customer_id: id, action: 'SECRET action', description: 'SECRET' });
+    await trx('estimates').insert({ id: randomUUID(), token: randomUUID(), status: 'declined', customer_id: id, declined_at: minutesAgo(3), sent_at: minutesAgo(60), created_at: minutesAgo(90) });
+    const [payer] = await trx('payers').insert({ display_name: 'SECRET payer' }).returning('*');
+    await invoice(id, { invoice_number: 'WPC-OWN', service_type: 'Pest' });
+    await invoice(id, { invoice_number: 'SECRET-PAYER', payer_id: payer.id });
+    await trx('payments').insert([
+      { customer_id: id, amount: 100, payment_date: etDateString(new Date()), status: 'paid', description: 'Pest' },
+      { customer_id: id, amount: 777, payment_date: etDateString(new Date()), status: 'paid', description: 'SECRET payer payment', payer_id: payer.id },
+    ]);
+
+    const { body } = await call(`/${id}/timeline`);
+    const titles = body.timeline.map((row) => row.title);
+    for (const title of ['SMS received', 'Phone call', 'Prep guide', 'Estimate created', 'Estimate sent', 'Invoice WPC-OWN created', 'Payment · paid: $100.00', 'Scheduled: Quarterly Pest Control']) expect(titles).toContain(title);
+    expect(titles.filter((title) => title === 'Phone call')).toHaveLength(2);
+    expect(titles.filter((title) => title === 'SMS received')).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toMatch(/SECRET|4111|landlord|declined|777/i);
+
+    const office = await asAdmin(() => call(`/${id}/timeline`));
+    expect(JSON.stringify(office.body)).toMatch(/SECRET summary/);
+    expect(JSON.stringify(office.body)).toMatch(/Estimate declined/);
+  });
+
+  test('a search answers nothing about what is held back, not even that more is there', async () => {
+    const id = await client(mockStaff);
+    const text = await conversation(id, 'sms');
+    const voice = await conversation(id, 'voice');
+    for (let i = 0; i < 4; i += 1) await text(`Card 4111 1111 1111 1111 try ${i}`, { created_at: minutesAgo(10 + i) });
+    await text('Old ants', { created_at: minutesAgo(900) });
+    await voice('They were angry', { ai_summary: 'angry' });
+    for (const search of ['4111', 'angry']) {
+      expect((await call(`/${id}/timeline?limit=1&search=${search}`)).body).toMatchObject({ timeline: [], hasMore: false, nextCursor: null });
+    }
+    // Four held-back texts sit above it: the page reads past them to the one that may be shown.
+    const { body } = await call(`/${id}/timeline?type=sms&limit=1`);
+    expect(body).toMatchObject({ timeline: [{ description: 'Old ants' }], hasMore: false });
+  });
+
+  test('a card number sent as several texts is held back, whole', async () => {
+    const id = await client(mockStaff);
+    const text = await conversation(id, 'sms');
+    for (const [i, body] of ['4111 1111', '1111 1111', 'Thanks!'].entries()) {
+      const sid = `SM${i}${randomUUID().replace(/-/g, '')}`.slice(0, 34);
+      await text(body, { twilio_sid: sid, created_at: minutesAgo(10 - i) });
+      await trx('sms_log').insert({ customer_id: id, direction: 'inbound', from_phone: PHONE, to_phone: '+19415550100', message_body: body, status: 'received', twilio_sid: sid, created_at: minutesAgo(10 - i) });
+    }
+    expect((await call(`/${id}/timeline?type=sms`)).body.timeline.map((row) => row.description)).toEqual(['Thanks!']);
+  });
+
+  test('older pages carry on where the last one stopped, with held-back rows between', async () => {
+    const id = await client(mockStaff);
+    const text = await conversation(id, 'sms');
+    for (let i = 0; i < 9; i += 1) await text(i % 2 ? `Card 4111 1111 1111 1111 ${i}` : `Shown ${i}`, { created_at: minutesAgo(10 + i) });
+    const seen = [];
+    let cursor = '';
+    do {
+      const { body } = await call(`/${id}/timeline?type=sms&limit=2${cursor && `&cursor=${encodeURIComponent(cursor)}`}`);
+      seen.push(...body.timeline.map((row) => row.description));
+      cursor = body.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(['Shown 0', 'Shown 2', 'Shown 4', 'Shown 6', 'Shown 8']);
+  });
+});
