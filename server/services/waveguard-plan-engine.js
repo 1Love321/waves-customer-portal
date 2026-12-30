@@ -1747,9 +1747,7 @@ function selectProtocolVisit(profile, serviceDate, legacyGrass = null, { month: 
   const { profileRecorded, recorded } = recordedGrassFacts(profile, legacyGrass);
   const month = MONTH_ABBR[(assignedMonth || etParts(serviceDate).month) - 1];
   const recordedTrack = plannedLawnTrack(resolveTrackKey(profile?.track_key, normalizeGrassType(profile?.grass_type))
-    || (!profileRecorded && resolveTrackKey(null, normalizeGrassType(legacyGrass))))
-    // A bahia code that is no track key of its own (D) is still a known grass: the one program, with no unknown-turf hold.
-    || (recordedGrassNamesBahia(profile, legacyGrass) && lawnV13AnyGrassTrack());
+    || (!profileRecorded && resolveTrackKey(null, normalizeGrassType(legacyGrass))));
   const anyGrassTrack = !recordedTrack && recorded ? lawnV13AnyGrassTrack() : null;
   const trackKey = recordedTrack
     // GATE_LAWN_V13: a recorded grass with no track of its own (mixed, unknown,
@@ -1761,8 +1759,8 @@ function selectProtocolVisit(profile, serviceDate, legacyGrass = null, { month: 
   return {
     trackKey, track, month, visit,
     // The v13 any-grass fallback permits non-herbicide work, but its borrowed
-    // track must never imply the treated turf species is known.
-    ...(anyGrassTrack ? { herbicideTurfHold: true } : {}),
+    // track must never imply the treated turf species is known. A bahia code that is no track key of its own (D) is known.
+    ...(anyGrassTrack && !recordedGrassNamesBahia(profile, legacyGrass) ? { herbicideTurfHold: true } : {}),
   };
 }
 

@@ -124,6 +124,9 @@ function normalizeGate(row) {
 // Default stays fail-soft for existing consumers (waveguard plan engine).
 // GATE_LAWN_V13: every grass plans from the one program, so the staged bahia rows are never served for planning (a bahia
 // lawn reads the shared track's). They stay in the database for the history that points at them.
+function v13UnservedRow(protocol) {
+  return protocol?.version === LAWN_V13_VERSION && plannedLawnTrack(protocol.grass_track) !== protocol.grass_track;
+}
 
 async function getActiveLawnProtocol(knex = db, filters = {}) {
   const { strict = false, planning = false } = filters;
@@ -298,7 +301,7 @@ async function getProtocolWindowContext(knex = db, { serviceDate = new Date(), g
   const active = (track) => getActiveLawnProtocol(knex, { grassTrack: track, region, strict, planning });
   let protocol = assignedId ? await getLawnProtocolById(knex, assignedId, { strict }) : await active(grassTrack);
   // A visit pinned to the staged bahia rows plans from the one program (same window keys); a historical read keeps its pin.
-  if (planning && protocol?.version === LAWN_V13_VERSION && plannedLawnTrack(protocol.grass_track) !== protocol.grass_track) protocol = await active(protocol.grass_track);
+  if (planning && v13UnservedRow(protocol)) protocol = await active(protocol.grass_track);
   if (!protocol) return null;
 
   const realMonth = etParts(serviceDate).month;
