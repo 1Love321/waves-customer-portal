@@ -338,6 +338,17 @@ async function correctReadings(trx, before, saved) {
   if (Object.keys(updates).length) await trx('equipment').where({ id: saved.equipment_id }).update({ ...updates, updated_at: trx.fn.now() });
 }
 
+// Closes the follow-up alert this entry raised (checkMaintenanceDue ties the two by the task's name alone), unless
+// another entry for that task still asks for it. A follow-up that is only moved is raised again on its new day.
+async function closeFollowUp(trx, entry) {
+  const asking = await trx('maintenance_records').where({ equipment_id: entry.equipment_id, task_name: entry.task_name, follow_up_needed: true })
+    .where('follow_up_date', '<=', etDateString()).first('id');
+  if (asking) return;
+  await trx('maintenance_alerts').where({ equipment_id: entry.equipment_id, alert_type: 'follow_up_due' }).whereIn('status', ['new', 'acknowledged'])
+    .whereRaw('starts_with(title, ?)', [`Follow-up Due: ${entry.task_name} — `])
+    .update({ status: 'resolved', resolved_at: trx.fn.now(), resolved_by: 'system', updated_at: trx.fn.now() });
+}
+
 const auditEntry = (trx, action, entry, actorId, metadata) => recordAuditEvent({
   actor_type: 'admin', actor_id: actorId || null, action, resource_type: 'maintenance_records', resource_id: entry.id,
   metadata: { equipment_id: entry.equipment_id, ...metadata }, critical: true, trx,
@@ -354,6 +365,7 @@ async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
     const changed = (...keys) => keys.some((key) => String(saved[key]) !== String(entry[key]));
     await correctReadings(trx, entry, saved);
     if (changed('downtime_hours', 'performed_at', 'task_name')) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
+    if (entry.follow_up_needed && changed('follow_up_needed', 'follow_up_date', 'task_name')) await closeFollowUp(trx, entry);
     if (changed('schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service')) {
       const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
       const cleared = { miles: entry.miles_at_service && !saved.miles_at_service, hours: entry.hours_at_service && !saved.hours_at_service };
@@ -370,6 +382,7 @@ async function deleteMaintenance({ equipmentId, entryId, actorId }) {
     const entry = await lockEntry(trx, equipmentId, entryId);
     await saveEntryDowntime(trx, entry, 0);
     await trx('maintenance_records').where({ id: entryId }).del();
+    if (entry.follow_up_needed) await closeFollowUp(trx, entry);
     if (entry.schedule_id) await recountSchedule(trx, entry.schedule_id, etCalendarDayOf(entry.performed_at));
     // The whole entry stays in the audit log, so a wrong delete can be put back.
     await auditEntry(trx, 'service_entry_deleted', entry, actorId, { before: entry });

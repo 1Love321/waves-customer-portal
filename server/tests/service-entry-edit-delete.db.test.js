@@ -132,6 +132,20 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect(await miles()).toBe(33560);
   });
 
+  test('the follow-up alert closes with the entry that raised it, not while another entry still asks', async () => {
+    const one = await setup();
+    const work = { followUpNeeded: true, followUpDate: daysAgo(1) };
+    const [first, second, third] = [await log(one, work), await log(one, work), await log(one, work)];
+    const alert = { equipment_id: one.truck.id, alert_type: 'follow_up_due', severity: 'medium', status: 'new' };
+    await db('maintenance_alerts').insert([{ ...alert, title: 'Follow-up Due: Oil change — Synthetic entry truck' }, { ...alert, title: 'Follow-up Due: Oil change, rear — Synthetic entry truck' }]);
+    const open = async () => (await db('maintenance_alerts').where({ equipment_id: one.truck.id, status: 'new' }).orderBy('title').pluck('title')).length;
+    const seen = [];
+    await remove(one, first); seen.push(await open());
+    await edit(one, second, { followUpDate: etDateString(addETDays(new Date(), 5)) }); seen.push(await open());
+    await edit(one, third, { followUpNeeded: false }); seen.push(await open());
+    expect(seen).toEqual([2, 2, 1]);
+  });
+
   test('refuses an empty task, a future day, another item\'s task and an entry of another item, changing nothing', async () => {
     const one = await setup();
     const other = await setup();
