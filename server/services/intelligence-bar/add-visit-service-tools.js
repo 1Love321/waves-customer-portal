@@ -82,7 +82,7 @@ function readInput(input) {
 }
 
 const activeServices = (conn) => conn('services').where({ is_active: true }).whereRaw('COALESCE(is_archived, false) = false')
-  .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price', 'default_duration_minutes');
+  .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price');
 
 // Without the services retired for new sales, unless this customer is still on that plan (the Schedule save's own rule).
 async function sellable(rows, customerId) {
@@ -137,7 +137,7 @@ function visitRefusal(row) {
   if (status === 'completed') return refuse('That visit is finished. Draft an invoice for the extra service instead (create_invoice). Nothing was changed.', 'visit_finished');
   if (!LIVE_STATUSES.has(status)) return refuse(`That visit is ${status.replace(/_/g, ' ') || 'not open'}, so nothing can be added to it. Book a new visit from the Schedule screen. Nothing was changed.`, 'visit_not_open');
   if (!LIVE_TRACK_STATES.has(row.track_state || 'scheduled')) return refuse(`The visit tracker shows ${String(row.track_state).replace(/_/g, ' ')}, so nothing can be added to it. Check the visit on Dispatch. Nothing was changed.`, 'visit_not_open');
-  if (row.held_at) return refuse('That visit is on hold, so its time is not booked. Book it first on the Schedule screen. Nothing was changed.', 'visit_not_open');
+  if (row.held_at || require('../scheduling/self-serve-notice').awaitingCustomerPick(row)) return refuse('That visit has no booked time yet: it is on hold, or the customer is still picking one. Book it first on the Schedule screen. Nothing was changed.', 'visit_not_open');
   if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
   // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
   if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
@@ -198,7 +198,7 @@ function bodyFor({ row, addons }, service, cents) {
     primaryLinePrice: deriveLegacyPrimarySubmission({ primaryLinePrice: row.primary_line_price, estimatedPrice: row.estimated_price, addons: priced }),
     addons: [...addons.map(keptLine), {
       serviceId: service.id, serviceKey: service.service_key, serviceName: service.name, basePrice: cents / 100,
-      estimatedDuration: service.default_duration_minutes ?? null, recurringPattern: 'one_time',
+      estimatedDuration: null, recurringPattern: 'one_time', // minutes here would come off the main service's on the next edit
     }],
   };
 }
@@ -211,8 +211,8 @@ async function totalFor(visit, body, cents) {
   if (reply.status !== 200) return refuse(`The Schedule screen refuses this: ${reply.json?.error || 'no reason given'} Nothing was changed.`, reply.json?.code || 'schedule_refused');
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
-  // An old line with a catalog key and no catalog id can lose that key when the save writes it back.
-  const kept = visit.addons.every((a) => (a.service_id || !a.service_key_snapshot) && toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
+  // The save looks up an old line without a catalog id again by its key or name, which can change whether it repeats.
+  const kept = visit.addons.every((a) => a.service_id && toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
   const rise = toCents(total) - toCents(row.estimated_price);

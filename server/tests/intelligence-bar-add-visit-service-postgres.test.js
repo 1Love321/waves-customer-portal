@@ -64,6 +64,8 @@ postgres('add_visit_service on real Postgres', () => {
     expect(await stored(v)).toEqual(PLAIN);
     expect(await run(v, {}, card)).toMatchObject({ success: true, old_total: '$120.00', new_total: '$215.00' });
     expect(await stored(v)).toEqual({ total: 215, lines: [[nest.name, 95, 'one_time']] });
+    // The edit screen takes a line's minutes off the visit's own, so the new line has none.
+    expect(await db('scheduled_service_addons').where({ scheduled_service_id: v.id }).pluck('estimated_duration_minutes')).toEqual([null]);
     expect(await db('invoices').where({ customer_id: v.customerId })).toEqual([]);
     expect(await run(v, {}, card)).toMatchObject({ code: 'service_already_on_visit' });
     expect((await stored(v)).total).toBe(215);
@@ -100,17 +102,19 @@ postgres('add_visit_service on real Postgres', () => {
     const old = await booked({ estimated_price: 160 });
     await line(old, { base_price: null, estimated_price: 40, discount_type: 'fixed_amount', discount_amount: 10, discount_dollars: 10 });
     expect(await run(old)).toMatchObject({ code: 'other_prices_move' });
-    // An old line known only by its catalog key would lose it, and with it that it was one-time.
-    const keyed = await booked({ estimated_price: 170 });
-    await line(keyed, { service_id: null, service_key_snapshot: fixed.service_key });
-    expect(await run(keyed)).toMatchObject({ code: 'other_prices_move' });
+    // An old line without a catalog id is looked up again by its key or name, which can change whether it repeats.
+    for (const known of [{ service_key_snapshot: fixed.service_key }, {}]) {
+      const idless = await booked({ estimated_price: 170 });
+      await line(idless, { service_id: null, ...known });
+      expect(await run(idless)).toMatchObject({ code: 'other_prices_move' });
+    }
     const sound = await booked({ estimated_price: 170 });
     await line(sound);
     expect(await run(sound)).toMatchObject({ preview: true, new_total: '$265.00' });
   });
 
   test('a finished, cancelled, free or unpriced visit is refused', async () => {
-    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ held_at: new Date() }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ service_type: 'Pest Follow-Up' }, 'visit_free'], [{ service_type: 'Estimate' }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
+    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ held_at: new Date() }, 'visit_not_open'], [{ customer_pick_by: new Date(Date.now() + 864e5), window_start: null, window_end: null }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ service_type: 'Pest Follow-Up' }, 'visit_free'], [{ service_type: 'Estimate' }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
     for (const [over, code] of cases) expect(await run(await booked(over))).toMatchObject({ code });
   });
 
@@ -141,7 +145,7 @@ postgres('add_visit_service on real Postgres', () => {
   test('any change since the card refuses: the price, the catalog price, a line, a new bill', async () => {
     const changes = [
       (v) => db('scheduled_services').where({ id: v.id }).update({ estimated_price: 130, primary_line_price: 130 }),
-      (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'Other line', estimated_price: null }),
+      (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: fixed.id, service_name: 'Other line', estimated_price: null }),
       (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVB-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
     ];
     for (const change of changes) {
@@ -168,7 +172,7 @@ postgres('add_visit_service on real Postgres', () => {
     const races = [
       (v) => db('customers').where({ id: v.customerId }).update({ payer_id: payer.id }),
       (v) => db('scheduled_services').where({ id: v.id }).update({ estimated_price: 130, primary_line_price: 130 }),
-      (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'Other line', estimated_price: null }),
+      (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: fixed.id, service_name: 'Other line', estimated_price: null }),
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
       (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVD-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
       () => db('services').where({ id: nest.id }).update({ is_active: false }),
@@ -179,7 +183,7 @@ postgres('add_visit_service on real Postgres', () => {
     ];
     for (const race of races) {
       const v = await booked({ estimated_price: 140 });
-      await db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'First line', base_price: 20, estimated_price: 20 });
+      await db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: fixed.id, service_name: 'First line', base_price: 20, estimated_price: 20 });
       const card = await run(v);
       expect(card).toMatchObject({ preview: true, new_total: '$235.00' });
       jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await race(v); return real(args); });
