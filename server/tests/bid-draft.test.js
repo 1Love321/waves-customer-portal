@@ -22,10 +22,14 @@ describe('what is kept from the reply', () => {
     expect(draft('We treat all 14 parks.')).toBe('We treat all 14 parks.');
     expect(draft('We have 20 trucks for 14 parks.')).toBe('');
   });
-  test('the work asked for is kept as written, without a tax ID', () => {
-    const scope = { client_name: 'Sample Pines', property_address: 'FEIN 12-3456789', homes: 192, services: [{ service: 'pest', visits_per_year: null }], other_work: ['Termite pre-treatment', ' '], not_our_work: [] };
+  test('every site is kept with its own sizes and services, and one-time work by its name, without a tax ID', () => {
+    const place = (over) => ({ name: 'North office', address: '1 Sample Way', homes: null, buildings: null, turf_sqft: null, building_sqft: 4200, lot_sqft: null, services: [{ service: 'pest', visits_per_year: null }], ...over });
+    const scope = {
+      client_name: 'Sample Pines', sites: [place(), place({ name: 'South office', address: 'FEIN 12-3456789', building_sqft: null })],
+      one_time: [{ family: 'termite', work: 'Termite pre-treatment', site: 'North office' }, { family: 'pest', work: ' ', site: '' }], other_work: ['Bee relocation', ' '], not_our_work: [],
+    };
     const kept = normalize({ requirements: [], rules: [], scope }, FILES).scope;
-    expect(kept).toEqual({ ...scope, property_address: '', other_work: ['Termite pre-treatment'] });
+    expect(kept).toEqual({ ...scope, sites: [place(), place({ name: 'South office', address: '', building_sqft: null })], one_time: [scope.one_time[0]], other_work: ['Bee relocation'] });
   });
   test('a tax ID in the reply is never kept, and a repeat is listed once', () => {
     const { requirements } = reqs({ label: 'Plan', detail: 'FEIN 12-3456789' }, { label: 'plan' });
@@ -65,6 +69,21 @@ describe('what is kept from the reply', () => {
   });
   test('the most references asked for wins', () => {
     expect(reqs({ kind: 'reference', count: 3 }, { kind: 'reference', count: 5 }).requirements).toMatchObject([{ count: 5 }]);
+  });
+});
+
+describe('the order the agency set', () => {
+  const part = (over) => ({ title: 'Licenses', asks: 'Copies of every license', points: '20', signed: false, document: 1, page: 9, quote: 'words', ...over });
+  const read = (packet, ...list) => normalize({ requirements: list.map(ask), rules: [], packet }, FILES);
+  test('a part nothing was listed for is asked for by its own name, so it cannot go out blank', () => {
+    const { requirements, packet } = read({ sections: [part(), part({ title: 'Training' })], separate_price: true }, { label: 'License number', section: 1 }, { label: 'Fax', section: 0 }, { label: 'Pager', section: 7 });
+    expect(packet).toMatchObject({ separate_price: true, sections: [{ number: 1, title: 'Licenses', points: '20', page: 9 }, { number: 2, title: 'Training' }] });
+    expect(requirements.map((req) => [req.label, req.section])).toEqual([['License number', 1], ['Fax', undefined], ['Pager', undefined], ['Training', 2]]);
+    expect(view({ requirements, rules: [] }).missing.find((gap) => gap.name === 'Training')).toMatchObject({ step: 'write', fact: 'Copies of every license' });
+  });
+  test('a bid that sets no order keeps nothing about one', () => {
+    expect(read({ sections: [], separate_price: false }, { label: 'Fax', section: 0 })).not.toHaveProperty('packet');
+    expect(read({ sections: [], separate_price: true }, { label: 'Fax', section: 0 }).packet).toEqual({ sections: [], separate_price: true });
   });
 });
 

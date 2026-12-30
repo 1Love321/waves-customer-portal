@@ -338,6 +338,10 @@ customer's message by this rule.
    `siteone-quotes-not-honored`, done-when `quotes_honored`; owner 2026-12-30): checked daily with the 6 AM price scan, it names every
    item SiteOne's newest invoice or newer signed-in price puts above the rep's quote, also after the quote ended. It rings when an item
    joins or its price moves, and closes by itself when none is left.
+   Saved prices that look wrong are one row (`server/services/price-scan/saved-prices.js`, `dedupeKey` `saved-prices-to-check`,
+   done-when `saved_prices_agree`; owner 2026-12-30): each day the price check compares every saved price with its store, and names the ones it
+   may not correct by itself: a change over 25%, a product that sets customer quotes, sold out, or not surely the same thing. It rings when an
+   item joins or its price moves, keeps an item that could not be read that day, and closes by itself when none is left.
    A standing backlog (overdue promises past five) is a count on its page, never a bell:
    its aggregate row is Activity-only (`metadata.feed = 'activity'`). Engineering work a
    Claude window picks up by itself (an Intelligence Bar gap) goes to the Activity feed
@@ -458,11 +462,11 @@ customer's message by this rule.
    sweep raises again with no new event, and skips an overdue-promise row while its promise is open.
    `server/scripts/undo-admin-alert-retention.js` reopens one run.
    Promise age-out (owner 2026-11-16, "an age-out rule. A promise from September still reads open";
-   `server/services/promise-age-out.js`, nightly 1:44 AM ET): an open promise that no person has touched
+   `server/services/promise-age-out.js`, nightly 1:44 AM ET): an open promise the customer made that no person has touched
    (`human_state` NULL) and whose last date is more than 30 days old is dismissed, never deleted. Last date is the
    latest of when the promise was recorded, its stated due time, a callback deadline and a snooze. Call, text and
-   email promises, Waves' and the customer's; a promised reschedule link (`send_reschedule_link`) and a row a later
-   pass of its call no longer detected are left. The promise gets status `dismissed` and a `fulfillment` of kind
+   email promises. A promise Waves made never expires (owner 2026-12-30): it stays open and late until it is done, not
+   needed or moved. A row a later pass of its call no longer detected is left. The promise gets status `dismissed` and a `fulfillment` of kind
    `aged_out` with its own `closed_by` (`promise_age_out`), so the evidence re-judge never reopens it. A text
    promise's alert closes through the text lane's closer and an email promise's by its key (`done_by`
    `promise-age-out`, resolution "The promise expired: no action in 30 days"); the watchdog retires a call promise's
@@ -1001,8 +1005,8 @@ Alerts that wait for proof (owner 2026-12-27). A text of ours that only PROMISES
   alone (`server/services/admin-alert-open-promises.js`), unless the promise already has its own open alert. A staff text the reader
   has not read yet holds it for at most 20 minutes. A call-back ask is not held: any contact clears it (owner 2026-12-26).
 - A callback on the open follow-up list (`followup-sla-watcher.js`) stays listed past its 24 hours until someone reaches the
-  person, without ringing again, and the 72-hour quiet close leaves that list alone. The nightly age-out still ends it after
-  30 days (`promise-age-out.js`), and the list then says so. A list a person marked done keeps nothing.
+  person, without ringing again, and the 72-hour quiet close leaves that list alone. The nightly age-out no longer ends it
+  (owner 2026-12-30); a callback it expired before then still reads as expired on its list. A list a person marked done keeps nothing.
 - `live_call_upset` closes when the call ends. `live_call_next_step` also closes once every promise of the call is kept.
 - "See you then", a thank-you with a name in it, and "I was able to ... DONE!" need no reply.
 - A promised follow-up visit is kept once the technician arrived on the promised day, even for a visit made before the call.

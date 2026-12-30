@@ -95,7 +95,7 @@ const FULL_ACCESS_TWO_STEP_TOOL_NAMES = new Set([
 // named here beside FULL_ACCESS_TWO_STEP_TOOL_NAMES because they use the same
 // one predicate (ibFullAccess). action-registry.js allowed() refuses them
 // without fullAccess, so no tool list offers them to another login.
-const FULL_ACCESS_READ_TOOL_NAMES = new Set(['find_admin_reads', 'read_admin_data', 'find_admin_edits', 'list_field_dev_notes', 'read_staff_document']);
+const FULL_ACCESS_READ_TOOL_NAMES = new Set(['find_admin_reads', 'read_admin_data', 'find_admin_edits', 'list_field_dev_notes', 'read_staff_document', 'get_bank_accounts', 'get_mercury_account']);
 
 // Writes with a structural preview→confirmed two-step in their executor.
 // Their no-confirmed call produces the rich preview shown to the operator.
@@ -123,6 +123,10 @@ const WRITE_TWO_STEP_TOOL_NAMES = new Set([
   // The technician's own cart on Schedule (owner 2026-12-28), technician logins only (tech-cart-action.js).
   'change_my_cart',
   'order_my_cart',
+  // Cancel, price and payment on a technician's own visit (owner 2026-12-30), technician logins only (tech-visit-actions.js).
+  'cancel_my_visit',
+  'change_visit_price',
+  'take_visit_payment',
   'remember_customer_decision',
   'set_learned_price',
   'draft_staff_document',
