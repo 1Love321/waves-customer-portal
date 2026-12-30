@@ -31,6 +31,8 @@ const STATUS_TABS = [
   { key: "dismissed", label: "Dismissed" },
 ];
 
+const NO_CALLS = { open: "No calls awaiting review.", in_progress: "No active calls.", resolved: "No resolved calls.", dismissed: "No dismissed calls." };
+
 // What the reviewer can mark wrong on a Deny. Kept in sync with the server
 // whitelist in routes/admin-triage.js (WRONG_FIELDS).
 const WRONG_FIELD_OPTIONS = [
@@ -1635,7 +1637,7 @@ export default function TriageInboxTabV2({ isAdmin }) {
           ) : items.length === 0 ? (
             <div className="p-10 text-center">
               <div className="text-14 text-ink-secondary">
-                {status === "open" ? "No calls awaiting review." : "Nothing here."}
+                {NO_CALLS[status]}
               </div>
             </div>
           ) : (
