@@ -140,9 +140,9 @@ function siteOneProblem(row, reading, lookup) {
 
 // SiteOne may list a 30 lb bag where we save the price of a pound, or one trap where we save a box of 12. The same price per
 // pound or per piece is no change.
-function isSameRate(row, { title, price }) {
+function isSameRate(row, { title, price }, lookup) {
   const ours = packAmount(packOf(row));
-  if (!ours) return false;
+  if (!ours || !require('./find-prices').isSameListing(row, title, lookup)) return false;
   const theirs = ours.per === 'each' ? packAmount(extractCountToken(title))?.amount ?? 1 : ouncesIn(title);
   const rate = savedPriceOf(row) / ours.amount;
   return theirs > 0 && Math.abs(price / theirs - rate) <= rate * 0.005;
@@ -155,7 +155,7 @@ function siteOneAnswer(row, { readingOf, lookup }, now) {
   if (reading.status === 'not_sold') return { gone: 'is no longer sold' };
   if (reading.status === 'by_request') return {}; // no price is shown, so there is none to compare
   const problem = siteOneProblem(row, reading, lookup);
-  if (problem === 'item' && isSameRate(row, reading)) return {};
+  if (problem === 'item' && isSameRate(row, reading, lookup)) return {};
   return { price: Number(reading.price), readAt: new Date(`${reading.read_on}T17:00:00Z`), url: row.vendor_product_url, problem };
 }
 
