@@ -389,10 +389,7 @@ function useProductRows(ctx) {
         ...('method' in patch ? { methodPicked: true } : {}),
       };
       if ('totalAmount' in patch) {
-        next.amountFilled = '';
-        next.tankSize = null;
-        next.amountCarried = !!patch.amountCarried;
-        next.amountEntered = patch.totalAmount !== '' && patch.totalAmount != null;
+        Object.assign(next, { amountFilled: '', tankSize: null, amountCarried: !!patch.amountCarried, amountEntered: patch.totalAmount !== '' && patch.totalAmount != null });
       }
       else if ('amountUnit' in patch) next.unitPicked = true;
       // A rate typed for one method doesn't carry to another.
