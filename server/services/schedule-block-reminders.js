@@ -299,10 +299,13 @@ async function claimDueBlocks(conn = db) {
   return result.rows || [];
 }
 
+// One alert per person and time: a retry is the same alert, a block moved after it alerted is a new one.
+const alertKey = (block) => `schedule-block-reminder:${block.id}:${block.technician_id}:${new Date(block.reminder_at).getTime()}`;
+
 // A technician's own reminder while technician alerts are off (tech-alerts.js): the office is told instead.
 async function tellOfficeOfBlock(tech, block) {
   const told = await require('./tech-alerts').tellOffice({
-    technicianId: tech.id, key: `schedule-block-reminder:${block.id}`, detail: block.notes,
+    technicianId: tech.id, key: alertKey(block), detail: block.notes,
     say: (_who, name) => `${name}, ${block.title} at ${formatTime12(block.start_time)}`,
     why: (name) => `${name}'s route is blocked ${formatTime12(block.start_time)} to ${formatTime12(block.end_time)}`,
   });
@@ -327,7 +330,7 @@ async function deliverBlockReminder(block, deps = {}) {
   const pushTitle = `${block.title} at ${startLabel}`;
   const pushBody = `${startLabel}–${endLabel} ET${block.notes ? ` · ${block.notes}` : ''}`;
   const link = '/admin/dispatch?tab=schedule';
-  const tag = `schedule-block-reminder:${block.id}`;
+  const tag = alertKey(block);
 
   const { alertRef } = require('./shown-alerts');
   let ref;

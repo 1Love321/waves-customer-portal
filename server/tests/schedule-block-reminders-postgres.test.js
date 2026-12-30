@@ -262,7 +262,7 @@ describeDb('schedule-block-reminders (Postgres)', () => {
     // Admin received admin bell + push (no tech_notifications row)
     expect(adminBells).toHaveLength(1);
     expect(adminBells[0].spec.action).toBe('CareerSource OJT at 2:00 PM');
-    expect(adminBells[0].opts.dedupeKey).toBe(`schedule-block-reminder:${adminBlock.id}`);
+    expect(adminBells[0].opts.dedupeKey).toBe(`schedule-block-reminder:${adminBlock.id}:${adminId}:${adminBlock.reminder_at.getTime()}`);
 
     // Tech received tech_notifications row + push
     const techCards = await db('tech_notifications').where({ technician_id: techId, type: 'schedule_block_reminder' });
@@ -271,7 +271,7 @@ describeDb('schedule-block-reminders (Postgres)', () => {
 
     // Push sent to admin and active tech only (never inactive tech)
     expect(pushCalls.map((c) => c.id).sort()).toEqual([adminId, techId].sort());
-    expect(pushCalls.find((c) => c.id === techId).payload.tag).toBe(`schedule-block-reminder:${techBlock.id}`);
+    expect(pushCalls.find((c) => c.id === techId).payload.tag).toBe(`schedule-block-reminder:${techBlock.id}:${techId}:${techBlock.reminder_at.getTime()}`);
   });
 
   const add = (fields = {}) => service.createBlock({ technicianId: adminId, date: `${NEXT_YEAR}-03-02`, startTime: '10:00', endTime: '10:30', title: 'Dentist', ...fields });
