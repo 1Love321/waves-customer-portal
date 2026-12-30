@@ -16,7 +16,7 @@ const { createHash } = require('crypto');
 const db = require('../models/db');
 const logger = require('./logger');
 const { dateOnlyString } = require('../utils/date-only');
-const { parseETDateTime } = require('../utils/datetime-et');
+const { etDateString, parseETDateTime } = require('../utils/datetime-et');
 const { convertInventoryQuantity, isValidRateUnit } = require('./inventory-units');
 const { detectServiceLine } = require('./service-report/service-line-configs');
 const { visitWasPerformed } = require('./visit-outcomes');
@@ -136,6 +136,7 @@ async function readLateProducts(serviceId, conn = db) {
 // What is sent reaches the customer's report as written, so its words pass the report's own screen.
 function unreadableLine(p) {
   if (!p || typeof p !== 'object' || !p.productId || (p.rateUnit && !isValidRateUnit(p.rateUnit))) return true;
+  if (p.areaUnit && !['sqft', 'linear_ft'].includes(p.areaUnit)) return true;
   if (p.rate != null && !(typeof p.rate === 'number' && p.rate > 0 && p.rate <= 9999)) return true;
   const { customerCopyViolations } = require('./service-report/technician-report-copy');
   const words = [p.applicationArea, p.area, ...[].concat(p.targets || [])].filter((word) => word != null);
@@ -196,8 +197,9 @@ function planOf({ rows, record }, { products, removed }) {
   };
 }
 
-function requireLawnAmounts(line, inputs) {
-  const empty = line === 'lawn' && inputs.find((p) => !(Number(p.totalAmount) > 0));
+// A lawn product needs its amount, and any amount its unit: without one neither stock nor nutrients could be counted.
+function requireAmounts(line, inputs) {
+  const empty = inputs.find((p) => (Number(p.totalAmount) > 0 ? !p.amountUnit : line === 'lawn'));
   if (empty) throw new LateProductsError(400, 'amount_required', 'Enter an amount for each product.', { productId: empty.productId });
 }
 
@@ -218,7 +220,8 @@ async function standingMovements(trx, row) {
   return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (!row.id && metadata.source === AUTOMATIC));
 }
 
-// Puts back exactly what the line's movements took, and marks them undone. Returns their ids.
+// Puts back exactly what the line's movements took, and marks them undone. Returns their ids; null, with nothing changed, when the
+// product is counted in another kind of unit now: what they took stands.
 async function undoStock(trx, { svc, record, actor }, row) {
   const movements = await standingMovements(trx, row);
   if (!movements.length) return [];
@@ -228,9 +231,13 @@ async function undoStock(trx, { svc, record, actor }, row) {
   // A count made after the visit already has the right total: nothing goes back.
   const hold = await stockHoldFor(trx, product.id, { scheduledService: svc, serviceRecord: record });
   let stock = numberOrNull(product.inventory_on_hand);
-  for (const movement of movements) {
+  const backs = movements.map((movement) => {
     const took = Number(movement.stock_before) - Number(movement.stock_after);
-    const back = hold || stock == null ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz }) || 0;
+    return hold || stock == null || !took ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz });
+  });
+  if (backs.includes(null)) return null;
+  for (const [index, movement] of movements.entries()) {
+    const back = backs[index];
     const before = stock;
     if (back) stock = Number((stock + back).toFixed(4));
     await trx('product_inventory_movements').insert({
@@ -292,10 +299,16 @@ async function writeContext(trx, visit, productIds) {
 const notesFor = (input) => ({ ...sprayedGallonsFreeze([input]), ...sprayEntriesFreeze([input]) });
 const productOf = (ctx, input) => ctx.catalogById.get(String(input.productId).toLowerCase());
 
+// When the visit was finished, for a wait worked out from it; noon when that was not on the visit's day, or never recorded.
+function finishedTime({ svc, record }, day) {
+  const ended = [svc.actual_end_time, record.ended_at, svc.completed_at].find((time) => time && etDateString(new Date(time)) === day);
+  return ended ? new Date(ended) : parseETDateTime(`${day}T12:00`);
+}
+
 // A pest recap that dropped a product left the stock it took standing: that is undone first, so adding it back takes it once.
 async function addLine(trx, visit, ctx, input) {
   const undone = await undoStock(trx, visit, { service_record_id: visit.record.id, product_id: input.productId });
-  const appliedAt = parseETDateTime(`${ctx.applicationDate}T12:00`);
+  const appliedAt = finishedTime(visit, ctx.applicationDate);
   const { serviceProduct, deduction } = await completion().recordProductLine(trx, ctx, input, { applied_at: appliedAt });
   const ledgerBefore = await require('./compliance').syncComplianceRecord(serviceProduct, { trx });
   return { saved: serviceProduct, deduction, input, undone, audit: { change: 'added', ledgerBefore } };
@@ -326,7 +339,7 @@ async function editLine(trx, visit, ctx, { row, input, wasOver, measured }) {
   const [saved] = await trx('service_products').where({ id: row.id }).update({ ...changes, updated_at: new Date() }).returning('*');
   const facts = sameDayFacts(ctx, line.product, input, nutrientsBefore[0], changedKeys(before, after, ['areaValue', 'areaUnit']).length > 0);
   const deduction = recount
-    ? await completion().applyProductLine(trx, facts.ctx, facts.input, { ...line, product: facts.product, serviceProduct: saved, moveStock }) : null;
+    ? await completion().applyProductLine(trx, facts.ctx, facts.input, { ...line, product: facts.product, serviceProduct: saved, moveStock: moveStock && !!undone }) : null;
   const ledgerBefore = await require('./compliance').syncComplianceRecord(saved, { trx, was: row });
   return { saved, deduction, input, undone, measured, edited: true, audit: { change: 'edited', before, ledgerBefore, nutrientsBefore } };
 }
@@ -429,7 +442,7 @@ async function lawnFindings(trx, svc, lines) {
 
 async function writeChanges(trx, visit, sent, saveKey) {
   const { record, actor } = visit;
-  requireLawnAmounts(visit.line, [...sent.added, ...sent.edited.map(({ input }) => input)]);
+  requireAmounts(visit.line, [...sent.added, ...sent.edited.map(({ input }) => input)]);
   const ctx = await writeContext(trx, visit, [...sent.added.map((p) => p.productId), ...visit.rows.map((row) => row.product_id).filter(Boolean)]);
   const plan = await withSharedLimits(trx, visit, ctx, sent);
   const inputs = [...plan.added, ...plan.edited.map(({ input }) => input)];

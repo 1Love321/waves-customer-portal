@@ -690,6 +690,10 @@ async function recordLawnProtocolCompletion(trx, {
   return completion;
 }
 
+// A window's program rows as the completion matches them: without the bermuda removal rows (see loadProtocolRows).
+const windowProductRows = async (trx, windowId) => (!windowId ? [] : require('./lawn-bermuda-removal').withoutBermudaRemovalRows(trx('lawn_protocol_products as lpp')
+  .leftJoin('products_catalog as pc', 'lpp.product_id', 'pc.id').where({ lawn_protocol_window_id: windowId }), 'lpp').select('lpp.*', 'pc.name as catalog_product_name'));
+
 /**
  * Products added, corrected or taken off after a lawn visit was finished: only their own rows change, so what the completion
  * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
@@ -707,29 +711,31 @@ async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedI
     await rows().whereIn('service_product_id', removedIds).del();
   }
   const windowId = completion.lawn_protocol_window_id;
+  const planned = rowsInMatchingOrder(await windowProductRows(trx, windowId), saved);
+  const { bySubstituteProductId } = resolveSubstitutionsWithGenerics(null, [], { attributed: !!windowId, protocolProducts: planned, serviceProducts: saved });
   const [estimated, entered] = [estimatedAreaIds, enteredIds].map((idsOf) => idsOf(serviceRecord.structured_notes));
   for (const serviceProduct of saved) {
-    const protocolProduct = windowId
-      ? await trx('lawn_protocol_products').where({ lawn_protocol_window_id: windowId, product_id: serviceProduct.product_id }).first() : null;
+    const substitution = bySubstituteProductId.get(String(serviceProduct.product_id)) || null;
+    const protocolProduct = resolveProtocolProduct(planned, substitution, serviceProduct);
     const actual = buildAppliedActual({
-      completionId: completion.id, serviceProduct, protocolProduct, attributed: !!windowId, area: areaKnown(serviceProduct, estimated, entered),
+      completionId: completion.id, serviceProduct, substitution, protocolProduct, attributed: !!windowId, area: areaKnown(serviceProduct, estimated, entered),
     });
     // A product the closeout recorded as left out went down after all: its own row says so, with the plan it had.
     const existing = await rows().where({ service_product_id: serviceProduct.id }).first()
-      || await rows().where({ status: 'skipped' }).whereNull('service_product_id').where((q) => q.where({ product_id: serviceProduct.product_id })
-        .orWhereIn('protocol_product_id', trx('lawn_protocol_products').where({ product_id: serviceProduct.product_id }).select('id'))).first();
-    const substituted = existing?.product_id === serviceProduct.product_id && !!parseJson(existing.metadata, {}).substitution;
+      || await rows().where({ status: 'skipped' }).whereNull('service_product_id').where((q) => (protocolProduct
+        ? q.where({ product_id: serviceProduct.product_id }).orWhere({ protocol_product_id: protocolProduct.id }) : q.where({ product_id: serviceProduct.product_id }))).first();
+    const substituted = !!substitution || existing?.product_id === serviceProduct.product_id && !!parseJson(existing.metadata, {}).substitution;
     if (!existing) { await trx('lawn_protocol_product_actuals').insert(actual); continue; }
     // Which protocol product it answers for stays; how it went down is read again from the line.
     const { areaEstimated: _estimated, areaUnknown: _unknown, reasonSupplied: _reason, ...kept } = parseJson(existing.metadata, {});
-    const { planRate: _plan, substitution: _substitution, ...line } = parseJson(actual.metadata, {});
+    const { planRate: _plan, substitution: replaces, ...line } = parseJson(actual.metadata, {});
     await trx('lawn_protocol_product_actuals').where({ id: existing.id }).update({
       ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: substituted ? 'substituted_applied' : 'applied', skip_reason: null, product_id: actual.product_id, product_name: actual.product_name } : {}),
       actual_rate_per_1000: actual.actual_rate_per_1000,
       actual_rate_unit: actual.actual_rate_unit,
       actual_amount: actual.actual_amount,
       actual_amount_unit: actual.actual_amount_unit,
-      metadata: JSON.stringify({ ...kept, ...line }),
+      metadata: JSON.stringify({ ...kept, ...line, ...(replaces ? { substitution: replaces } : {}) }),
       updated_at: new Date(),
     });
   }

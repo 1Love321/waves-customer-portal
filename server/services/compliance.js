@@ -443,6 +443,8 @@ const ComplianceService = {
     if (!before) return null;
     await trx('property_application_history').where({ id: before.id }).update({
       ...changedFields(was && ledgerLineFields(was), ledgerLineFields(serviceProduct)),
+      // Put back somewhere not recorded: not where it was before.
+      ...(was ? {} : { treated_place: null, treated_places: null }),
       ...require('./lawn-trouble-areas').ledgerPlace(serviceProduct),
       service_product_id: serviceProduct.id,
       retracted_at: null,

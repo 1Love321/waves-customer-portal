@@ -73,7 +73,7 @@ const { enrollPostService } = require('../services/review-request');
 const { chargeInvoiceWithSavedCard } = require('../services/stripe');
 const { completeScheduledService } = require('../services/complete-scheduled-service');
 const { readLateProducts, saveLateProducts } = require('../services/visit-late-products');
-const { etDateString, addETDays } = require('../utils/datetime-et');
+const { etDateString, addETDays, parseETDateTime } = require('../utils/datetime-et');
 
 const num = (value) => (value == null ? null : Number(value));
 
@@ -392,10 +392,60 @@ postgres('products saved on a finished visit', () => {
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
 
+  test('an amount never loses its unit, and stock counted in another kind of unit since is left alone', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await expect(save(f, { products: [{ id, productId, amountUnit: null }] })).rejects.toMatchObject({ code: 'amount_required' });
+    expect(await stock(f, 'first')).toBe(97);
+    await mockPg('products_catalog').where({ id: productId }).update({ inventory_unit: 'each', inventory_on_hand: 12 });
+    await save(f, { products: [{ id, productId, totalAmount: 5 }] });
+    expect(await stock(f, 'first')).toBe(12);
+    expect((await moves(f, 'first')).map((row) => row.movement_type)).toEqual(['usage']);
+    expect((await readLateProducts(f.serviceId)).products[0].totalAmount).toBe(5);
+  });
+
+  test('a late product went down when the visit ended, when that is known; put back, it is not where it was before', async () => {
+    f = await seed();
+    await finish(f, []);
+    const day = await moveBack(f, 5);
+    const ended = parseETDateTime(`${day}T16:20`);
+    await mockPg('scheduled_services').where({ id: f.serviceId }).update({ actual_end_time: ended });
+    await save(f, { products: [line(f, 'late', 4)] });
+    const [{ id }] = (await readLateProducts(f.serviceId)).products;
+    expect((await mockPg('service_products').where({ id }).first()).applied_at).toEqual(ended);
+    await mockPg('property_application_history').where({ service_product_id: id }).update({ treated_place: 'front_yard', treated_places: ['front_yard'] });
+    await save(f, { removed: [id] });
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect(await history(f, 'late')).toEqual([expect.objectContaining({ retracted_at: null, treated_place: null, treated_places: null })]);
+  });
+
+  test("an approved substitute answers for the protocol's own product, once", async () => {
+    const { syncLateProductActuals } = require('../services/lawn-protocol-completion');
+    const headway = await mockPg('lawn_protocol_products as lpp').join('products_catalog as pc', 'pc.id', 'lpp.product_id')
+      .where('pc.name', 'ilike', 'Headway%').whereNot('pc.name', 'ilike', 'Headway G%').first('lpp.id', 'lpp.product_id', 'lpp.lawn_protocol_window_id');
+    const strobe = await mockPg('products_catalog').where({ epa_reg_number: '53883-418' }).first('id', 'name');
+    // Both come with the migrations this suite runs on.
+    expect([!!headway, !!strobe]).toEqual([true, true]);
+    f = await seed({ line: 'lawn' });
+    await finish(f, []);
+    const { id: recordId } = await record(f);
+    await mockPg('lawn_protocol_service_completions').where({ service_record_id: recordId }).del();
+    const [{ id: completionId }] = await mockPg('lawn_protocol_service_completions').insert({ service_record_id: recordId, scheduled_service_id: f.serviceId,
+      customer_id: f.customerId, lawn_protocol_window_id: headway.lawn_protocol_window_id }).returning('id');
+    const actuals = () => mockPg('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completionId });
+    await mockPg('lawn_protocol_product_actuals').insert({ lawn_protocol_service_completion_id: completionId, product_id: headway.product_id,
+      protocol_product_id: headway.id, product_name: 'Headway', status: 'skipped' });
+    const [saved] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: strobe.id, product_name: strobe.name, total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [saved] }));
+    expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: strobe.id, protocol_product_id: headway.id, service_product_id: saved.id })]);
+    await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
+  });
+
   test('words the report may not print are refused', async () => {
     f = await seed();
     await finish(f, []);
-    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }]) {
+    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }, { areaUnit: 'yard with a dog' }]) {
       await expect(save(f, { products: [line(f, 'late', 4, more)] })).rejects.toMatchObject({ code: 'invalid_products' });
     }
   });
