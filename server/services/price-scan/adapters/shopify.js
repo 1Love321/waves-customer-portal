@@ -81,17 +81,21 @@ const BARE_SIZES = [
   { word: /\bpints?\b/i, size: '1 pint', lb: [0.8, 3.2] },
 ];
 
+// "1 Pint & 1 Gallon", "Quarts & Gallons", "1 & 2.5 Gallons": the price cannot be tied to one of them.
+const SIZE_WORD = /(?<![a-z])(?:gallon|gal|quart|qt|pint|pt|ounce|oz|pound|lb|liter|litre|ml|kg|gram)s?\b/gi;
+const NUMBER_LIST = /\d\s*(?:&|,\s|\band\b|\bor\b)\s*\d[\d.]*\s*(?:gal|quart|qt|pint|pt|ounce|oz|fl|pound|lb|lit|ml|kg|gram)/i;
+const namesSeveralSizes = (title) => (String(title || '').match(SIZE_WORD) || []).length > 1 || NUMBER_LIST.test(title || '');
+
 // PURE: the pack size a store states only in the page's own title ("Cyper TC Insecticide | Cypermethrin | Gallons").
 // A stated number counts as it is. A bare "Gallons" is one gallon only when the listing weighs what one gallon weighs, and a
 // title that names two sizes ("Quarts & Gallons") names none.
 function sizeFromPageTitle(pageTitle, grams) {
+  if (namesSeveralSizes(pageTitle)) return null;
   const stated = extractSizeToken(pageTitle);
   if (stated) return stated;
   const lb = Number(grams) / 453.592;
-  const named = BARE_SIZES.filter(({ word }) => word.test(pageTitle || ''));
-  if (named.length !== 1) return null;
-  const [low, high] = named[0].lb;
-  return lb >= low && lb <= high ? named[0].size : null;
+  const named = BARE_SIZES.find(({ word }) => word.test(pageTitle || ''));
+  return named && lb >= named.lb[0] && lb <= named.lb[1] ? named.size : null;
 }
 
 // A listing with one pack and no size in its data: read the size off the product page's title. Only for a listing whose

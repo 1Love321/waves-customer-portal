@@ -39,7 +39,12 @@ describe('a pack size stated only in the page title', () => {
     expect(sizeFromPageTitle('Zorvex TC Insecticide | Gallons', 0)).toBeNull();
     expect(sizeFromPageTitle('Zorvex SC | 2.5 Gallons', 11340)).toBe('2.5 Gallon');
     expect(sizeFromPageTitle('Zorvex TC Insecticide', GALLON)).toBeNull();
-    expect(sizeFromPageTitle('Zorvex XTS | Quarts &amp; Gallons', GALLON)).toBeNull();
+  });
+  test.each(['Quarts & Gallons', '1 Pint & 1 Gallon', '1 Gallon, 2.5 Gallon', '1 & 2.5 Gallons', '1 or 2.5 gal'])('a title that names several sizes (%s) names none', (sizes) => {
+    expect(sizeFromPageTitle(`Zorvex XTS 7.9% | ${sizes}`, GALLON)).toBeNull();
+  });
+  test.each([['4 x 30 gram', '4 x 30 gram'], ['2 1/2 Gallons', '2 1/2 Gallon'], ['27.5 fl oz', '27.5 fl oz']])('one size (%s) still counts', (stated, size) => {
+    expect(sizeFromPageTitle(`Zorvex XTS 7.9% | ${stated}`, GALLON)).toBe(size);
   });
 
   const store = { vendor_id: 'v1', name: 'Store', website: 'https://chemicalwarehouse.com' };
