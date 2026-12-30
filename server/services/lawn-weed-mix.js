@@ -352,17 +352,19 @@ function parsedNotes(structuredNotes) {
   try { return JSON.parse(structuredNotes); } catch { return null; }
 }
 
-// Ids are lower case.
-function entryIds(structuredNotes, keep) {
+function entryRows(structuredNotes) {
   const rows = parsedNotes(structuredNotes)?.lawnSprayEntries?.rows;
-  return new Set((Array.isArray(rows) ? rows : []).filter((row) => row && keep(row)).map((row) => String(row.productId).toLowerCase()));
+  return Array.isArray(rows) ? rows.filter(Boolean) : [];
 }
 
+// Ids are lower case.
+const idsOf = (rows) => new Set(rows.map((row) => String(row.productId).toLowerCase()));
+
 /** The products of a visit whose square feet were worked out, not measured. */
-const estimatedAreaIds = (structuredNotes) => entryIds(structuredNotes, (row) => row.estimatedSqft > 0);
+const estimatedAreaIds = (structuredNotes) => idsOf(entryRows(structuredNotes).filter((row) => row.estimatedSqft > 0));
 
 /** The products something was entered for: with no area on the record, theirs is not known, and is not the whole lawn. */
-const enteredIds = (structuredNotes) => entryIds(structuredNotes, () => true);
+const enteredIds = (structuredNotes) => idsOf(entryRows(structuredNotes));
 
 /** Saved product rows as a customer may read them: worked-out square feet are left out. A row whose product has left the catalog has no id to tell by. */
 function withoutEstimatedAreas(rows, structuredNotes) {
