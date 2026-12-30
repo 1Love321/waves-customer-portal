@@ -537,6 +537,13 @@ function assertCreatedBillTo(created, approved) {
   }
 }
 
+// Two cards for the same payer bill, confirmed at once: the second waits here, then reads the first one's draft among the
+// earlier bills and refuses. The visit's mint lock comes first, as the lines route already holds it (one order everywhere).
+async function lockPayerDrafts(conn, approved) {
+  if (approved.scheduledServiceId) await require('../scheduled-invoice-mint').acquireScheduledInvoiceMintLock(conn, approved.scheduledServiceId);
+  await conn.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`ib.payer_draft:${approved.payerId}`]);
+}
+
 // Run by the create handler INSIDE the create transaction, before it mints: the scope the card was approved under must still
 // hold. A payer assigned, an invoice committed on the visit, a retention offer granted, or the customer or the visit record
 // changed while the create waited for the locks is a 409 (IB_SCOPE_CHANGED) and the transaction rolls back.
@@ -544,6 +551,7 @@ async function recheckApprovedScope(conn, approved) {
   // A non-bar caller's own lock, taken before the card's lock chain (setup-fee-bill-button.js: the customer row
   // FOR UPDATE, so the chain's FOR SHARE on it is never an upgrade).
   if (typeof approved.callerPreLock === 'function') await approved.callerPreLock(conn);
+  if (approved.payerId) await lockPayerDrafts(conn, approved);
   const lockedVisit = await lockApprovedVisit(conn, approved);
   const customer = await conn('customers').where({ id: approved.customerId }).whereNull('deleted_at').forShare().first();
   if (!customer || customerPin(customer, personName(customer) || customer.id) !== approved.customerPin) throw scopeChanged('The customer changed after the card was shown');

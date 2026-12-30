@@ -11,27 +11,33 @@
  * and keeps the ones that are this customer's, that name this address, or that sit on the payer's own record with no visit.
  * It only warns. A read that fails throws, so the card is refused rather than shown without the check.
  */
-const { canonicalizeStreetWords, normalizeZip } = require('../customer-property-address-keys');
+const { canonicalizeStreetWords, normalizeZip, stripTrailingUnit, streetKey, STREET_SUFFIX_CANON, DIRECTIONAL_CANON } = require('../customer-property-address-keys');
 const { addETDays, startOfETDay, etCalendarDayOf } = require('../../utils/datetime-et');
 
 const WINDOW_DAYS = 60;
 const MAX_SHOWN = 5;
 const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
 // A bill that was only sent, opened or went overdue since the card is not a change, so the card says one word for those.
-const STATE = { draft: 'draft', scheduled: 'draft', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
+const STATE = { draft: 'draft', scheduled: 'set to send', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
 const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
 
 const words = (value) => ` ${canonicalizeStreetWords(String(value || '').replace(/[^a-z0-9]+/gi, ' ')).trim()} `;
 const lower = (value) => String(value || '').trim().toLowerCase();
 
-// "120 Sample Creek Dr" -> " 120 sample ": the house number and the first word of the street, which is how a bill typed by
-// hand still names the place when the rest is shortened. Null without a house number.
+const SUFFIXES = new Set(Object.values(STREET_SUFFIX_CANON));
+const DIRECTIONS = new Set(Object.values(DIRECTIONAL_CANON));
+
+// "120 Sample Creek Dr" -> " 120 sample creek ": the house number and the whole street name without its last "Drive", which
+// a bill typed by hand often leaves out. Null without a house number and a name.
 function streetMark(line1) {
-  const match = words(line1).match(/^ (\d+[a-z]?) (?:(?:north|south|east|west) )?([a-z0-9]+) /);
-  return match ? { house: match[1], text: ` ${match[1]} ${match[2]} ` } : null;
+  const parts = words(stripTrailingUnit(line1)).trim().split(' ');
+  if (!/^\d+[a-z]?$/.test(parts[0]) || parts.length < 2) return null;
+  if (parts.length > 2 && DIRECTIONS.has(parts[1])) parts.splice(1, 1);
+  for (const endings of [DIRECTIONS, SUFFIXES]) if (parts.length > 2 && endings.has(parts.at(-1))) parts.pop();
+  return { house: parts[0], text: ` ${parts.join(' ')} ` };
 }
 
-const withoutDirection = (text) => text.replace(/ (\d+[a-z]?) (?:north|south|east|west) /g, ' $1 ');
+const withoutDirection = (text) => text.replace(/ (\d+[a-z]?) (?:north|south|east|west|northeast|northwest|southeast|southwest) /g, ' $1 ');
 const namesStreet = (value, marks) => {
   const text = withoutDirection(words(typeof value === 'string' ? value : JSON.stringify(value ?? '')));
   return marks.some((mark) => text.includes(mark.text));
@@ -44,7 +50,7 @@ async function recordsAtAddress(conn, addresses) {
     if (!mark || !normalizeZip(zip)) continue;
     const rows = await conn('customers').whereNull('deleted_at')
       .where('address_line1', 'ilike', `${mark.house} %`).where('zip', 'like', `${normalizeZip(zip)}%`).select(RECORD_COLUMNS);
-    found.push(...rows.filter((row) => namesStreet(row.address_line1, [mark])));
+    found.push(...rows.filter((row) => streetKey(row.address_line1) === streetKey(line1)));
   }
   return found;
 }
@@ -68,11 +74,12 @@ async function recordsOfPayer(conn, payerId) {
 }
 
 // Why a bill may be for this job, in the card's words, or null when nothing ties it to the job.
-function tieOf(invoice, { customerId, payerRecordIds, marks }) {
+function tieOf(invoice, { customerId, payerRecordIds, neighborIds, marks }) {
   if (String(invoice.customer_id) === String(customerId)) return 'is already on this customer’s account';
   const onPayer = payerRecordIds.has(String(invoice.customer_id));
   const place = onPayer ? 'is on the payer’s own customer record' : 'is on another customer record';
-  if ([invoice.title, invoice.notes, invoice.line_items, invoice.customer_address_snapshot].some((part) => namesStreet(part, marks))) return `${place} and names this address`;
+  if ([invoice.title, invoice.notes, invoice.line_items, invoice.customer_address_snapshot].some((part) => namesStreet(part, marks))) return `${place} and seems to name this address`;
+  if (neighborIds.has(String(invoice.customer_id))) return 'is on another customer record at this address';
   return onPayer && !invoice.scheduled_service_id && !invoice.service_record_id ? `${place} and is linked to no visit` : null;
 }
 
@@ -92,7 +99,7 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
     .whereNotIn('status', NO_LONGER_OWED).where('created_at', '>=', since).orderBy('created_at', 'desc').orderBy('id')
     .select('id', 'customer_id', 'invoice_number', 'status', 'total', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id');
   const context = {
-    customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))),
+    customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))), neighborIds: new Set(neighbors.map((r) => String(r.id))),
     marks: addresses.map(({ line1 }) => streetMark(line1)).filter(Boolean),
   };
   const except = new Set(exceptInvoiceIds.map(String));

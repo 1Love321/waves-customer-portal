@@ -41,9 +41,9 @@ postgres('earlier bills for the same job', () => {
     const byHand = await bill(manager);
     expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and is linked to no visit' }]);
     await trx('invoices').where({ id: byHand }).update({ notes: 'Visit at 4120 Example Heron Dr., paid on receipt' });
-    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and names this address' }]);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and seems to name this address' }]);
     await trx('invoices').where({ id: byHand }).update({ notes: null, line_items: JSON.stringify([{ description: 'Ants, 4120 example heron', amount: 95 }]) });
-    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and names this address' }]);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and seems to name this address' }]);
   });
 
   test('the payer’s record is also found by name or phone; a shared surname is not the payer', async () => {
@@ -63,7 +63,7 @@ postgres('earlier bills for the same job', () => {
     const elsewhere = await bill(stranger, { payer_id: payerId, notes: 'Work at 77 Sample Finch Ct' });
     expect(await found()).toEqual([]);
     await trx('invoices').where({ id: elsewhere }).update({ notes: 'Work at 4120 Example Heron Drive' });
-    expect(await found()).toEqual([{ id: elsewhere, tie: 'is on another customer record and names this address' }]);
+    expect(await found()).toEqual([{ id: elsewhere, tie: 'is on another customer record and seems to name this address' }]);
     await trx('invoices').where({ id: elsewhere }).del();
     const own = await bill(home);
     expect(await found()).toEqual([{ id: own, tie: 'is already on this customer’s account' }]);
@@ -71,10 +71,21 @@ postgres('earlier bills for the same job', () => {
     const previous = await person({ address_line1: '4120 EXAMPLE HERON DR', zip: '34205-1234' });
     const theirs = await bill(previous, { customer_address_snapshot: JSON.stringify({ address_line1: '4120 EXAMPLE HERON DR' }) });
     expect((await found({ exceptInvoiceIds: [own] })).map((b) => b.id)).toEqual([theirs]);
+    await trx('invoices').where({ id: theirs }).update({ customer_address_snapshot: null });
+    expect(await found({ exceptInvoiceIds: [own] })).toEqual([{ id: theirs, tie: 'is on another customer record at this address' }]);
     await trx('customer_properties').insert({ customer_id: home.id, address_line1: '15 Sample Egret Lane', city: 'Bradenton', zip: '34205', address_key: `t-${randomUUID()}` });
     await trx('invoices').whereIn('id', [own, theirs]).del();
     const second = await bill(manager, { title: 'Ant job 15 Sample Egret Ln' });
-    expect(await found()).toEqual([{ id: second, tie: 'is on the payer’s own customer record and names this address' }]);
+    expect(await found()).toEqual([{ id: second, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+  });
+
+  test('another street that starts the same, or another house on this street, is not this address', async () => {
+    for (const notes of ['Work at 4120 Example Lake Ave', 'Work at 4121 Example Heron Dr', 'Work at 14120 Example Heron Dr']) {
+      await bill(stranger, { payer_id: payerId, notes });
+    }
+    expect(await found()).toEqual([]);
+    await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Heron', status: 'scheduled' });
+    expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))).toEqual([{ kind: 'billing', text: expect.stringMatching(/\(\$95\.00, set to send, made .*\) is on another customer record and seems to name this address\./) }]);
   });
 
   test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {
@@ -96,5 +107,35 @@ postgres('earlier bills for the same job', () => {
     expect(lines[0]).toMatch(/^Check it is not billed twice: TST-\w+ \(\$95\.00, (draft|paid), made \d{4}-\d\d-\d\d\) is already on this customer’s account\.$/);
     expect(lines[5]).toBe('Check it is not billed twice: 2 more bills from the last 60 days also match.');
     expect(earlierBillsPin(bills)).toHaveLength(7);
+  });
+
+  // Fail-first: without lockPayerDrafts both creates pass, because neither sees the other's uncommitted draft.
+  test('two cards for one payer bill confirmed at once make one draft', async () => {
+    const tools = require('../services/intelligence-bar/create-invoice-tools');
+    const held = process.env.GATE_IB_PLATFORM;
+    process.env.GATE_IB_PLATFORM = 'true';
+    const [payer] = await db('payers').insert({ display_name: 'Example Pair Group', ap_email: `ap-${randomUUID()}@example.invalid`, payment_terms: 'due_on_receipt' }).returning('*');
+    const [customer] = await db('customers').insert({ id: randomUUID(), first_name: 'Test', last_name: 'Pairexample', phone: '+19415550177', address_line1: '88 Example Pair Way', zip: '34205', payer_id: payer.id }).returning('*');
+    try {
+      const card = await tools.executeCreateInvoiceTool('create_invoice', { customer_id: customer.id, title: 'Ants', line_items: [{ description: 'Ants', unit_price: 95 }] }, { isAdmin: true });
+      const create = (order) => db.transaction(async (conn) => {
+        await tools.recheckApprovedScope(conn, card._approved);
+        order.push('passed');
+        await new Promise((resolve) => { setTimeout(resolve, 300); });
+        const id = randomUUID();
+        await conn('invoices').insert({ id, customer_id: customer.id, payer_id: payer.id, invoice_number: `TST-${id.slice(0, 8)}`, token: id.replace(/-/g, ''), status: 'draft', subtotal: 95, total: 95 });
+      });
+      const order = [];
+      const results = await Promise.allSettled([create(order), create(order)]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find((r) => r.status === 'rejected').reason).toMatchObject({ code: 'IB_SCOPE_CHANGED', message: expect.stringMatching(/earlier bills for this job changed/) });
+      expect(order).toEqual(['passed']);
+      expect(await db('invoices').where({ customer_id: customer.id })).toHaveLength(1);
+    } finally {
+      await db('invoices').where({ customer_id: customer.id }).del();
+      await db('customers').where({ id: customer.id }).del();
+      await db('payers').where({ id: payer.id }).del();
+      if (held === undefined) delete process.env.GATE_IB_PLATFORM; else process.env.GATE_IB_PLATFORM = held;
+    }
   });
 });

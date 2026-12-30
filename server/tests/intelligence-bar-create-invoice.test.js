@@ -11,7 +11,7 @@ jest.mock('../models/db', () => jest.fn());
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 jest.mock('../routes/admin-invoices', () => ({ createInvoiceFromBar: jest.fn(), createInvoiceFromServiceFromBar: jest.fn() }));
 const mockMintChain = jest.fn();
-jest.mock('../services/scheduled-invoice-mint', () => ({ acquireScheduledMintLockChain: (...a) => mockMintChain(...a) }));
+jest.mock('../services/scheduled-invoice-mint', () => ({ acquireScheduledMintLockChain: (...a) => mockMintChain(...a), acquireScheduledInvoiceMintLock: jest.fn(async () => {}) }));
 const mockPreviewTotals = jest.fn();
 jest.mock('../services/invoice', () => ({ previewInvoiceTotals: (...a) => mockPreviewTotals(...a) }));
 const mockResolvePayer = jest.fn();

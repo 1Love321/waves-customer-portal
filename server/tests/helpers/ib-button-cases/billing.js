@@ -75,7 +75,7 @@ module.exports = {
       return s;
     },
     input: (s) => ({ customer_id: s.customer.id, title: 'Mosquito treatment', line_items: [{ description: 'Mosquito treatment', quantity: 1, unit_price: 95 }] }),
-    card: [/billed to Example Property Group: \$95\.00/, /billed twice: TST-\w+ \(\$95\.00, unpaid, made [\d-]+\) is on the payer’s own customer record and names this address/],
+    card: [/billed to Example Property Group: \$95\.00/, /billed twice: TST-\w+ \(\$95\.00, unpaid, made [\d-]+\) is on the payer’s own customer record and seems to name this address/],
     // The manager opens that older bill while the card waits: not a change to what the card said.
     meanwhile: (h, s) => h.db('invoices').where({ id: s.byHand }).update({ status: 'viewed', viewed_at: new Date() }),
     read: async (h, s) => (await h.db('invoices').where({ customer_id: s.customer.id })).map((r) => ({ status: r.status, total: Number(r.total), to: r.payer_id === s.payer.id, statement: r.payer_statement_id, due: ymd(r.due_date) })),
