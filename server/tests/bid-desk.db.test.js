@@ -1111,6 +1111,21 @@ describeDb('Bid Desk (PostgreSQL)', () => {
       await service.ingestEmail(await addendum());
       expect(rung()).toBe(1);
     });
+    test('a date change from the same site rings once the bid is marked Bid, though its title still names no trade', async () => {
+      const first = await notice('Facility Maintenance Services');
+      const { bidId } = await service.ingestEmail(first);
+      const change = async () => {
+        const email = await notice('Facility Maintenance Services');
+        await mockPg('emails').where({ id: email.id }).update({ subject: 'Date change: Facility Maintenance Services', gmail_thread_id: first.gmail_thread_id });
+        return service.ingestEmail(await mockPg('emails').where({ id: email.id }).first());
+      };
+      const rung = () => raiseAdminAlert.mock.calls.length + raiseAdminAlertWithReopen.mock.calls.length;
+      expect(await change()).toMatchObject({ bidId, created: false, kind: 'addendum' });
+      expect(rung()).toBe(0);
+      await mockPg('bid_opportunities').where({ id: bidId }).update({ status: 'bid', needs_date_confirmation: false });
+      expect((await change()).bidId).toBe(bidId);
+      expect(rung()).toBe(1);
+    });
     test('is left out when it plainly names another trade, and in old mail', async () => {
       expect(await service.ingestEmail(await notice('Roofing Replacement'))).toEqual({ skipped: 'outside_trade' });
       expect(await service.ingestEmail(await notice('Facility Maintenance Services'), { historical: true })).toEqual({ skipped: 'outside_trade' });

@@ -225,9 +225,10 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
   if (!detected.bid) return { skipped: detected.reason };
   const parsed = parseBidEmail(email);
   const kind = detected.reason === 'thread' ? detected.kind : parsed.kind;
-  // A person marking an email by hand is already looking at it, and the backfill files history: no bell for either, nor for
-  // a Check bid.
-  const quiet = manual || historical || detected.unclear;
+  // A person marking an email by hand is already looking at it, and the backfill files history: no bell for either.
+  const quiet = manual || historical;
+  // Nor for a new Check bid. Mail joining a saved bid goes by that bid, not by its own title (undecidedCheck).
+  const quietNew = quiet || detected.unclear;
 
   // Filing commits on its own. The notification is delivered after the commit (deliverOwedAlert), and an owed one
   // that fails is retried by every tick, so a bell outage never loses the bid record.
@@ -296,7 +297,7 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
       gmail_thread_id: email.gmail_thread_id || null,
       group_key: parsed.group_key,
     }).returning(BID_COLUMNS);
-    const alertKind = quiet || declined ? null : 'new';
+    const alertKind = quietNew || declined ? null : 'new';
     const [link] = await trx('bid_opportunity_emails')
       .insert({ bid_id: bid.id, email_id: email.id, kind, received_at: email.received_at, alert_kind: alertKind })
       .returning(['id']);
