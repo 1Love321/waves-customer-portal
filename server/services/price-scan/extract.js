@@ -482,6 +482,10 @@ function pickVariantOffer(variants, opts = {}) {
   return best && { ...best, competingSameSize: pool.length > 1, fromVariant: true };
 }
 
+// Size-explicit variants come either from a structured config (Magento jsonConfig ->
+// snapshot.variants) or from option-card text (DoMyOwn -> snapshot.optionCardTexts).
+const sizedVariants = ({ variants, optionCardTexts }) => (Array.isArray(variants) && variants.length ? variants : variantsFromOptionCards(optionCardTexts));
+
 // The same page's offers in every other pack size, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
 // smaller pack is worth keeping too.
 function otherSizeOffers(variants, targetOz) {
@@ -506,11 +510,7 @@ const withOtherPacks = (candidate, packs) => (packs.length ? { ...(candidate || 
 function offerFromSnapshot(snapshot = {}, opts = {}) {
   const jsonLd = snapshot.jsonLd || [];
 
-  // Size-explicit variants come either from a structured config (Magento jsonConfig ->
-  // snapshot.variants) or from option-card text (DoMyOwn -> snapshot.optionCardTexts).
-  const variants = (Array.isArray(snapshot.variants) && snapshot.variants.length)
-    ? snapshot.variants
-    : variantsFromOptionCards(snapshot.optionCardTexts);
+  const variants = sizedVariants(snapshot);
 
   // Variant-explicit offers win on a size-specific scan: a multi-variant page whose
   // JSON-LD/title omit the size is no longer abandoned. If no variant matches our size we
@@ -891,6 +891,7 @@ module.exports = {
   extractJsonLdOffer,
   extractDomPrice,
   pickVariantOffer,
+  sizedVariants,
   otherSizeOffers,
   withOtherPacks,
   variantsFromOptionCards,

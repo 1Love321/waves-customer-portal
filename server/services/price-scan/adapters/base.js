@@ -16,7 +16,7 @@ const {
   offerFromSnapshot,
   extractSizeToken,
   mapAvailability,
-  variantsFromOptionCards,
+  sizedVariants,
   quantityToOz,
   verifyMatch,
   epaKey,
@@ -483,14 +483,12 @@ function makeAdapter(config) {
     // (offerFromSnapshot enforces the size gate so a default variant can't be
     // reported as the requested pack).
     const offer = offerFromSnapshot(snapshot, { targetOz: targetOzOf(product) });
-    // source_url is the PROOF link: exactly where the price was read. vendor_id is the real vendors.id (UUID) a DB vendor
-    // row provides as `.id`, NOT the adapter slug (selectAdapterKey decides that; the two are independent).
+    // source_url is the PROOF link: where the price was read. vendor_id is the real vendors.id (UUID), NOT the adapter slug.
     const about = {
       source_url: page.url(), text: snapshot.bodyText || null, price_type: config.priceType || 'public',
       vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id,
     };
-    const variants = [...(snapshot.variants || []), ...variantsFromOptionCards(snapshot.optionCardTexts)];
-    const packs = otherSizeOffers(variants, targetOzOf(product))
+    const packs = otherSizeOffers(sizedVariants(snapshot), targetOzOf(product))
       .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: snapshot.title, competing_same_size: competingSameSize }));
     if (!offer || offer.price == null) return withOtherPacks(null, packs);
 
@@ -519,9 +517,8 @@ function makeAdapter(config) {
       availability,
       name,
       quantity,
-      // True when the page had multiple same-size JSON-LD offers and the winner was
-      // chosen by price — verifyMatch then won't let a page-body EPA alone verify it
-      // (the EPA might belong to a different product on the page).
+      // Several same-size JSON-LD offers, the winner chosen by price: a page-body EPA alone then verifies nothing,
+      // as it might belong to another product on the page.
       competing_same_size: !!offer.competingSameSize,
       ...about,
     }, packs);
