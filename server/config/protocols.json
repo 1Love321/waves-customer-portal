@@ -4903,7 +4903,7 @@
         "month": "Any",
         "visit_type": "Real-Estate WDO Inspection (Form FDACS-13645)",
         "stepsOnly": true,
-        "primary": "Real-Estate WDO Inspection (Form FDACS-13645)\nInspect foundation, plumbing penetrations, garage, attic access, windows, bath traps, expansion joints, moisture\nDocument swarmers, wings, mud tubes, damaged wood, conducive conditions, evidence of prior treatment, and inaccessible areas on Florida WDO Inspection Report form FDACS-13645. Exit holes go under both evidence and damage\nCollect wide and close-up photos of findings, inaccessible zones, and posted inspection notice",
+        "primary": "Real-Estate WDO Inspection (Form FDACS-13645)\nInspect foundation, plumbing penetrations, garage, attic access, windows, bath traps, expansion joints, moisture\nDocument swarmers, wings, mud tubes, damaged wood, conducive conditions, evidence of prior treatment, and inaccessible areas on Florida WDO Inspection Report form FDACS-13645\nCollect wide and close-up photos of findings, inaccessible zones, and posted inspection notice",
         "secondary": "If active activity or damage is found, prepare a separate bait, liquid, foam, or Bora-Care estimate after the inspection\nDo not state any warranty or guarantee on Form FDACS-13645\nEscalate active structural findings immediately",
         "material_cost": "0.00",
         "labor_cost": "inspection",

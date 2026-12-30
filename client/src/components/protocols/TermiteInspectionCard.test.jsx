@@ -17,7 +17,7 @@ it("sends a home sale to the office before the inspection, as that is a WDO", ()
   expect(part("Call the office before you inspect").getByText("That is a WDO inspection")).toBeInTheDocument();
 });
 
-it("looks in the same places as a WDO inspection", () => {
+it("looks outside, in the garage, inside, in the attic and in the crawlspace", () => {
   tab("Inspect");
   for (const place of ["Garage", "Inside, every room and closet", "Attic", "Crawlspace"]) expect(screen.getByRole("region", { name: place })).toBeInTheDocument();
 });
