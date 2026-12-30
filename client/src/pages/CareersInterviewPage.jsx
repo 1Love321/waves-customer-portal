@@ -428,9 +428,7 @@ function InterviewBookingPanel({ token, data, onDataChange, onInactiveLink }) {
             </button>
           ))}
         </div>
-        {data.mode_options?.includes('in_person') && (
-          <p style={{ ...BODY_STYLE, fontSize: 14, color: MUTED, marginTop: 8 }}>{t.inPersonPrefix}: {data.in_person_address}</p>
-        )}
+        <p style={{ ...BODY_STYLE, fontSize: 14, color: MUTED, marginTop: 8 }}>{t.inPersonPrefix}: {data.in_person_address}</p>
       </fieldset>
 
       <div style={{ marginTop: 20 }}>
