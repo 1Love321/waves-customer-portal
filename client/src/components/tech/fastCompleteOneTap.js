@@ -81,7 +81,7 @@ const restoredEntry = (entry) => (entry?.entered === 'mix' ? { ownMix: true, wor
 
 function patchRestoredProductRow(row, saved, meta = null) {
   // mixRate: the strength picked on the line, which an amount typed after it leaves with no rate box of its own.
-  const { methodInput, rateInput, mixRate = row.mixRate } = meta || { methodInput: saved.applicationMethod };
+  const { methodInput, rateInput, mixRate = row.mixRate, typedLast } = meta || { methodInput: saved.applicationMethod };
   const gallons = gallonsOf(saved);
   const amountUnit = saved.amountUnit || row.amountUnit;
   return {
@@ -99,7 +99,7 @@ function patchRestoredProductRow(row, saved, meta = null) {
     ...(methodInput ? { methodInput } : {}),
     ...restoredTyping(row, saved, rateInput),
     ...restoredEntry(saved.sprayEntry),
-    typedLast: !!meta?.typedLast,
+    typedLast,
   };
 }
 
