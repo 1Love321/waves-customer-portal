@@ -237,7 +237,7 @@ export function EstimateSendProvider({ children, onSent }) {
 function EstimateSendOutcome({ outcome, preview }) {
   const scheduledCc = outcome.ccEmails?.length ? ` (CC: ${outcome.ccEmails.join(", ")})` : "";
   return (
-    <div role="status" className="border-t border-zinc-200 pt-4 space-y-2">
+    <div role="status" className="space-y-2">
       {outcome.scheduled && <p>Scheduled for {new Date(outcome.scheduledAt).toLocaleString("en-US", { timeZone: "America/New_York" })} Eastern{scheduledCc}. Not sent yet.</p>}
       {Object.entries(outcome.channels || {}).map(([channel, result]) => <p key={channel}>{channelOutcomeLine(channel, result, preview)}</p>)}
       {outcome.photoAssessment && outcome.photoAssessment !== "frozen" && <p className="text-alert-fg">The estimate went out without the photo assessment. Send the assessment report from Assessments.</p>}
@@ -468,11 +468,6 @@ export default function EstimateSendDialog({ request, onClose }) {
         <DialogHeader onClose={requestClose} closeDisabled={busy}><DialogTitle>Review and send</DialogTitle></DialogHeader>
         <DialogBody className="text-16 text-ink-primary">
         {!preview && !previewError && <ActionFeedback className="py-6">Loading saved recipient and message…</ActionFeedback>}
-        {error && <ActionFeedback error className="my-4">{error}</ActionFeedback>}
-        {previewError && <ActionFeedback error className="my-4">
-          {previewError}
-          <div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => setPreviewRetryKey((k) => k + 1)}>Retry</Button></div>
-        </ActionFeedback>}
         {preview && <div className="space-y-4">
           <div className="border-b border-zinc-200 pb-2 break-words">
             <p className="font-medium">{preview.customerName || "Unnamed recipient"}</p>
@@ -480,8 +475,7 @@ export default function EstimateSendDialog({ request, onClose }) {
             <a className="inline-flex items-center min-h-11 text-ink-primary underline u-focus-ring" href={preview.previewPath} target="_blank" rel="noopener noreferrer">Preview</a>
           </div>
           {preview.needsPhotos && <ActionFeedback>No photos yet</ActionFeedback>}
-          {[preview.smsBlockReason, preview.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
-          <FieldFindingSendSection estimateId={request.id} preview={preview} expectedEditVersion={resolveExpectedEditVersion(syncedEdit, request, preview)} locked={locked} scheduledAt={scheduledAt} onInitSchedule={(val) => setScheduledAt((prev) => prev || val)} onSendNow={() => setScheduledAt("")} onResetSchedule={(val) => { setScheduledAt(val); setOfferTreatToday(false); }} onMutating={(m) => { inFlight.current = m; sendingLabel.current = "Saving…"; setBusy(m); setPreviewReady(!m); }} onUpdated={(res) => { inFlight.current = false; setBusy(false); setSmsEdited(false); setOpenedVersion(""); setSyncedEdit((prev) => nextSyncedEdit(prev, request.id, res)); setPreviewRetryKey((k) => k + 1); }} />
+          <FieldFindingSendSection estimateId={request.id} preview={preview} expectedEditVersion={reviewedVersion} locked={locked || !!stale} scheduledAt={scheduledAt} onInitSchedule={(val) => setScheduledAt((prev) => prev || val)} onSendNow={() => setScheduledAt("")} onResetSchedule={(val) => { setScheduledAt(val); setOfferTreatToday(false); }} onMutating={(m) => { inFlight.current = m; sendingLabel.current = "Saving…"; setBusy(m); setPreviewReady(!m); }} onUpdated={(res) => { inFlight.current = false; setBusy(false); setSmsEdited(false); setOpenedVersion(""); setSyncedEdit((prev) => nextSyncedEdit(prev, request.id, res)); setPreviewRetryKey((k) => k + 1); }} />
           <fieldset disabled={locked} className="border-0 p-0 min-w-0">
             <legend className="font-medium mb-2">Send by</legend>
             <SwitchRow label="Text" detail={formatPhone(preview.customerPhone) || "No phone saved"} checked={texting} disabled={isChannelDisabled("sms", preview, request.allowedChannels)} onChange={(on) => setPickedMethod(channelFor(on, emailing))} />
@@ -515,9 +509,15 @@ export default function EstimateSendDialog({ request, onClose }) {
           {ccOffered && <Field label="CC"><Input aria-label="CC" type="text" inputMode="email" autoComplete="off" disabled={locked} placeholder="name@example.com, second@example.com" value={ccInput} onChange={(e) => { setCcInput(e.target.value); setError(""); }} /></Field>}
           {preview.satellitePalmCount != null && <Field label="Palms you counted on the aerial photo" help="The satellite count can be too high. Count a clump or a multi-trunk palm as one palm." required><Input type="text" inputMode="numeric" autoComplete="off" disabled={locked} value={palmCount} onChange={(e) => { setPalmCount(e.target.value.replace(/\D/g, "").slice(0, 4)); setError(""); }} /></Field>}
           {needsAcknowledgment && <SwitchRow label={`${notice} I reviewed this warning and authorize this send.`} disabled={locked} checked={acknowledged} onChange={setAcknowledged} />}
-          {outcome && <EstimateSendOutcome outcome={outcome} preview={preview} />}
         </div>}
         </DialogBody>
+        {/* Beside the buttons, so a failure or a result is never scrolled out of sight. */}
+        <div className="max-h-[40%] shrink-0 space-y-2 overflow-y-auto border-t border-hairline border-zinc-200 px-5 py-3 empty:hidden">
+          {[preview?.smsBlockReason, preview?.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
+          {error && <ActionFeedback error>{error}</ActionFeedback>}
+          {previewError && <ActionFeedback error>{previewError}<div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => setPreviewRetryKey((k) => k + 1)}>Retry</Button></div></ActionFeedback>}
+          {outcome && <EstimateSendOutcome outcome={outcome} preview={preview} />}
+        </div>
         {preview && <DialogFooter className="[&>button]:min-w-[88px] max-md:[&>button]:flex-1">
             {!outcome && <Button loading={busy} disabled={!method || busy || previewLoading || !previewReady || blocked || stale || smsBlocked || (needsAcknowledgment && !acknowledged)} onClick={send}>{busy ? sendingLabel.current : submitLabel}</Button>}
             {preview.customerUrl && <Button onClick={async () => { try { await navigator.clipboard.writeText(preview.customerUrl); setCopied(true); } catch { setError("Copy failed. Open the saved preview to access the link."); } }}>{copied ? "Copied" : "Copy"}</Button>}

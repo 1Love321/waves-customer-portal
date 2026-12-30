@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EstimateSendDialog, { EstimateSendProvider, useEstimateSend } from './EstimateSendDialog';
 import { etDatetimeLocalValue } from '../../lib/timezone';
@@ -359,6 +359,28 @@ describe('saved estimate send confirmation',()=>{
   await sendBy('Text message');
   expect(await screen.findByText(/This offer changed since the editor loaded/)).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+ });
+
+ it('locks the yard photo controls when the saved version changed, so a photo edit cannot free Send',async()=>{
+  const yard={isYardFinding:true,gateMode:'live',hasPhoto:true,photoUrl:'/x.jpg',showPhotoToCustomer:true,observationChoices:{}};
+  vi.stubGlobal('fetch',vi.fn((url)=>json({...preview,canAttachPdf:true,fieldFinding:yard,...(String(url).includes('attachPdf=1')?{}:{editVersion:'b'.repeat(64)})})));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message');
+  await screen.findByText(/This offer changed since the editor loaded/);
+  const yardBox=within(screen.getByRole('region',{name:/Yard-finding/}));
+  expect(yardBox.getByRole('switch')).toBeDisabled();
+  expect(yardBox.getByRole('button',{name:'Remove photo from customer view'})).toBeDisabled();
+ });
+
+ it('shows a failed send beside the buttons, outside the part that scrolls',async()=>{
+  vi.stubGlobal('fetch',vi.fn((url,opts)=>opts?.method==='POST'
+   ?json({sent:true,channels:{sms:{ok:false,error:'SMS suppressed'},email:{ok:true,real:true}}}):json(preview)));
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message and email');
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  const line=await screen.findByText(/SMS suppressed/);
+  expect(screen.getByRole('switch',{name:'Email',exact:true}).closest('.overscroll-contain')).not.toBeNull();
+  expect(line.closest('.overscroll-contain')).toBeNull();
  });
 
  it('keeps Retry after a failed reload while staff edit the text',async()=>{
