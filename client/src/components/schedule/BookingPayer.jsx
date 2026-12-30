@@ -27,21 +27,21 @@ const bodyOf = ({ payer, chosen, other }) => {
 // "Email and text payer" (owner 2026-12-30): the payer is told when the visit is booked, by whichever of the two they have. On
 // for every booking; turned off, it is on again when the payer or the customer changes. One turned off while a new customer is
 // still being typed stays off once they are saved. Shown only while the server `offers` it.
-const noticeLabel = (payer) => {
-  if (payer?.ap_email) return payer.ap_phone ? 'Email and text payer' : 'Email payer';
-  return payer?.ap_phone ? 'Text payer' : '';
-};
+const NOTICE_LABELS = { '': '', email: 'Email payer', text: 'Text payer', 'email,text': 'Email and text payer' };
+const noticeWays = (payer) => [payer?.ap_email && 'email', payer?.ap_phone && 'text'].filter(Boolean);
 function usePayerNotice(customerId, payer, offers) {
   const [off, setOff] = useState(null);
   if (off && customerId && !off.customerId) setOff({ ...off, customerId });
   else if (off && (off.payerId !== payer?.id || off.customerId !== customerId)) setOff(null);
-  const label = offers ? noticeLabel(payer) : '';
+  const ways = offers ? noticeWays(payer) : [];
+  const label = NOTICE_LABELS[ways.join()];
   const on = Boolean(label && !off);
   return {
     label, on,
     turn: (next) => setOff(next ? null : { customerId, payerId: payer.id }),
-    // The payer hears once a booking, so only its first save asks. The id says who the form showed; the server finds the address.
-    ask: (savedSoFar) => (on && !savedSoFar ? { notifyPayerId: payer.id } : {}),
+    // The payer hears once a booking, so only its first save asks. It says who the form showed and
+    // which ways it named; the server finds the address.
+    ask: (savedSoFar) => (on && !savedSoFar ? { notifyPayerId: payer.id, notifyPayerBy: ways } : {}),
   };
 }
 

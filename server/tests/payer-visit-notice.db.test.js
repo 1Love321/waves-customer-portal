@@ -22,11 +22,10 @@ jest.mock('../middleware/admin-auth', () => {
 const { randomUUID } = require('node:crypto');
 const DATE = '2099-01-13'; // a Tuesday
 const GATE = 'GATE_PAYER_VISIT_NOTICE';
-process.env.GATE_SMS_SEND_WINDOW = 'true'; // read once, when the gates load
 
 postgres('telling the payer about a booked visit', () => {
   let tried; let booked = 0;
-  const timeTold = () => jest.spyOn(require('../services/time-display'), 'dayOnlyVisit').mockResolvedValue(false); // the customer has a time
+  const timeTold = () => jest.spyOn(require('../services/time-promise'), 'loadTimeDisplay').mockImplementation(async (_conn, rows) => new Map(rows.map((row) => [row.id, { showHour: true }]))); // the customer has a time
   let db; let server; let customerId; let payer; let suffix;
   const notices = () => db('payer_visit_notices as n').join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where({ 'v.customer_id': customerId }).select('n.*');
   const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -42,7 +41,7 @@ postgres('telling the payer about a booked visit', () => {
   const book = async (body = {}) => {
     const res = await call('/', {
       customerId, scheduledDate: DATE, windowStart: '08:00', serviceType: 'Quarterly Pest Control Service', estimatedPrice: 89, sendConfirmationSms: false,
-      payerId: payer.id, notifyPayerId: payer.id, ...body,
+      payerId: payer.id, notifyPayerId: payer.id, notifyPayerBy: ['email', 'text'], ...body,
     });
     if (res.status !== 201) throw new Error(`not booked: ${res.status} ${JSON.stringify(res.body)}`);
     booked += 1;
@@ -62,7 +61,7 @@ postgres('telling the payer about a booked visit', () => {
     jest.spyOn(require('../services/twilio'), 'sendSMS').mockImplementation(async (to, body, options) => { // under the one-text claim
       await mockPreparing();
       const verdict = await options.providerPreSendCheck({ channel: 'sms', dbi: db });
-      return verdict.ok ? mockText(to, body, options) : { success: false, deliveryOutcome: 'not_sent', code: verdict.code };
+      return verdict.ok ? mockText(to, body, options) : { success: false, deliveryOutcome: 'not_sent', ...verdict, preSendBlocked: true };
     });
     const app = require('express')().use(require('express').json()).use(require('../routes/admin-schedule'));
     await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -135,7 +134,7 @@ postgres('telling the payer about a booked visit', () => {
   });
 
   test('a code or a stray unit in the address or service name: nothing is said, and the office is told to look', async () => {
-    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34']) {
+    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34', '1200 Sample Lane - key under mat', '1200 Sample Lane - gate: BLUE', '1200 Sample Lane key on walk', '1200 Sample Lane spare key']) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
@@ -144,7 +143,7 @@ postgres('telling the payer about a booked visit', () => {
       expect((await book({ serviceType })).body.warnings.join(' ')).toContain('check the address and service name');
     }
     expect(await notices()).toHaveLength(0);
-    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E', '1200 US Hwy 301 N'].entries()) {
+    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E', '1200 US Hwy 301 N', "8 St. Armand's Cir", '1200 N Court St'].entries()) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       await book({ windowStart: `${10 + i}:00` });
       expect(mockText.mock.calls[i][1]).toContain(` at ${line}. `);
@@ -240,7 +239,7 @@ postgres('telling the payer about a booked visit', () => {
     expect(await db('scheduled_services').where({ customer_id: customerId })).toHaveLength(3);
     await require('../routes/admin-schedule').createScheduleBooking({
       actor: { technicianId: null, technicianName: 'Synthetic Tool' },
-      body: { customerId, scheduledDate: DATE, windowStart: '08:00', serviceType: 'Quarterly Pest Control', estimatedPrice: 89, sendConfirmationSms: false, payerId: payer.id, notifyPayerId: payer.id },
+      body: { customerId, scheduledDate: DATE, windowStart: '08:00', serviceType: 'Quarterly Pest Control', estimatedPrice: 89, sendConfirmationSms: false, payerId: payer.id, notifyPayerId: payer.id, notifyPayerBy: ['email', 'text'] },
     });
     booked += 1;
     await settle();
@@ -265,6 +264,20 @@ postgres('telling the payer about a booked visit', () => {
     expect(mockText.mock.calls[0][1]).toBe('Hello! Waves booked Quarterly Pest Control at 1200 Sample Lane. Date: Tuesday, January 13. The bill comes to you. Questions? Reply here.');
   });
 
+  test('a failed look-up of what the customer was told: the day alone; a city that is not one of ours is left out', async () => {
+    const failed = jest.spyOn(require('../services/time-promise'), 'loadTimeDisplay').mockImplementation(async (_conn, rows) => new Map(rows.map((row) => [row.id, { showHour: true, failed: true }])));
+    await db('customers').where({ id: customerId }).update({ city: 'Bradenton gate BLUE' });
+    await book();
+    failed.mockRestore();
+    expect(words().text).toContain('Property: 1200 Sample Lane\n');
+    expect(`${words().text} ${mockText.mock.calls[0][1]}`).not.toMatch(/Arrival|arriving|BLUE/);
+  });
+
+  test('only the ways the switch named are used, even when the payer has more by now', async () => {
+    await book({ notifyPayerBy: ['email'] });
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([1, 0]);
+  });
+
   test('booked today for a time already over: nothing goes out', async () => {
     const { etDateString, etParts } = require('../utils/datetime-et');
     if (etParts().hour < 3) return; // too early for a window to be over
@@ -281,6 +294,13 @@ postgres('telling the payer about a booked visit', () => {
     await book();
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
     expect(JSON.stringify([mockEmail.mock.calls, mockText.mock.calls])).not.toMatch(/Apt/);
+  });
+
+  test('a visit moved away and its old time booked again is told again', async () => {
+    await book();
+    await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-20' });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
   });
 
   test('a visit canceled and booked again is told again', async () => {

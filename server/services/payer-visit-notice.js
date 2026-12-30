@@ -14,10 +14,11 @@ const db = require('../models/db');
 const logger = require('./logger');
 const { fitAction } = require('./admin-alert-names');
 const { excludeHeld } = require('./visit-hold');
-const { nextSendWindowOpenET } = require('./messaging/send-window');
+const { isRecognizedSwflTown } = require('./address-validation/shared-resolver');
+const { isWithinSendWindowET, nextSendWindowOpenET } = require('./messaging/send-window');
 const { etDateString, dateOnlyString, sameDayWindowElapsed } = require('../utils/datetime-et');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
-const { splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
+const { STREET_SPLIT_SUFFIXES, splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
 const { PAYER_VISIT_NOTICE_CATEGORY } = require('../constants/email-replay-exclusions');
 
 const TABLE = 'payer_visit_notices';
@@ -58,15 +59,22 @@ function billsPayer(visit, customer) {
   return kind === 'payer' && Number(amount) > 0;
 }
 
-// The street is typed text, so it may hold a code or a unit the parser could not take off. Every number after the house number has
-// to be part of the road's name ("41st St", "State Road 70"); anything else never leaves the office.
-const ROAD_NUMBER = /\b\d+(st|nd|rd|th)\b|\b(road|rd|route|rt|highway|hwy|sr|cr|us)[\s-]*\d{1,3}\b/gi;
-const UNIT = /#|\b(apt|apartment|unit|ste|suite|bldg|building)\b/i;
-function plainEnough({ service, street, home }) {
-  const { redactFreeTextAccessCodes } = require('./technician-visit-scope');
-  const road = street.replace(/^\d+[A-Za-z]?\s+/, '');
-  if (!service || road === street || UNIT.test(road)) return false;
-  return [road.replace(ROAD_NUMBER, ''), clean(home.city)].every((part) => !/\d/.test(part) && redactFreeTextAccessCodes(part) === part);
+// The street is typed text, and what follows it can be a unit, a code or "key under mat". Only a plain street line is ever said:
+// a house number, a name of one to four words, a street type, a direction. Every number after the first is part of the road's name.
+const TYPES = new Set([...STREET_SPLIT_SUFFIXES, 'bend', 'crescent', 'isle', 'square', 'view']);
+const FULL_TYPES = new Set(['street', 'avenue', 'ave', 'road', 'rd', 'drive', 'dr', 'boulevard', 'blvd', 'lane', 'ln', 'court', 'ct', 'circle', 'cir']);
+const DIRECTION = /^(n|s|e|w|ne|nw|se|sw|north|south|east|west)\.?$/i;
+function isPlainStreet(street) {
+  const [, road] = street.match(/^\d+[A-Z]?\s+(.+)$/i) || [];
+  if (!road) return false;
+  const words = road
+    .replace(/\b(state road|county road|us highway|us hwy|highway|hwy|sr|cr|us)[\s-]*\d{1,3}\b/gi, 'Numbered Road')
+    .replace(/\b\d{1,3}(st|nd|rd|th)\b/gi, 'Numbered').split(/\s+/);
+  while (words.length > 1 && DIRECTION.test(words[0])) words.shift();
+  while (words.length > 1 && DIRECTION.test(words[words.length - 1])) words.pop();
+  const plain = words.map((word) => word.toLowerCase().replace(/\.$/, ''));
+  return plain.length >= 2 && plain.length <= 5 && plain.every((word) => /^[a-z]+(['-][a-z]+)*$/.test(word))
+    && TYPES.has(plain[plain.length - 1]) && !plain.slice(1, -1).some((word) => FULL_TYPES.has(word)); // nothing after "Sample Lane"
 }
 
 // Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
@@ -75,7 +83,7 @@ function refusalOf({ visit, customer, payer, facts, payerId, to }) {
   const day = dateOnlyString(visit.scheduled_date);
   if (day < etDateString() || (facts.until && sameDayWindowElapsed(day, facts.until))) return `${NOT_TOLD}: its time has passed.`;
   if (!billsPayer(visit, customer)) return `${NOT_TOLD}: it has no price, so no bill goes to them.`;
-  if (!plainEnough(facts)) return `${NOT_TOLD}: check the address and service name.`;
+  if (!facts.service || !isPlainStreet(facts.street)) return `${NOT_TOLD}: check the address and service name.`;
   return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
 }
 
@@ -85,8 +93,8 @@ function wordsOf({ visit, customer, channel, to, facts: { arrival: _said, ...fix
 }
 
 /**
- * In the booking's transaction. The form sends the id of the payer it showed, never an address. Only a signed-in admin's own
- * request counts: a booking another tool makes has no techRole. What will be said, and to whom, is fixed here (notice_key), so a
+ * In the booking's transaction. The form sends the id of the payer it showed, never an address. It also says which ways its
+ * switch named (notifyPayerBy), and no other is used. Only a signed-in admin's own request counts: a booking another tool makes has no techRole. What will be said, and to whom, is fixed here (notice_key), so a
  * change made before it goes out stops it. Whatever goes wrong here goes to `warnings`; the booking stands.
  */
 async function askForPayerNotice(trx, { req, visit, warnings }) {
@@ -97,7 +105,7 @@ async function askForPayerNotice(trx, { req, visit, warnings }) {
       const customer = await savepoint('customers').where({ id: visit.customer_id }).first();
       const payer = await payerOf(savepoint, visit);
       const facts = await factsOf({ visit, customer }, savepoint);
-      const notices = payer ? ['email', 'text'].map((channel) => ({ visit, customer, facts, channel, to: addressOf(channel, payer, customer) })).filter(({ to }) => to) : [];
+      const notices = payer ? ['email', 'text'].filter((channel) => [].concat(req.body.notifyPayerBy).includes(channel)).map((channel) => ({ visit, customer, facts, channel, to: addressOf(channel, payer, customer) })).filter(({ to }) => to) : [];
       const refusal = refusalOf({ visit, customer, payer, facts, payerId, to: notices.length });
       if (refusal) warnings.push(refusal);
       else await savepoint(TABLE).insert(notices.map((notice) => ({ scheduled_service_id: visit.id, channel: notice.channel, payer_id: payer.id, notice_key: wordsOf(notice) })));
@@ -143,6 +151,12 @@ function arrivalText(start) {
 // "1200 Sample Lane" from "1200 Sample Lane Apt 4" and "Apt 4, 1200 Sample Lane": a unit can hold a code, so none is named.
 const streetOf = (line) => splitStreetLineUnit(splitUnitFirstLine(line)?.rest || line).street;
 
+// May the arrival time be said? By the rule for the customer's own screens; a failed read says only the day.
+async function customerHasTime(conn, visit) {
+  const verdict = (await require('./time-promise').loadTimeDisplay(conn, [visit])).get(visit.id);
+  return verdict?.showHour === true && !verdict.failed;
+}
+
 // The visit's facts as the payer reads them: the service only by a name from our own list ('' when it is typed text), the home as
 // the technician's stop shows it, the arrival time only when the customer is told one too.
 async function factsOf({ visit, customer }, conn = db) {
@@ -151,15 +165,14 @@ async function factsOf({ visit, customer }, conn = db) {
   const street = streetOf(clean(home.line1));
   const service = clean(visit.service_type).replace(/ Service$/, ''); // "Quarterly Pest Control", as approved
   const listed = service && await conn('services').whereIn('name', [service, `${service} Service`]).first('id');
-  const dayOnly = await require('./time-display').dayOnlyVisit(conn, visit);
   return {
     service: listed ? service : '',
     street,
-    property: [street, home.city].map(clean).filter(Boolean).join(', '),
+    property: isRecognizedSwflTown(home.city) ? `${street}, ${clean(home.city)}` : street,
     dateLabel: visit.is_recurring ? 'First visit' : 'Date',
     date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
       .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
-    arrival: dayOnly ? '' : arrivalText(start),
+    arrival: await customerHasTime(conn, visit) ? arrivalText(start) : '',
     until: arrivalWindowRange(start)?.split('-')[1] || '', // not said: when the arrival time is over
     home, // not said: tells two units of one street address apart
   };
@@ -174,24 +187,33 @@ const emailPayload = ({ service, street, property, dateLabel, date, arrival }) =
 });
 
 // The same words to the same person are one notice, so a second tap, or Save again after a lost answer, never repeats it. A visit
-// canceled and then booked again is news, so each canceled one starts a new key.
+// booked again after the first was canceled or moved away is news, so each such one starts a new key.
 async function claimKey(notice) {
   const words = wordsOf(notice);
   const { count } = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id')
-    .where('n.notice_key', 'like', `${words}:%`).where('v.status', 'cancelled').count('* as count').first();
+    .where('n.notice_key', 'like', `${words}:%`)
+    .whereRaw("(v.status = 'cancelled' OR v.scheduled_date <> ?::date OR v.window_start IS DISTINCT FROM ?::time)", [dateOnlyString(notice.visit.scheduled_date), notice.visit.window_start])
+    .count('* as count').first();
   const key = `${words}:${count}`;
   await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
   return key;
 }
 
-async function sendEmail({ visit, payer, to, facts }, key) {
+// The last step before a provider: the notice stands, and a time it says may still be said.
+async function stillStands({ visit, channel, facts }, conn) {
+  const now = await loadNotice(visit.id, channel, conn);
+  return now !== null && (!facts.arrival || now.facts.arrival === facts.arrival);
+}
+
+async function sendEmail(notice, key) {
+  const { visit, payer, to, facts } = notice;
   const result = await require('./email-template-library').sendTemplate({
     templateKey: TEMPLATE_KEY, to, payload: emailPayload(facts), recipientType: 'payer', recipientId: String(payer.id),
     triggerEventId: `${PURPOSE}:${visit.id}`, idempotencyKey: `${PURPOSE}:${key}`, suppressProviderErrorLog: true,
     categories: [PAYER_VISIT_NOTICE_CATEGORY],
     withProviderHandoff: async (dispatch) => {
-      await dispatch(undefined, async () => { // the last step before the request
-        if (!await loadNotice(visit.id, 'email')) throw Object.assign(new Error('the visit or its payer changed'), { providerBoundaryBlocked: true });
+      await dispatch(undefined, async () => {
+        if (!await stillStands(notice)) throw Object.assign(new Error('the visit or its payer changed'), { providerBoundaryBlocked: true });
       });
       return { ok: true };
     },
@@ -199,16 +221,23 @@ async function sendEmail({ visit, payer, to, facts }, key) {
   return result?.sent === true;
 }
 
-// Sent by the save, not by hand, so the 8 AM to 8 PM window holds it. The visit rides in metadata: `appointmentId` would record
-// the arrival time as promised to the customer.
-const sendText = ({ visit, customer, to, facts }, key, scheduledSmsLogId) => require('./messaging/send-customer-message').sendCustomerMessage({
-  to, body: textBody(facts), channel: 'sms', audience: 'customer', purpose: PURPOSE, customerId: customer.id, entryPoint: PURPOSE,
-  metadata: {
-    original_message_type: PURPOSE, notificationEventKey: `${PURPOSE}:${key}`, payer_visit_id: visit.id,
-    ...(scheduledSmsLogId ? { scheduled_sms_log_id: scheduledSmsLogId } : {}), // how the queue finds its own delivery
-  },
-  providerPreSendCheck: async ({ dbi }) => (await loadNotice(visit.id, 'text', dbi) ? { ok: true } : { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' }),
-});
+// Sent by the save, not by hand, so it keeps to 8 AM to 8 PM, whatever the shared window's own gate says. The visit rides in
+// metadata: `appointmentId` would record the arrival time as promised to the customer.
+function sendText(notice, key, scheduledSmsLogId) {
+  const { visit, customer, to, facts } = notice;
+  return require('./messaging/send-customer-message').sendCustomerMessage({
+    to, body: textBody(facts), channel: 'sms', audience: 'customer', purpose: PURPOSE, customerId: customer.id, entryPoint: PURPOSE,
+    metadata: {
+      original_message_type: PURPOSE, notificationEventKey: `${PURPOSE}:${key}`, payer_visit_id: visit.id,
+      ...(scheduledSmsLogId ? { scheduled_sms_log_id: scheduledSmsLogId } : {}), // how the queue finds its own delivery
+    },
+    providerPreSendCheck: async ({ dbi }) => {
+      if (!await stillStands(notice, dbi)) return { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' };
+      if (isWithinSendWindowET()) return { ok: true };
+      return { ok: false, code: 'QUIET_HOURS_HOLD', reason: 'outside 8 AM to 8 PM', retryable: true, deferred: true, nextAllowedAt: nextSendWindowOpenET().toISOString() };
+    },
+  });
+}
 
 const accepted = (outcome) => outcome?.sent === true && outcome.deliveryOutcome === 'accepted';
 const markSent = (visitId, channel) => db(TABLE).where({ scheduled_service_id: visitId, channel }).update({ sent_at: db.fn.now() });

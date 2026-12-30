@@ -156,6 +156,7 @@ it('is not shown to a technician, and reads no payers for them', async () => {
 const notice = () => screen.queryByRole('switch');
 const asked = () => payer.notice.ask(0);
 
+const BOTH = ['email', 'text'];
 it('the payer is told by default, both ways; turned off, nobody is, and only the first save asks', async () => {
   await show({ customerId: 'a', answer: { customerId: 'a', payerNotice: true } });
   expect(notice()).toBeNull(); // the customer pays
@@ -164,7 +165,7 @@ it('the payer is told by default, both ways; turned off, nobody is, and only the
   expect(notice()).toBeNull();
   pick('7');
   expect(screen.getByRole('switch', { name: 'Email and text payer' })).toBeChecked();
-  expect(asked()).toEqual({ notifyPayerId: 7 });
+  expect(asked()).toEqual({ notifyPayerId: 7, notifyPayerBy: BOTH });
   expect(payer.notice.ask(1)).toEqual({});
   const saved = payer.savedAs;
   fireEvent.click(notice());
@@ -179,6 +180,7 @@ it('names only the ways the payer has, and is not there without one', async () =
   await show({ customerId: 'a', answer: { customerId: 'a', payerNotice: true } });
   pick('7');
   expect(screen.getByRole('switch', { name: 'Email payer' })).toBeChecked();
+  expect(asked()).toEqual({ notifyPayerId: 7, notifyPayerBy: ['email'] });
   pick('8');
   expect(screen.getByRole('switch', { name: 'Text payer' })).toBeChecked();
   pick('9');
@@ -188,7 +190,7 @@ it('names only the ways the payer has, and is not there without one', async () =
 
 it('is hidden and asks for nothing unless the server offers it now', async () => {
   const { rerender } = await show({ customerId: 'a', answer: { customerId: 'a', payer: OAK, payerNotice: true } });
-  expect(asked()).toEqual({ notifyPayerId: 7 });
+  expect(asked()).toEqual({ notifyPayerId: 7, notifyPayerBy: BOTH });
   rerender(<Form customerId="a" answer={{ customerId: 'a', payer: OAK }} />); // the gate went off, or the read failed
   expect(notice()).toBeNull();
   expect(asked()).toEqual({});
@@ -202,8 +204,8 @@ it('turned off for one booking: stays off while a new customer is saved, on agai
   rerender(<Form customerId="a" answer={{ payerNotice: true }} />);
   expect(asked()).toEqual({});
   pick('8');
-  expect(asked()).toEqual({ notifyPayerId: 8 });
+  expect(asked()).toEqual({ notifyPayerId: 8, notifyPayerBy: ['email'] });
   fireEvent.click(notice());
   rerender(<Form customerId="b" answer={{ customerId: 'b', payer: OAK, payerNotice: true }} />);
-  expect(asked()).toEqual({ notifyPayerId: 7 });
+  expect(asked()).toEqual({ notifyPayerId: 7, notifyPayerBy: BOTH });
 });
