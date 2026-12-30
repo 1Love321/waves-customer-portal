@@ -409,6 +409,17 @@ describe('price-scan extract', () => {
     });
   });
 
+  describe('a spray can is not the concentrate of the same brand', () => {
+    const gentrol = { productName: 'Gentrol IGR', quantity: '16 oz' };
+    const matches = (name, product) => verifyMatch({ name, quantity: product.quantity }, product).matched;
+    test('Gentrol', () => {
+      expect(matches('Gentrol Aerosol IGR 16 oz. Can 3 Pack Riddy Cockroach Traps', gentrol)).toBe(false);
+      expect(matches('Gentrol IGR Liquid Concentrate - 16 oz', gentrol)).toBe(true);
+    });
+    test('a product we buy as an aerosol still matches', () => {
+      expect(matches('Gentrol Aerosol IGR 16 oz Can', { productName: 'Gentrol IGR Aerosol', quantity: '16 oz' })).toBe(true);
+    });
+  });
   describe('sizes stores write in their own way (6 AM run, 2026-12-30)', () => {
     test.each([
       ['Celsius WG .226 oz', '0.226 oz'], ['Packet (.226 oz)', '0.226 oz'], ['0.226 oz', '0.226 oz'],
