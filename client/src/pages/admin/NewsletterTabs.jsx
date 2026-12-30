@@ -395,15 +395,15 @@ function QuizResultsBreakdown({ data }) {
 const FEEDBACK_REACTION_LABELS = [
   {
     key: "great",
-    label: "👍 Great",
+    label: "Great",
   },
   {
     key: "okay",
-    label: "😐 Okay",
+    label: "Okay",
   },
   {
     key: "needs-work",
-    label: "👎 Needs work",
+    label: "Needs work",
   },
 ];
 const FEEDBACK_MISSING_LABELS = {
