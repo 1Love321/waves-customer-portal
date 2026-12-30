@@ -36,10 +36,10 @@ function matchedProgram(protocols, service, key, { month, grass, visit, planned 
     const shared = lawnV13AnyGrassTrack();
     const programKey = shared || grass;
     if (!Object.hasOwn(tracks, programKey)) return {};
-    // Every grass reads the shared program; a Bahia lawn's copy is headed Bahia and says what stays off it. A booked visit brings its own.
-    const onBahia = Boolean(shared) && grass === 'bahia' && !planned;
-    const program = onBahia ? require('../config/grass-notes').programOnBahia(tracks[programKey]) : tracks[programKey];
-    return { programKey, program, step: monthVisit(program, month), grassKey: shared && !onBahia ? null : grass, ...planned };
+    // Every grass reads the shared program; a Bahia lawn's copy is headed Bahia and says what stays off it, so
+    // its PDF link keeps the grass. A booked visit brings its own.
+    const program = require('../config/grass-notes').programForGrass(grass, tracks[programKey]);
+    return { programKey, program, step: monthVisit(program, month), grassKey: program === tracks[shared] ? null : grass, ...planned };
   }
   const match = matchServiceProtocol(protocols, service.name, { serviceKey: service.serviceKey, month });
   if (!match.matched || match.programKey !== key) return {};

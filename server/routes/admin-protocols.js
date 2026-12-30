@@ -2585,9 +2585,9 @@ router.get('/by-month/product', async (req, res, next) => {
 const requestGrass = async (req, track) => sheetGrass(track, await loadVisitForPlan(db, req.query.scheduledServiceId, (q) => technicianCurrentVisitFilter(req, q)));
 
 // The shared program as a Bahia lawn reads it: under its own name, with what stays off it first in the notes.
-function programForGrass(grass, program) {
+function programWithNote(grass, program) {
   if (grass !== 'bahia') return program;
-  const bahia = require('../config/grass-notes').programOnBahia(program);
+  const bahia = require('../config/grass-notes').programForGrass(grass, program);
   return { ...bahia, notes: [bahia.safety_rules[0], ...bahia.notes] };
 }
 
@@ -2611,7 +2611,7 @@ router.get('/programs', async (req, res, next) => {
     const resolvedTrack = plannedLawnTrack(TRACK_MAP[track] || track);
     const lawn = lawnProtocols();
     if (resolvedTrack && lawn[resolvedTrack]) {
-      return res.json(protocolCatalogForViewer(req, { track: programForGrass(resolvedTrack !== 'bahia' && await requestGrass(req, track), lawn[resolvedTrack]) }));
+      return res.json(protocolCatalogForViewer(req, { track: programWithNote(resolvedTrack !== 'bahia' && await requestGrass(req, track), lawn[resolvedTrack]) }));
     }
 
     // Return summary of all tracks
@@ -2653,7 +2653,7 @@ router.get('/programs/:track/visit/:num', async (req, res, next) => {
     const resolvedVisitTrack = plannedLawnTrack(VISIT_TRACK_MAP[track] || track);
     const shared = lawnProtocols()[resolvedVisitTrack];
     if (!shared) return res.status(404).json({ error: 'Track not found' });
-    const trackData = programForGrass(resolvedVisitTrack !== 'bahia' && await sheetGrass(track), shared);
+    const trackData = programWithNote(resolvedVisitTrack !== 'bahia' && await sheetGrass(track), shared);
 
     const visit = trackData.visits.find(v => v.visit === parseInt(num));
     res.json(protocolCatalogForViewer(req, { visit, trackName: trackData.name, notes: trackData.notes }));
