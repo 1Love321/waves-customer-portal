@@ -19,6 +19,9 @@ const {
   quantityToOz,
   verifyMatch,
   epaKey,
+  isOurProduct,
+  packsOfSnapshot,
+  withOtherPacks,
 } = require('../extract');
 const { isUnavailable } = require('../compare');
 const { convertToOz } = require('../../product-costing');
@@ -437,17 +440,20 @@ function shortSearchQuery(product) {
 //   UNBUYABLE   verified but out of stock / backorder (compare drops it, so any buyable
 //               match must beat it, even one found later)
 //   UNVERIFIED  a priced page that did not confirm (a precise 'unverified' skip)
-const CANDIDATE_TIER = Object.freeze({ IDEAL: 0, BUYABLE: 1, UNBUYABLE: 2, UNVERIFIED: 3, NONE: 4 });
+const CANDIDATE_TIER = Object.freeze({ IDEAL: 0, BUYABLE: 1, UNBUYABLE: 2, OTHER_SIZES: 3, UNVERIFIED: 4, NONE: 5 });
 function candidateTier(cand, product) {
   const verdict = verifyMatch(
     { name: cand.name, text: cand.text, quantity: cand.quantity, competingOffers: cand.competing_same_size },
     product,
   );
-  if (!verdict.matched) return CANDIDATE_TIER.UNVERIFIED;
+  if (!verdict.matched) return isOurProduct(cand, product) ? CANDIDATE_TIER.OTHER_SIZES : CANDIDATE_TIER.UNVERIFIED;
   if (isUnavailable(cand)) return CANDIDATE_TIER.UNBUYABLE;
   const epaOk = !(product && product.epaReg) || verdict.signals.epa;
   return epaOk ? CANDIDATE_TIER.IDEAL : CANDIDATE_TIER.BUYABLE;
 }
+
+// Which vendor a candidate is from: the vendors.id it is saved under, and the name people read.
+const vendorIds = (vendor) => ({ vendor_id: vendor.vendor_id || vendor.id, vendor: vendor.name || vendor.vendor_id || vendor.id });
 
 function makeAdapter(config) {
   const timeout = config.timeout || DEFAULT_TIMEOUT;
@@ -480,7 +486,14 @@ function makeAdapter(config) {
     // (offerFromSnapshot enforces the size gate so a default variant can't be
     // reported as the requested pack).
     const offer = offerFromSnapshot(snapshot, { targetOz: targetOzOf(product) });
-    if (!offer || offer.price == null) return null;
+    // source_url is the PROOF link: where the price was read. vendor_id is the real vendors.id (UUID), NOT the adapter slug.
+    const about = {
+      source_url: page.url(), text: snapshot.bodyText || null, price_type: config.priceType || 'public',
+      ...vendorIds(vendor),
+    };
+    const packs = packsOfSnapshot(snapshot)
+      .map(({ competingSameSize, ...pack }) => ({ ...pack, ...about, name: pack.name || snapshot.title, competing_same_size: competingSameSize }));
+    if (!offer || offer.price == null) return withOtherPacks(null, packs);
 
     // When JSON-LD priced the offer but didn't state availability, fall back to the
     // DOM availability text — otherwise a sold-out page reports 'unknown' (which
@@ -501,25 +514,15 @@ function makeAdapter(config) {
       || extractSizeToken(name)
       || extractSizeToken(snapshot.title);
 
-    return {
+    return withOtherPacks({
       price: offer.price,
       currency: offer.currency || 'USD',
-      availability,
-      name,
-      quantity,
-      source_url: page.url(), // the PROOF link — exactly where the price was read
-      text: snapshot.bodyText || null,
-      // True when the page had multiple same-size JSON-LD offers and the winner was
-      // chosen by price — verifyMatch then won't let a page-body EPA alone verify it
-      // (the EPA might belong to a different product on the page).
+      availability, name, quantity,
+      // Several same-size JSON-LD offers, the winner chosen by price: a page-body EPA alone then verifies nothing,
+      // as it might belong to another product on the page.
       competing_same_size: !!offer.competingSameSize,
-      price_type: config.priceType || 'public',
-      // The real vendors.id (UUID) the /report worker keys on — a DB vendor row
-      // provides `.id`. This is NOT the adapter slug (selectAdapterKey decides that
-      // from host/name/url; the two are independent).
-      vendor_id: vendor.vendor_id || vendor.id,
-      vendor: vendor.name || vendor.vendor_id || vendor.id,
-    };
+      ...about,
+    }, packs);
   }
 
   const vendorLabelOf = (vendor) => (vendor && vendor.name) || config.key;
@@ -665,7 +668,7 @@ function makeAdapter(config) {
     // been the real match), so we must not let a priced-but-unverified page report a
     // clean 'unverified' — that reads as "found it, no match here, don't retry" when the
     // truth is "a fetch failed, retry". Only a verified match suppresses the error.
-    if (bestTier >= CANDIDATE_TIER.UNVERIFIED && candidateError) throw candidateError;
+    if (bestTier >= CANDIDATE_TIER.OTHER_SIZES && candidateError) throw candidateError;
     // A verified match wins; else the best priced page is a precise 'unverified' skip
     // (we did reach a page, it just didn't confirm).
     return best;
@@ -675,6 +678,6 @@ function makeAdapter(config) {
 }
 
 module.exports = {
-  makeAdapter, candidateTier, CANDIDATE_TIER, collectSnapshot, applySizeHint, firstProductLink, rankedMatchingLinks, selectSearchCandidates, bestMatchingLink, searchTokens,
+  makeAdapter, vendorIds, candidateTier, CANDIDATE_TIER, collectSnapshot, applySizeHint, firstProductLink, rankedMatchingLinks, selectSearchCandidates, bestMatchingLink, searchTokens,
   searchQuery, targetOzOf, isBotCheckSignals, landedOnProductUrl, shortSearchQuery, BOT_CHECK_BREAKER_LIMIT, priceValue, availabilityValue, PRICE_VALUE_ATTRS, AVAILABILITY_VALUE_ATTRS, DEFAULT_TIMEOUT,
 };
