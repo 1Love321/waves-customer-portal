@@ -53,6 +53,33 @@ describe('weekly site audit restart', () => {
     ]);
   });
 
+  test('a run cut short while saving its issues never reads completed', async () => {
+    run.mockRestore();
+    const updates = [];
+    db.mockImplementation((table) => {
+      const q = { then: (ok, bad) => Promise.resolve([]).then(ok, bad) };
+      ['where', 'whereIn', 'orWhereNull', 'orderBy', 'select', 'onConflict', 'merge'].forEach((m) => { q[m] = () => q; });
+      q.first = async () => null;
+      q.returning = async () => [{ id: 'run-1' }];
+      q.update = async (patch) => { updates.push(patch.status); return 1; };
+      q.insert = () => (table === 'seo_audit_issue_trends' ? Promise.reject(new Error('cut short')) : q);
+      return q;
+    });
+    const spies = [
+      jest.spyOn(auditor, 'discoverUrlsFromSitemaps').mockResolvedValue([]),
+      jest.spyOn(auditor, 'auditPage').mockImplementation(async (url) => ({
+        url, technical_health_score: 90, issue_count_critical: 0, issue_count_warning: 1,
+        issues: JSON.stringify([{ category: 'images', type: 'missing_alt', severity: 'warning' }]),
+      })),
+      jest.spyOn(global, 'fetch').mockImplementation(async (url) => ({ status: 200, url, text: async () => '' })),
+    ];
+    try {
+      await expect(auditor.runSiteAudit()).rejects.toThrow('cut short');
+      expect(updates).not.toContain('completed');
+      expect(updates[updates.length - 1]).toBe('failed');
+    } finally { spies.forEach((spy) => spy.mockRestore()); }
+  });
+
   test('the Monday cron looks again each hour, one instance at a time', () => {
     const src = fs.readFileSync(path.join(__dirname, '../services/scheduler.js'), 'utf8');
     expect(src).toMatch(/cron\.schedule\('30 1-6 \* \* 1', async \(\) => \{(?:(?!cron\.schedule)[\s\S])*runExclusive\('site-audit-weekly', \(\) => require\('\.\/seo\/site-auditor'\)\.runWeeklySiteAuditIfNeeded\(\)\)/);

@@ -411,29 +411,8 @@ class SiteAuditor {
         .first();
       const scoreDelta = prevRun?.avg_health_score ? avgScore - parseFloat(prevRun.avg_health_score) : 0;
 
-      await db('seo_site_audit_runs').where('id', auditRun.id).update({
-        pages_crawled: auditResults.length,
-        pages_healthy: healthy,
-        pages_warning: warning,
-        pages_critical: critical,
-        total_critical_issues: auditResults.reduce((s, r) => s + r.issue_count_critical, 0),
-        total_warning_issues: auditResults.reduce((s, r) => s + r.issue_count_warning, 0),
-        avg_health_score: avgScore,
-        pages_with_broken_links: auditResults.filter(r => r.broken_links_count > 0).length,
-        pages_missing_schema: auditResults.filter(r => this.parseIssues(r.schema_missing).includes('LocalBusiness')).length,
-        pages_thin_content: auditResults.filter(r => r.thin_content_flag).length,
-        pages_missing_meta_description: auditResults.filter(r => !r.meta_description).length,
-        pages_with_duplicate_titles: duplicateTitles.reduce((s, g) => s + g.urls.length, 0),
-        pages_failing_cwv: auditResults.filter(r => r.cwv_pass === false).length,
-        duplicate_title_groups: JSON.stringify(duplicateTitles),
-        duplicate_content_groups: JSON.stringify(duplicateContent),
-        score_delta: scoreDelta,
-        status: 'completed',
-        duration_seconds: Math.round((Date.now() - startTime) / 1000),
-        updated_at: new Date(),
-      });
-
-      // Store issue trends
+      // Store issue trends before the run reads 'completed': the weekly tick never
+      // redoes a completed run, so one cut short here must stay unfinished.
       const issuesByCategory = {};
       for (const r of auditResults) {
         for (const issue of this.parseIssues(r.issues)) {
@@ -455,6 +434,28 @@ class SiteAuditor {
           first_detected: etDateString(),
         });
       }
+
+      await db('seo_site_audit_runs').where('id', auditRun.id).update({
+        pages_crawled: auditResults.length,
+        pages_healthy: healthy,
+        pages_warning: warning,
+        pages_critical: critical,
+        total_critical_issues: auditResults.reduce((s, r) => s + r.issue_count_critical, 0),
+        total_warning_issues: auditResults.reduce((s, r) => s + r.issue_count_warning, 0),
+        avg_health_score: avgScore,
+        pages_with_broken_links: auditResults.filter(r => r.broken_links_count > 0).length,
+        pages_missing_schema: auditResults.filter(r => this.parseIssues(r.schema_missing).includes('LocalBusiness')).length,
+        pages_thin_content: auditResults.filter(r => r.thin_content_flag).length,
+        pages_missing_meta_description: auditResults.filter(r => !r.meta_description).length,
+        pages_with_duplicate_titles: duplicateTitles.reduce((s, g) => s + g.urls.length, 0),
+        pages_failing_cwv: auditResults.filter(r => r.cwv_pass === false).length,
+        duplicate_title_groups: JSON.stringify(duplicateTitles),
+        duplicate_content_groups: JSON.stringify(duplicateContent),
+        score_delta: scoreDelta,
+        status: 'completed',
+        duration_seconds: Math.round((Date.now() - startTime) / 1000),
+        updated_at: new Date(),
+      });
 
       logger.info(`Site audit complete for ${domain}: ${auditResults.length} pages, avg score ${avgScore}, ${critical} critical`);
       return { pages: auditResults.length, avgScore, healthy, warning, critical, duration: Math.round((Date.now() - startTime) / 1000) };
