@@ -1582,9 +1582,8 @@ const UNCONFIRMED_CALLS = [
     const appAnswers = /_my_cart$/.test(toolName) ? jest.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, status: 200, json: async () => fromCart }))
       : toolName === 'book_visit' ? jest.spyOn(global, 'fetch').mockImplementation(async (url) => ({ ok: true, status: 200,
       json: async () => (/services-dropdown/.test(url) ? { groups: [{ items: [{ id: 'svc-1', name: 'Fixture Service', duration: 60 }] }] } : { price: 120, place: {}, results: [{ conflicts: [] }] }) })) : toolName === 'cancel_my_visit' ? jest.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ feeApplies: false }) })) : null;
-    // The bills a technician sees are read by the customers route.
-    const techBills = toolName === 'take_visit_payment' ? jest.spyOn(require('../routes/admin-customers'), 'billingForTechnician')
-      .mockResolvedValue({ invoices: [{ id: 'inv-1', status: 'sent', invoice_number: 'INV-1', amount_due: 117 }] }) : null;
+    const techBills = toolName === 'take_visit_payment' ? jest.spyOn(require('../services/payer-linkage'), 'loadLivePayerLinkage')
+      .mockResolvedValue({ failed: false, payerInvoiceIds: new Set() }) : null;
     try { result = await executor(toolName, input, ownerContext, { staffAuthorization: 'Bearer synthetic-token' }); } finally {
       appAnswers?.mockRestore();
       techBills?.mockRestore();

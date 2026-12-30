@@ -9,6 +9,8 @@
 const db = require('../../models/db');
 const { refusal, callApp } = require('./tech-app-call');
 const { dateOnlyString } = require('../../utils/date-only');
+const { invoiceAmountDue, isInvoiceCollectibleStatus, invoiceHeldForChemicalReview } = require('../invoice-helpers');
+const payerLinkage = require('../payer-linkage');
 const { technicianCurrentVisitFilter, technicianServicesCustomer, technicianMayChargeCardOnFile } = require('../technician-visit-scope');
 const { techBillingLive, techCardOnFileLive, checkoutTenderReceiptLive } = require('../../config/feature-gates');
 
@@ -109,10 +111,18 @@ async function previewCancel(input, who, signIn) {
   return {
     preview: true, tool: 'cancel_my_visit', skip, ...visitFacts(visit), fee, visit_note: input.note, notifies_customer: texts,
     next_visit: skip ? answer.skip.nextVisitDate : null,
-    // What the card approves: this visit, on this day, as it stood.
-    _version: { serviceId: visit.id, status: visit.status, date: dateOnlyString(visit.scheduled_date) },
+    // What the card approves: this visit, on this day, as it stood, with this fee.
+    _version: { serviceId: visit.id, status: visit.status, date: dateOnlyString(visit.scheduled_date), fee },
     note: 'PREVIEW ONLY: the visit is still on the schedule.',
   };
+}
+
+/** The late-cancel window can start between the card and the tap: a fee the card did not show is never charged. */
+async function feeChanged(approved, input, signIn) {
+  if (input.action === 'skip') return null;
+  const { answer, ...failed } = await callApp('GET', `/api/admin/dispatch/${approved.serviceId}/card-hold`, signIn);
+  if (!answer) return failed;
+  return feeOf(answer, input.waive_fee).fee === approved.fee ? null : OUTDATED;
 }
 
 async function cancelVisit(input, who, signIn) {
@@ -121,6 +131,8 @@ async function cancelVisit(input, who, signIn) {
   const visit = approved?.serviceId && await ownOpenVisit(who, approved.serviceId);
   if (!visit || visit.status !== approved.status || dateOnlyString(visit.scheduled_date) !== approved.date) return OUTDATED;
   const skip = input.action === 'skip';
+  const changed = await feeChanged(approved, input, signIn);
+  if (changed) return changed;
   const { answer, ...failed } = await callApp('PUT', `/api/admin/dispatch/${visit.id}/status`, signIn, {
     status: skip ? 'skipped' : 'cancelled', notes: input.note || `${skip ? 'Skipped' : 'Cancelled'} from Ask Waves`,
     ...(skip ? {} : { scope: 'this_only', notifyCustomer: input.text_customer !== false, waiveCardHoldFee: input.waive_fee === true }),
@@ -158,23 +170,28 @@ async function changePrice(input, who, signIn) {
 const cardName = ({ brand, last_four: last }) => `${String(brand || 'card').replace(/^./, (letter) => letter.toUpperCase())} ending ${last}`;
 const ASK_OFFICE = 'Ask the office to take this one.';
 
-/** The one unpaid bill they mean, as the Billing tab shows it (a bill someone else pays is not there). */
+/** Whether a payment can be taken on this bill now, a draft too: the visit is done and it is not sent yet. */
+const canCollect = (bill) => isInvoiceCollectibleStatus(bill.status) && !invoiceHeldForChemicalReview(bill) && invoiceAmountDue(bill) > 0;
+
+/** The one unpaid bill they mean. A bill someone else pays stays with the office, as on the Billing tab. */
 async function billFor({ invoice_id: invoiceId, service_id: serviceId }, who) {
   if (!invoiceId && !serviceId) return { failed: refusal('Ask which bill or visit the payment is for.', 'which_bill') };
   const named = await db('invoices').where(invoiceId ? { id: invoiceId } : { scheduled_service_id: serviceId })
-    .select('id', 'customer_id', 'scheduled_service_id', 'line_items');
+    .select('id', 'customer_id', 'scheduled_service_id', 'line_items', 'invoice_number', 'status', 'total', 'credit_applied', 'amount_paid', 'scheduled_send_error');
   const customerId = named[0]?.customer_id;
   if (!customerId || !await technicianServicesCustomer(callerOf(who), customerId)) return { failed: refusal('No bill is there for a customer on their route.', 'no_bill') };
-  const { invoices } = await require('../../routes/admin-customers').billingForTechnician(callerOf(who), customerId);
-  const owed = invoices.filter((bill) => named.some(({ id }) => id === bill.id) && Number(bill.amount_due) > 0 && !['void', 'draft', 'paid', 'prepaid'].includes(bill.status));
+  const payer = await payerLinkage.loadLivePayerLinkage(customerId);
+  if (payer.failed) return { failed: refusal(`Who pays this bill could not be checked. ${ASK_OFFICE}`, 'payer_unknown') };
+  const owed = named.filter((bill) => bill.customer_id === customerId && !payer.payerInvoiceIds.has(bill.id) && canCollect(bill))
+    .map((bill) => ({ ...bill, amount_due: invoiceAmountDue(bill) }));
   if (!owed.length) return { failed: refusal(`Nothing they can take a payment for is open there. ${ASK_OFFICE}`, 'nothing_owed') };
   if (owed.length > 1) return { failed: { ...refusal('That visit has more than one open bill. Ask which one.', 'which_bill'), choices: owed.map((bill) => ({ invoice_id: bill.id, number: bill.invoice_number, owed: bill.amount_due })) } };
   const customer = await db('customers').where({ id: customerId }).first('id', 'first_name', 'last_name');
-  return { bill: owed[0], row: named.find(({ id }) => id === owed[0].id), customer };
+  return { bill: owed[0], customer };
 }
 
-async function cardToCharge({ row, customer }, input, who, signIn) {
-  if (!techCardOnFileLive() || !await technicianMayChargeCardOnFile(callerOf(who), row)) {
+async function cardToCharge({ bill, customer }, input, who, signIn) {
+  if (!techCardOnFileLive() || !await technicianMayChargeCardOnFile(callerOf(who), bill)) {
     return { failed: refusal(`A saved card can be charged only for their own visit, finished today, with nothing else on the bill. ${ASK_OFFICE}`, 'card_not_allowed') };
   }
   const { answer, ...failed } = await callApp('GET', `/api/admin/customers/${customer.id}/cards`, signIn);
@@ -182,7 +199,7 @@ async function cardToCharge({ row, customer }, input, who, signIn) {
   const cards = answer.cards.filter((card) => !input.card_last_four || card.last_four === input.card_last_four);
   if (!cards.length) return { failed: refusal('No saved card fits. Offer Tap to Pay on the visit.', 'no_card') };
   if (cards.length > 1) return { failed: { ...refusal('More than one card is saved. Ask which one.', 'which_card'), choices: cards.map(cardName) } };
-  const { answer: priced, ...unpriced } = await callApp('POST', `/api/admin/invoices/${row.id}/charge-card-quote`, signIn, { paymentMethodId: cards[0].id });
+  const { answer: priced, ...unpriced } = await callApp('POST', `/api/admin/invoices/${bill.id}/charge-card-quote`, signIn, { paymentMethodId: cards[0].id });
   if (!priced) return { failed: unpriced };
   if (!Number.isFinite(priced.quote?.total)) return { failed: refusal('The card total could not be worked out. Try again.', 'no_total') };
   return { card: cards[0], quote: priced.quote };
@@ -196,13 +213,13 @@ async function mayRecord({ techId }) {
 async function previewPayment(input, who, signIn) {
   const saved = input.how === 'saved_card';
   if (!saved && !await mayRecord(who)) return refusal(`The office has not turned on payments for this technician. ${ASK_OFFICE}`, 'not_allowed');
-  const { bill, row, customer, failed } = await billFor(input, who);
+  const { bill, customer, failed } = await billFor(input, who);
   if (failed) return failed;
   const shown = { preview: true, tool: 'take_visit_payment', how: input.how, name: nameOf(customer), number: bill.invoice_number, owed: bill.amount_due, note: 'PREVIEW ONLY: no money moved.' };
   if (!saved) {
     return { ...shown, total: bill.amount_due, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: checkoutTenderReceiptLive(), _version: { invoiceId: bill.id, total: Number(bill.amount_due) } };
   }
-  const { card, quote, failed: noCard } = await cardToCharge({ row, customer }, input, who, signIn);
+  const { card, quote, failed: noCard } = await cardToCharge({ bill, customer }, input, who, signIn);
   if (noCard) return noCard;
   return {
     ...shown, total: quote.total, card_fee: quote.surcharge || 0, credit: quote.projectedCreditApplied || 0, saved_card: cardName(card),

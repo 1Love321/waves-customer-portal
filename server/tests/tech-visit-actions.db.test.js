@@ -76,6 +76,16 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(await run('cancel_my_visit', { service_id: mine.id, action: 'cancel' })).toHaveProperty('error');
   });
 
+  test('a late-cancel fee that starts after the card was shown is never charged: a new card is needed', async () => {
+    const card = await run('cancel_my_visit', { service_id: mine.id, action: 'cancel' });
+    const tap = { service_id: mine.id, action: 'cancel', confirmed: true, _verified_visit: card._version };
+    app['/card-hold'] = [200, { feeApplies: true, feeAmount: 49, rule: { willCharge: true, code: 'late' } }];
+    expect(await run('cancel_my_visit', tap)).toMatchObject({ code: 'preview_changed' });
+    app['/card-hold'] = [503, null];
+    expect(await run('cancel_my_visit', tap)).toHaveProperty('error');
+    expect(asked).toEqual([]);
+  });
+
   test('a visit that changed since the card is not canceled, and a text that did not go out is said', async () => {
     const card = await run('cancel_my_visit', { service_id: mine.id, action: 'cancel' });
     const tap = { service_id: mine.id, action: 'cancel', confirmed: true, _verified_visit: card._version };
@@ -106,6 +116,21 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(asked).toEqual([[`/invoices/${bill.id}/record-payment`, expect.objectContaining({ method: 'cash', checkoutTender: true, totalSeen: 149 })]]);
     await trx('technicians').where({ id: TECH }).update({ can_manage_billing: false });
     expect(await run('take_visit_payment', { invoice_id: bill.id, how: 'cash' })).toMatchObject({ code: 'not_allowed' });
+  });
+
+  test('a draft bill and an old one behind many newer ones can be paid; a payer\'s, a held and a processing one cannot', async () => {
+    const cash = () => run('take_visit_payment', { invoice_id: bill.id, how: 'cash' });
+    const change = (fields) => trx('invoices').where({ id: bill.id }).update(fields);
+    await change({ status: 'draft', created_at: '2026-01-05T12:00:00Z' });
+    await trx('invoices').insert(Array.from({ length: 11 }, (_, i) => ({ customer_id: mine.customer_id, invoice_number: `TSN-${i}-${mine.id.slice(0, 8)}`, token: randomUUID().replace(/-/g, ''), status: 'paid', subtotal: 5, total: 5 })));
+    expect(await cash()).toMatchObject({ preview: true, total: 149 });
+    await change({ status: 'processing' });
+    expect(await cash()).toMatchObject({ code: 'nothing_owed' });
+    await change({ status: 'sent', scheduled_send_error: 'chemical_addon_review:1' });
+    expect(await cash()).toMatchObject({ code: 'nothing_owed' });
+    const [payer] = await trx('payers').insert({ display_name: 'Zz Payer' }).returning('id');
+    await change({ scheduled_send_error: null, payer_id: payer.id });
+    expect(await cash()).toMatchObject({ code: 'nothing_owed' });
   });
 
   test('a saved card waits for the visit to be done; a cash card never turns into a charge', async () => {
