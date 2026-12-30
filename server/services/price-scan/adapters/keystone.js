@@ -16,7 +16,7 @@ module.exports = makeAdapter({
     return q ? `https://www.keystonepestsolutions.com/index.php?main_page=advanced_search_result&search_in_description=0&keyword=${encodeURIComponent(q)}` : null;
   },
   searchMayLandOnProduct: true,
-  productUrlPattern: /[?&]main_page=product_info\b/,
+  isProductUrl: (url) => /[?&]main_page=product_info\b/.test(url),
   shortQueryFallback: true,
   productLinkSelectors: ['#indexProductList .itemTitle a'],
   titleSelector: '#productName',

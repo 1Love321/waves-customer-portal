@@ -567,8 +567,7 @@ function makeAdapter(config) {
     // page carries related-product links that are not search results).
     if (config.searchMayLandOnProduct && typeof page.url === 'function') {
       const here = page.url();
-      const landed = config.productUrlPattern ? config.productUrlPattern.test(here) : landedOnProductUrl(here, searchUrl);
-      if (landed) return { landedUrl: here, links: [] };
+      if ((config.isProductUrl || landedOnProductUrl)(here, searchUrl)) return { landedUrl: here, links: [] };
     }
     // OPT-IN wait: only adapters whose results are injected by a client-side widget set
     // searchWaitMs (DoMyOwn's Reflektion search). For server-rendered adapters the
