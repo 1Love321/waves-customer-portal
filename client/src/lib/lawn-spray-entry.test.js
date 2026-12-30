@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { entryRecord, fromDraft, heirOf, isPastRate, mixOn, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, mixOff, mixOn, pastLawn, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
 
 const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
 
@@ -67,12 +67,15 @@ describe('working out the other two', () => {
     expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: [], gallons: 0.25, estimatedSqft: 125 });
   });
 
-  test('worked-out feet past the lawn are past the rate however little; picked or typed gallons alike', () => {
-    const feet = { areaWorked: true, treatedSqft: 5200 };
-    expect(isPastRate({ ...feet, tankEntry: 'gallons', gallonsOther: true }, 5000)).toBe(true);
-    expect(isPastRate({ ...feet, tankEntry: 'amount' }, 5000)).toBe(true);
-    expect(isPastRate({ ...feet, tankEntry: 'gallons' }, 5000)).toBe(true);
-    expect(isPastRate({ ...feet, tankEntry: 'amount', treatedSqft: 5000.0000001 }, 5000)).toBe(false);
+  test('worked-out feet past the lawn are past the rate however little, however many, and by each typed amount\'s own size', () => {
+    const over = (extra) => pastLawn({ areaWorked: true, treatedSqft: 5200, tankEntry: 'gallons', ...extra }, { per1000: 1 }, 5000);
+    expect([over(), over({ treatedSqft: 600000 }), over({ treatedSqft: 5000.0000001 }), over({ areaWorked: false })]).toEqual([1.04, 120, 0, 0]);
+    expect([over({ typedAmount: true, totalAmount: 6 }), over({ typedAmount: true, totalAmount: 6.5 })]).toEqual([1.2, 1.3]);
+  });
+
+  test('a different mix taken off leaves the tank its gallons, on a product that joined it later too', () => {
+    const rows = withEntries([row('A', 'herbicide', { ownMix: true, entered: 'gallons', enteredSeq: 1, sprayedGallons: 4 }), row('B', 'herbicide', { ownMix: true, entered: 'amount', enteredSeq: 2, totalAmount: '3', amountEntered: true })], () => null);
+    expect(mixOff({ row: rows[1], gallons: 4, strong: true })).toMatchObject({ ownMix: false, entered: 'gallons', sprayedGallons: 4 });
   });
 
   test('a product that leaves its tank does not take along a number that was replaced', () => {

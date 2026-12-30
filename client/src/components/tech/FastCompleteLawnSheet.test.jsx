@@ -2929,6 +2929,23 @@ describe('weed spots and the spot area', () => {
     expect(sentProduct(P_LEAD)).toMatchObject({ amountUnit: 'g', rate: 0.6, rateUnit: 'oz' });
     expect(sentProduct(P_LEAD).areaValue).toBeUndefined();
   });
+  test('an amount typed for a spot spray sends its normal rate, as the gallons do', async () => {
+    await open(soloContext({ ratePer1000: 0.5, rateUnit: 'oz', carrierGalPer1000: 2 }));
+    tapCard('Lead WG');
+    typeAmount('Lead WG', '10');
+    await analyzeAndComplete();
+    expect(sentProduct(P_LEAD)).toMatchObject({ totalAmount: 10, rate: 0.5, rateUnit: 'oz' });
+  });
+  test('Different mix with gallons and no amount asks for the amount', async () => {
+    await open(soloContext({ ratePer1000: 0.5, rateUnit: 'oz', carrierGalPer1000: 2 }));
+    tapCard('Lead WG');
+    fireEvent.click(screen.getByRole('switch', { name: /^Different mix/ }));
+    typeAmount('Lead WG', '');
+    fireEvent.click(gallons().getByRole('button', { name: '2' }));
+    await analyze();
+    expect(screen.getAllByText('Enter the amount used for Lead WG.').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Pick how many gallons/)).toBeNull();
+  });
   test('Different mix on a spot spray nobody gave a size: the whole lawn it opened at is not recorded as its area', async () => {
     await open(soloContext({ ratePer1000: 0.2203, rateUnit: 'oz', carrierGalPer1000: 4 }));
     tapCard('Lead WG');

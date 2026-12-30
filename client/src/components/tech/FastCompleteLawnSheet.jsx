@@ -147,9 +147,9 @@ import { HeldLines, SodBanner } from './LawnSodParts';
 import { newSodOf, sodLineOf, sodRowNote, sodWords, splitHeldPlanned } from '../../lib/lawn-sod-sheet';
 import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
-import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
+import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons, perGallonOf } from '../../lib/lawn-weed-gallons';
 import { inSharedWater, surfactantOf, takesSurfactant, tankKeyOf, withSurfactantMethod } from '../../lib/lawn-product-tabs';
-import { entryRecord, fromDraft, heirOf, isPastRate, mixOff, mixOn, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, mixOff, mixOn, pastLawn, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
@@ -1052,6 +1052,16 @@ const withTankGallons = (rows) => rows.map((row) => {
   return tank ? { ...row, ...lawnGallonsPatch(inUsageUnit(row), tank, { sprayedGallons, gallonsOther }), fromPlan: false, rateChanged: true } : row;
 });
 
+// The rate a row's entry adds to its record, in the unit it is recorded in (the year's limits add them up). A spot spray's amount says its
+// normal rate, as its gallons do. Past the whole lawn it is more than normal by as much.
+function atItsRate(row, lawnSqft) {
+  const over = row.tankEntry === 'mix' ? 0 : pastLawn(row, strengthOf(row), lawnSqft);
+  if (!over) return row.tankEntry === 'amount' && isGallonSpot(row) ? { ...row, derivedRate: perGallonOf(row).rate } : row;
+  const normal = row.derivedRate || (!row.spotExempt && areaStrengthOf(row));
+  if (!normal || /gal/i.test(String(normal.unit).split('/')[1] || '')) return row;
+  return { ...row, derivedRate: { rate: Number((normal.rate * over).toFixed(3)), unit: rateUnitForRecord(normal.unit) || normal.unit }, rateChanged: true };
+}
+
 // The rows as the sheet shows, checks and sends them: what was entered for each tank, and the rest worked out from it.
 function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
   const spotted = (rows) => rows.map((row) => withSpotRules(row, { spotRules, weedMix, lawnSqft }));
@@ -1060,13 +1070,7 @@ function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
   const strengths = new Map(spotted(mixed).map((row) => [row.productId, strengthOf(row)]));
   const entered = withEntries(mixed, (row) => strengths.get(row.productId));
   const sized = withLawnGallons(withTankGallons(spotted(entered.map((row) => atTreatedSize(row, lawnSqft, wholeLawn)))), lawnSqft);
-  // Past the whole lawn it went down at more than its rate, by as much, in the unit its rate is recorded in: the year's limits add them up.
-  const overRate = (row) => {
-    const normal = row.derivedRate || (!row.spotExempt && areaStrengthOf(row));
-    if (!normal || /gal/i.test(String(normal.unit).split('/')[1] || '')) return row.derivedRate;
-    return { rate: Number(((normal.rate * treatedSqftOf(row)) / lawnSqft).toFixed(3)), unit: rateUnitForRecord(normal.unit) || normal.unit };
-  };
-  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (isPastRate(row, lawnSqft) ? { ...row, derivedRate: overRate(row), rateChanged: true } : row));
+  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => atItsRate(row, lawnSqft));
 }
 
 // A row as the sheet reads, checks and sends it: its figured amount in place
@@ -1305,7 +1309,7 @@ const noProductNoteJoined = (note, rows, newSod) => {
 
 const spotAsk = (row) => {
   const amountAsk = `Enter the amount used for ${row.name}.`;
-  return isGallonSpot(row) || row.gallonsOther ? `Pick how many gallons of ${row.name} you sprayed.` : amountAsk;
+  return row.tankEntry !== 'mix' && (isGallonSpot(row) || row.gallonsOther) ? `Pick how many gallons of ${row.name} you sprayed.` : amountAsk;
 };
 
 const isMissingSpot = (row) => !hasAmount(row) && (row.spotRule ? !row.spotExempt && (row.gallonsOther || !(row.spotArea > 0)) : row.gallonsOther);
@@ -2197,7 +2201,7 @@ function sqftBoxOf(row, lawnSqft) {
 function rateLine(row, { shown, over, lawnSqft }) {
   const area = requirementOf(row)?.unit === 'sqft' ? recordedSqft(row, areaOf(row, lawnSqft), lawnSqft) : null;
   // Worked-out feet come from the rate, so the rate shown is that one, not the amount divided back.
-  const putDown = (row.areaWorked && !isPastRate(row, lawnSqft) && areaStrengthOf(row)) || rateOf(row) || rateWorkedOut(shown, area);
+  const putDown = (row.areaWorked && !pastLawn(row, strengthOf(row), lawnSqft) && areaStrengthOf(row)) || rateOf(row) || rateWorkedOut(shown, area);
   const ownArea = area && area !== lawnSqft && !row.tankEntry ? `Planned area, ${area.toLocaleString('en-US')} sq ft` : '';
   // Past the whole lawn, the rate is what the lawn's own square feet got.
   const onLawn = over && area === lawnSqft ? `${lawnRateText(shown, putDown)} on ${area.toLocaleString('en-US')}` : lawnRateText(shown, putDown);

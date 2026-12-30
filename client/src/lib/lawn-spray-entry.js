@@ -4,7 +4,7 @@
 // for every product in its tank, and the other two are worked out from it at each product's own rate. Only what was entered is kept;
 // what is worked out is never rounded or fed back in, so the numbers do not drift from box to box. "Different mix" (`ownMix`): the
 // amounts and the gallons are entered apart, and no square feet are worked out. Drawn by LawnProductTabs.jsx.
-import { MOST_LAWN_GALLONS, treatedSqftOf } from './lawn-sheet-rows';
+import { MAX_SQFT, MOST_LAWN_GALLONS, treatedSqftOf } from './lawn-sheet-rows';
 import { gallonsOf } from './lawn-weed-gallons';
 import { isSurfactant, tankKeyOf } from './lawn-product-tabs';
 
@@ -182,8 +182,12 @@ export function tankGallons(row, asEntered) {
   return gallons && gallons !== asEntered ? rounded(gallons, 100) : gallons;
 }
 
-/** Whether worked-out square feet are more than the lawn has, so it got more than the normal rate. */
-export const isPastRate = (row, lawnSqft) => !!row.areaWorked && lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * 1.0001;
+/** How many times over the lawn a product's worked-out square feet come to (its own amount's, when it was typed), or 0 inside it. */
+export function pastLawn(row, strength, lawnSqft) {
+  if (!row.areaWorked || !(lawnSqft > 0)) return 0;
+  const feet = (row.typedAmount && sizeOf(row, strength)?.sqft) || treatedSqftOf(row);
+  return feet > lawnSqft * 1.0001 ? feet / lawnSqft : 0;
+}
 
 /** Whether the square feet are enough over the lawn's to say so. */
 const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
@@ -213,7 +217,7 @@ export function entryRecord(row) {
   return {
     entered: row.tankEntry, typed,
     ...(gallons ? { gallons: rounded(gallons, 1000) } : {}),
-    ...(row.areaWorked ? { estimatedSqft: Math.max(1, Math.round(row.treatedSqft)) } : {}),
+    ...(row.areaWorked ? { estimatedSqft: Math.min(MAX_SQFT, Math.max(1, Math.round(row.treatedSqft))) } : {}),
   };
 }
 
@@ -236,7 +240,9 @@ export function mixOn({ row, shown, sqft }) {
 /** The change that puts a tank back to one answer: its gallons, else its square feet, else the amount typed. */
 export function mixOff({ row, gallons, sqft, strong }) {
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
-  return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT) };
+  const { sprayedGallons = '', gallonsOther = false, treatedSqft = '' } = row;
+  // The tank's own gallons and square feet, on a product that joined it later too.
+  return { ownMix: false, entered, sprayedGallons, gallonsOther, treatedSqft, ...(strong && entered !== 'amount' && NO_AMOUNT) };
 }
 
 // Gallons picked for the whole lawn were kept with the amount they came to: nobody typed that one.
