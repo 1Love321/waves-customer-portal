@@ -161,6 +161,7 @@ postgres('telling the payer about a booked visit', () => {
     ['moved', change({ scheduled_date: '2099-01-14' })],
     ['canceled', change({ status: 'cancelled' })],
     ['put on hold', change({ held_at: new Date() })],
+    ['given another address', change({ service_address_line1: '1500 Sample Court', service_address_city: 'Bradenton' })],
     ['made free', change({ estimated_price: 0, is_callback: true })],
     ['a new address for the payer', () => db('payers').where({ id: payer.id }).update({ ap_email: 'new@example.invalid', ap_phone: '941-557-0100' })],
     ['gate off', async () => { process.env[GATE] = 'false'; }],
@@ -198,6 +199,20 @@ postgres('telling the payer about a booked visit', () => {
     await book();
     expect(held).toEqual(['customers', 'payers', 'visit', 'customers', 'payers', 'visit']);
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test('an attached estimate sets the address just after the booking saves: the payer is told that address', async () => {
+    tried.mockRestore();
+    const service = require('../services/payer-visit-notice');
+    const send = service.sendPayerVisitNotice;
+    tried = jest.spyOn(service, 'sendPayerVisitNotice').mockImplementation(async (id) => {
+      await db('scheduled_services').where({ id }).update({ service_address_line1: '1500 Sample Court', service_address_city: 'Bradenton', service_address_state: 'FL', service_address_zip: '34205' });
+      return send(id);
+    });
+    await book();
+    expect(JSON.stringify(words())).toContain('1500 Sample Court, Bradenton');
+    expect(mockText.mock.calls[0][1]).toContain('at 1500 Sample Court.');
+    expect(await bells()).toEqual([]);
   });
 
   test('a change made after the booking and before the notice starts stops it too', async () => {
@@ -338,7 +353,7 @@ postgres('telling the payer about a booked visit', () => {
     expect(JSON.stringify([mockEmail.mock.calls, mockText.mock.calls])).not.toMatch(/Apt/);
   });
 
-  test('a visit moved away, skipped or paid by the customer now: its old time booked again is told again', async () => {
+  test('a visit moved away, skipped, paid by the customer, made free or put on hold: its old time booked again is told again', async () => {
     await book();
     await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-20' });
     await book();
@@ -349,6 +364,13 @@ postgres('telling the payer about a booked visit', () => {
     await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ payer_id: null, self_pay_override: true });
     await book();
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([4, 4]);
+    await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ estimated_price: 0, is_callback: true });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([5, 5]);
+    process.env.GATE_VISIT_HOLD = 'true';
+    await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ held_at: new Date() });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([6, 6]);
   });
 
   test('a visit canceled and booked again is told again', async () => {

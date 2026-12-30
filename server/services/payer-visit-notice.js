@@ -106,8 +106,9 @@ function refusalOf({ visit, customer, payer, facts, payerId, to }) {
 }
 
 // What is said and to whom, as one hash. `start` stands for the arrival time, because whether it is said can change until it goes.
-function wordsOf({ visit, customer, channel, to, facts: { arrival: _said, ...fixed } }) {
-  return crypto.createHash('sha256').update(JSON.stringify([channel, to, customer.id, dateOnlyString(visit.scheduled_date), fixed])).digest('hex');
+function wordsOf({ visit, customer, channel, to, facts: { arrival: _said, street, property, home, ...fixed } }) {
+  const half = (parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
+  return half([channel, to, customer.id, dateOnlyString(visit.scheduled_date), fixed]) + half([street, property, home]);
 }
 
 /**
@@ -147,6 +148,13 @@ async function noticeOf(conn, visit, channel) {
   return payer && { visit, customer, payer, channel, to: addressOf(channel, payer, customer), facts: await factsOf({ visit, customer }, conn) };
 }
 
+// The notice of a visit that is still on and still bills this payer, as it would be said now.
+async function standingNotice(conn, visitId, channel, payerId) {
+  const visit = await excludeHeld(conn('scheduled_services').where({ id: visitId }).whereIn('status', OPEN_STATUSES)).first();
+  const notice = visit && await noticeOf(conn, visit, channel);
+  return notice && !refusalOf({ ...notice, payerId }) ? notice : null;
+}
+
 /**
  * The unsent notice of this visit on this channel when it still says what was fixed at the booking, to the same address; else
  * null. Read before the send and again at the provider: the visit moved, was canceled or put on hold, the payer or their address
@@ -155,11 +163,12 @@ async function noticeOf(conn, visit, channel) {
 async function loadNotice(visitId, channel, conn = db) {
   if (!gateLive() || !visitId) return null;
   const row = await conn(TABLE).where({ scheduled_service_id: visitId, channel }).whereNull('sent_at').first('payer_id', 'notice_key');
-  const visit = row && await excludeHeld(conn('scheduled_services').where({ id: visitId }).whereIn('status', OPEN_STATUSES)).first();
-  if (!visit) return null;
-  const notice = await noticeOf(conn, visit, channel);
-  if (!notice || refusalOf({ ...notice, payerId: row.payer_id })) return null;
-  return wordsOf(notice) === row.notice_key.split(':')[0] ? { ...notice, key: row.notice_key } : null;
+  const notice = row && await standingNotice(conn, visitId, channel, row.payer_id);
+  if (!notice) return null;
+  // An attached estimate can set the visit's address right after the booking saves, so the address counts once the key is claimed.
+  const [fixed, claimed] = row.notice_key.split(':');
+  const counts = claimed ? 64 : 32;
+  return wordsOf(notice).slice(0, counts) === fixed.slice(0, counts) ? { ...notice, key: row.notice_key } : null;
 }
 
 // "8:00 to 10:00 AM", "11:00 AM to 1:00 PM"; '' when the visit has no set time.
@@ -213,10 +222,10 @@ const emailPayload = ({ service, street, property, dateLabel, date, arrival }) =
 async function claimKey(notice) {
   const words = wordsOf(notice);
   const same = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where('n.notice_key', 'like', `${words}:%`)
-    .select('v.*', 'n.notice_key');
+    .select('v.id', 'n.notice_key');
   let key = `${words}:${same.length}`;
-  for (const { notice_key: used, ...visit } of same.filter((row) => OPEN_STATUSES.includes(row.status))) {
-    const other = await noticeOf(db, visit, notice.channel);
+  for (const { id, notice_key: used } of same) {
+    const other = await standingNotice(db, id, notice.channel, notice.payer.id);
     if (other && wordsOf(other) === words) key = used; // that booking still stands and says the same
   }
   await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
