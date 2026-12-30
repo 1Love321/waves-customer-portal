@@ -119,7 +119,8 @@ function openingSlot(day, place, before) {
   const opens = place.hours[0];
   const leaves = opens + place.minutes;
   const [{ driveMin }] = simulate({ ...day, startMin: 0 }, [errandAt(place)], []).arrivals;
-  const taken = day.blocks.some((block) => block.startMin < leaves && block.endMin > opens - driveMin); // on the drive there too
+  // Blocked-off time on the drive there too, and anywhere else to be first: that drive would start from there.
+  const taken = day.blocks.some((block) => block.startMin < leaves && (hasPin(block) || block.endMin > opens - driveMin));
   if (taken || leaves > day.startMin || day.freeMin + driveMin > opens) return null;
   const after = simulate({ ...day, origin: place, startMin: leaves }, day.stops);
   if (!after || !nothingLater(before, after)) return null;

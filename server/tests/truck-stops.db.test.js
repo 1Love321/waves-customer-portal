@@ -106,14 +106,14 @@ postgres('stops added to a day', () => {
       expect(await add({ now: tenFive })).toMatchObject({ date: '2031-03-07' });
     });
 
-    const call = (time, duration) => insert('calendar_reminders', { kind: 'reminder', title: 'Call', reminder_date: date, reminder_time: time, duration_minutes: duration, assigned_to_id: sam, created_by_id: sam, status: 'active' });
-    test.each([['at opening time', '07:00', 15], ['on the drive there', '06:30', 30]])('something already %s takes its place', async (_when, time, duration) => {
-      await call(time, duration);
+    const call = (time, duration, at) => insert('calendar_reminders', { kind: 'reminder', title: 'Call', reminder_date: date, reminder_time: time, duration_minutes: duration, assigned_to_id: sam, created_by_id: sam, status: 'active', ...at });
+    test.each([['at opening time', '07:00', 15, {}], ['on the drive there', '06:30', 30, {}], ['somewhere else first', '05:00', 15, WEST]])('something already %s takes its place', async (_when, time, duration, at) => {
+      await call(time, duration, at);
       await expect(add()).rejects.toThrow('It does not fit in the next 7 days.');
     });
 
     test('something over before the drive there is not in the way', async () => {
-      await call('05:00', 15);
+      await call('05:00', 15, {});
       expect(await add()).toMatchObject({ date, time: '07:00' });
     });
 
