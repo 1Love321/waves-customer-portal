@@ -136,6 +136,7 @@ async function readLateProducts(serviceId, conn = db) {
 // What is sent reaches the customer's report as written, so its words pass the report's own screen.
 function unreadableLine(p) {
   if (!p || typeof p !== 'object' || !p.productId || (p.rateUnit && !isValidRateUnit(p.rateUnit))) return true;
+  if (p.rate != null && !(typeof p.rate === 'number' && p.rate > 0 && p.rate <= 9999)) return true;
   const { customerCopyViolations } = require('./service-report/technician-report-copy');
   const words = [p.applicationArea, p.area, ...[].concat(p.targets || [])].filter((word) => word != null);
   return words.some((word) => typeof word !== 'string' || word.length > 200 || customerCopyViolations(word).length > 0);
@@ -153,18 +154,21 @@ function readBody(body) {
 }
 
 const BASIS = ['totalAmount', 'amountUnit', 'sprayedGallons', 'areaValue', 'areaUnit'];
+// What a correction may change. Where, how and for what it went down stay as recorded.
+const EDITABLE = [...BASIS, 'rate', 'rateUnit', 'sprayEntry'];
+const EDITED_COLUMNS = ['total_amount', 'amount_unit', 'application_rate', 'rate_unit', 'area_value', 'area_unit'];
 const changedKeys = (before, after, keys) => keys.filter((key) => key in after && (after[key] || null) !== (before[key] || null));
 
-// An edited line keeps what the sheet did not send. Its rate was for the amount and the area it had: a change to either drops it. A new
-// amount also drops what was typed for the old one, and square feet nobody measured.
+// An edited line keeps what the sheet did not send. Its rate and what was typed were for the amount and the area it had: a change to
+// either drops them. A new amount also drops square feet nobody measured.
 function mergedInput(saved, sent) {
-  const given = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined));
+  const given = Object.fromEntries(Object.entries(sent).filter(([key, value]) => EDITABLE.includes(key) && value !== undefined));
   const numbers = Object.fromEntries(['totalAmount', 'sprayedGallons', 'areaValue'].filter((key) => key in given).map((key) => [key, Number(given[key]) || null]));
   const changed = changedKeys(saved, { ...given, ...numbers }, BASIS);
   const amountChanged = changed.some((key) => !key.startsWith('area'));
   const area = saved.sprayEntry?.estimatedSqft ? { areaValue: null, areaUnit: null } : {};
   return {
-    ...saved, ...(changed.length ? { rate: null, rateUnit: null } : {}), ...(amountChanged ? { sprayEntry: null, ...area } : {}), ...given,
+    ...saved, ...(changed.length ? { rate: null, rateUnit: null, sprayEntry: null } : {}), ...(amountChanged ? area : {}), ...given,
   };
 }
 
@@ -174,8 +178,11 @@ function planOf({ rows, record }, { products, removed }) {
   const missing = [...products.map((p) => p.id).filter(Boolean), ...removed].some((id) => !byId.has(id));
   const swapped = products.some((p) => p.id && byId.get(p.id) && !sameId(p.productId, byId.get(p.id).product_id));
   if (missing || swapped) throw new LateProductsError(409, 'products_changed', 'The products on this visit changed. Check them and save again.');
-  // An add-on is billed on its product being recorded (area-addon-governed-rate.js), so that line can be corrected, never taken off here.
-  if (removed.some((id) => byId.get(id).area_addon_key)) throw new LateProductsError(409, 'add_on_product', 'This product belongs to an add-on on this visit. It cannot be removed.');
+  // An add-on is billed on its product being recorded (area-addon-governed-rate.js), with
+  // the amounts its own rules work out: that line stays as the visit recorded it.
+  if ([...products.map((p) => p.id).filter(Boolean), ...removed].some((id) => byId.get(id).area_addon_key)) {
+    throw new LateProductsError(409, 'add_on_product', 'This product belongs to an add-on on this visit. It cannot be changed here.');
+  }
   const taken = new Set(rows.filter((row) => !row.area_addon_key && !removed.includes(row.id)).map((row) => String(row.product_id)));
   const added = products.filter((p) => !p.id);
   for (const p of added) {
@@ -196,6 +203,9 @@ function requireLawnAmounts(line, inputs) {
 
 // ── Stock ───────────────────────────────────────────────────────────────────
 
+// What a closeout takes by itself for a visit (supplies-consumption.js): somebody's own entry of that product replaces it.
+const AUTOMATIC = 'completion_consumable';
+
 // The movements a line took stock with that still stand. A recap rewrote its lines with no movement of their own, so the one its
 // product had (no line left on it) is this line's.
 async function standingMovements(trx, row) {
@@ -205,7 +215,7 @@ async function standingMovements(trx, row) {
     .whereRaw(notUndoneSql('m')).orderBy('m.created_at').select('m.*');
   const own = row.id ? await usage().where({ 'm.service_product_id': row.id }) : [];
   if (own.length || row.area_addon_key) return own;
-  return (await usage().whereNull('m.service_product_id')).filter((movement) => !movement.metadata?.source);
+  return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (!row.id && metadata.source === AUTOMATIC));
 }
 
 // Puts back exactly what the line's movements took, and marks them undone. Returns their ids.
@@ -305,8 +315,7 @@ function sameDayFacts(ctx, product, input, counted, areaChanged) {
 
 async function editLine(trx, visit, ctx, { row, input, wasOver, measured }) {
   const line = completion().productLineRow(ctx, input, productOf(ctx, input));
-  // Its catalog facts stay as first recorded: only how it went down is corrected.
-  const { product_name: _name, product_category: _category, active_ingredient: _active, moa_group: _moa, epa_reg_number: _epa, product_id: _id, ...changes } = line.row;
+  const changes = Object.fromEntries(EDITED_COLUMNS.map((column) => [column, line.row[column]]));
   const before = savedLine(row, visit.record.structured_notes);
   const after = savedLine({ ...row, ...changes }, notesFor(input));
   const moveStock = before.totalAmount !== after.totalAmount || before.amountUnit !== after.amountUnit || wasOver !== line.overCeiling;
@@ -336,12 +345,18 @@ function spotTextNotes(notes, changes) {
   const edited = changes.filter((change) => change.edited);
   if (!frozen?.productUse || !edited.length) return {};
   const { productUseEntries, recordedSpotAreas } = require('./service-report/lawn-report-facts');
-  const measured = edited.filter((change) => change.measured && !change.input.sprayEntry?.estimatedSqft).map(({ saved }) => String(saved.product_id).toLowerCase());
+  const productId = ({ saved }) => String(saved.product_id).toLowerCase();
+  const estimated = new Set(edited.filter(({ input }) => input.sprayEntry?.estimatedSqft).map(productId));
+  const measured = edited.filter((change) => change.measured).map(productId);
   const asRecorded = recordedSpotAreas(notes);
+  const recorded = asRecorded && [...new Set([...asRecorded, ...measured])].filter((id) => !estimated.has(id));
   const ids = new Set(edited.map(({ saved }) => saved.id));
   const kept = Object.fromEntries(Object.entries(frozen.productUse).filter(([id]) => !ids.has(id)));
-  const made = productUseEntries(edited.map(({ saved }) => saved), asRecorded && new Set([...asRecorded, ...measured]));
-  return { lawnReportFacts: { ...frozen, productUse: { ...kept, ...made } } };
+  const made = productUseEntries(edited.map(({ saved }) => saved), recorded && new Set(recorded));
+  return {
+    lawnReportFacts: { ...frozen, productUse: { ...kept, ...made } },
+    ...(recorded ? { lawnSpotAreaRecorded: { v: 1, productIds: recorded } } : {}),
+  };
 }
 
 // The visit's saved notes after the changes: gallons and entries by product, one deduction line for each product line.
@@ -350,6 +365,10 @@ function nextNotes(visit, changes, saveKey) {
   const touched = new Set(changes.map(({ saved, removedRow }) => String((saved || removedRow).product_id).toLowerCase()));
   const lineIds = new Set(changes.filter(({ deduction, removedRow }) => deduction || removedRow).map(({ saved, removedRow }) => (saved || removedRow).id));
   const undone = new Set(changes.flatMap((change) => change.undone || []));
+  // A recap gives its lines new ids: what an old one says of a product corrected here is over too.
+  const current = new Set(visit.rows.map((row) => row.id));
+  const over = (entry) => lineIds.has(entry?.serviceProductId) || undone.has(entry?.movementId)
+    || (!current.has(entry?.serviceProductId) && touched.has(String(entry?.productId).toLowerCase()));
   const inputs = changes.filter(({ saved }) => saved).map(({ input }) => input);
   const merged = (key, frozen) => {
     const rows = [...(notes[key]?.rows || []).filter((row) => !touched.has(String(row?.productId).toLowerCase())), ...(frozen[key]?.rows || [])];
@@ -358,13 +377,13 @@ function nextNotes(visit, changes, saveKey) {
   const productIds = (list) => list.map(({ saved, removedRow }) => (saved || removedRow)).filter((row) => !row.area_addon_key).map((row) => row.product_id);
   const removedIds = productIds(changes.filter(({ removedRow }) => removedRow));
   const addedIds = productIds(changes.filter(({ saved, edited }) => saved && !edited));
-  const lateIds = [...(notes.lateProductIds || []).filter((id) => !removedIds.includes(id)), ...(visit.record.report_view_token ? addedIds : [])];
+  const lateIds = [...(notes.lateProductIds || []).filter((id) => !removedIds.includes(id)), ...(visit.reported ? addedIds : [])];
   return {
     ...notes,
     ...merged('lawnSprayedGallons', sprayedGallonsFreeze(inputs)),
     ...merged('lawnSprayEntries', sprayEntriesFreeze(inputs)),
     inventoryDeductions: [
-      ...(notes.inventoryDeductions || []).filter((entry) => !lineIds.has(entry?.serviceProductId) && !undone.has(entry?.movementId)),
+      ...(notes.inventoryDeductions || []).filter((entry) => !over(entry)),
       ...changes.map(({ deduction }) => deduction).filter(Boolean),
     ],
     ...(lateIds.length || notes.lateProductIds ? { lateProductIds: lateIds } : {}),
@@ -377,7 +396,7 @@ function nextNotes(visit, changes, saveKey) {
 function touchesReport(visit, changes) {
   const late = new Set(visit.record.structured_notes?.lateProductIds || []);
   const onReport = (row) => !!row.area_addon_key || !late.has(row.product_id);
-  return !!visit.record.report_view_token && changes.some(({ edited, saved, removedRow }) => (edited || removedRow) && onReport(saved || removedRow));
+  return visit.reported && changes.some(({ edited, saved, removedRow }) => (edited || removedRow) && onReport(saved || removedRow));
 }
 
 // Two lines of one product (its own, and an add-on's) share that product's limit for the visit, so a change to one judges both again.
@@ -395,13 +414,16 @@ async function withSharedLimits(trx, visit, ctx, plan) {
   return { ...plan, edited: [...plan.edited, ...siblings].map((edit) => ({ ...edit, wasOver: over.get(edit.row.id) })) };
 }
 
-async function bermudaFindings(trx, svc, lines) {
+// The lawn closeout's own warnings, judged on every line the visit has now. They go to the office and stop nothing.
+async function lawnFindings(trx, svc, lines) {
   const removal = require('./lawn-bermuda-removal');
   const office = completion();
   const kinds = { pair: office.bermudaPairFinding, config: office.bermudaConfigFinding, limit: office.bermudaStepFinding };
   const area = await removal.bermudaAreaViolation(trx, lines, { serviceId: svc.id });
   const found = await removal.enforceStepLimitsInTransaction(trx, lines, { serviceId: svc.id });
-  return [...(area ? [office.bermudaAreaFinding(area)] : []), ...(found || []).map(({ kind, message }) => kinds[kind](message))];
+  const prohibited = require('./lawn-prohibited-products');
+  const blocks = await prohibited.lawnCloseoutProhibitedBlocks(trx, svc, lines);
+  return [...blocks.map(prohibited.lawnProhibitedProductFinding), ...(area ? [office.bermudaAreaFinding(area)] : []), ...(found || []).map(({ kind, message }) => kinds[kind](message))];
 }
 
 async function writeChanges(trx, visit, sent, saveKey) {
@@ -426,12 +448,17 @@ async function writeChanges(trx, visit, sent, saveKey) {
   const made = changes.filter(Boolean);
   if (made.length) await saveRecord(trx, { ...visit, actor }, made, saveKey);
   const now = savedLines({ rows: await linesOf(trx, record.id), record });
-  return { changes: made, findings: [...ctx.findings, ...(made.length ? await bermudaFindings(trx, visit.svc, now) : [])] };
+  return { changes: made, findings: [...ctx.findings, ...(made.length && visit.line === 'lawn' ? await lawnFindings(trx, visit.svc, now) : [])] };
 }
 
 async function saveRecord(trx, visit, changes, saveKey) {
   const { svc, record, actor } = visit;
+  const history = () => trx('property_application_history').where({ service_record_id: record.id });
+  // Where the visit's other products are recorded is where a new one is: the customer may have moved since.
+  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot');
   await require('./compliance').createComplianceRecords(record.id, { trx });
+  const added = changes.filter(({ saved, edited }) => saved && !edited).map(({ saved }) => saved.id);
+  if (site && added.length) await history().whereIn('service_product_id', added).update(site);
   const structuredNotes = nextNotes(visit, changes, saveKey);
   const reprint = touchesReport(visit, changes);
   // The count is in the PDF's key (pdf-storage.js), so a render that began before this save cannot put the old one back.
@@ -454,37 +481,12 @@ const recost = (serviceId) => db.transaction(async (trx) => {
   await require('./job-costing').calculateJobCost(serviceId, trx, { keepRecordedRevenue: 'exact' });
 });
 
-// After the save: the job's cost, then the office alerts a completion raises for its products. Never the customer. Never fails the save.
-async function afterSave({ svc, record }, { changes, findings }) {
-  const { notifyOfficeOfStockShortfalls, notifyOfficeOfLimitFindings, notifyOfficeOfRuleFindings, recordedProductLimitFindings } = completion();
-  const deductions = changes.map(({ deduction }) => deduction).filter(Boolean);
-  const steps = [
-    () => recost(svc.id),
-    () => notifyOfficeOfStockShortfalls({ svc, record: { ...record, structured_notes: { inventoryDeductions: deductions } } }),
-    async () => {
-      const limits = [...findings, ...await recordedProductLimitFindings({ svc, record, addOnRows: changes.some(({ saved }) => saved?.area_addon_key) || undefined })];
-      await notifyOfficeOfLimitFindings({ svc, record, findings: limits });
-      await require('./area-addon-governed-rate').flagRatesAboveGoverned({ svc, record, database: db, advisory: null, notify: notifyOfficeOfLimitFindings });
-      await notifyOfficeOfRuleFindings({ svc, record, saved: {}, yearlyFindings: await yearlyFindings({ svc, record }, changes, limits) });
-    },
-  ];
-  for (const step of steps) {
+// After the save: the job's cost, then what the office is told. Never the customer. Never fails the save.
+async function afterSave({ svc, record, line }, { changes, findings }) {
+  const office = require('./visit-late-products-office');
+  for (const step of [() => recost(svc.id), () => office.stockAlerts({ svc, record }, changes), () => office.ruleAlerts({ svc, record, line }, changes, findings)]) {
     try { await step(); } catch (err) { logger.error(`[late-products] a step after the save failed for ${svc.id}: ${err.message}`); }
   }
-}
-
-// The yearly amounts each saved product counts toward, judged on the visit's day.
-async function yearlyFindings({ svc, record }, changes, limits) {
-  const LimitChecker = require('./application-limits');
-  const { extractYearlySumAdvisoryLines } = require('./yearly-chemical-sum-warnings');
-  const office = require('./completion-office-findings');
-  const day = parseETDateTime(`${dateOnlyString(record.service_date)}T12:00`);
-  const found = [];
-  for (const { saved } of changes.filter((change) => change.saved?.product_id)) {
-    const { warnings } = await LimitChecker.checkLimits(svc.customer_id, saved.product_id, day, db, completion().closeoutLimitOpts(svc, record));
-    found.push(...office.yearlySumFindings(extractYearlySumAdvisoryLines(warnings), saved.product_id));
-  }
-  return office.notAlreadyRung(found, limits);
 }
 
 /**
@@ -496,6 +498,8 @@ async function saveLateProducts({ serviceId, body, actor, mayWrite = () => true 
   const request = readBody(body);
   const outcome = await db.transaction(async (trx) => {
     const visit = { ...await loadVisit(trx, serviceId, { lock: true }), actor };
+    visit.reported = !!visit.record?.report_view_token
+      || !!(visit.record && await trx('document_share_links').where({ service_record_id: visit.record.id }).first('id'));
     if (!mayWrite(visit.svc)) throw new LateProductsError(403, 'service_not_assigned', 'Not assigned to this service');
     if (!visit.line) throw new LateProductsError(409, 'not_available', 'Products cannot be added to this visit.');
     if (savesOf(visit).includes(request.saveKey)) return { visit, changes: [], findings: [] };

@@ -292,13 +292,24 @@ postgres('products saved on a finished visit', () => {
     const id = await recapRewrites(f);
     expect((await readLateProducts(f.serviceId)).products).toEqual([expect.objectContaining({ id, totalAmount: 3, amountUnit: 'fl_oz' })]);
     const facts = async () => (await history(f, 'first')).map((row) => [num(row.quantity_applied), row.quantity_unit, row.application_site, row.target_pest]);
-    await save(f, { products: [{ id, productId: f.productIds.first, applicationMethod: 'crack_crevice' }] });
+    await save(f, { products: [{ id, productId: f.productIds.first, sprayedGallons: 2 }] });
     expect(await facts()).toEqual([[3, 'fl_oz', 'Eaves', 'ghost ants']]);
     expect(await stock(f, 'first')).toBe(97);
     await save(f, { products: [{ id, productId: f.productIds.first, totalAmount: 5 }] });
     expect(await facts()).toEqual([[5, 'fl_oz', 'Eaves', 'ghost ants']]);
     expect(await stock(f, 'first')).toBe(95);
     expect(await history(f, 'first')).toHaveLength(1);
+  });
+
+  test('a product the closeout had already taken by itself is taken once when somebody records it', async () => {
+    f = await seed();
+    await finish(f, []);
+    await mockPg('product_inventory_movements').insert({ product_id: f.productIds.late, service_record_id: (await record(f)).id, scheduled_service_id: f.serviceId,
+      movement_type: 'usage', quantity: -1, unit: 'fl_oz', stock_before: 100, stock_after: 99, unit_cost: 2, cost_used: 2, metadata: { source: 'completion_consumable' } });
+    await mockPg('products_catalog').where({ id: f.productIds.late }).update({ inventory_on_hand: 99 });
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect(await stock(f, 'late')).toBe(96);
+    expect(await visitProductCost(f)).toBeCloseTo(8, 2);
   });
 
   test('a removed line whose history lost its link is still retracted', async () => {
@@ -315,7 +326,7 @@ postgres('products saved on a finished visit', () => {
     await finish(f, [line(f, 'first', 3, { rate: 0.6, rateUnit: 'fl_oz', applicationMethod: 'granular_broadcast', areaValue: 5000, areaUnit: 'sqft' })]);
     const [{ id, productId, rate }] = (await readLateProducts(f.serviceId)).products;
     expect(rate).toBe(0.6);
-    const kept = await save(f, { products: [{ id, productId, applicationArea: 'Garage' }] });
+    const kept = await save(f, { products: [{ id, productId, totalAmount: 3 }] });
     expect(kept.products[0].rate).toBe(0.6);
     expect((await save(f, { products: [{ id, productId, areaValue: 2500 }] })).products[0]).toMatchObject({ rate: null, areaValue: 2500 });
   });
@@ -329,17 +340,17 @@ postgres('products saved on a finished visit', () => {
     expect(await visitProductCost(f)).toBeCloseTo(8, 2);
   });
 
-  test('an unrelated correction keeps the gallons and what was typed; a new amount drops them; both refuse an older screen', async () => {
+  test('a correction changes the amount, the gallons and the area only; what was typed for the old amount goes; an older screen is refused', async () => {
     f = await seed();
     await finish(f, []);
     const sprayEntry = { entered: 'gallons', typed: ['gallons'], gallons: 2, estimatedSqft: null };
-    const { products: [{ id, productId }], version } = await save(f, { products: [line(f, 'late', 4, { sprayedGallons: 2, sprayEntry })] });
-    const moved = await save(f, { products: [{ id, productId, applicationArea: 'Garage' }] });
-    expect(moved.products[0]).toMatchObject({ sprayedGallons: 2, sprayEntry, applicationArea: 'Garage' });
-    const zoned = await save(f, { products: [{ id, productId, zoneIds: [randomUUID()] }] });
-    expect(zoned.version).not.toBe(moved.version);
+    const { products: [{ id, productId }], version } = await save(f, { products: [line(f, 'late', 4, { sprayedGallons: 2, sprayEntry, applicationArea: 'Eaves' })] });
+    const same = await save(f, { products: [{ id, productId, applicationArea: 'Garage', targets: ['ants'], applicationMethod: 'bait_placement' }] });
+    expect(same).toMatchObject({ version, products: [{ sprayedGallons: 2, sprayEntry, applicationArea: 'Eaves', targets: [] }] });
+    const regallon = await save(f, { products: [{ id, productId, sprayedGallons: 3 }] });
+    expect(regallon.products[0]).toMatchObject({ totalAmount: 4, sprayedGallons: 3, sprayEntry: null });
+    expect(await stock(f, 'late')).toBe(96);
     await expect(save(f, { version, products: [{ id, productId, totalAmount: 9 }] })).rejects.toMatchObject({ code: 'products_changed' });
-    expect((await save(f, { products: [{ id, productId, totalAmount: 6 }] })).products[0]).toMatchObject({ totalAmount: 6, sprayEntry: null });
   });
 
   test('two lines of one product share its limit: a correction to one judges the other again', async () => {
@@ -355,6 +366,7 @@ postgres('products saved on a finished visit', () => {
     expect(await stock(f, 'first')).toBe(500);
     const addOn = (await readLateProducts(f.serviceId)).products.find((row) => row.addOn);
     await expect(save(f, { removed: [addOn.id] })).rejects.toMatchObject({ code: 'add_on_product' });
+    await expect(save(f, { products: [{ id: addOn.id, ...pounds(1) }] })).rejects.toMatchObject({ code: 'add_on_product' });
   });
 
   test('on a lawn visit the area recorded for it is what an amount is spread over, and a product left out then is applied now', async () => {
@@ -369,14 +381,21 @@ postgres('products saved on a finished visit', () => {
       product_name: 'Fixture bag', status: 'skipped', planned_rate_per_1000: 5, planned_rate_unit: 'lb', skip_reason: 'none left' });
     await save(f, { products: [{ productId: f.productIds.bag, amountUnit: 'lb', totalAmount: 12.5, applicationMethod: 'granular_broadcast' }] });
     expect((await mockPg('property_nutrient_ledger').where({ customer_id: f.customerId })).map((row) => num(row.n_applied_per_1000))).toEqual([1]);
-    expect((await actuals()).map((row) => [row.status, num(row.planned_rate_per_1000), num(row.actual_amount), row.skip_reason])).toEqual([['applied', 5, 12.5, null]]);
+    const told = async () => (await actuals()).map((row) => [row.status, num(row.planned_rate_per_1000), num(row.actual_amount), row.skip_reason]);
+    expect(await told()).toEqual([['applied', 5, 12.5, null]]);
+    const planned = await mockPg('lawn_protocol_products').first('id');
+    if (planned) {
+      await mockPg('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completionId }).update({ protocol_product_id: planned.id });
+      await save(f, { removed: [(await readLateProducts(f.serviceId)).products[0].id] });
+      expect(await told()).toEqual([['skipped', 5, null, 'Taken off after the visit']]);
+    }
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
 
   test('words the report may not print are refused', async () => {
     f = await seed();
     await finish(f, []);
-    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }]) {
+    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }]) {
       await expect(save(f, { products: [line(f, 'late', 4, more)] })).rejects.toMatchObject({ code: 'invalid_products' });
     }
   });
@@ -478,6 +497,22 @@ postgres('products saved on a finished visit', () => {
     expect(await stock(f, 'late')).toBe(96);
   });
 
+  test('a lawn over its nitrogen for the year reaches the office, counted on the visit year', async () => {
+    f = await seed({ line: 'lawn', products: { bag: { category: 'fertilizer', inventory_unit: 'lb', cost_unit: 'lb', analysis_n: 20 } } });
+    await finish(f, []);
+    await mockPg('customer_turf_profiles').where({ customer_id: f.customerId }).update({ annual_n_budget_target: 2 });
+    const feed = (totalAmount) => ({ productId: f.productIds.bag, totalAmount, amountUnit: 'lb', areaValue: 5000, areaUnit: 'sqft', applicationMethod: 'granular_broadcast' });
+    const rung = async () => (await mockPg('notifications').whereRaw("metadata->>'customerId' = ?", [f.customerId])).filter((bell) => bell.metadata.limitType === 'yearly_nitrogen');
+    try {
+      const { products: [{ id, productId }] } = await save(f, { products: [feed(25)] });
+      expect(await rung()).toEqual([]);
+      await save(f, { products: [{ id, productId, totalAmount: 75 }] });
+      expect(await rung()).toHaveLength(1);
+    } finally {
+      await mockPg('notifications').whereRaw("metadata->>'customerId' = ?", [f.customerId]).del();
+    }
+  });
+
   test('a lawn line needs an amount, and its nutrients follow the visit day and each correction', async () => {
     f = await seed({ line: 'lawn', products: { bag: { category: 'fertilizer', inventory_unit: 'lb', cost_unit: 'lb', analysis_n: 20 } } });
     await finish(f, []);
@@ -493,7 +528,7 @@ postgres('products saved on a finished visit', () => {
     await mockPg('products_catalog').where({ id: f.productIds.bag }).update({ analysis_n: 0 });
     await mockPg('customer_turf_profiles').where({ customer_id: f.customerId }).update({ active: false });
     const [kept] = await nutrients();
-    await save(f, { products: [{ id: saved.id, productId: saved.productId, applicationArea: 'Front yard' }] });
+    await save(f, { products: [{ id: saved.id, productId: saved.productId, sprayEntry: { entered: 'amount', typed: ['amount'], gallons: null, estimatedSqft: null } }] });
     expect(await nutrients()).toEqual([kept]);
     await save(f, { products: [{ id: saved.id, productId: saved.productId, totalAmount: 5 }] });
     expect((await nutrients()).map((row) => num(row.n_applied_per_1000))).toEqual([0.2]);

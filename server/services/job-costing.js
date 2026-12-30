@@ -1642,13 +1642,15 @@ async function resolveServiceRecord(db, svc, srCols) {
 // key order when historic structured_notes arrive as serialized text.
 function serviceRecordDriveAllocationStamp({ record, ambiguous }) {
   const canonicalRecord = ambiguous ? null : record;
-  const allocation = parseJsonObject(canonicalRecord?.structured_notes).visitDriveCostAllocation;
+  const { visitDriveCostAllocation: allocation, lateProductsSaveKeys } = parseJsonObject(canonicalRecord?.structured_notes);
   return JSON.stringify([
     ambiguous,
     canonicalRecord?.id ?? null,
     allocation?.version ?? null,
     allocation?.packetId ?? null,
     allocation?.ownerServiceId ?? null,
+    // A product corrected after the visit (visit-late-products.js): a costing that began before it read the old products.
+    lateProductsSaveKeys?.length ? lateProductsSaveKeys.at(-1) : null,
   ]);
 }
 

@@ -695,24 +695,36 @@ async function recordLawnProtocolCompletion(trx, {
  * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
  */
 async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedIds = [] }) {
-  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id');
+  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_window_id');
   if (!completion) return;
   const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
-  if (removedIds.length) await rows().whereIn('service_product_id', removedIds).del();
+  if (removedIds.length) {
+    // A planned product taken off was left out; one outside the plan was never there.
+    await rows().whereIn('service_product_id', removedIds).whereNotNull('protocol_product_id').update({
+      service_product_id: null, status: 'skipped', skip_reason: 'Taken off after the visit', updated_at: new Date(),
+      actual_rate_per_1000: null, actual_rate_unit: null, actual_amount: null, actual_amount_unit: null,
+    });
+    await rows().whereIn('service_product_id', removedIds).del();
+  }
+  const windowId = completion.lawn_protocol_window_id;
   const [estimated, entered] = [estimatedAreaIds, enteredIds].map((idsOf) => idsOf(serviceRecord.structured_notes));
   for (const serviceProduct of saved) {
+    const protocolProduct = windowId
+      ? await trx('lawn_protocol_products').where({ lawn_protocol_window_id: windowId, product_id: serviceProduct.product_id }).first() : null;
     const actual = buildAppliedActual({
-      completionId: completion.id, serviceProduct, attributed: false, area: areaKnown(serviceProduct, estimated, entered),
+      completionId: completion.id, serviceProduct, protocolProduct, attributed: !!windowId, area: areaKnown(serviceProduct, estimated, entered),
     });
     // A product the closeout recorded as left out went down after all: its own row says so, with the plan it had.
     const existing = await rows().where({ service_product_id: serviceProduct.id }).first()
-      || await rows().where({ product_id: serviceProduct.product_id, status: 'skipped' }).whereNull('service_product_id').first();
+      || await rows().where({ status: 'skipped' }).whereNull('service_product_id').where((q) => q.where({ product_id: serviceProduct.product_id })
+        .orWhereIn('protocol_product_id', trx('lawn_protocol_products').where({ product_id: serviceProduct.product_id }).select('id'))).first();
+    const substituted = existing?.product_id === serviceProduct.product_id && !!parseJson(existing.metadata, {}).substitution;
     if (!existing) { await trx('lawn_protocol_product_actuals').insert(actual); continue; }
     // Which protocol product it answers for stays; how it went down is read again from the line.
     const { areaEstimated: _estimated, areaUnknown: _unknown, reasonSupplied: _reason, ...kept } = parseJson(existing.metadata, {});
     const { planRate: _plan, substitution: _substitution, ...line } = parseJson(actual.metadata, {});
     await trx('lawn_protocol_product_actuals').where({ id: existing.id }).update({
-      ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: kept.substitution ? 'substituted_applied' : 'applied', skip_reason: null } : {}),
+      ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: substituted ? 'substituted_applied' : 'applied', skip_reason: null, product_id: actual.product_id, product_name: actual.product_name } : {}),
       actual_rate_per_1000: actual.actual_rate_per_1000,
       actual_rate_unit: actual.actual_rate_unit,
       actual_amount: actual.actual_amount,
