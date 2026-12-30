@@ -360,6 +360,19 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     expect(subscriptions[0].charges[0].day).toBe('2035-07-11');
   });
 
+  test('a credit changed to an upgrade before its bill comes keeps the plan it had, named or not', async () => {
+    await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    const { id } = await credit();
+    await changeCredit(id, { ...CREDIT, plan: 'Bigger', price: '500', left: '500', total: '500', expiresOn: '2035-07-14' }, { now: NOW, conn });
+    expect((await read()).subscriptions).toMatchObject([{ plan: 'Bigger', account: 'a@example.com', amount: 500, due: '2035-07-14' }]);
+  });
+
+  test('a renewal charged the day an old credit was saved still renews the plan', async () => {
+    for (const day of ['2035-05-01', '2035-06-01']) await book(day, 'ANTHROPIC* CLAUDE SUB', 200);
+    await AiCredits.add({ ...CREDIT, expiresOn: '2035-06-01' }, { now: new Date('2035-06-01T15:00:00Z'), conn });
+    expect((await read()).subscriptions).toMatchObject([{ account: 'a@example.com', due: '2035-07-01', state: 'renews' }]);
+  });
+
   test('with two paid plans on one account, a credit goes with the one at its price', async () => {
     for (const [day, amount] of [['05-02', 100], ['05-15', 200], ['06-02', 100], ['06-15', 200]]) {
       await label(await book(`2035-${day}`, 'ANTHROPIC* CLAUDE SUB', amount), { account: 'a@example.com' }, { now: NOW, conn });

@@ -218,10 +218,13 @@ function withCredits(subs, credits) {
   return all;
 }
 
+// A charge on the day a credit expires, or just before, is the plan's next bill, also when he saved the credit that same day.
+const renewedBy = (charge, credit) => charge.day >= addDateOnlyDays(credit.expiresOn, -EARLY_DAYS);
+
 // What the books say of a plan. The owner's note counts where it is newer than the last charge.
 function factsOf({ charges, credit }) {
   const last = charges.at(-1);
-  if (!last || (credit && last.day <= credit.notedOn)) return { amount: credit.price, plan: credit.plan, due: credit.expiresOn };
+  if (!last || (credit && last.day <= credit.notedOn && !renewedBy(last, credit))) return { amount: credit.price, plan: credit.plan, due: credit.expiresOn };
   const plan = planOf({ charges }) || (credit && samePrice(last.amount, credit.price) ? credit.plan : null);
   return { amount: last.amount, plan, due: nextDay(charges) };
 }
@@ -315,8 +318,10 @@ async function changeCredit(id, body, { now = new Date(), conn = db } = {}) {
     // An account that has a plan of its own keeps it: the credit was saved on the wrong one.
     const taken = subs.some((s) => s !== sub && s.charges[0]?.kind.name === PRODUCTS[next.company] && accountOf(s) === account);
     if (samePlan && !taken) {
-      await trx('ai_subscription_labels').whereIn('expense_id', allCharges(sub).flatMap((c) => c.ids))
-        .whereRaw('lower(account) = ?', [sub.credit.account.toLowerCase()]).update({ account: next.account, updated_at: now });
+      // Kept on charges nobody named too: the credit can now have a price or a day that no longer finds them.
+      const rows = allCharges(sub).filter((c) => !c.label?.account || c.label.account.toLowerCase() === sub.credit.account.toLowerCase())
+        .flatMap((c) => c.ids.map((expense_id) => ({ expense_id, account: next.account, updated_at: now })));
+      if (rows.length) await trx('ai_subscription_labels').insert(rows).onConflict('expense_id').merge(['account', 'updated_at']);
     }
     return saved;
   });
