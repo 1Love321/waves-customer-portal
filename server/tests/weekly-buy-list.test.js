@@ -231,7 +231,7 @@ describe('demand per technician', () => {
     expect(move()).toEqual({ from: 'Alex', spare: 130, quantity: 32 });
     const spare = { floorKey: PEST_HOUSE_MIX.find((entry) => entry.floor).key };
     expect(move(spare)).toMatchObject({ untilOrder: true });
-    expect(move({ ...spare, pack: { pack: 78 } })).not.toHaveProperty('untilOrder');
+    expect(move({ ...spare, pack: { pack: 78 } })).toMatchObject({ untilOrder: false });
   });
 
   test('a bare pest label that resolves to the one-time pest service gets the mix; one that resolves to nothing is unplanned', () => {
