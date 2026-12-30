@@ -159,6 +159,7 @@
  *   GATE_EMAIL_AUTH_STRICT=true (inbound email trust: hasAlignedAuth parses only real Authentication-Results method results, and a vendor invoice books an expense only when the sender authenticated as its From domain; strict `=== 'true'`, read at call time by emailAuthStrictLive(); dark by default; sends nothing to a customer)
  *   GATE_NEWSLETTER_CLICK_BOUND=true (security audit run 2, 2026-10-22: the newsletter event link /api/public/newsletter/e/:token/:eventId redirects to the event's URL only when the token is a real delivery and the event is in that send's lineup (locked or alternate ids); any other pair goes to the homepage, so the portal host is not an open redirect; the target is the URL the send carried (newsletter_sends.event_url_snapshot, written at send time). Read at call time via newsletterClickBoundLive(), strict 'true', dark by default; off = redirect exactly as before. Sends nothing.)
  *   GATE_NEWSLETTER_AUTO_SEND=true (owner 2026-10-30, option A: the weekly issue sends itself Thursday at 6:00 AM ET once the automatic checks pass (day moved from Tuesday, owner 2026-11-26). The Wednesday proof step queues it and emails the owner an FYI copy; the first 3 weekly issues go only to readers who opened a Waves email in the last 90 days, then to every active reader; a HOLD reply or Cancel schedule in History skips that week. The inactive-reader check-in email also queues itself. Needs GATE_NEWSLETTER_PROOF_APPROVAL on. Read at call time via newsletterAutoSendLive(), strict 'true', dark by default; off = the issue waits for an APPROVED reply, as before. Emails the list.)
+ *   GATE_BID_AUTO_READ=true (needs GATE_BID_DRAFT; owner 2026-12-30, $20 a month): the portal reads each new bid that names our trade once by itself with a paid model, booked before it is sent and stopped at BID_AUTO_READ_MONTH_CAP_CENTS a month (2000 unless set)
  *   GATE_BID_DRAFT=true (owner 2026-12-30, about $1 to $2 per tap): the Draft button on an open bid reads its PDFs with a paid model and lists what is missing, the answers from the Bid kit and the rules, each with its page
  *   GATE_PEST_INSIDER_AUTO_SEND=true (owner 2026-11-19 build go, Waves Pest Insider: an issue the planner built the Wednesday before its 1st- or 3rd-Thursday send date becomes a draft for its warm audience; the proof step emails the owner an FYI copy and queues it, and it sends itself Thursday at 7:00 AM ET (only until 10:00 AM ET). A HOLD reply or Cancel schedule in History skips that issue. Needs GATE_NEWSLETTER_PROOF_APPROVAL on and NEWSLETTER_PROOF_APPROVERS set. Read at call time via pestInsiderAutoSendLive(), strict 'true', dark by default; off = the planner only records a shadow row, and a queued issue stays unsent. Emails the list.)
  *   GATE_CAGE_TWO_SIZES=true (owner 2026-11-19, reply "cage 1000": the pool cage size has two sizes, Medium for a cage up to 1,000 sq ft and Large above, in place of Small, Medium, Large and Oversized. The property lookup sizes a county-measured cage that way, the satellite answer maps Small, Medium and Large to Medium and Oversized to Large, and the estimate tool offers only Medium and Large. The 2,000 sq ft Medium office start no longer applies while this is on. Not changed: any saved estimate keeps its saved size and price; the price of each size; the satellite prompt; every automatic customer price (website quote, service-report offer card, restart offer) keeps today's manual-quote hold for a cage that today's four sizes call Large or Oversized. It has a gate because it changes a starting price. Read at call time via cageTwoSizesLive(), strict 'true', dark by default; off or unset = four sizes exactly as before.)
@@ -4428,6 +4429,8 @@ const gates = {
   dunningLadder90: process.env.GATE_DUNNING_LADDER_90 === 'true',
 
   // Waves Pest Insider auto-send. Ships DARK: off unless exactly 'true'.
+  // For logGateStatus only; bidAutoReadLive() reads GATE_BID_AUTO_READ at call time.
+  bidAutoRead: process.env.GATE_BID_AUTO_READ === 'true',
   // For logGateStatus only; bidDraftLive() reads GATE_BID_DRAFT at call time.
   bidDraft: process.env.GATE_BID_DRAFT === 'true',
   // For logGateStatus only; pestInsiderAutoSendLive() reads
@@ -10943,6 +10946,15 @@ function bidDraftLive(env = process.env) {
 }
 // GATE_BID_DRAFT reader, on its own line so gate PRs never conflict.
 module.exports.bidDraftLive = bidDraftLive;
+
+// GATE_BID_AUTO_READ read at CALL time (owner 2026-12-30, DARK by default). Strict `=== 'true'`, and nothing without GATE_BID_DRAFT,
+// the page its reads show on. On: the portal reads each new bid that names our trade once by itself with a paid model, up to
+// BID_AUTO_READ_MONTH_CAP_CENTS a month, 2000 ($20) unless set (services/bid-desk/auto-read.js). Kill = unset: no automatic read.
+function bidAutoReadLive(env = process.env) {
+  return bidDraftLive(env) && env.GATE_BID_AUTO_READ === 'true';
+}
+// GATE_BID_AUTO_READ reader, on its own line so gate PRs never conflict.
+module.exports.bidAutoReadLive = bidAutoReadLive;
 
 // GATE_ESTIMATE_LEARNED_PRICES read at CALL time (owner 2026-12-30, DARK by default). Strict `=== 'true'`. It changes the price
 // of new AI drafts (services/learned-prices.js), each one after the owner's own yes. Off = no card, no learned raise. Kill = unset.
