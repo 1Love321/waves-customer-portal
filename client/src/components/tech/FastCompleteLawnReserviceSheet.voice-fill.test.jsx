@@ -285,6 +285,18 @@ describe('lawn re-service, voice fill on', () => {
     expect(isOnVisit('Celsius WG')).toBe(stays);
   });
 
+  test('a product whose square feet the tech typed stays when a corrected note says it was not used', async () => {
+    const request = makeRequest({ fill: read([HEADWAY_THREE]) });
+    await openSheet(request);
+    typeNote();
+    await fill(request);
+    fireEvent.change(within(editorFor('Headway G')).getByLabelText('Sq ft treated'), { target: { value: '2000' } });
+    typeNote('Did not use Headway.');
+    request.fill = { ...read([]), notUsed: ['headway'] };
+    await fill(request, 2);
+    expect(isOnVisit('Headway G')).toBe(true);
+  });
+
   test('saying it again another way (an edited note) brings a turned-off product back', async () => {
     const request = makeRequest();
     await openSheet(request);

@@ -71,7 +71,7 @@ export function typeGallons(name, gallons) {
 export function sprayBothTanks() {
   for (const [name, gallons] of [['Taurus SC', '¾'], ['LESCO Crosscheck Plus', '2']]) {
     const line = screen.queryByRole('group', { name });
-    if (line && within(line).queryByText('How much?')) tapGallons(name, gallons);
+    if (line && within(line).getAllByRole('button')[0].textContent.includes('How much?')) tapGallons(name, gallons);
   }
 }
 

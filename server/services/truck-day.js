@@ -165,7 +165,7 @@ async function truckDay({ technicianId = null, day = null, now = new Date(), con
   ]);
   const holders = [...new Set([...trucks.map((truck) => truck.technician_id), ...visits.map((visit) => visit.technician_id)].filter(Boolean))];
   const { addedStops } = require('./truck-stops');
-  const [gas, missingGateCodes, waiting, added, water, stock] = await Promise.all([isNext ? gasByTechnician(holders, { conn, now }) : {}, visitsMissingGateCode(visits, conn), isNext ? pickups(conn) : [], addedStops({ technicianId, date, conn }), sprayWater(holders, { conn, date }), isNext ? truckStock(trucks, conn) : null]);
+  const [gas, missingGateCodes, waiting, added, water, stock] = await Promise.all([isNext ? gasByTechnician(holders, { conn, now }) : {}, visitsMissingGateCode(visits, conn), isNext ? pickups(conn) : [], addedStops({ technicianId, date, ahead: isNext, now, conn }), sprayWater(holders, { conn, date }), isNext ? truckStock(trucks, conn) : null]);
   return { date, trucks: await Promise.all(trucks.map((truck) => truckRow(truck, { conn, date }))), gas, missingGateCodes, water, stock, gearPhotos: gearPhotos(), pickups: waiting, addedStops: added, gasPrices: require('./gas-stations').available() };
 }
 
