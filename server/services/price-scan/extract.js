@@ -497,14 +497,18 @@ const distinctSizes = (labels) => labels.map(ouncesOf).filter(Boolean).reduce((s
 const packsOfVariants = (variants) => distinctSizes((variants || []).map(({ size }) => size))
   .map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
 
-// The same from a scraped page: its size rows, else the structured offers that name their own size.
+// The same from a scraped page: its size rows, else the structured offers that name their own size. Several offers can be
+// several products, so the page's EPA number then proves none of them; the page's stock text speaks for a lone offer only.
 function packsOfSnapshot(snapshot) {
   const variants = sizedVariants(snapshot);
   if (variants.length) return packsOfVariants(variants);
-  const named = collectJsonLdOffers(snapshot.jsonLd || []).filter((offer) => offer.ownName && !offer.aggregate);
+  const offers = dedupeExactOffers(collectJsonLdOffers(snapshot.jsonLd || []));
+  const named = offers.filter((offer) => offer.ownName && !offer.aggregate);
+  const isAlone = offers.length === 1;
+  const stockOf = ({ availability }) => (availability === 'unknown' && isAlone && snapshot.availabilityText ? mapAvailability(snapshot.availabilityText) : availability);
   return distinctSizes(named.map((offer) => offer.ownName))
-    .map((oz) => extractJsonLdOffer(snapshot.jsonLd, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean)
-    .map((offer) => ({ ...offer, quantity: extractSizeToken(offer.name) }));
+    .map((oz) => pickBestOffer(named.filter((offer) => isSamePack(ouncesOf(offer.ownName) || 0, oz)))).filter(Boolean)
+    .map((offer) => ({ ...offer, quantity: extractSizeToken(offer.name), availability: stockOf(offer), competingSameSize: !isAlone }));
 }
 
 // A page's candidate with its other packs beside it. A page without our size (no candidate) still gives its packs: it is then no match itself.
