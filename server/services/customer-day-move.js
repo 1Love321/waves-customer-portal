@@ -262,10 +262,10 @@ async function moveStops(order, argsFor) {
     failure = failure || result?.results?.[0]?.error || result?.reason || 'nothing_moved';
     results.push({ id: row.id, ok: false, error: result ? failure : 'not_reached' });
   }
-  return { results, qualityDates, failure };
+  return { results, qualityDates };
 }
 
-// The office's Link and Unlink answers hold for the day they were given on: when the whole day moves, they move with it. Did they?
+// The office's Link and Unlink answers hold for the day they were given on: they go with the stops that moved. Did they?
 async function carryLinkChoices(service, stops, newDay) {
   const { lockDay } = require('./linked-day-jobs');
   const day = dateOnlyString(service.scheduled_date);
@@ -468,12 +468,12 @@ async function commitCustomerDay({ service, target, reasonCode, notifyCustomer, 
   const plan = await planMove({ service, target, reasonCode, notifyCustomer, note, shownStops, ...args });
   if (!plan.ok) return plan;
   const { offer: { stops, day, addresses }, date, landings, oneText } = plan;
-  const { results, qualityDates, failure } = await moveStops(movingOrder(stops, landings, date === day), (row) => ({
+  const { results, qualityDates } = await moveStops(movingOrder(stops, landings, date === day), (row) => ({
     ...args, reasonCode, technicianId: row.technician_id, target: { date, window: landings.get(String(row.id)) }, pinned: { tapped: row.id === service.id, address: addresses.get(String(row.id)) },
     notifyCustomer: notifyCustomer && !oneText, customerNote: row.id === service.id ? note : null,
   }));
-  const linksStayed = !failure && date !== day && !await carryLinkChoices(service, stops, date);
   const moved = byLanding(stops.filter((row) => results.some((r) => r.ok && String(r.id) === String(row.id))), landings);
+  const linksStayed = date !== day && !await carryLinkChoices(service, moved, date);
   const told = oneText && notifyCustomer ? await tellMoved(results, moved, {
     service, landings, date, note, reasonCode, actorUserId: args.actorUserId, operatorInitiated: args.operatorInitiated,
   }) : { results };

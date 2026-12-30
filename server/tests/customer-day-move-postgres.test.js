@@ -786,6 +786,15 @@ postgres('Quick Move moves one customer\'s whole day with one text (real Postgre
     expect((await offered(f, f.stops[0])).stops.map((s) => s.id)).toEqual(f.stops.map((v) => v.id));
   });
 
+  test('only some stops moved: the links of those go with them, the others keep theirs', async () => {
+    const f = await fixture();
+    await db('linked_day_choices').insert(f.stops.map((v) => ({ scheduled_service_id: v.id, service_date: today, linked: true })));
+    afterFirstMove(f, () => db('scheduled_services').where({ id: f.stops[1].id }).update({ service_type: 'Termite Inspection' }));
+    expect((await move(f, f.stops[0], body(f.stops, day(4), '09:00'))).json).toMatchObject({ movedCount: 1, failedCount: 2 });
+    const days = await Promise.all(f.stops.map((v) => db('linked_day_choices').where({ scheduled_service_id: v.id }).first('service_date')));
+    expect(days.map((row) => dateOnlyString(row.service_date))).toEqual([day(4), today, today]);
+  });
+
   test('the link choices could not follow the day: the stops still moved, and the sheet says so', async () => {
     const f = await fixture();
     jest.spyOn(require('../services/linked-day-jobs'), 'lockDay').mockRejectedValue(new Error('lock failed'));
