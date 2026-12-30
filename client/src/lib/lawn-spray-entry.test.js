@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { entryRecord, fromDraft, recordedSqft, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
 
 const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
 
@@ -50,6 +50,18 @@ describe('working out the other two', () => {
     const [kept, mate] = withEntries([row('A', 'herbicide', { entered: 'amount', enteredSeq: 1, totalAmount: '3', amountEntered: true }), row('B', 'herbicide')], () => null);
     expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: ['amount'] });
     expect(mate.tankEntry).toBeUndefined();
+  });
+
+  test('the size an amount came to stays whole when its product comes off, and is not the next one\'s own amount', () => {
+    const rates = { A: { per1000: 1 }, B: { per1000: 0.028 } };
+    const strength = ({ productId }) => rates[productId];
+    const tank = withEntries([row('A', 'herbicide', { ...water, entered: 'amount', enteredSeq: 1, totalAmount: '0.125' }), row('B', 'herbicide', water)], strength);
+    const shown = tank.map((item) => ({ ...item, totalAmount: item.totalAmount || 0.004 }));
+    const heir = heirOf(shown, shown[0]);
+    const [kept] = withEntries([{ ...row('B', 'herbicide', water), entered: 'amount', enteredSeq: 2, ...sizeKept(tank[0]) }], strength);
+    expect(heir?.productId).toBe('B');
+    expect(kept.treatedSqft).toBe(125);
+    expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: [], gallons: 0.25, estimatedSqft: 125 });
   });
 
   test('an older draft with an amount and a size entered apart keeps both', () => {

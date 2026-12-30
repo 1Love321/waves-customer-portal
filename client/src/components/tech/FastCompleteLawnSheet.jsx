@@ -148,8 +148,8 @@ import { newSodOf, sodLineOf, sodRowNote, sodWords, splitHeldPlanned } from '../
 import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
 import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
-import { inSharedWater, surfactantOf, takesSurfactant, withSurfactantMethod } from '../../lib/lawn-product-tabs';
-import { entryRecord, fromDraft, heirOf, isOverLawn, ownMixPatch, recordedSqft, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
+import { inSharedWater, surfactantOf, takesSurfactant, tankKeyOf, withSurfactantMethod } from '../../lib/lawn-product-tabs';
+import { entryRecord, fromDraft, heirOf, isOverLawn, ownMixPatch, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
@@ -1157,7 +1157,7 @@ function useProductRows(ctx, catalog, initialDraft = null) {
         // rate no longer describes the row.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromPlan: false, rateChanged: true, amountByHand: true } : {}),
         // The tech typed (or dictated) this row's amount: the one amount a spot-rule row keeps.
-        ...('totalAmount' in patch ? { amountFilled: '', amountCarried: !!patch.amountCarried, amountEntered: patch.totalAmount !== '' && patch.totalAmount != null } : {}),
+        ...('totalAmount' in patch ? { amountFilled: '', tankSize: null, amountCarried: !!patch.amountCarried, amountEntered: patch.totalAmount !== '' && patch.totalAmount != null } : {}),
       };
     }));
   }, [setRows, spotRules]);
@@ -1421,8 +1421,8 @@ function completionBody({ newSod = null, form, rows, ctx, assessmentId, gaugeHei
         ...(requirement ? { areaValue: recordedSqft(row, areaOf(row, lawnSqft), lawnSqft), areaUnit: requirement.unit } : {}),
         // The square feet typed for a spot row, else the whole lawn one with no gallon rate was figured on.
         ...(row.spotRule && row.spotArea > 0 ? { areaValue: row.spotArea, areaUnit: 'sqft' } : {}),
-        // The gallons of a spot spray, unless they were worked out from an amount or at a water rate nobody has on file.
-        ...(isGallonSpot(row) && gallonsOf(row) && row.tankEntry !== 'amount' && (row.waterKnown || row.tankEntry !== 'sqft') ? { sprayedGallons: gallonsOf(row) } : {}),
+        // The gallons of a spot spray: the ones entered, or the ones it opened with. Any worked out from an amount or square feet are in sprayEntry.
+        ...(isGallonSpot(row) && gallonsOf(row) && !['amount', 'sqft'].includes(row.tankEntry) ? { sprayedGallons: gallonsOf(row) } : {}),
         // What was entered, and the gallons and square feet worked out from it.
         ...(entry ? { sprayEntry: entry } : {}),
         // The chinch-find hint of a spot insecticide row the chinch card opened (the server names the target itself).
@@ -2258,8 +2258,9 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   const entries = rows.map((row) => entryOf(row, { lawnSqft, methods: ctx.methods }));
   // The product an amount was entered on leaves its tank: the others keep what that amount came to.
   const handOver = (id) => {
-    const heir = heirOf(rows, rows.find((row) => sameId(row.productId, id)));
-    if (heir) updateRow(heir.productId, { totalAmount: heir.totalAmount, amountUnit: heir.amountUnit, amountPicked: true, entering: 'amount' });
+    const gone = rows.find((row) => sameId(row.productId, id));
+    const heir = heirOf(rows, gone);
+    if (heir) updateRow(heir.productId, sizeKept(gone));
   };
   const taps = useProductTaps({ ctx, catalog, products, surfactant, handOver });
   const onRow = ({ row }, patch) => { if ('method' in patch) handOver(row.productId); updateRow(row.productId, patch); };
@@ -2267,7 +2268,9 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   const onGallons = ({ row }, patch) => updateRow(row.productId, { gallonsOther: !!row.gallonsOther, ...patch, amountPicked: true, entering: 'gallons' });
   const onArea = ({ row }, treatedSqft) => updateRow(row.productId, { treatedSqft, amountPicked: true, entering: 'sqft' });
   const onAmount = ({ row, shown: usage }, patch) => updateRow(row.productId, { amountUnit: usage.amountUnit, amountPicked: true, entering: 'amount', ...patch });
-  const onOwnMix = (entry, on) => updateRow(entry.row.productId, ownMixPatch(entry, on));
+  // Every product in the tank, one that is not entered in gallons too.
+  const onOwnMix = ({ row }, on) => entries.filter((entry) => entry.row === row || (tankKeyOf(row) && tankKeyOf(entry.row) === tankKeyOf(row)))
+    .forEach((entry) => updateRow(entry.row.productId, ownMixPatch(entry, on)));
   // The server left the surfactant out of this visit's mix, for the heat.
   const surfactantNote = (row) => (shown && weedMix?.surfactant?.included === false && sameId(row.productId, weedMix.surfactant.productId) ? weedMix.surfactant.note : '');
   const notesOf = (row) => [...new Set([...rowNotes(row, { ctx, newSod, gov, rows, shown }), ...(row.gateNotes || []), surfactantNote(row)].filter(Boolean))];

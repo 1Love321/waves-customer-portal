@@ -343,11 +343,17 @@ function parsedNotes(structuredNotes) {
   try { return JSON.parse(structuredNotes); } catch { return null; }
 }
 
-/** The products of a visit (lower-case ids) whose square feet were worked out, not measured. */
-function estimatedAreaIds(structuredNotes) {
+// Ids are lower case.
+function entryIds(structuredNotes, keep) {
   const rows = parsedNotes(structuredNotes)?.lawnSprayEntries?.rows;
-  return new Set((Array.isArray(rows) ? rows : []).filter((row) => row?.estimatedSqft > 0).map((row) => String(row.productId).toLowerCase()));
+  return new Set((Array.isArray(rows) ? rows : []).filter((row) => row && keep(row)).map((row) => String(row.productId).toLowerCase()));
 }
+
+/** The products of a visit whose square feet were worked out, not measured. */
+const estimatedAreaIds = (structuredNotes) => entryIds(structuredNotes, (row) => row.estimatedSqft > 0);
+
+/** The products something was entered for: with no area on the record, theirs is not known, and is not the whole lawn. */
+const enteredIds = (structuredNotes) => entryIds(structuredNotes, () => true);
 
 /** Saved product rows as a customer may read them: worked-out square feet are left out. */
 function withoutEstimatedAreas(rows, structuredNotes) {
@@ -357,5 +363,5 @@ function withoutEstimatedAreas(rows, structuredNotes) {
 
 module.exports = {
   SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf,
-  sprayEntriesFreeze, estimatedAreaIds, withoutEstimatedAreas,
+  sprayEntriesFreeze, estimatedAreaIds, enteredIds, withoutEstimatedAreas,
 };

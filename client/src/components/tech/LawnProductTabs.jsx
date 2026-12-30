@@ -99,7 +99,7 @@ function Amount({ entry, lawnSqft, locked, onArea, onAmount, onOwnMix }) {
       <AmountEntry id={id} label={fieldName(row.name)} row={shown} locked={locked} oneUnit onChange={(patch) => onAmount(entry, patch)} />
       {(!byGallons || sqft?.over) && rate && <p className="tech-visit-muted">{rate}</p>}
       {!byGallons && sqft && <SqftTreated sqft={sqft} lawnSqft={lawnSqft} locked={locked} onChange={(text) => onArea(entry, text)} />}
-      {!byGallons && sqft && entry.strong && <OwnMix label="Different rate" name={`Different rate: ${fieldName(row.name)}`} checked={!!row.ownMix} locked={locked} onChange={() => onOwnMix(entry, !row.ownMix)} />}
+      {!tankKeyOf(row) && sqft && entry.strong && <OwnMix label="Different rate" name={`Different rate: ${fieldName(row.name)}`} checked={!!row.ownMix} locked={locked} onChange={() => onOwnMix(entry, !row.ownMix)} />}
     </div>
   );
 }
@@ -120,7 +120,7 @@ function TankAsks({ tank, names, boxed, lawnSqft, locked, onArea, onGallons, onA
       />
       {tank.filter((entry) => !quiet || entry !== boxed).map((entry) => <Amount key={entry.row.productId} entry={entry} locked={locked} onAmount={onAmount} />)}
       {quiet && hasAmount(boxed.shown) && <p className="tech-tank-surfactant">Surfactant <strong>{boxed.detail}</strong></p>}
-      <OwnMix label="Different mix" name={ask('Different mix')} checked={ownMix} locked={locked} onChange={() => tank.forEach((entry) => onOwnMix(entry, !ownMix))} />
+      <OwnMix label="Different mix" name={ask('Different mix')} checked={ownMix} locked={locked} onChange={() => onOwnMix(first, !ownMix)} />
     </>
   );
 }

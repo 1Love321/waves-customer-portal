@@ -1008,8 +1008,10 @@ describe('products', () => {
     expect(amountBlock('Green Granules').textContent).toContain('3 lb per 1,000 sq ft · Dial 10½, walk 8 ft apart');
     // Another setting on the same lawn: the pounds and the square feet stand apart, and the rate is what they come to.
     fireEvent.click(screen.getByRole('switch', { name: 'Different rate: Green Granules' }));
+    // The lawn's size was not entered, so it does not come along as if it were.
+    expect(sqftTreated('Green Granules').value).toBe('');
+    fireEvent.change(sqftTreated('Green Granules'), { target: { value: '5000' } });
     typeAmount('Green Granules', '11.5');
-    expect(sqftTreated('Green Granules').value).toBe('5000');
     expect(amountBlock('Green Granules').textContent).toContain('2.3 lb per 1,000 sq ft · Dial 9½');
     typeAmount('Green Granules', '25');
     expect(amountBlock('Green Granules').textContent).not.toContain('Dial');
@@ -2868,9 +2870,21 @@ describe('weed spots and the spot area', () => {
     expect(gallons().getByRole('button', { name: '6' }).getAttribute('aria-pressed')).toBe('true');
     expect(cardAmount('Lead WG')).toBe('9.37 g');
     await analyzeAndComplete();
-    expect(sentProduct(P_LEAD)).toMatchObject({ applicationMethod: 'spot_treatment', sprayedGallons: 6, areaValue: 1500, areaUnit: 'sqft', rate: 0.2203, rateUnit: 'oz' });
+    expect(sentProduct(P_LEAD)).toMatchObject({ applicationMethod: 'spot_treatment', areaValue: 1500, areaUnit: 'sqft', rate: 0.2203, rateUnit: 'oz', sprayEntry: { entered: 'sqft', typed: ['sqft'], gallons: 6 } });
+    // Nobody entered the gallons: they are beside the product as worked out, not as sprayed.
+    expect(sentProduct(P_LEAD).sprayedGallons).toBeUndefined();
     // The customer's report reads the size only from this marker (owner 2026-12-30: it stays as it is).
     expect(completeCalls()[0].body.lawnFast.spotAreas).toBeUndefined();
+  });
+  test('Different mix on a spot spray nobody gave a size: the whole lawn it opened at is not recorded as its area', async () => {
+    await open(soloContext({ ratePer1000: 0.2203, rateUnit: 'oz', carrierGalPer1000: 4 }));
+    tapCard('Lead WG');
+    fireEvent.click(screen.getByRole('switch', { name: /^Different mix/ }));
+    expect(sqftTreated('Lead WG').value).toBe('');
+    fireEvent.click(gallons().getByRole('button', { name: '2' }));
+    await analyzeAndComplete();
+    expect(sentProduct(P_LEAD)).toMatchObject({ sprayedGallons: 2, sprayEntry: { entered: 'mix', typed: ['gallons'], gallons: 2 } });
+    expect(sentProduct(P_LEAD).areaValue).toBeUndefined();
   });
   test('a small patch keeps its own gallons, and the last thing entered wins', async () => {
     await open(soloContext({ ratePer1000: 0.5, rateUnit: 'oz', carrierGalPer1000: 2 }));

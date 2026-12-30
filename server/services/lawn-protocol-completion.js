@@ -1,6 +1,6 @@
 const { addETDays, etDateString } = require('../utils/datetime-et');
 const { failSoftRead } = require('../utils/savepoint-read');
-const { estimatedAreaIds } = require('./lawn-weed-mix');
+const { estimatedAreaIds, enteredIds } = require('./lawn-weed-mix');
 const { isHeadwayLiquidProduct, isStrobeProLiquidProduct } = require('../config/lawn-fungicide-equivalents');
 
 // GATE_LAWN_ACTUALS_LEDGER (dark): the ledger records EVERY lawn visit —
@@ -430,11 +430,17 @@ function planRateOf(plan, productId) {
   return planned ? { rate: planned.ratePer1000, unit: planned.rateUnit } : null;
 }
 
-function appliedActualMetadata(serviceProduct, substitution, planRate, areaEstimated) {
+function areaKnown({ product_id: id, area_value: value }, estimated, entered) {
+  const key = String(id).toLowerCase();
+  if (estimated.has(key)) return { areaEstimated: true };
+  return value == null && entered.has(key) ? { areaUnknown: true } : null;
+}
+
+function appliedActualMetadata(serviceProduct, substitution, planRate, area) {
   return {
     planRate,
-    // Its square feet were worked out from its amount, so they say nothing of the rate it went down at.
-    ...(areaEstimated && { areaEstimated }),
+    // Square feet worked out from its amount, or not known at all, say nothing of the rate it went down at.
+    ...area,
     applicationMethod: serviceProduct.application_method || null,
     substitution: substitution || null,
     recordedRate: serviceProduct.application_rate || null,
@@ -449,7 +455,7 @@ function appliedActualMetadata(serviceProduct, substitution, planRate, areaEstim
   };
 }
 
-function buildAppliedActual({ completionId, serviceProduct, substitution, protocolProduct, attributed, plan, areaEstimated }) {
+function buildAppliedActual({ completionId, serviceProduct, substitution, protocolProduct, attributed, plan, area }) {
   const actual = rebaseRatePer1000(serviceProduct);
   const protocol = protocolProduct || {};
   // off_protocol means the visit HAD a protocol and this product was not on
@@ -471,7 +477,7 @@ function buildAppliedActual({ completionId, serviceProduct, substitution, protoc
     actual_rate_unit: actual.unit,
     actual_amount: serviceProduct.total_amount,
     actual_amount_unit: serviceProduct.amount_unit,
-    metadata: JSON.stringify(appliedActualMetadata(serviceProduct, substitution, attributed ? planRateOf(plan, serviceProduct.product_id) : null, areaEstimated)),
+    metadata: JSON.stringify(appliedActualMetadata(serviceProduct, substitution, attributed ? planRateOf(plan, serviceProduct.product_id) : null, area)),
   });
 }
 
@@ -663,13 +669,13 @@ async function recordLawnProtocolCompletion(trx, {
   await trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id }).del();
 
   const matchRows = rowsInMatchingOrder(rows.protocolProducts, serviceProducts);
-  const estimated = estimatedAreaIds(serviceRecord.structured_notes);
+  const [estimated, entered] = [estimatedAreaIds, enteredIds].map((idsOf) => idsOf(serviceRecord.structured_notes));
   for (const serviceProduct of serviceProducts) {
     const substitution = bySubstituteProductId.get(String(serviceProduct.product_id)) || null;
     const protocolProduct = resolveProtocolProduct(matchRows, substitution, serviceProduct);
     await trx('lawn_protocol_product_actuals').insert(buildAppliedActual({
       completionId: completion.id, serviceProduct, substitution, protocolProduct, attributed: attribution.attributed, plan,
-      areaEstimated: estimated.has(String(serviceProduct.product_id).toLowerCase()),
+      area: areaKnown(serviceProduct, estimated, entered),
     }));
   }
 

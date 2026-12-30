@@ -70,6 +70,7 @@ export function stampEntries(before, after) {
 
 // What an amount comes to: the square feet at the product's rate, and the gallons at its strength. Null when that is not on file.
 function sizeOf(row, strength) {
+  if (row.tankSize) return row.tankSize;
   const amount = Number(row.totalAmount);
   if (!(amount > 0) || !strength) return null;
   if (strength.per1000 > 0) return { sqft: (amount / strength.per1000) * 1000 };
@@ -100,15 +101,15 @@ function amountSize(leads, strengths) {
 function settleTank(tank, strengths) {
   if (tank.some((row) => row.ownMix)) return ownMix(tank);
   // An amount with no rate on file says nothing of the others: it stands by itself.
-  const leads = tank.filter((row) => entryKind(row) && (entryKind(row) !== 'amount' || strengths.get(row)));
+  const leads = tank.filter((row) => entryKind(row) && (entryKind(row) !== 'amount' || row.tankSize || strengths.get(row)));
   if (!leads.length) return tank.map((row) => (entryKind(row) ? { ...row, tankEntry: 'amount', typedAmount: true } : row));
   const last = latest(leads);
   const newest = leads.filter((row) => (row.enteredSeq || 0) === (last.enteredSeq || 0));
   const lead = newest.find(sizeEntered) || last;
   const kind = entryKind(lead);
-  const own = kind === 'amount' ? newest : [];
+  const own = kind === 'amount' ? newest.filter((row) => !row.tankSize) : [];
   const { mix, ...size } = {
-    amount: () => amountSize(own, strengths),
+    amount: () => amountSize(newest, strengths),
     gallons: () => ({ sprayedGallons: lead.sprayedGallons, gallonsOther: !!lead.gallonsOther }),
     sqft: () => ({ treatedSqft: lead.treatedSqft }),
   }[kind]();
@@ -188,12 +189,13 @@ export function entryRecord(row) {
 
 /**
  * The change that lets a tank's amounts and gallons be entered apart, or puts the tank back to one answer. The amounts start at what
- * their boxes show, still as worked out (`amountCarried`); worked-out gallons do not, so none are recorded as sprayed.
+ * their boxes show, still as worked out (`amountCarried`). Gallons and square feet nobody entered do not come along: they would be
+ * recorded as sprayed and as measured.
  */
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
     const amount = has(shown.totalAmount) ? { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount } : {};
-    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: gallons ?? '' }), treatedSqft: sqft?.value || '' };
+    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: gallons ?? '' }), ...(['sqft', 'mix'].includes(row.tankEntry) && { treatedSqft: sqft?.value || '' }) };
   }
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (has(shown.totalAmount) ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };
@@ -204,7 +206,10 @@ export const fromDraft = (row) => (!row.entered && row.amountEntered && (has(row
 
 /** The product that keeps a tank's size when the one its amount was entered on (`gone`) leaves it, or null. A surfactant only when it is alone. */
 export function heirOf(rows, gone) {
-  if (gone?.tankEntry !== 'amount' || !gone.typedAmount || !tankKeyOf(gone)) return null;
+  if (gone?.tankEntry !== 'amount' || !(gone.typedAmount || gone.tankSize) || !tankKeyOf(gone)) return null;
   const mates = rows.filter((row) => row !== gone && tankKeyOf(row) === tankKeyOf(gone) && has(row.totalAmount));
   return mates.some((row) => row.typedAmount) ? null : mates.find((row) => !isSurfactant(row.product)) || mates[0] || null;
 }
+
+/** What an amount came to, for the product that keeps the tank's size (`heirOf`): never rounded, and not an amount of its own. */
+export const sizeKept = (gone) => ({ tankSize: gone.areaWorked ? { sqft: gone.treatedSqft } : { gallons: gone.sprayedGallons }, entering: 'amount' });

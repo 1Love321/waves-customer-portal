@@ -56,8 +56,8 @@ function lawnGallons(mix, sqft, typed) {
 /** Each mix, and each other spot spray the technician added, nobody has set gallons for, at the gallons the whole lawn takes (owner 2026-12-26), or the square feet typed for it (`treatedSqft`). `gallonsFigured` marks them. What the technician picks or types stands. */
 export function withLawnGallons(rows, lawnSqft) {
   const byGallons = (row) => row.weedGroup || ((row.added || row.treatedSqft) && !row.amountEntered && isGallonSpot(row));
-  // Square feet or an amount that were entered and then cleared leave the gallons empty too (`tankEntry`).
-  const unset = (row) => byGallons(row) && !row.gallonsOther && !gallonsOf(row) && !(row.tankEntry && !row.treatedSqft);
+  // Square feet or an amount that were entered and then cleared leave the gallons empty too (`tankEntry`), and a mix of its own has only its own.
+  const unset = (row) => byGallons(row) && !row.gallonsOther && !gallonsOf(row) && row.tankEntry !== 'mix' && !(row.tankEntry && !row.treatedSqft);
   return rows.map((row) => {
     const gallons = unset(row) ? lawnGallons(row.weedGroup ? rows.filter((other) => other.weedGroup === row.weedGroup) : [row], Number(row.treatedSqft) || lawnSqft, !!row.treatedSqft) : null;
     return gallons ? { ...row, ...gallons } : row;
