@@ -24,6 +24,7 @@ const { UUID_RE } = require('./task-context');
 const { dateOnly } = require('../visit-groups');
 const { resolveBillingLane } = require('../billing-lane');
 const { isAlwaysFreeServiceType } = require('../no-cost-visit-types');
+const { isNonTreatmentOneTimeAddonKey } = require('../recurring-template-overrides');
 const { isAreaAddOnCatalogKey } = require('../pricing-engine/constants');
 const { ibAddVisitServiceLive } = require('../../config/feature-gates');
 const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('./earlier-bills');
@@ -107,7 +108,7 @@ function priceOf(service, givenCents) {
   if (isAlwaysFreeServiceType(service.name)) return refuse(`${service.name} is always free, so it can't be added at a price. Nothing was changed.`, 'service_free');
   if (isAreaAddOnCatalogKey(service.service_key)) return onSchedule(`${service.name} is priced by its estimate.`, 'service_priced_elsewhere');
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
-  if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
+  if (/(^|_)setup$/.test(service.service_key) || isNonTreatmentOneTimeAddonKey(service.service_key)) return onSchedule(`${service.name} is a setup or membership fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
   const setPrice = [service.pricing_type === 'fixed', service.billing_type === 'one_time', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -306,7 +307,7 @@ function cardLines(p) {
     line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
-    ...(p.setup_fee_too ? [line('billing', `A setup fee of ${p.setup_fee_too} is waiting on this plan. It is billed with this visit, on top of the new total.`)] : []),
+    ...(p.setup_fee_too ? [line('billing', `A setup fee of ${p.setup_fee_too} is waiting on this plan. ${p.bills_itself ? 'It is billed with this visit, on top of the new total.' : 'It is not in the new total.'}`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
     ...(p.bills_itself === false ? [line('billing', 'Finishing this visit does not make an invoice on its own. Bill it by hand afterwards.')] : []),
     ...(p.bills_itself === null ? [line('billing', 'It is not certain that finishing this visit makes the invoice on its own. Check the bill afterwards.')] : []),
@@ -385,7 +386,9 @@ async function executeAddVisitServiceTool(toolName, input = {}, actionContext = 
   if (!ibAddVisitServiceLive()) return refuse('Adding a service to a visit from the bar is switched off.', 'gate_off');
   try {
     // Only /confirm-action sets confirmed (route-derived, never a model param).
-    return input.confirmed === true ? await commit(input, actionContext) : await buildPlan(input);
+    if (input.confirmed === true) return await commit(input, actionContext);
+    const { _save, ...shown } = await buildPlan(input); // the save's own data stays here: Confirm plans it again
+    return shown;
   } catch (err) {
     logger.error(`[intelligence-bar:add-visit-service] failed (${err.code || err.name || 'error'})`);
     return input.confirmed === true

@@ -190,13 +190,11 @@ postgres('add_visit_service on real Postgres', () => {
     expect(await run(v, { service_id: setup.id })).toMatchObject({ code: 'service_priced_elsewhere' });
     expect(await run(v, { service_id: plan.id, price: undefined })).toMatchObject({ code: 'price_needed' });
     await db('services').whereIn('id', [setup.id, plan.id]).del();
-    const wdo = await db('services').where({ service_key: 'wdo_inspection' }).first();
-    await db('services').where({ id: wdo.id }).update({ pricing_type: 'fixed', billing_type: 'one_time', base_price: 125 });
-    try {
-      expect(await run(v, { service_id: wdo.id, price: undefined })).toMatchObject({ code: 'price_needed' });
-    } finally {
-      await db('services').where({ id: wdo.id }).update({ pricing_type: wdo.pricing_type, billing_type: wdo.billing_type, base_price: wdo.base_price });
-    }
+    // Booking prices these by the home (WDO, one-time mosquito); a catalog price on one is a placeholder.
+    jest.spyOn(schedule, 'bookingLineIsServerPriced').mockReturnValue(true);
+    expect(await run(v, { service_id: fixed.id, price: undefined })).toMatchObject({ code: 'price_needed' });
+    const membership = await db('services').where({ service_key: 'waveguard_membership' }).first();
+    expect(await run(v, { service_id: membership.id })).toMatchObject({ code: 'service_priced_elsewhere' });
   });
 
   test('a service that is always free is refused at any price', async () => {
@@ -218,7 +216,9 @@ postgres('add_visit_service on real Postgres', () => {
     const v = await booked({ is_recurring: true, pending_setup_fee: 50 });
     const card = await run(v);
     expect(card).toMatchObject({ new_total: '$215.00', setup_fee_too: '$50.00' });
+    expect(JSON.stringify(card)).not.toMatch(/_save|row_version|rowVersion/);
     expect(words(card)).toMatch(/A setup fee of \$50\.00 is waiting on this plan\. It is billed with this visit, on top of the new total/);
+    expect(Tool.cardLines({ ...card, bills_itself: null }).map((l) => l.text).join()).toMatch(/A setup fee of \$50\.00 is waiting on this plan\. It is not in the new total\./);
   });
 
   test('a service retired for new sales is not offered or added', async () => {
