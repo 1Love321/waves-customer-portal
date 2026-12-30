@@ -1,0 +1,99 @@
+// admin-ui-standard: v1
+// Stock per truck on the Inventory screens, once a second truck is in use (server/services/truck-split.js). With one
+// truck the server sends no `truckStock`, and every part here shows nothing.
+import { useState } from "react";
+import { Field, Select } from "../../components/ui";
+import { shownStock } from "../../lib/bait-blocks";
+import { adminFetch, formatStockText } from "./inventoryCompactHelpers";
+
+export const trucksOf = (product) => product.truckStock?.trucks || [];
+
+const textOf = (product, amount) => formatStockText({ ...product, inventoryOnHand: amount });
+
+function truckLine(product, { name, amount, low, countIt }) {
+  if (countIt) return { text: `${name}: count it`, alert: true };
+  return { text: `${name}${low ? " low:" : ""} ${textOf(product, amount)}`, alert: low };
+}
+
+/** Under a product's name: what each truck holds, then what the office still has to answer. */
+export function TruckLines({ product }) {
+  const { trucks = [], unnamed, difference } = product.truckStock || {};
+  if (!trucks.length || !(product.inventoryOnHand || trucks.some(({ raw, low }) => raw !== 0 || low))) return null;
+  const lines = [
+    ...trucks.map((truck) => ({ key: truck.technicianId, ...truckLine(product, truck) })),
+    unnamed > 0 && { key: "unnamed", text: `Which truck got ${textOf(product, unnamed)}?`, alert: true },
+    difference !== 0 && { key: "difference", text: "Trucks do not add up", alert: true },
+  ].filter(Boolean);
+  return lines.map(({ key, text, alert }) => (
+    <span key={key} className={`block font-normal text-ui-body u-nums ${alert ? "text-alert-fg" : "text-ink-secondary"}`}>{text}</span>
+  ));
+}
+
+export function TruckSelect({ label = "Truck", trucks, value, onChange, prompt = "Pick a truck", disabled }) {
+  return (
+    <Field label={label} className="col-span-full">
+      <Select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+        <option value="" disabled>{prompt}</option>
+        {trucks.map(({ technicianId, name }) => <option key={technicianId} value={technicianId}>{name}</option>)}
+      </Select>
+    </Field>
+  );
+}
+
+const round = (n) => Number(n.toFixed(4));
+const step = (name, before, after) => <span key={name}>{name} {before ?? "?"} → <strong>{after ?? "?"}</strong></span>;
+
+// Before and after for what a draft changes, in the unit staff read. `after`: works out one amount's new value.
+function truckSteps({ product, draft, after }) {
+  const shown = (amount) => (amount == null ? null : shownStock(product, amount).amount);
+  const trucks = trucksOf(product);
+  const byId = (id) => trucks.find((truck) => truck.technicianId === id);
+  const [truck, to] = [byId(draft.technicianId), byId(draft.toTechnicianId)];
+  const typed = Number(draft.quantity);
+  if (draft.movementType === "move") {
+    if (!truck || !to) return [];
+    return [[truck, -typed], [to, typed]].map(([one, change]) => step(one.name, shown(one.raw), one.raw == null ? null : round(shown(one.raw) + change)));
+  }
+  if (!truck) return [];
+  const total = shown(product.inventoryOnHand) ?? 0;
+  const others = trucks.filter((one) => one !== truck).map((one) => shown(one.raw));
+  const counted = others.includes(null) ? total : round(others.reduce((sum, amount) => sum + amount, typed));
+  return [step(truck.name, shown(truck.raw), after(shown(truck.raw))), step("Total", total, draft.movementType === "count" ? Math.max(0, counted) : after(total))];
+}
+
+export function TruckPreview({ product, draft, after }) {
+  const steps = draft.quantity === "" ? [] : truckSteps({ product, draft, after });
+  if (!steps.length) return null;
+  const from = draft.movementType === "move" && trucksOf(product).find((truck) => truck.technicianId === draft.technicianId);
+  const over = from && from.raw != null && Number(draft.quantity) > shownStock(product, from.raw).amount;
+  return (
+    <div className="col-span-full text-ui-body u-nums">
+      <div>{steps[0]} · {steps[1]}</div>
+      {over && <div className="text-alert-fg">That is more than {from.name}’s truck shows. Count it after.</div>}
+    </div>
+  );
+}
+
+/** In Movement History: the truck a restock went to. Picking one saves it. */
+export function RestockTruck({ movement, product, onSaved, showToast }) {
+  const [saving, setSaving] = useState(false);
+  const trucks = trucksOf(product);
+  if (movement.movementType !== "restock" || !trucks.length || movement.createdAt < product.truckStock.since) return null;
+  const gone = movement.technicianId && !trucks.some(({ technicianId }) => technicianId === movement.technicianId);
+  const save = async (technicianId) => {
+    setSaving(true);
+    try {
+      await adminFetch(`/admin/inventory/movements/${movement.id}/technician`, { method: "PATCH", body: JSON.stringify({ technicianId }) });
+      showToast?.("Truck saved");
+      await onSaved();
+    } catch (e) {
+      showToast?.(`Failed: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <TruckSelect trucks={gone ? [...trucks, { technicianId: movement.technicianId, name: movement.technicianName || "Technician" }] : trucks}
+      value={movement.technicianId} onChange={save} prompt="Which truck?" disabled={saving} />
+  );
+}

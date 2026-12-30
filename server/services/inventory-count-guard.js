@@ -77,18 +77,22 @@ function countTime(movement) {
   return counted || validDate(movement?.created_at);
 }
 
-// The product's newest count correction, or null when it has never been counted.
-async function latestCount(conn, productId) {
+const isOtherTruck = (row, technicianId) => Boolean(technicianId && parseMetadata(row.metadata).truckId) && String(row.technician_id) !== String(technicianId);
+
+// The product's newest count correction, or null when it has never been counted. With a technician, a count of someone
+// else's truck (truck-split.js) is not theirs: it says nothing about what came off their own.
+async function latestCount(conn, productId, technicianId) {
   if (!productId) return null;
   const rows = await conn('product_inventory_movements')
     .where({ product_id: productId, movement_type: 'correction' })
     .orderBy('created_at', 'desc')
     .limit(RECENT_CORRECTIONS)
-    .select('id', 'movement_type', 'metadata', 'created_at');
+    .select('id', 'movement_type', 'metadata', 'created_at', 'technician_id');
   for (const row of rows || []) {
-    if (!isCountCorrection(row)) continue;
+    if (!isCountCorrection(row) || isOtherTruck(row, technicianId)) continue;
     const countedAt = countTime(row);
-    if (countedAt) return { id: row.id, countedAt };
+    const { truckId } = parseMetadata(row.metadata);
+    if (countedAt) return { id: row.id, countedAt, ...(truckId ? { truckId } : {}) };
   }
   return null;
 }
@@ -132,11 +136,12 @@ function usedBeforeCount({ scheduledService, serviceRecord } = {}, count) {
 // The one call the usage writers make. Returns the metadata to stamp on a
 // stock-unchanged usage movement, or null for a normal deduction.
 async function stockHoldFor(conn, productId, visit) {
-  const count = await latestCount(conn, productId);
+  let count = await latestCount(conn, productId);
   if (!count) return null;
   // `visit` may be a function, so a writer holding only ids reads the visit's times after a count is known.
   const resolved = typeof visit === 'function' ? await visit() : visit;
-  if (!usedBeforeCount(resolved, count)) return null;
+  if (count.truckId) count = await latestCount(conn, productId, resolved?.scheduledService?.technician_id);
+  if (!count || !usedBeforeCount(resolved, count)) return null;
   return {
     stockUnchanged: 'used_before_latest_count',
     countMovementId: count.id,
@@ -149,7 +154,7 @@ async function loadVisit(conn, { scheduledServiceId, serviceRecordId } = {}) {
   const [scheduledService, serviceRecord] = await Promise.all([
     scheduledServiceId
       ? conn('scheduled_services').where({ id: scheduledServiceId })
-        .select('arrived_at', 'check_in_time', 'actual_start_time', 'scheduled_date').first()
+        .select('arrived_at', 'check_in_time', 'actual_start_time', 'scheduled_date', 'technician_id').first()
       : null,
     serviceRecordId
       ? conn('service_records').where({ id: serviceRecordId }).select('started_at', 'service_date').first()

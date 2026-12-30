@@ -56,6 +56,7 @@ import {
   unitText,
 } from "./inventoryCompactHelpers";
 import ProductPhoto, { BesideProductPhoto } from "../../components/ProductPhoto";
+import { TruckLines, trucksOf } from "./truckStock";
 import ProductStockPanel from "./ProductStockPanel";
 import { blocksPerStockUnit, shownStock, storedStock } from "../../lib/bait-blocks";
 import { readStock } from "../../lib/dry-ounces";
@@ -1631,7 +1632,7 @@ export function ProductsTab({
   };
   const startEdit = (p, e) => {
     e && e.stopPropagation();
-    const form = { inBlocks: !!blocksPerStockUnit(p), ...Object.fromEntries(EDIT_FIELDS.map((field) => [field, STOCK_AMOUNTS.includes(field) ? shownStock(p, p[field] ?? "").amount : p[field] ?? ""])) };
+    const form = { inBlocks: !!blocksPerStockUnit(p), onTrucks: trucksOf(p).length > 0, ...Object.fromEntries(EDIT_FIELDS.map((field) => [field, STOCK_AMOUNTS.includes(field) ? shownStock(p, p[field] ?? "").amount : p[field] ?? ""])) };
     editStart.current = { ...form, held: p.inventoryOnHand ?? "", product: p };
     setEditing(p.id);
     setEditForm(form);
@@ -1745,7 +1746,7 @@ export function ProductsTab({
                   className={cn("inv-product-row cursor-pointer", isExpanded && "bg-zinc-50")}
                 >
                   <TD className="inv-cell-name font-medium text-zinc-900" data-label="Product">
-                    <ProductNameButton product={p} expanded={isExpanded} />
+                    <ProductNameButton product={p} expanded={isExpanded}><TruckLines product={p} /></ProductNameButton>
                   </TD>
                   <TD className="inv-cell-ingredient text-ink-secondary" data-label="Active Ingredient">
                     {p.activeIngredient}

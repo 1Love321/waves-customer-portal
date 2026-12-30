@@ -22,6 +22,7 @@ const { callButtons } = require('./alert-call-button');
 const { CHECK_KINDS } = require('./attention-bell-checks');
 const { DISPATCH_ALERT_KINDS } = require('./dispatch-alert-bell-kinds');
 const { DUPLICATE_KINDS } = require('./duplicate-bell-kinds');
+const { TRUCK_KINDS } = require('./truck-bell-kinds');
 const { STUCK_MESSAGE_KINDS } = require('./stuck-message-bell-kinds');
 const { PAYER_UNCONFIRMED_KIND } = require('./booking-payer');
 const { FAILING_CODE_KIND } = require('./gate-code-results');
@@ -375,6 +376,7 @@ const KINDS = [
   PAYER_UNCONFIRMED_KIND,
   ...DISPATCH_ALERT_KINDS,
   ...DUPLICATE_KINDS,
+  ...TRUCK_KINDS,
   ...STUCK_MESSAGE_KINDS,
   ...CHECK_KINDS,
 ];

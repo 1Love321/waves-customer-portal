@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+// Stock per truck (owner 2026-12-30): what the office sees and sends once a second truck is in use.
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { ProductsTab } from './InventoryPage';
+import { IntelligenceBarPageDataProvider } from '../../hooks/useIntelligenceBarPageData';
+
+vi.mock('../../hooks/useRenderedTabBeacon', () => ({ default: () => {} }));
+
+const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const truck = (technicianId, name, raw, over) => ({ technicianId, name, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < 0, ...over });
+const SINCE = '2027-03-01T12:00:00.000Z';
+const split = (over) => ({ trucks: [truck('sam', 'Sam', 130), truck('alex', 'Alex', 18)], since: SINCE, unnamed: 0, difference: 0, ...over });
+
+let product; let movements;
+beforeEach(() => {
+  movements = [];
+  product = { id: 'product-1', name: 'Synthetic product', inventoryOnHand: 148, inventoryUnit: 'fl_oz', vendorPricing: [], truckStock: split() };
+  localStorage.setItem('waves_admin_token', 'synthetic-token');
+  vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+    const path = String(url);
+    if (opts?.method) return response({ success: true });
+    if (path.endsWith('/movements')) return response({ movements });
+    if (path.includes('/inventory?')) return response({ products: [product], total: 1 });
+    if (path.endsWith('/vendors')) return response({ vendors: [] });
+    if (path.endsWith('/label-pipeline')) return response({ enabled: false });
+    throw new Error(`Unexpected request: ${path}`);
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+const sent = (suffix) => fetch.mock.calls.filter(([url, opts]) => String(url).endsWith(suffix) && opts?.method).map(([, opts]) => JSON.parse(opts.body));
+const choose = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const row = () => within(screen.getByRole('button', { name: 'Synthetic product' }));
+
+async function openProduct() {
+  const showToast = vi.fn();
+  render(<MemoryRouter><IntelligenceBarPageDataProvider>
+    <ProductsTab initialProductId="product-1" canAuthor showToast={showToast} />
+  </IntelligenceBarPageDataProvider></MemoryRouter>);
+  await screen.findByRole('button', { name: 'Apply Adjustment' });
+  return showToast;
+}
+
+describe('the product list', () => {
+  it('shows each truck under the name', async () => {
+    await openProduct();
+    expect(row().getByText('Sam 130 fl oz')).toBeInTheDocument();
+    expect(row().getByText('Alex 18 fl oz')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['restock nobody was named for', { unnamed: 78 }, 'Which truck got 78 fl oz?'],
+    ['trucks that do not add up', { difference: 8 }, 'Trucks do not add up'],
+    ['a truck that used more than it held', { trucks: [truck('sam', 'Sam', 130), truck('alex', 'Alex', -5)] }, 'Alex: count it'],
+  ])('says in red: %s', async (_, over, text) => {
+    product.truckStock = split(over);
+    await openProduct();
+    expect(row().getByText(text)).toHaveClass('text-alert-fg');
+  });
+
+  it('with one truck, shows no truck, offers no move and asks for none', async () => {
+    delete product.truckStock;
+    await openProduct();
+    expect(screen.queryByText(/Sam/)).toBeNull();
+    expect(screen.queryByLabelText('Truck')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Move to another truck' })).toBeNull();
+  });
+});
+
+describe('the stock form', () => {
+  it('moves from one truck to the other', async () => {
+    const showToast = await openProduct();
+    choose('Type', 'move');
+    choose('From', 'sam');
+    expect(screen.getByLabelText('To')).toHaveValue('alex');
+    choose('Amount (fl oz)', '50');
+    expect(screen.getByText(/Sam 130 →/).parentElement).toHaveTextContent('Sam 130 → 80 · Alex 18 → 68');
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Moved'));
+    expect(sent('/tech-transfer')).toEqual([{ fromTechnicianId: 'sam', toTechnicianId: 'alex', quantity: 50, unit: 'fl_oz', idempotencyKey: expect.any(String) }]);
+    expect(sent('/adjust')).toEqual([]);
+  });
+
+  it('warns about moving more than the truck shows', async () => {
+    await openProduct();
+    choose('Type', 'move');
+    choose('From', 'alex');
+    choose('Amount (fl oz)', '30');
+    expect(screen.getByText(/more than Alex’s truck shows/)).toBeInTheDocument();
+  });
+
+  it('counts one truck, and the total follows', async () => {
+    const showToast = await openProduct();
+    choose('Type', 'count');
+    choose('Truck', 'sam');
+    choose('Counted on the truck (fl oz)', '100');
+    expect(screen.getByText(/Sam 130 →/).parentElement).toHaveTextContent('Sam 130 → 100 · Total 148 → 118');
+    fireEvent.click(screen.getByRole('button', { name: 'Save count' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Count saved'));
+    expect(sent('/adjust')[0]).toMatchObject({ technicianId: 'sam', movementType: 'correction', setTotal: 100 });
+  });
+
+  it('sends nothing until a truck is picked', async () => {
+    const showToast = await openProduct();
+    choose('Amount (fl oz)', '5');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Adjustment' }));
+    expect(showToast).toHaveBeenCalledWith('Pick a truck');
+    expect(sent('/adjust')).toEqual([]);
+  });
+
+  it('leaves the company total out of Edit', async () => {
+    await openProduct();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.getByLabelText('Low at (fl oz)')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^On hand/)).toBeNull();
+  });
+});
+
+describe('Movement History', () => {
+  const restock = (over) => ({ id: 'm1', movementType: 'restock', quantity: 78, unit: 'fl_oz', stockBefore: 70, stockAfter: 148, createdAt: '2027-03-02T12:00:00.000Z', ...over });
+
+  it('asks which truck a restock went to, and saves the answer', async () => {
+    movements = [restock(), restock({ id: 'm0', createdAt: '2027-02-01T12:00:00.000Z' })];
+    const showToast = await openProduct();
+    const [picker, ...rest] = (await screen.findAllByRole('option', { name: 'Which truck?' })).map((option) => option.closest('select'));
+    expect(rest).toEqual([]); // the one from before the second truck is not asked about
+    fireEvent.change(picker, { target: { value: 'alex' } });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Truck saved'));
+    expect(sent('/movements/m1/technician')).toEqual([{ technicianId: 'alex' }]);
+  });
+
+  it('names both ends of a move', async () => {
+    movements = [{ id: 'm2', movementType: 'tech_transfer', quantity: 50, unit: 'fl_oz', stockBefore: 148, stockAfter: 148, technicianName: 'Alex Sample', metadata: { fromTechnicianId: 'sam' }, createdAt: '2027-03-02T12:00:00.000Z' }];
+    await openProduct();
+    expect(await screen.findByText(/Sam → Alex/)).toBeInTheDocument();
+    expect(screen.getByText('Move')).toBeInTheDocument();
+  });
+});

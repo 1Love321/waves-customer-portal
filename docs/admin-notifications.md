@@ -554,6 +554,8 @@ customer's message by this rule.
 | `promo-charge-blocked:` | a saved card was not charged by a grouped-visit closeout, the balance sweep or the failed-card retry, because the bill's promo code could not be applied (at once; `promo-charge-bell.js`) | the code is applied or cancelled, or the bill is paid or closed |
 | `visit-overdue:` | the visit's day passed and it is still open; one per stop (customer, day, address), however many services | completed, cancelled or moved |
 | `stock-low:` | at its low mark, or short for the booked visits | restocked |
+| `truck-restock:` | with two trucks in use, stock came in that names no technician | a truck is picked under Movement History, or the restock is undone |
+| `truck-count:` | with two trucks in use, a product's trucks do not add up to the company total, or one used more than it held | a truck is counted |
 | `stock-unit:` | the unit needs review | the unit is set |
 | `may-cancel:` | the latest health score is at risk | the score recovers |
 | `card-expiring:` | an Auto Pay card expires within 7 days | the card is updated or no longer charged |

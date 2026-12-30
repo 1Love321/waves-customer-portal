@@ -353,8 +353,17 @@ function adjustmentDigest(input) {
 
 const adjustmentHref = product => `/admin/inventory?tab=products&search=${encodeURIComponent(product.name)}&productId=${product.id}`;
 
+// One draft's key and what it asked for, as saved on the movement; null when the caller sent no key. truck-split.js uses
+// it for a truck's count and a move, whose saved numbers are not the ones typed.
+function idempotencyOf(input, options) {
+  const idempotencyKey = idempotencyKeyFrom(options);
+  return idempotencyKey && { idempotencyKey, idempotencyDigest: crypto.createHash('sha256').update(JSON.stringify(input)).digest('base64url') };
+}
+
 // An earlier send of the same draft already saved this movement: answer with it and change nothing.
-async function savedAdjustment(trx, product, key, digest) {
+async function savedAdjustment(trx, product, draft) {
+  if (!draft) return null;
+  const { idempotencyKey: key, idempotencyDigest: digest } = draft;
   const movement = await trx('product_inventory_movements').where({ product_id: product.id })
     .whereRaw("metadata->>'idempotencyKey' = ?", [key]).first();
   if (!movement) return null;
@@ -372,7 +381,7 @@ async function adjustStock(productId, raw, options = {}) {
   const digest = idempotencyKey && adjustmentDigest(input);
   const run = async (trx) => {
     const product = await loadProduct(productId, trx, true);
-    const replay = idempotencyKey && await savedAdjustment(trx, product, idempotencyKey, digest);
+    const replay = await savedAdjustment(trx, product, idempotencyKey && { idempotencyKey, idempotencyDigest: digest });
     if (replay) return replay;
     const preview = adjustmentPreview(product, input, options);
     assertVersion(preview._version, options.expectedVersion);
@@ -385,7 +394,7 @@ async function adjustStock(productId, raw, options = {}) {
       ...(technicianId ? { technician_id: technicianId } : {}),
       quantity: input.movementType === 'correction' ? plan.delta : Math.abs(plan.delta),
       unit: plan.inventoryUnit, stock_before: plan.stockBefore, stock_after: plan.stockAfter,
-      lot_number: input.lotNumber || null,
+      lot_number: input.lotNumber || null, created_at: trx.raw('clock_timestamp()'), // under the product lock, so it sorts with a truck's count
       metadata: { source: options.source || 'admin_manual_adjustment', adjustedBy: options.actorId || null,
         reason: input.reason || null, note: input.note || null, delta: plan.delta, setTotal: input.setTotal ?? null,
         enteredQuantity: plan.enteredQuantity, enteredUnit: plan.enteredUnit, conversionConfidence: plan.conversionConfidence,
@@ -510,6 +519,7 @@ async function recordGarageTechTransfer(productId, raw, options = {}) {
       unit: inventoryUnit,
       stock_before: currentStock,
       stock_after: currentStock,
+      created_at: trx.raw('clock_timestamp()'),
       metadata: {
         source: 'garage_transfer',
         fromTechnicianId: fromTech ? fromTech.id : null,
@@ -517,6 +527,7 @@ async function recordGarageTechTransfer(productId, raw, options = {}) {
         note,
         enteredQuantity: input.quantity,
         enteredUnit,
+        ...options.extraMetadata,
       },
     }).returning('*');
 
@@ -1020,7 +1031,7 @@ async function changeRestockCount(requestId, raw, options = {}) {
   });
 }
 
-module.exports = { previewStockAdjustment, adjustStock, attributeMovementTechnician, recordGarageTechTransfer,
+module.exports = { previewStockAdjustment, adjustStock, idempotencyOf, savedAdjustment, attributeMovementTechnician, recordGarageTechTransfer,
   previewRestockRequest, createRestockRequest,
   previewRestockAction, updateRestockRequest, changeRestockCount, productIdentity, createCatalogProduct,
   lockCatalogCreate, findActiveProductByExactName, findAliasByNormalizedName, createProductAlias, stockShortfallKey,

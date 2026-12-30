@@ -9,6 +9,8 @@ const productPhotos = require('../services/product-photos');
 const { largeProductPicture, productThumb } = require('../services/product-thumbs');
 const { eligibleVendorPricing } = require('../services/vendor-pricing-eligibility');
 const inventoryOperations = require('../services/inventory-operations');
+const truckSplit = require('../services/truck-split');
+const truckSplitChanges = require('../services/truck-split-changes');
 const { countActiveRestockRequests, restockMeta, whereActiveRestock } = require('../services/inventory-restock-queue');
 const itemAsks = require('../services/item-asks');
 const itemLookups = require('../services/item-lookups');
@@ -52,7 +54,7 @@ router.use((req, _res, next) => {
   next();
 });
 // 2026-08-25 role lockdown: technicians keep DAY-TO-DAY stock operations —
-// product list, movements, stock adjustments, service-usage logging, and
+// product list and
 // the planning reads (forecast / unit review / restock). Everything touching
 // vendors (encrypted credentials), pricing, approvals, price history,
 // scrape/system sync, aliases, AI price lookups, and product create/edit/
@@ -78,8 +80,7 @@ const STAFF_INVENTORY_REQUEST = (req) => {
   // on the route handler itself so technicians cannot act on requests even
   // when GATE_STAFF_DEFAULT_DENY is off).
   if (req.method === 'POST' && (['/restock-requests', '/item-asks', '/tech-cart/lines', '/tech-cart/order', '/quick-order'].includes(p) || /^\/tech-cart\/[^/]+\/count$/.test(p))) return true;
-  return /^\/[^/]+\/adjust$/.test(p)
-    || /^\/waveguard-forecast\/[^/]+\/restock-request$/.test(p)
+  return /^\/waveguard-forecast\/[^/]+\/restock-request$/.test(p)
     || /^\/unit-review\/[^/]+\/fix$/.test(p);
 };
 router.use((req, res, next) => (
@@ -993,11 +994,13 @@ router.get('/', async (req, res, next) => {
     });
   });
 
+    // What is on each truck, once there are two (office only). A failed read leaves the company's total alone on the row.
+    const splits = isAdminRequest ? await truckSplit.splitOf(products).catch((err) => { logger.warn(`[inventory] trucks not read: ${err.message}`); return new Map(); }) : new Map();
     res.json({
       products: products.map((p) => {
         // Only the Products tab shows pictures; every picker reads this list too.
         const photo = req.query.photos === '1' ? { photoUrl: productThumb(p.name) } : {};
-        const mapped = { ...mapProduct(p, pricingMap[p.id] || []), missingDocuments: missingDocuments(p), labelSourceNote: p.label_source_note, archivedAt: p.archived_at, ...photo };
+        const mapped = { ...mapProduct(p, pricingMap[p.id] || []), missingDocuments: missingDocuments(p), labelSourceNote: p.label_source_note, archivedAt: p.archived_at, truckStock: splits.get(p.id), ...photo };
         return isAdminRequest ? mapped : stripOwnerPricing(mapped);
       }),
       total: parseInt(totalCount),
@@ -2541,10 +2544,11 @@ router.get('/protocol-health', async (req, res, next) => {
 // =========================================================================
 // POST /:productId/adjust — manual inventory stock adjustment
 // =========================================================================
-router.post('/:productId/adjust', async (req, res, next) => {
+router.post('/:productId/adjust', requireAdmin, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const result = await inventoryOperations.adjustStock(req.params.productId, {
+    const result = await truckSplitChanges.adjustForOffice(req.params.productId, {
+      technicianId: body.technicianId, // the truck it is for, once there are two
       movementType: body.movementType || 'correction', quantity: body.quantity, setTotal: body.setTotal, unit: body.unit,
       lotNumber: body.lotNumber, reason: body.reason, note: body.note,
     }, { actorId: req.technicianId, source: 'admin_manual_adjustment', allowConversion: false, idempotencyKey: body.idempotencyKey });
@@ -2583,7 +2587,7 @@ router.patch('/movements/:movementId/technician', requireAdmin, async (req, res,
 router.post('/:productId/tech-transfer', requireAdmin, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const result = await inventoryOperations.recordGarageTechTransfer(
+    const result = await truckSplitChanges.moveBetweenTrucks(
       req.params.productId,
       {
         toTechnicianId: body.toTechnicianId,
@@ -2593,6 +2597,7 @@ router.post('/:productId/tech-transfer', requireAdmin, async (req, res, next) =>
         note: body.note,
       },
       {
+        idempotencyKey: body.idempotencyKey,
         actorId: req.technicianId || null,
         ipAddress: req.ip || null,
         userAgent: typeof req.get === 'function' ? (req.get('user-agent') || null) : null,

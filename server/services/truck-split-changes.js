@@ -1,0 +1,103 @@
+/**
+ * What changes stock per truck (truck-split.js): the start with a second truck, and the office's stock form.
+ */
+const db = require('../models/db');
+const logger = require('./logger');
+const operations = require('./inventory-operations');
+const truckStock = require('./truck-stock');
+const { workingTrucks, splitTrucks, splitOf } = require('./truck-split');
+
+const START_LOCK = 'truck-split:start';
+const round4 = (n) => Number(Number(n).toFixed(4));
+const refuse = (message, statusCode = 400, code = 'invalid_truck') => Object.assign(new Error(message), { statusCode, code, isOperational: true });
+
+async function firstToUseStock(conn, trucks) {
+  const row = await conn('product_inventory_movements').where({ movement_type: 'usage' })
+    .whereIn('technician_id', trucks.map((truck) => truck.technicianId)).orderBy('created_at').first('technician_id');
+  return trucks.find((truck) => truck.technicianId === row?.technician_id) || trucks[0];
+}
+
+/**
+ * Starts the split the first time two trucks are in use, and never again. Waits for nobody: a product a visit is taking
+ * from right now makes this try fail, and the next one (every five minutes, scheduler.js) starts it.
+ */
+async function startTrucks(conn = db) {
+  if ((await workingTrucks(conn)).length < 2 || await truckStock.trucksStartedAt(conn)) return false;
+  return conn.transaction(async (trx) => {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [START_LOCK]);
+    if (await truckStock.trucksStartedAt(trx)) return false;
+    const first = await firstToUseStock(trx, await workingTrucks(trx));
+    const products = await trx('products_catalog').whereNotNull('inventory_unit').whereRaw('inventory_on_hand <> 0')
+      .orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
+    if (!products.length) return false;
+    await trx('product_inventory_movements').insert(products.map((product) => ({
+      product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
+      quantity: product.inventory_on_hand, unit: product.inventory_unit,
+      stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
+      metadata: { source: truckStock.OPENING_SOURCE, truckId: first.truckId },
+    })));
+    await require('./audit-log').recordAuditEvent({
+      actor_type: 'system', action: 'inventory.trucks_started', resource_type: 'technician', resource_id: first.technicianId,
+      metadata: { truckId: first.truckId, products: products.length }, critical: true, trx,
+    });
+    return true;
+  });
+}
+
+/** The same, for a caller that carries on whatever happens. */
+const tryStartTrucks = () => startTrucks().catch((err) => {
+  logger.warn(`[truck-split] not started, the next run tries again: ${err.code || err.message}`);
+  return false;
+});
+
+const lockProduct = async (trx, id) => {
+  const product = await trx('products_catalog').where({ id }).forUpdate().first();
+  if (!product) throw refuse('Product not found', 404, 'product_not_found');
+  return product;
+};
+
+// A count of one truck. The other trucks are left alone and the company total becomes what the trucks hold together.
+async function countTruck(trx, { product, input, truck, options }) {
+  const { trucks, unnamed } = (await splitOf([product], trx)).get(product.id);
+  if (unnamed > 0) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
+  const others = trucks.filter((other) => other.technicianId !== truck.technicianId).map((other) => other.raw);
+  // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too.
+  const total = others.includes(null) ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal);
+  const saved = await operations.adjustStock(product.id, { ...input, setTotal: Math.max(0, round4(total)) }, {
+    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, countedAt: new Date().toISOString() },
+  });
+  await truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: saved.product, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
+  return saved;
+}
+
+/** The office's stock form: as it always was with one truck; with more, every change names the truck it is for. */
+async function adjustForOffice(productId, { technicianId, ...input }, options = {}) {
+  return db.transaction(async (trx) => {
+    const split = await splitTrucks(trx);
+    if (!split) return operations.adjustStock(productId, input, { ...options, trx });
+    const truck = split.trucks.find((row) => row.technicianId === technicianId);
+    if (!truck) throw refuse('Pick a truck.');
+    const product = await lockProduct(trx, productId);
+    const key = operations.idempotencyOf({ ...input, technicianId }, options);
+    const replay = await operations.savedAdjustment(trx, product, key);
+    if (replay) return replay;
+    const named = { ...options, trx, technicianId, idempotencyKey: undefined, extraMetadata: key || {} };
+    if (input.setTotal === undefined) return operations.adjustStock(productId, input, named);
+    if (typeof input.setTotal !== 'number' || !(input.setTotal >= 0)) throw refuse('A count must be zero or more', 400, 'invalid_input');
+    return countTruck(trx, { product, input, truck, options: named });
+  });
+}
+
+/** Moves stock from one truck to another; the company total does not change. A repeat send of one draft moves it once. */
+async function moveBetweenTrucks(productId, input, options = {}) {
+  return db.transaction(async (trx) => {
+    const split = await splitTrucks(trx);
+    const working = (id) => split.trucks.some((truck) => truck.technicianId === id);
+    if (split && !(working(input.fromTechnicianId) && working(input.toTechnicianId))) throw refuse('Pick both trucks.');
+    const key = operations.idempotencyOf(input, options);
+    const replay = await operations.savedAdjustment(trx, await lockProduct(trx, productId), key);
+    return replay || operations.recordGarageTechTransfer(productId, input, { ...options, trx, extraMetadata: key });
+  });
+}
+
+module.exports = { startTrucks, tryStartTrucks, adjustForOffice, moveBetweenTrucks };

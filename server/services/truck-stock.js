@@ -5,6 +5,9 @@
  * technician: purchases, garage transfers in and out, losses, and what their visits used. A count changes no company
  * stock (stock_before = stock_after), like a garage transfer. Nothing is guessed: a product never counted on this truck,
  * counted while the technician had another truck, or moved in a unit that does not convert has no amount.
+ *
+ * Once a second truck has started (truck-split.js) every truck is known: one never counted began at zero that day, and an
+ * amount stays with its technician when they change trucks.
  */
 const db = require('../models/db');
 const { convertInventoryQuantity, normalizeInventoryUnit, unitDefinition } = require('./inventory-units');
@@ -13,6 +16,7 @@ const { lockTruck, truckForTechnician } = require('./truck-kit');
 
 const MOVES = ['restock', 'usage', 'damaged_lost', 'correction', 'tech_transfer'];
 const MAX_COUNT = 100000;
+const OPENING_SOURCE = 'truck_opening';
 const same = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
 const refuse = (message, status = 400) => Object.assign(new Error(message), { status, isOperational: true });
 
@@ -22,6 +26,8 @@ function inUnit(amount, from, to) {
   const converted = convertInventoryQuantity(Math.abs(amount), from, to);
   return converted == null ? null : Math.sign(amount) * converted;
 }
+
+const isCounted = (count) => Boolean(count.metadata) && count.metadata.source !== OPENING_SOURCE;
 
 // What one ledger row did to this technician's truck, in the row's unit. A count of the company's shelf did nothing to it.
 function changeOf(move, technicianId) {
@@ -33,25 +39,60 @@ function changeOf(move, technicianId) {
   return ['restock', 'correction'].includes(move.movement_type) ? quantity : -Math.abs(quantity);
 }
 
-// The count already has a visit done before it, even when that visit is closed out afterwards.
-const isAfter = (move, count) => move.created_at > count.created_at && !(move.scheduled_service_id
+// The count already has a visit done before it, even when that visit is closed out afterwards. The start of a second truck
+// is no count: it took over the company's number, which such a visit still has to come off.
+const isAfter = (move, count) => move.created_at > count.created_at && !(isCounted(count) && move.scheduled_service_id
   && usedBeforeCount({ scheduledService: move, serviceRecord: move }, { countedAt: count.created_at }));
 
+// Below zero when more was used than the truck was known to hold.
 function amountNow(count, moves) {
   const changes = moves.filter((move) => move.product_id === count.product_id && isAfter(move, count))
     .map((move) => inUnit(changeOf(move, count.technician_id), move.unit, count.inventory_unit));
   const start = inUnit(Number(count.quantity), count.unit, count.inventory_unit);
   if (start == null || changes.includes(null)) return null;
-  return Number(Math.max(0, changes.reduce((sum, change) => sum + change, start)).toFixed(4));
+  return Number(changes.reduce((sum, change) => sum + change, start).toFixed(4));
 }
 
-// The newest count of each product by each technician, kept only while they have the truck it was taken on.
-async function latestCounts(conn, truckOf) {
-  const rows = await conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
-    .where({ 'm.movement_type': 'truck_count', 'p.active': true }).whereIn('m.technician_id', [...truckOf.keys()])
+// The newest count of each product by each technician.
+function latestCounts(conn, technicianIds, productIds) {
+  return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
+    .where({ 'm.movement_type': 'truck_count' }).whereIn('m.technician_id', technicianIds)
+    .modify((q) => { if (productIds) q.whereIn('m.product_id', productIds); })
     .distinctOn('m.technician_id', 'm.product_id').orderBy(['m.technician_id', 'm.product_id', { column: 'm.created_at', order: 'desc' }])
-    .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', 'm.metadata', 'p.name', 'p.inventory_unit');
-  return rows.filter((row) => same(row.metadata?.truckId, truckOf.get(row.technician_id)));
+    .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', 'm.metadata', 'p.name', 'p.inventory_unit', 'p.active');
+}
+
+// `fromStart`: nobody has counted it on this truck, it is what the truck began with.
+const amountRows = (counts, moves) => counts.map((count) => ({ technicianId: count.technician_id, productId: count.product_id, name: count.name,
+  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: count.metadata?.source === OPENING_SOURCE }));
+
+/** When the second truck started, or null. Set once, by the opening rows of truck-split.js. */
+async function trucksStartedAt(conn = db) {
+  const row = await conn('product_inventory_movements').where({ movement_type: 'truck_count' })
+    .whereRaw("metadata->>'source' = ?", [OPENING_SOURCE]).min('created_at as at').first();
+  return row?.at || null;
+}
+
+// One row per technician and product, counted or not: a truck nobody counted held none when the second truck started.
+async function startedCounts(conn, technicianIds, products, startedAt) {
+  const counted = await latestCounts(conn, technicianIds, products.map((product) => product.id));
+  const key = (technicianId, productId) => `${technicianId}:${productId}`;
+  const have = new Map(counted.map((row) => [key(row.technician_id, row.product_id), row]));
+  return products.flatMap((product) => technicianIds.map((technicianId) => have.get(key(technicianId, product.id))
+    || { technician_id: technicianId, product_id: product.id, quantity: 0, unit: product.inventory_unit, created_at: startedAt, name: product.name, inventory_unit: product.inventory_unit }));
+}
+
+/**
+ * Each technician's amount of each product since the second truck started: [{ technicianId, productId, name, unit, amount }].
+ * `amount` is below zero when more was used than the truck was known to hold, and null when its units do not convert.
+ * `products`: products_catalog rows { id, name, inventory_unit }.
+ */
+async function amountsSinceStart({ technicianIds, products, startedAt }, conn = db) {
+  const stocked = products.filter((product) => product.inventory_unit);
+  if (!technicianIds.length || !stocked.length) return [];
+  const counts = await startedCounts(conn, technicianIds, stocked, startedAt);
+  const moves = await movesSince(conn, counts);
+  return amountRows(counts, moves);
 }
 
 // Rows since the oldest of those counts. One that was undone, and the row that undid it, never happened to the truck.
@@ -66,22 +107,49 @@ function movesSince(conn, counts) {
       'ss.arrived_at', 'ss.check_in_time', 'ss.actual_start_time', 'ss.scheduled_date', 'sr.started_at', 'sr.service_date');
 }
 
+// One truck: only what was counted on it, while its technician still has it.
+async function heldSinceCount(conn, truckOf) {
+  const counts = (await latestCounts(conn, [...truckOf.keys()])).filter((row) => row.active && same(row.metadata?.truckId, truckOf.get(row.technician_id)));
+  if (!counts.length) return [];
+  const moves = await movesSince(conn, counts);
+  return amountRows(counts, moves);
+}
+
+// Two trucks: everything on one, without the products it never had.
+async function heldSinceStart(conn, truckOf, startedAt) {
+  const products = await conn('products_catalog').where('active', true).whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit');
+  return (await amountsSinceStart({ technicianIds: [...truckOf.keys()], products, startedAt }, conn)).filter(({ amount }) => amount !== 0);
+}
+
 /** Technician id -> what is on their truck: [{ productId, name, amount, unit }], by name. `trucks`: [{ id, technicianId }]. */
 async function stockOnTrucks(trucks, conn = db) {
   const held = trucks.filter((truck) => truck.technicianId);
   const truckOf = new Map(held.filter((truck) => held.filter((other) => other.technicianId === truck.technicianId).length === 1)
     .map((truck) => [truck.technicianId, truck.id]));
-  const counts = truckOf.size ? await latestCounts(conn, truckOf) : [];
-  if (!counts.length) return {};
-  const moves = await movesSince(conn, counts);
+  if (!truckOf.size) return {};
+  const startedAt = await trucksStartedAt(conn);
+  const rows = startedAt ? await heldSinceStart(conn, truckOf, startedAt) : await heldSinceCount(conn, truckOf);
   const stock = {};
-  for (const count of counts) {
-    const amount = amountNow(count, moves);
-    if (amount == null) continue;
-    (stock[count.technician_id] ||= []).push({ productId: count.product_id, name: count.name, amount, unit: count.inventory_unit.replace(/_/g, ' ') });
+  for (const { technicianId, productId, name, amount, unit, fromStart } of rows) {
+    if (amount != null) (stock[technicianId] ||= []).push({ productId, name, amount: Math.max(0, amount), unit: unit.replace(/_/g, ' '), ...(fromStart && { fromStart }) });
   }
   for (const items of Object.values(stock)) items.sort((a, b) => a.name.localeCompare(b.name));
   return stock;
+}
+
+// The count row and its audit row, under the product lock its caller holds.
+async function saveTruckCount(trx, { technicianId, truckId, product, quantity, actor }) {
+  const [movement] = await trx('product_inventory_movements').insert({
+    product_id: product.id, technician_id: technicianId, movement_type: 'truck_count', quantity, unit: product.inventory_unit,
+    stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
+    metadata: { source: 'truck_count', truckId, countedBy: actor.id },
+  }).returning('id');
+  await require('./audit-log').recordAuditEvent({
+    actor_type: actor.role === 'admin' ? 'admin' : 'technician', actor_id: actor.id, action: 'inventory.truck_count',
+    resource_type: 'product_inventory_movement', resource_id: movement.id,
+    metadata: { productId: product.id, technicianId, truckId, quantity, unit: product.inventory_unit }, critical: true, trx,
+  });
+  return movement.id;
 }
 
 /** Saves how much of a product is on `truckId` now, in the product's own unit, while that technician still has it. Company stock does not change. */
@@ -97,18 +165,8 @@ async function recordTruckCount({ technicianId, truckId, productId, quantity, un
     if (!unitDefinition(product.inventory_unit) || normalizeInventoryUnit(unit) !== normalizeInventoryUnit(product.inventory_unit)) {
       throw refuse('The unit for this product changed. Reload and count it again.', 409);
     }
-    const [movement] = await trx('product_inventory_movements').insert({
-      product_id: product.id, technician_id: technicianId, movement_type: 'truck_count', quantity, unit: product.inventory_unit,
-      stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
-      metadata: { source: 'truck_count', truckId: truck.id, countedBy: actor.id },
-    }).returning('id');
-    await require('./audit-log').recordAuditEvent({
-      actor_type: actor.role === 'admin' ? 'admin' : 'technician', actor_id: actor.id, action: 'inventory.truck_count',
-      resource_type: 'product_inventory_movement', resource_id: movement.id,
-      metadata: { productId: product.id, technicianId, truckId: truck.id, quantity, unit: product.inventory_unit }, critical: true, trx,
-    });
-    return { id: movement.id };
+    return { id: await saveTruckCount(trx, { technicianId, truckId: truck.id, product, quantity, actor }) };
   });
 }
 
-module.exports = { stockOnTrucks, recordTruckCount };
+module.exports = { OPENING_SOURCE, stockOnTrucks, recordTruckCount, saveTruckCount, trucksStartedAt, amountsSinceStart };

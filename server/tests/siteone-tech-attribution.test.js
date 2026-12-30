@@ -482,7 +482,9 @@ describe('siteone-tech-attribution (PR 2A)', () => {
         }));
         jest.doMock('../services/inventory-operations', () => ({
           attributeMovementTechnician: jest.fn().mockResolvedValue({ success: true, movement: { id: MOV_RESTOCK, technician_id: TECH_TWO } }),
-          recordGarageTechTransfer: jest.fn().mockResolvedValue({ success: true, product: { id: PROD_TAURUS, name: 'Taurus SC' }, movement: { id: MOV_TRANSFER } }),
+        }));
+        jest.doMock('../services/truck-split-changes', () => ({
+          moveBetweenTrucks: jest.fn().mockResolvedValue({ success: true, product: { id: PROD_TAURUS, name: 'Taurus SC' }, movement: { id: MOV_TRANSFER } }),
         }));
         const router = require('../routes/admin-inventory');
         const app = express();
