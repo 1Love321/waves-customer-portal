@@ -272,6 +272,18 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     expect((await db('estimates').where({ id: promised.id }).first()).status).toBe('expired');
   });
 
+  test('a quote sent three weeks late still keeps the promise; one for another service does not', async () => {
+    call = await insertCall({ from_phone: customer.phone, created_at: new Date(Date.now() - 21 * 24 * HOUR), processing_generation: 1, v2_extraction_status: 'valid',
+      ai_extraction_enriched: { service_request: { quote_promised: true, primary_service_category: 'lawn_care' } } });
+    const row = await promise('send_estimate', { processing_generation: 1 });
+    const send = async (service) => (await db('estimates').insert({ customer_id: customer.id, customer_name: 'Fixture Promise', status: 'sent', sent_at: new Date(), service_interest: service,
+      estimate_data: { deliveryState: { firstDeliveredAt: new Date().toISOString(), lastDeliveredAt: new Date().toISOString() } }, token: randomUUID().replaceAll('-', '') }).returning('*'))[0];
+    await send('Pest Control');
+    expect((await judged(row)).status).toBe('open');
+    const lawn = await send('Lawn Care');
+    expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { kind: 'estimate_sent', record_id: lawn.id, basis: 'estimate_sent_to_same_customer_after_14_days' } });
+  });
+
   test('a quote promise carries its draft, else the lead to start from', async () => {
     const { withPromiseQuotes } = require('../services/promise-quotes');
     const row = await promise('send_estimate');
