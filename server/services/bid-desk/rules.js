@@ -99,15 +99,18 @@ const AUTO_CLOSE_NOTE = 'Closed by itself';
 const LAPSED_AFTER_MS = DAY_MS;
 // A date still waiting on an addendum check (needs_date_confirmation) is given this long before the bid closes.
 const LAPSED_FLAGGED_AFTER_MS = 30 * DAY_MS;
+// A Check bid (trade_unclear) with no due date closes after this long.
+const UNCLEAR_AFTER_MS = 14 * DAY_MS;
 
 /**
  * True when an open bid should close itself as 'no_bid': still 'new' (never marked 'bid'), a due date more than 1 day
  * past (more than 30 days past when the date is flagged for confirmation), no submission recorded, and not closed by
- * itself before. A bid with no date never closes. Pure.
+ * itself before. With no date only a Check bid (trade_unclear) closes, 14 days after it came. Pure.
  */
 function lapsedBid(bid, now = new Date()) {
-  if (!bid || bid.status !== 'new' || !bid.due_at || bid.submitted_at) return false;
+  if (!bid || bid.status !== 'new' || bid.submitted_at) return false;
   if (String(bid.decision_note || '').startsWith(AUTO_CLOSE_NOTE)) return false;
+  if (!bid.due_at) return bid.trade_unclear === true && new Date(now).getTime() - new Date(bid.created_at).getTime() > UNCLEAR_AFTER_MS;
   const past = new Date(now).getTime() - new Date(bid.due_at).getTime();
   return past > (bid.needs_date_confirmation ? LAPSED_FLAGGED_AFTER_MS : LAPSED_AFTER_MS);
 }
@@ -153,6 +156,6 @@ function notOurWork(title) {
 }
 
 module.exports = {
-  attachPatch, reminderDue, datesDue, daysLeft, lapsedBid, OPEN_STATUSES, FILL_FIELDS, AUTO_CLOSE_NOTE, LAPSED_AFTER_MS, LAPSED_FLAGGED_AFTER_MS,
+  attachPatch, reminderDue, datesDue, daysLeft, lapsedBid, OPEN_STATUSES, FILL_FIELDS, AUTO_CLOSE_NOTE, LAPSED_AFTER_MS, LAPSED_FLAGGED_AFTER_MS, UNCLEAR_AFTER_MS,
   notOurWork, NOT_OUR_WORK_NOTE,
 };
