@@ -1733,7 +1733,9 @@ function techEstimateChecked(s) {
   if (e.accepted_at || status === 'accepted') return 'Estimate was accepted';
   if (status === 'declined') return 'Estimate was declined';
   if (status === 'expired') return 'Estimate expired';
-  return e.sent_at || RELEASED_STATUSES.has(status) ? 'Estimate was sent' : null;
+  // Sent before the bell rang is why it rang: the technician tapped Send again on one the customer has.
+  const sentAgain = !(e.sent_at && s.row?.created_at) || new Date(e.sent_at) > new Date(s.row.created_at);
+  return sentAgain && (e.sent_at || RELEASED_STATUSES.has(status)) ? 'Estimate was sent' : null;
 }
 
 function termiteHotAnswered(s) {

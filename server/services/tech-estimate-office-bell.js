@@ -92,7 +92,8 @@ async function raise({ estimate, technician, why, detail }) {
     who: 'person',
   }, {
     bell: true,
-    dedupeKey: `${KEY_PREFIX}${id}`,
+    // An estimate the customer already has can need the office again: one bell for each time it went out.
+    dedupeKey: `${KEY_PREFIX}${id}${estimate.sent_at ? `:${new Date(estimate.sent_at).getTime()}` : ''}`,
     detail,
     metadata: { estimateId: id, customerId: estimate.customer_id || null, technicianId: technician?.id || null },
   });

@@ -465,7 +465,8 @@ async function createWalkupIntake({ database = db, technician, body, now = () =>
   return { ok: true, intakeId: outcome.intake.id, expiresAt: outcome.intake.expires_at };
 }
 
-async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin = false, now = () => new Date(), forUpdate = false }) {
+// `onRoute`: the caller has read that this customer is on the technician's route, so whose intake it is and its 24 hours do not matter.
+async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin = false, now = () => new Date(), forUpdate = false, onRoute = false }) {
   if (clientEstimates.isClientScopeId(intakeId)) {
     return clientEstimates.loadClientScope({ database, scopeId: intakeId, technicianId, isAdmin, forUpdate });
   }
@@ -476,11 +477,11 @@ async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin
   if (forUpdate) query.forUpdate();
   const intake = await query.first();
   if (!intake) throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
-  if (!isAdmin && String(intake.technician_id) !== String(technicianId)) {
+  if (!isAdmin && !onRoute && String(intake.technician_id) !== String(technicianId)) {
     throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
   }
   if (intake.revoked_at) throw new WalkupError(410, 'This walk-up intake was revoked.', 'INTAKE_REVOKED');
-  if (new Date(intake.expires_at).getTime() <= now().getTime()) {
+  if (!onRoute && new Date(intake.expires_at).getTime() <= now().getTime()) {
     throw new WalkupError(410, 'This walk-up intake has expired (24-hour limit).', 'INTAKE_EXPIRED');
   }
   return intake;
@@ -615,6 +616,7 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
       propertyId: intake.property_id || null,
       billByInvoice: intake.bill_by_invoice === true,
       notes: isAdmin ? (ed.inputs.notes || '') : clientNote(ed.inputs.notes),
+      ...(!isAdmin && clientEstimates.keptOfficeNote(intake) ? { clientNoteShown: false } : {}),
     };
   }
   return sanitizePersistedEstimateDataForDisallowedAdjustments(ed, Boolean(isAdmin));
@@ -636,7 +638,8 @@ function resolveEffectiveCustomerForScope(intake, opts) {
 
 function savedNote(intake, raw, isAdmin) {
   if (isAdmin) return String(raw.notes || '');
-  return clientNote(raw.notes) || clientEstimates.keptOfficeNote(intake, raw);
+  const written = clientNote(raw.notes);
+  return clientEstimates.keptOfficeNote(intake, written) || written;
 }
 
 function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
@@ -759,7 +762,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
-  if (intake.client_scope) clientEstimates.assertClientEditable(intake, isAdmin);
+  if (intake.client_scope) clientEstimates.assertClientEditable(intake, isAdmin, body?.expectedEditVersion);
   const dryRun = body?.dryRun === true;
   const binding = await resolveIntakeCustomerBinding(intake, trx);
   const scopedBody = buildScopedEstimateBody(intake, body, {
@@ -790,6 +793,8 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
 }
 
 async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now, persistence }) {
+  // Never answered with the other estimate: the page would take it for the quote on its screen, and send it.
+  if (intake.client_scope && intake.estimate_id) throw new WalkupError(409, 'This visit already has an estimate. Open it from the visit.', 'ESTIMATE_EXISTS');
   if (intake.estimate_id) {
     const existing = await trx('estimates').where({ id: intake.estimate_id }).whereNull('archived_at').first();
     if (existing) return { estimate: existing, reused: true, dryRun: false };
@@ -1136,10 +1141,10 @@ async function assertWalkupEstimateSendableForIntake(trx, intake, estimate, bind
   return { expectedCustomerId, identityConflictUnresolved: !resolvedByOffice };
 }
 
-async function reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at }) {
+async function reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at, onRoute }) {
   return database.transaction(async (trx) => {
     const intake = await loadScopedIntake({
-      database: trx, intakeId, technicianId: technician.id, isAdmin, now, forUpdate: true,
+      database: trx, intakeId, technicianId: technician.id, isAdmin, now, forUpdate: true, onRoute,
     });
     validateSendChannelForIntake(intake, channel, { checkCap: false });
     if (!intake.estimate_id) throw new WalkupError(400, 'Save an estimate before sending.', 'ESTIMATE_NOT_SAVED');
@@ -1254,6 +1259,7 @@ function normalizeWalkupSendArgs(opts) {
     body: opts.body || {},
     now: opts.now || (() => new Date()),
     sendEstimate: opts.sendEstimate || null,
+    onRoute: opts.onRoute === true,
   };
 }
 
@@ -1272,13 +1278,13 @@ function buildWalkupSendResponse({ delivered, uncertain, replayed, fallbackEmail
 }
 
 async function sendWalkupEstimate(opts) {
-  const { database, intakeId, technician, isAdmin, channel, body, now, sendEstimate } = normalizeWalkupSendArgs(opts);
+  const { database, intakeId, technician, isAdmin, channel, body, now, sendEstimate, onRoute } = normalizeWalkupSendArgs(opts);
   const at = now();
   const attemptKey = resolveWalkupAttemptKey(body);
   if (clientEstimates.isClientScopeId(intakeId)) {
     return clientEstimates.sendClientEstimate({ database, scopeId: intakeId, technician, isAdmin, channel, attemptKey, body, sendEstimate });
   }
-  const reserved = await reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at });
+  const reserved = await reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at, onRoute });
   const { executeEstimateSend } = require('../routes/admin-estimates');
   const extraSendOptions = {
     now,
