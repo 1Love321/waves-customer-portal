@@ -11,6 +11,8 @@ import { eachGallon, gallonsPatches, isEnteredAmount, isOverHouseTank, levelPatc
 
 const ON = { active: true, waiting: false };
 const NO_STRENGTH = { rateInput: '', rateMethod: null, rateUnitOverride: null, rateAutoSized: false };
+/** A planned tank's amount never reads over its plan. */
+export const floor2 = (value) => Math.floor(value * 100 + 1e-9) / 100;
 const isEntered = (row) => isEnteredAmount(row) || (!!row.amountByHand && !row.rateAutoSized);
 
 /** The gallons an entered amount came to at `each`; null when it was not entered, its strength is not known, or gallons were. */
@@ -56,14 +58,14 @@ function matesPatches(rows, row, method) {
 
 // A house mix line, or one opened blank: its strength is read as fluid ounces (eachGallon), so no other line is marked so.
 const tapsGallons = (row) => !!row.tapGallons || !!houseMixKey(row.name);
-const typed = (row, totalAmount) => ({ ...typedPatch(row, totalAmount), tapGallons: tapsGallons(row), amountFilled: '', amountByHand: true, ...ON });
+const typed = (row, totalAmount) => ({ ...typedPatch(row, totalAmount), typedLast: true, tapGallons: tapsGallons(row), amountFilled: '', amountByHand: true, ...ON });
 
 /** What an amount typed on a spray changes: its own, and everything mixed in the same tank. */
 export function amountPatches(rows, row, method, totalAmount) {
   const patch = typed(row, totalAmount);
   if (row.ownMix) {
     const { sprayedGallons = '', gallonsOther = false, plannedGallons = null } = row;
-    return { [row.productId]: { ...patch, sprayedGallons, gallonsOther, plannedGallons } };
+    return { ...forEach(inTank(rows, row), () => ({ typedLast: false })), [row.productId]: { ...patch, sprayedGallons, gallonsOther, plannedGallons } };
   }
   const next = { ...row, ...patch };
   return { ...matesPatches(rows.map((item) => (item.productId === row.productId ? next : item)), next, method), [row.productId]: patch };
@@ -76,10 +78,12 @@ export function tankGallonsPatches(rows, row, each, patch) {
 
 /** A tapped strength: the gallons entered stay and the amounts follow, or an amount entered stays and the gallons follow. */
 export function strengthPatches(rows, row, level, method) {
-  const patches = levelPatches(rows, row, level);
+  // With no amount typed in it any more, the tank keeps the gallons it was worked out to.
+  const patches = levelPatches(rows.map((item) => (item.workedGallons ? { ...item, sprayedGallons: item.workedGallons } : item)), row, level);
   const next = rows.map((item) => ({ ...item, ...patches[item.productId] }));
   const lead = inTank(next, next.find((item) => item.productId === row.productId)).find((item) => item.amountTyped);
-  return lead ? { ...patches, ...matesPatches(next, lead, method) } : patches;
+  if (lead) return { ...patches, ...matesPatches(next, lead, method) };
+  return Object.fromEntries(Object.entries(patches).map(([id, patch]) => [id, { ...patch, workedGallons: rows.find((item) => item.productId === id).workedGallons || null }]));
 }
 
 /** Taking a product off or back on: one that goes back in a tank takes its gallons, and is in its mix or out of it with the others. */
@@ -90,6 +94,8 @@ export function onOffPatches(rows, row, method) {
   if (mate.ownMix) return { [row.productId]: { ...ON, ownMix: true, ...NO_STRENGTH, workedGallons: null, sprayedGallons: mate.sprayedGallons, gallonsOther: mate.gallonsOther } };
   const outOfMix = row.ownMix ? { ownMix: false, rateInput: null } : {};
   const worked = workedGallons(mate, eachGallon(mate, method));
+  // The amount the tank was worked out from, unchanged since.
+  if (worked && row.amountTyped && workedGallons(row, eachGallon(row, method)) === worked) return patches;
   const gallons = worked || gallonsOf(mate);
   if (!gallons) return { ...patches, [row.productId]: { ...outOfMix, ...patches[row.productId] } };
   const { [row.productId]: own } = gallonsPatches([row], { ...row, sharedTank: false }, eachGallon(row, method), { sprayedGallons: gallons, gallonsOther: !!mate.gallonsOther });
@@ -106,11 +112,11 @@ export function ownMixPatches(rows, row, method) {
   const each = eachGallon(lead, method);
   const withAll = (patches) => forEach(tank, (item) => ({ ...off[item.productId], ...patches[item.productId] }));
   if (gallonsOf(lead)) return withAll(gallonsPatches(next, lead, each, { sprayedGallons: lead.sprayedGallons, gallonsOther: !!lead.gallonsOther }));
-  const said = inTank(next, lead).find((item) => item.amountTyped);
+  const said = inTank(next, lead).filter((item) => item.amountTyped).sort((a, b) => !!b.typedLast - !!a.typedLast)[0];
   if (said) return withAll(amountPatches(next, said, method, said.totalAmount));
   if (!lead.plannedGallons) return off;
   const planned = gallonsPatches(next, lead, each, { sprayedGallons: lead.plannedGallons, gallonsOther: false });
-  return withAll(forEach(tank.filter((item) => planned[item.productId]), (item) => ({ ...planned[item.productId], sprayedGallons: '', amountPicked: false })));
+  return withAll(forEach(tank.filter((item) => planned[item.productId]), (item) => ({ ...planned[item.productId], ...(item.kind === 'tank' && { totalAmount: String(floor2(planned[item.productId].totalAmount)) }), sprayedGallons: '', amountPicked: false })));
 }
 
 /** What a spray's gallons add to its record: the ones entered as sprayed, the ones worked out only as that. */

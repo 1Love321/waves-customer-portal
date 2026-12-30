@@ -4,7 +4,7 @@
 // sight under each spray, and a re-service that starts blank, with no home size behind it.
 import { HOUSE_TAURUS_FL_OZ, flOzAmount } from '@taurus-concentration';
 import { houseMixKey, pestGallonsPatches, pestTankRows } from './fast-complete-dosage';
-import { TSP_PER_FL_OZ } from './measure-units';
+import { TSP_PER_FL_OZ, submittedAmount } from './measure-units';
 import { UNIT_CHOICES, hasAmount, rowAmount } from './fast-complete-products';
 import { GALLON_CHOICES, gallonsOf } from './lawn-weed-gallons';
 import { flOzNumber } from './mix-amount';
@@ -59,7 +59,10 @@ export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLi
 // A mix of its own is as strong as its amount over its gallons, once both are there: the label and yearly checks read it.
 function mixedStrength(row) {
   const gallons = hasAmount(row) && gallonsOf(row);
-  return gallons ? { rate: String(Number((Number(row.totalAmount) / gallons).toFixed(4))), rateUnit: `${row.amountUnit}/gal` } : { rate: '', rateUnit: '' };
+  if (!gallons) return { rate: '', rateUnit: '' };
+  // In the unit the amount is sent in: teaspoons go as fluid ounces.
+  const { totalAmount, amountUnit } = submittedAmount(row.totalAmount, row.amountUnit);
+  return { rate: String(Number((totalAmount / gallons).toFixed(4))), rateUnit: `${amountUnit}/gal` };
 }
 
 /**

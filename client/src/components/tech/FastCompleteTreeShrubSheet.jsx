@@ -412,7 +412,7 @@ function useProductRows(ctx, form) {
     setRows((prev) => prev.map((row) => {
       if (row.productId !== productId) return row;
       // An amount the tech changed is no longer last time's, nor this home's.
-      const next = { ...row, ...patch, ...('totalAmount' in patch || 'amountUnit' in patch ? { fromLast: false, amountTyped: true } : {}) };
+      const next = { ...row, ...('totalAmount' in patch || 'amountUnit' in patch ? { fromLast: false, amountTyped: true } : {}), ...patch };
       return row.needsArea ? stampedBed(row, { ...next, ...('totalAmount' in patch && { amountEntered: patch.totalAmount !== '', amountCarried: !!patch.amountCarried }) }) : next;
     }));
   }, []);

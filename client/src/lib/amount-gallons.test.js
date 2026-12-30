@@ -72,6 +72,37 @@ test('a stronger Taurus mix of its own records how strong it was', () => {
   expect(shownStrength(taurus, 'perimeter_spray')).toEqual({ rate: '0.8', rateUnit: 'fl_oz/gal' });
 });
 
+test('a different mix in teaspoons records its strength in fluid ounces, as its amount is sent', () => {
+  const row = spray('A', 1, { ownMix: true, amountUnit: 'tsp', totalAmount: '6', sprayedGallons: 2 });
+  expect(shownStrength(row, METHOD)).toEqual({ rate: '0.5', rateUnit: 'fl_oz/gal' });
+});
+
+test('switching to a different mix and back leaves a planned mosquito tank as it was', () => {
+  const start = [spray('A', 0.75, { kind: 'tank', sharedTank: false, plannedGallons: 1.5, totalAmount: '1.12' })];
+  const on = apply(start, ownMixPatches(start, start[0], METHOD));
+  expect(apply(on, ownMixPatches(on, on[0], METHOD))[0]).toMatchObject({ totalAmount: '1.12', ownMix: false });
+});
+
+test('leaving a different mix with no gallons keeps the amount typed last', () => {
+  const start = [spray('A', 0.5), spray('B', 2)];
+  let rows = apply(start, ownMixPatches(start, start[0], METHOD));
+  rows = apply(rows, amountPatches(rows, rows[0], METHOD, '1.1'));
+  rows = apply(rows, amountPatches(rows, rows[1], METHOD, '3'));
+  expect(read(apply(rows, ownMixPatches(rows, rows[0], METHOD)))).toEqual([[0.75, 1.5, undefined], [3, 1.5, undefined]]);
+});
+
+test('the product whose amount was typed comes back with it, and another strength still follows it', () => {
+  const start = [spray('A', 10, { levels: [10, 20] }), spray('B', 1)];
+  let rows = apply(start, amountPatches(start, start[0], METHOD, '25'));
+  rows = apply(rows, onOffPatches(rows, rows[0], METHOD));
+  // Without it, the other keeps its gallons at another strength.
+  const alone = apply(rows, strengthPatches(rows, rows[0], 1, METHOD));
+  expect(read(alone)[1]).toEqual([2.5, 2.5, undefined]);
+  rows = apply(rows, onOffPatches(rows, rows[0], METHOD));
+  expect(rows[0]).toMatchObject({ amountTyped: true, totalAmount: '25' });
+  expect(read(apply(rows, strengthPatches(rows, rows[0], 1, METHOD)))).toEqual([[25, 1.25, undefined], [1.25, 1.25, undefined]]);
+});
+
 test('no strength on file, or more Taurus than the house tank takes: no gallons are worked out', () => {
   expect(gallonsShown(spray('X', 1, { totalAmount: '4', amountTyped: true }), null)).toBeNull();
   const taurus = spray('Taurus SC', 0.4, { sharedTank: false, amountTyped: true });

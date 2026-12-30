@@ -8,7 +8,7 @@
 import shortForm from '../../../shared/mosquito-short-form.json';
 import { submittedAmount } from './measure-units';
 import { hasAmount } from './fast-complete-products';
-import { gallonsRecord } from './amount-gallons';
+import { floor2, gallonsRecord } from './amount-gallons';
 import { GALLON_CHOICES, gallonsOf } from './lawn-weed-gallons';
 import { OTHER_DAY, REPORTED, clausesOf, namesStated, placeClauses, reportLines, sentencesOf } from './termite-short-form';
 
@@ -23,7 +23,6 @@ export const isMosquitoShortFormProfile = (profile) => shortForm.serviceKeys.inc
 const floor1 = (value) => Math.floor(value * 10 + 1e-9) / 10;
 // Ounces keep hundredths: 0.75 fl oz a gallon must never read 0.8.
 const round2 = (value) => Math.round(value * 100) / 100;
-const floor2 = (value) => Math.floor(value * 100 + 1e-9) / 100;
 const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /**
