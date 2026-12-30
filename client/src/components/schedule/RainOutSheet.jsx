@@ -23,7 +23,7 @@ import AvailabilityStrip from './AvailabilityStrip';
 import ChoiceButtons, { TEXT_CHOICES } from './ChoiceButtons';
 import { showScheduleSaveNotice } from './ScheduleSaveNotice';
 import RouteShiftNotice from './RouteShiftNotice';
-import { requestReason } from '../../lib/requestReason';
+import { midSentence, requestReason } from '../../lib/requestReason';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -925,7 +925,7 @@ export default function RainOutSheet({ service, initialReason, onClose, onDone, 
 
           {routeLoadError && (
             <div role="alert" className={ALERT_BOX}>
-              {`Could not refresh the rest of the route for this reason (${routeLoadError}). This stop alone still works.`}
+              {`Could not refresh the rest of the route for this reason (${midSentence(routeLoadError)}). This stop alone still works.`}
               <Button className="mt-2 w-full" onClick={() => setRouteRetry((n) => n + 1)}>Retry</Button>
             </div>
           )}

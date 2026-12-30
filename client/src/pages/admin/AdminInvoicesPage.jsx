@@ -6204,7 +6204,7 @@ function CreateInvoice({
           await uploadInvoiceAttachments(invoice.id, queuedAttachments);
         } catch (attachmentErr) {
           showToast(
-            `Invoice ${invoice.invoice_number} is saved as a draft and was not sent: its files did not upload (${attachmentErr.message}). Open it to add the files, then send it.`,
+            `Invoice ${invoice.invoice_number} is saved as a draft and was not sent: its files did not upload (${midSentence(attachmentErr.message)}). Open it to add the files, then send it.`,
             "error",
           );
           onCreated();
@@ -6268,7 +6268,7 @@ function CreateInvoice({
             onCreated();
           } else {
             showToast(
-              `Invoice created: ${invoice.invoice_number} — send state unknown (${sendErr.message}). Check it in the list before resending.`,
+              `Invoice created: ${invoice.invoice_number} — send state unknown (${midSentence(sendErr.message)}). Check it in the list before resending.`,
               "error",
             );
             onCreated();
@@ -6536,7 +6536,7 @@ function CreateInvoice({
         onCreated();
       } else {
         showToast(
-          `Send state unknown for ${pInv.invoice_number} (${err.message}). Check it in the list before resending.`,
+          `Send state unknown for ${pInv.invoice_number} (${midSentence(err.message)}). Check it in the list before resending.`,
           "error",
         );
         onCreated();

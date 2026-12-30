@@ -47,7 +47,7 @@ import { HoldUntilFresh, PhoneListLoading } from "../../hooks/usePhoneListReturn
 import CashForecastTab, { useCashForecastAvailable } from "../../components/admin/CashForecastTab";
 import { bankingSlides } from "./banking-slides";
 import { reportError } from "../../lib/reportError";
-import { requestReason } from "../../lib/requestReason";
+import { midSentence, requestReason } from "../../lib/requestReason";
 const API = import.meta.env.VITE_API_URL || "/api";
 
 function adminFetch(path, options = {}) {
@@ -480,10 +480,10 @@ function PayoutReads({ list, matches, empty }) {
       {/* A failed read must be told apart from "nothing outstanding" and "no payouts". */}
       {matches.error && (
         <ReadFailed read={matches}>
-          Couldn&apos;t load reconciliation ({matches.error.message}). Payouts still to match may be hidden.
+          Couldn&apos;t load reconciliation ({midSentence(matches.error.message)}). Payouts still to match may be hidden.
         </ReadFailed>
       )}
-      {list.error && <ReadFailed read={list}>Couldn&apos;t load payouts ({list.error.message}).</ReadFailed>}
+      {list.error && <ReadFailed read={list}>Couldn&apos;t load payouts ({midSentence(list.error.message)}).</ReadFailed>}
       {empty && !list.error && (
         <ActionFeedback>No payouts yet</ActionFeedback>
       )}

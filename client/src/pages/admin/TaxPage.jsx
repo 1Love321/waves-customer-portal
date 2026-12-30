@@ -2095,7 +2095,7 @@ function MileageTotals({ read }) {
             fontSize: 14,
           }}
         >
-          Couldn't load mileage totals ({read.error.message}). YTD figures are unknown,
+          Couldn't load mileage totals ({midSentence(read.error.message)}). YTD figures are unknown,
           not zero.
         </div>
       )}

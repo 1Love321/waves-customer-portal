@@ -19,7 +19,7 @@ import {
   TD,
 } from "../../../components/ui";
 import { formatETDateOnly } from "../../../lib/timezone";
-import { requestReason } from "../../../lib/requestReason";
+import { midSentence, requestReason } from "../../../lib/requestReason";
 
 // Tax ledger Inbox: bank rows the rules could not settle on their own.
 // Built on the shared V2 primitives (same surface as the rest of the Tax
@@ -394,7 +394,7 @@ function InboxNotices({ status, view, notice, loadError, categoryError, onRetryC
       {notice && <div className="text-sm text-ink-secondary">{notice}</div>}
       {categoryError && (
         <ActionFeedback error onRetry={onRetryCategories}>
-          Categories did not load ({categoryError}); Business needs them.
+          Categories did not load ({midSentence(categoryError)}); Business needs them.
         </ActionFeedback>
       )}
       {loadError && <ActionFeedback error>{loadError}</ActionFeedback>}
