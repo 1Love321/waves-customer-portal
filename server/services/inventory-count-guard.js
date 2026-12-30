@@ -27,6 +27,8 @@ const NOT_COUNT_SOURCES = new Set([
   'siteone_invoice', 'amazon_delivery', 'domyown_shipment', 'gemplers_shipment',
   'homedepot_delivery', 'sprayerdepot_shipment', 'stickermule_delivery', 'tipco_delivery',
   'inventory_unit_review_fix',
+  // Its undo of a held movement carries that count's time (visit-late-products.js undoStock).
+  'late_products',
 ]);
 const COUNT_REASON_RE = /\bcount\b|physical/i;
 // How many recent corrections to read when looking for the newest count.

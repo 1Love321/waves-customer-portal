@@ -269,6 +269,8 @@ postgres('products saved on a finished visit', () => {
     expect(await visitProductCost(f)).toBeCloseTo(26, 2);
     await save(f, { removed: [id] });
     expect(await stock(f, 'first')).toBe(50);
+    const { isCountCorrection } = require('../services/inventory-count-guard');
+    expect((await moves(f, 'first')).filter(isCountCorrection)).toHaveLength(1);
   });
 
   // What a pest recap leaves (pest-recap.js): its lines deleted and written again without their amounts, the amount kept on the history.
@@ -466,6 +468,45 @@ postgres('products saved on a finished visit', () => {
     const [swapped] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: swap, product_name: name, total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
     await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [swapped] }));
     expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: swap, protocol_product_id: headway.id })]);
+    // Two lines answer for one planned product: with one taken off, it was still applied.
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [own] }));
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
+    expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: swap })]);
+    await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
+  });
+
+  test('on a 9x rounds visit a late weed product is matched to the month it was done in, not to the round window', async () => {
+    const { syncLateProductActuals } = require('../services/lawn-protocol-completion');
+    const { getLawnProtocolById } = require('../services/lawn-protocol-operating-layer');
+    const { roundStepForVisit } = require('../services/lawn-rounds');
+    const { isAsNeededRow } = require('../services/lawn-program');
+    const day = '2026-10-31';
+    const step = roundStepForVisit({ recurring_pattern: 'lawn_rounds_9', scheduled_date: day });
+    const all = await mockPg('lawn_protocol_products as lpp').join('lawn_protocol_windows as w', 'w.id', 'lpp.lawn_protocol_window_id').whereNotNull('lpp.product_id')
+      .select('lpp.*', 'w.month', 'w.lawn_protocol_id');
+    // A spot product of the real month whose protocol's round window does not have it.
+    const pair = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].flatMap((month) => all.filter((row) => row.month === month && isAsNeededRow(row)))
+      .map((spot) => ({ spot, round: all.find((row) => row.lawn_protocol_id === spot.lawn_protocol_id && row.month !== spot.month
+        && !all.some((other) => other.lawn_protocol_window_id === row.lawn_protocol_window_id && other.product_id === spot.product_id)) }))
+      .find(({ spot, round }) => round && spot.month === 10);
+    expect([!!step, !!pair, !!(await getLawnProtocolById(mockPg, pair.spot.lawn_protocol_id))]).toEqual([true, true, true]);
+    f = await seed({ line: 'lawn' });
+    await finish(f, []);
+    const { id: recordId } = await record(f);
+    await mockPg('service_records').where({ id: recordId }).update({ service_date: day });
+    await mockPg('lawn_protocol_service_completions').where({ service_record_id: recordId }).del();
+    const [{ id: completionId }] = await mockPg('lawn_protocol_service_completions').insert({ service_record_id: recordId, scheduled_service_id: f.serviceId,
+      customer_id: f.customerId, lawn_protocol_id: pair.spot.lawn_protocol_id, lawn_protocol_window_id: pair.round.lawn_protocol_window_id }).returning('id');
+    const actuals = () => mockPg('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completionId });
+    const [saved] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: pair.spot.product_id, product_name: 'Spot product', total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
+    const matched = async (pattern) => {
+      await mockPg('scheduled_services').where({ id: f.serviceId }).update({ recurring_pattern: pattern });
+      await actuals().del();
+      await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [saved] }));
+      return (await actuals()).map((row) => row.status);
+    };
+    expect(await matched('monthly')).toEqual(['off_protocol_applied']);
+    expect(await matched('lawn_rounds_9')).toEqual(['applied']);
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
 

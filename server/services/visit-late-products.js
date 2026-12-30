@@ -468,18 +468,19 @@ async function writeChanges(trx, visit, sent, saveKey) {
   return { changes: made, findings: [...ctx.findings, ...(made.length && visit.line === 'lawn' ? await lawnFindings(trx, visit.svc, now) : [])] };
 }
 
-// With no product recorded yet: the address the visit was finished at, as its report keeps it.
-function finishedAt(record) {
+// With no product recorded yet: the lawn and the address the visit was finished at, as its completion and its report keep them.
+async function finishedAt(trx, record) {
   const { address } = require('./service-report/report-identity-snapshot').readReportIdentitySnapshot(record) || {};
   const text = address?.line1 && [[address.line1, address.line2].filter(Boolean).join(' '), address.city, address.state, address.zip].filter(Boolean).join(', ');
-  return text ? { site_address_snapshot: text } : null;
+  const lawn = await trx('lawn_protocol_service_completions').where({ service_record_id: record.id }).whereNotNull('property_id').first('property_id');
+  return text || lawn ? { ...(text ? { site_address_snapshot: text } : {}), ...lawn } : null;
 }
 
 async function saveRecord(trx, visit, changes, saveKey) {
   const { svc, record, actor } = visit;
   const history = () => trx('property_application_history').where({ service_record_id: record.id });
   // Where the visit's other products are recorded is where a new one is: the customer may have moved since.
-  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot') || finishedAt(record);
+  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot') || await finishedAt(trx, record);
   await require('./compliance').createComplianceRecords(record.id, { trx });
   const added = changes.filter(({ saved, edited }) => saved && !edited).map(({ saved }) => saved.id);
   if (site && added.length) await history().whereIn('service_product_id', added).update(site);

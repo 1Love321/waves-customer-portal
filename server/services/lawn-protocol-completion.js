@@ -226,7 +226,7 @@ async function roundWindowProducts(trx, protocolId, windowRow, programProducts, 
   const { getLawnProtocolById, withRoundSpotRows } = require('./lawn-protocol-operating-layer');
   const protocol = await getLawnProtocolById(trx, protocolId);
   if (!protocol) return programProducts;
-  return (await withRoundSpotRows(trx, protocol, windowRow, programProducts, { roundStep, strict: false, includeBermudaRemoval: false })).rows;
+  return (await withRoundSpotRows(trx, protocol, windowRow, programProducts, { roundStep, realMonth: roundStep.realMonth, strict: false, includeBermudaRemoval: false })).rows;
 }
 
 async function loadProtocolRows(trx, { structured, window, attributed, bermudaStep = false, bermudaStepMonth = null, roundStep = null }) {
@@ -690,28 +690,38 @@ async function recordLawnProtocolCompletion(trx, {
   return completion;
 }
 
-// A window's program rows as the completion matches them: without the bermuda removal rows (see loadProtocolRows).
-const windowProductRows = async (trx, windowId) => (!windowId ? [] : require('./lawn-bermuda-removal').withoutBermudaRemovalRows(trx('lawn_protocol_products as lpp')
-  .leftJoin('products_catalog as pc', 'lpp.product_id', 'pc.id').where({ lawn_protocol_window_id: windowId }), 'lpp').select('lpp.*', 'pc.name as catalog_product_name'));
+// The program rows a finished visit's late products are matched to (loadProtocolRows): its window's, without the bermuda removal rows, and
+// on a 9x rounds visit with the weed and spot rows of the month it was done in.
+async function windowProductRows(trx, completion, serviceRecord) {
+  const windowId = completion.lawn_protocol_window_id;
+  if (!windowId) return [];
+  const rows = await require('./lawn-bermuda-removal').withoutBermudaRemovalRows(trx('lawn_protocol_products as lpp')
+    .leftJoin('products_catalog as pc', 'lpp.product_id', 'pc.id').where({ lawn_protocol_window_id: windowId }), 'lpp').select('lpp.*', 'pc.name as catalog_product_name');
+  const visit = await trx('scheduled_services').where({ id: serviceRecord.scheduled_service_id }).first('recurring_pattern');
+  const day = require('../utils/date-only').dateOnlyString(serviceRecord.service_date);
+  const step = require('./lawn-rounds').roundStepForVisit({ ...visit, scheduled_date: day });
+  return step ? roundWindowProducts(trx, completion.lawn_protocol_id, { id: windowId }, rows, { ...step, realMonth: Number(day.slice(5, 7)) }) : rows;
+}
 
 /**
  * Products added, corrected or taken off after a lawn visit was finished: only their own rows change, so what the completion
  * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
  */
 async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedIds = [] }) {
-  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_window_id', 'metadata');
+  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_id', 'lawn_protocol_window_id', 'metadata');
   if (!completion) return;
   const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
   if (removedIds.length) {
-    // A planned product taken off was left out; one outside the plan was never there.
-    await rows().whereIn('service_product_id', removedIds).whereNotNull('protocol_product_id').update({
+    // A planned product taken off was left out, unless another line still answers for it; one outside the plan was never there.
+    const standing = rows().whereNotIn('service_product_id', removedIds).whereNotNull('protocol_product_id').select('protocol_product_id');
+    await rows().whereIn('service_product_id', removedIds).whereNotNull('protocol_product_id').whereNotIn('protocol_product_id', standing).update({
       service_product_id: null, status: 'skipped', skip_reason: 'Taken off after the visit', updated_at: new Date(),
       actual_rate_per_1000: null, actual_rate_unit: null, actual_amount: null, actual_amount_unit: null,
     });
     await rows().whereIn('service_product_id', removedIds).del();
   }
   const windowId = completion.lawn_protocol_window_id;
-  const planned = rowsInMatchingOrder(await windowProductRows(trx, windowId), saved);
+  const planned = rowsInMatchingOrder(await windowProductRows(trx, completion, serviceRecord), saved);
   // The substitutes approved for the visit, as the completion recorded them.
   const approved = parseJson(completion.metadata, {}).substitutions || [];
   const { bySubstituteProductId } = resolveSubstitutionsWithGenerics({}, approved, { attributed: !!windowId, protocolProducts: planned, serviceProducts: saved });
