@@ -150,8 +150,9 @@ function isPreDispatchRejection(status, data, isRetry) {
 const WITHOUT_PDF = { canAttachPdf: false, pdfWarning: "The email now goes without the estimate PDF." };
 
 // A reload for the PDF or the channel takes everything the server says now, new warnings included. It keeps the
-// offered assessment, whose switch staff may have turned off, and what is known about the PDF.
-const reloaded = ({ canAttachPdf, pdfWarning, photoAssessmentOffer }, next) => ({ ...next, canAttachPdf, pdfWarning, photoAssessmentOffer });
+// offered assessment, whose switch staff may have turned off, what is known about the PDF, and the grouped properties
+// staff reviewed: the server refuses the send when those changed.
+const reloaded = ({ canAttachPdf, pdfWarning, photoAssessmentOffer, groupVersions }, next) => ({ ...next, canAttachPdf, pdfWarning, photoAssessmentOffer, groupVersions });
 
 function classifySendResponse(response, parsed, isRetry) {
   const { data } = parsed;

@@ -357,6 +357,18 @@ describe('saved estimate send confirmation',()=>{
   await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
  });
 
+ it('sends the grouped properties staff reviewed, not the ones a reload found',async()=>{
+  const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?json({code:'ESTIMATE_REVIEW_STALE',error:'The grouped estimate changed.'},409)
+   :json({...preview,canAttachPdf:true,groupVersions:String(url).includes('attachPdf=1')?{a:'v1'}:{a:'v1',b:'v1'}}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Text message');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await screen.findByText('The grouped estimate changed.');
+  expect(JSON.parse(fetcher.mock.calls.find(([,o])=>o?.method==='POST')[1].body).groupVersions).toEqual({a:'v1'});
+ });
+
  it('goes without the PDF after a lost response when the retry says the PDF could not be made',async()=>{
   const answers=[()=>Promise.reject(new Error('Connection lost')),()=>json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422),()=>json({sent:true,channels:{email:{ok:true,real:true}}})];
   const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?answers.shift()():json({...preview,canAttachPdf:true}));
