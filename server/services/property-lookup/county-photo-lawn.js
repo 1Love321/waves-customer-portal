@@ -86,4 +86,12 @@ function suggestedCountyPhotoLawn(staleImageryConflict, record) {
   return staleImageryConflict && reading?.turfSf && countyPhotoLawnLive() ? reading : undefined;
 }
 
-module.exports = { addCountyPhotoLawn, suggestedCountyPhotoLawn };
+/** A saved estimate's data as the builder reopens it: without its photo reading while the switch is off. */
+function estimateDataForReopen(estData) {
+  const profile = estData.engineRequest?.profile;
+  if (countyPhotoLawnLive() || !profile?.countyPhotoLawn) return estData;
+  const { countyPhotoLawn: _off, ...rest } = profile;
+  return { ...estData, engineRequest: { ...estData.engineRequest, profile: rest } };
+}
+
+module.exports = { addCountyPhotoLawn, estimateDataForReopen, suggestedCountyPhotoLawn };

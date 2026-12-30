@@ -2124,7 +2124,7 @@ router.get('/:id/edit-source', async (req, res, next) => {
   try {
     const estimate = await db('estimates').where({ id: req.params.id }).first();
     if (!estimate) return res.status(404).json({ error: 'Estimate not found' });
-    const estData = parseEstimateData(estimate.estimate_data) || {};
+    const estData = require('../services/property-lookup/county-photo-lawn').estimateDataForReopen(parseEstimateData(estimate.estimate_data) || {});
     const block = estimateReviseBlock(estimate, estData);
     const inputs = estData.inputs && typeof estData.inputs === 'object' && !Array.isArray(estData.inputs)
       ? estData.inputs
