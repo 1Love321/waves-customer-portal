@@ -5991,7 +5991,7 @@ router.get('/tasks', async (req, res, next) => {
 
 router.get('/tasks/:id', async (req, res, next) => {
   if (!gateEnvValue('GATE_IB_PLATFORM')) return res.status(404).json({ error: 'Not found' });
-  if (req.techRole !== 'admin') return res.status(403).json({ error: 'Admin access required' });
+  // A technician opens what they asked the glasses here too: a task is only ever the caller's own (IbTasks.get).
   try {
     const task = await IbTasks.get(req.params.id, getAdminActorId(req), req.query.session_id);
     if (!task) return res.status(404).json({ error: 'Task not found' });
