@@ -450,6 +450,8 @@ const EVIDENCE_BACKFILL_KEYS = {
   // an existing resolved permit is never overwritten by a later null.
   _permitBuildingFacts: "(NOT (property_record \\? '_permitBuildingFacts') OR property_record->'_permitBuildingFacts' = 'null'::jsonb OR COALESCE((property_record->'_permitBuildingFacts'->>'conditionedSqft')::int, 0) <= 0)",
   _permitLiveStatus: 'TRUE',
+  // The lawn read off the county's newer photo (county-photo-lawn.js). A read of a newer photo set replaces an older one.
+  _countyPhotoLawn: 'TRUE',
   // County wall lengths (termite-bait-walls.js). A drawing of this row's parcel is never replaced, only completed with
   // its photo (`replaces`), so one that finishes late cannot overwrite a newer one.
   _countyWalls: "(property_record->'_countyWalls' IS NULL OR property_record->'_countyWalls'->>'parcelId' IS DISTINCT FROM property_record->'_parcel'->>'paoParcelId')",
@@ -547,6 +549,10 @@ async function attachCommercialSuiteSizeToCachedLookup(address, stamp) {
   return attachEvidenceToCachedLookup(address, '_commercialSuiteSize', stamp);
 }
 
+async function attachCountyPhotoLawnToCachedLookup(address, reading, { attemptId, dataSavedAt }) {
+  return attachEvidenceToCachedLookup(address, '_countyPhotoLawn', reading, { attemptId, dataSavedAt, requireRowVersionGuard: true });
+}
+
 async function attachPixelTurfShadowToCachedLookup(address, shadow, attemptId) {
   return attachEvidenceToCachedLookup(address, '_pixelTurfShadow', shadow, { attemptId });
 }
@@ -595,6 +601,15 @@ async function attachPixelTurfToCachedLookup(
     logger.warn('[lookup-cache] pixel turf backfill failed', { code: err?.code || 'none' });
     return false;
   }
+}
+
+// The county photo reading on this parcel's saved lookup, expired or not. Throws when it cannot be read, so the caller
+// does not pay for a reading it may already have.
+async function getStoredCountyPhotoLawn(address, parcel) {
+  if (isCacheDisabled()) return undefined;
+  const row = await db('property_lookups').where({ address_hash: addressKey(address).hash }).first('property_record');
+  const saved = row?.property_record;
+  return saved?._parcel?.parcelId === parcel?.parcelId ? saved?._countyPhotoLawn : undefined;
 }
 
 async function getStoredLivePermitEvidence(address) {
@@ -969,6 +984,8 @@ module.exports = {
   attachFloodZoneToCachedLookup,
   attachCountyWallsToCachedLookup,
   attachWaterGisToCachedLookup,
+  attachCountyPhotoLawnToCachedLookup,
+  getStoredCountyPhotoLawn,
   attachPoolPermitsToCachedLookup,
   attachAddressAuditToCachedLookup,
   attachCommercialSuiteSizeToCachedLookup,
