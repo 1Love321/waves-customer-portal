@@ -357,12 +357,15 @@ maybeDescribe('alert relevance re-arm (live Postgres)', () => {
     const pageBell = (kind, visitId) => bell({ category: 'ops_digest', created_at: at(20), metadata: { ownerAlert: kind, dedupeKey: `owner-alert:${kind}:${visitId}`, subject: { type: 'visit', id: visitId }, customerId: mover.id } });
     const [cancelled, moved, waiting] = [await visit('confirmed'), await visit('confirmed'), await visit('confirmed')];
     const bells = [await pageBell('reschedule-request', cancelled.id), await pageBell('reschedule-left', moved.id), await pageBell('reschedule-request', waiting.id)];
-    const move = (id, initiated_by) => db('reschedule_log').insert({ scheduled_service_id: id, customer_id: mover.id, original_date: day, new_date: day, initiated_by, created_at: at(10) });
+    const before = etDateString(new Date(now.getTime() + 2 * DAY));
+    const move = (id, initiated_by, original_date = before) => db('reschedule_log').insert({ scheduled_service_id: id, customer_id: mover.id, original_date, new_date: day, initiated_by, created_at: at(10) });
+    // The overnight planner's move answers nobody, and a new technician on the same slot is no move.
     await move(waiting.id, 'auto_dispatch');
+    await move(waiting.id, 'admin', day);
     try {
       expect(await sweep(...bells)).toEqual([null, null, null]);
       await db('scheduled_services').where({ id: cancelled.id }).update({ status: 'cancelled' });
-      await move(moved.id, 'customer_self_serve');
+      await move(moved.id, 'sms_offer_ai');
       expect(await sweep(...bells)).toEqual(['Visit is cancelled', 'Visit was moved', null]);
     } finally {
       await db('reschedule_log').whereIn('scheduled_service_id', [cancelled.id, moved.id, waiting.id]).del();
@@ -374,7 +377,7 @@ maybeDescribe('alert relevance re-arm (live Postgres)', () => {
     const [old, today] = [await accepted(at(47)), await accepted(now)];
     expect(await sweep(old, today)).toEqual([null, null]);
     await insert('scheduled_services', { customer_id: accepter.id, source_estimate_id: estimate.id, scheduled_date: day, service_type: 'General Pest Control', status: 'confirmed', created_at: at(46) });
-    expect(await sweep(old, today)).toEqual(['A visit was booked', null]);
+    expect(await sweep(old, today)).toEqual(['Nothing is left to schedule', null]);
   });
 
   test('an estimator call bell with no call customer and no lead of its own follows the lead the call is stamped with (metadata lead_id or relay_lead_id) or that carries the call\'s sid; a deleted one leaves it open', async () => {

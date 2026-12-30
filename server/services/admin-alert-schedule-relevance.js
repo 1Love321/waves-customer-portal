@@ -176,8 +176,8 @@ function acceptedVisitBookedSettled(s) {
 
 // It rings and stays for the day it came in (every accept rings, owner 2026-12-24), then closes once the visit is booked.
 function acceptedNoticeSettled(s) {
-  const reason = acceptedVisitBookedSettled(s);
-  return reason && s.bellAt && etDateString(s.bellAt) < s.todayET ? reason : null;
+  // Its own words: "scheduled" there also covers an accept that needs no visit.
+  return acceptedVisitBookedSettled(s) && s.bellAt && etDateString(s.bellAt) < s.todayET ? 'Nothing is left to schedule' : null;
 }
 
 // The visit the customer wanted to move is off the books, ran, or was moved by them or the office since (owner 2026-12-30).
