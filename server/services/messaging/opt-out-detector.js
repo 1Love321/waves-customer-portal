@@ -1,5 +1,3 @@
-const { matchPlainRefusal } = require('./plain-refusal');
-
 const EXACT_OPT_OUT = new Set([
   'STOP',
   'STOPALL',
@@ -254,16 +252,6 @@ function detectSmsOptCommand(body) {
       action: 'opt_out',
       reason: 'opt_out_natural_language',
       sourceKeyword: NO_TEXTS.source,
-      detectionMethod: 'natural_language',
-    };
-  }
-
-  const plainRefusal = matchPlainRefusal(body);
-  if (plainRefusal) {
-    return {
-      action: 'opt_out',
-      reason: 'opt_out_natural_language',
-      sourceKeyword: plainRefusal,
       detectionMethod: 'natural_language',
     };
   }
