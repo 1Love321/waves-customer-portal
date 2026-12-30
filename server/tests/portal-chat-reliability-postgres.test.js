@@ -200,7 +200,7 @@ postgres('portal chat durable turns (PostgreSQL)', () => {
     const ticking = setInterval(() => { ticks += 1; }, 25);
     const response = await runPortalTurn(args(requestId, async (turn) => {
       await turn.transaction('slow guarded write', async (trx) => {
-        await trx.raw('SELECT pg_sleep(3)');
+        await trx.raw('SELECT pg_sleep(30)'); // longer than the wait below, so only the cancellation can release it
         await trx('ai_escalations').insert({
           customer_id: customerId,
           portal_chat_request_id: turn.requestRowId,

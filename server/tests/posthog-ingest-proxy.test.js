@@ -390,6 +390,9 @@ describe('per-IP limiter after the gate', () => {
       delete process.env.POSTHOG_INGEST_MAX_IN_FLIGHT;
     });
     const { srv, base } = await listen(r);
+    // The route's own 10 s upstream deadline aborts too. It never fires here, so only the disconnect can.
+    const realSetTimeout = global.setTimeout;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...args) => realSetTimeout(ms === 10000 ? () => {} : fn, ms, ...args));
     // Emulates real fetch: pending until released OR rejected on abort.
     let sawAbort = false;
     let releaseUpstream;
@@ -414,6 +417,7 @@ describe('per-IP limiter after the gate', () => {
       expect(await get(base, '/ingest/flags/', '203.0.113.10')).toBe(200);
       releaseUpstream();
     } finally {
+      timers.mockRestore();
       await new Promise((done) => srv.close(done));
     }
   });
