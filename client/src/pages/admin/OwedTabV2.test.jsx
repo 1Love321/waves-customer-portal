@@ -127,6 +127,23 @@ describe("OwedTabV2", () => {
     expect(screen.getByText(/2 open · 1 overdue/)).toBeInTheDocument();
   });
 
+  it("puts the promised quote's own step first: its draft, else the builder filled in", async () => {
+    const base = { ...rows()[0], fulfillment: null };
+    const list = [
+      { ...base, id: "q1", description: "Has a draft", quote: { draft: { id: "est-1", price: "$84 a month", proposal: false }, lead: null } },
+      { ...base, id: "q2", description: "Has none", quote: { draft: null, lead: { id: "lead-1", first_name: "Sam", phone: "+15555550123", service_interest: "Lawn" } } },
+      { ...base, id: "q3", description: "Technician login" },
+    ];
+    globalThis.fetch.mockImplementation(async (url) => (isAutoClosed(url) ? AUTO_CLOSED_EMPTY : { ok: true, status: 200, json: async () => ({ commitments: list }) }));
+    render(<OwedTabV2 />);
+    const card = async (text) => within((await screen.findByText(text)).closest("li"));
+    const draft = await card("Has a draft");
+    expect(draft.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/admin/estimates?editEstimateId=est-1");
+    expect(draft.getByText("Draft: $84 a month")).toBeInTheDocument();
+    expect((await card("Has none")).getByRole("link", { name: "Estimate" })).toHaveAttribute("href", "/admin/pipeline?tab=new&leadId=lead-1&customerName=Sam&customerPhone=%2B15555550123&serviceInterest=Lawn");
+    expect((await card("Technician login")).queryByRole("link", { name: /Review|Estimate/ })).not.toBeInTheDocument();
+  });
+
   it("never marks customer-party promises as overdue even when due_at passed", async () => {
     const customerRows = [{
       id: "cust-p1", call_log_id: "33333333-2222-4333-8444-555555555555", party: "customer", kind: "send_photos",

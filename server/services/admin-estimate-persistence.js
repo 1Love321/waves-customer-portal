@@ -3933,7 +3933,11 @@ function selfServeMintEditRefusal(estimate) {
 // expired, and only an engine-verified reprice can land on it (a fallback
 // or NULL write is refused by the live-link guard) — so the operator
 // re-saves it through the engine and then extends it.
+// A draft that never went out is recoverable too, gate or no gate: no customer
+// holds its link, so its date closes nothing. A promised quote stays a draft
+// past its date (estimate-expiration.js); sending gives it a new one.
 function expiredRowRecoverableUnderGate(row) {
+  if (row?.status === 'draft' && !row.sent_at && !row.viewed_at) return true;
   const gate = require('./pricing-authority-gate');
   return (gate.gatedSendAuthorityPredicateApplies() && !gate.rowPassesGatedSendAuthority(row || {}))
     || !gate.rowClearOfLegacyAutofillHold(row || {});
@@ -3972,8 +3976,8 @@ function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   // expired all the same: the public route serves the expired page off the
   // timestamp, so a revise would report saved while the customer's link keeps
   // showing nothing new. Same verdict as status='expired'.
-  const expiresAt = estimate?.expires_at ? new Date(estimate.expires_at) : null;
-  if (expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt <= now && !expiredRecovery) {
+  // (No date, or one that is not a date, compares false.)
+  if (new Date(estimate?.expires_at || NaN) <= now && !expiredRecovery) {
     return { message: 'This estimate has passed its expiration date and can no longer be edited. Extend it first, then edit.', statusCode: 409 };
   }
   return null;
