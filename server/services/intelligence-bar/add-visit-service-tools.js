@@ -139,6 +139,8 @@ async function loadVisit(id) {
 
 // Two or more services sold together on the visit's accepted estimate: slot-reservation.js keeps them as this line of the notes.
 const soldTogether = (row) => /^Accepted service mix: (.+ \+ .+?)\.?$/m.exec(row.notes || '')?.[1].slice(0, 300) || null;
+// A one-time visit whose price can cover more than the service on it: its estimate sold several, or its notes no longer say.
+const maybeBundle = (row) => !ofPlan(row) && Boolean(soldTogether(row) || (row.source_estimate_id && !/^Accepted service mix: [^+]+$/m.test(row.notes || '')));
 const ofPlan = (row) => Boolean(row.is_recurring || row.recurring_parent_id);
 
 // Not a visit that can still take a service: finished, called off, or free.
@@ -152,7 +154,7 @@ function visitRefusal(row) {
   // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
   if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
   // One price for all of them, and only the first is on the visit by its catalog id.
-  if (!ofPlan(row) && soldTogether(row)) return onSchedule(`That visit's price already covers several services from its estimate: ${soldTogether(row)}.`, 'visit_sold_as_bundle');
+  if (maybeBundle(row)) return onSchedule(`That visit's price can already cover several services from its estimate${soldTogether(row) ? `: ${soldTogether(row)}` : ''}.`, 'visit_sold_as_bundle');
   if (!(Number(row.estimated_price) > 0)) return onSchedule('That visit has no price of its own, so there is no old total to add to.', 'visit_unpriced');
   return null;
 }
@@ -221,22 +223,21 @@ function bodyFor({ row, addons }, service, cents) {
 // that moves it, and every line already there keeps its price and discount.
 // A stored total that never matched its lines rises by some other amount, so it is refused here too.
 async function totalFor(visit, body, cents) {
-  const { previewVisitDetails } = require('../../routes/admin-schedule');
-  const reply = await previewVisitDetails({ id: visit.row.id, body });
+  const reply = await require('../../routes/admin-schedule').previewVisitDetails({ id: visit.row.id, body });
   if (reply.status !== 200) return refuse(`The Schedule screen refuses this: ${reply.json?.error || 'no reason given'} Nothing was changed.`, reply.json?.code || 'schedule_refused');
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
-  // Without the new line the visit has to come out at the total it has now, or an old discount would be worked out anew.
-  const asItIs = await previewVisitDetails({ id: row.id, body: { ...body, addons: body.addons.slice(0, -1) } });
   // The save looks up an old line without a catalog id again by its key or name, which can change whether it repeats.
   const kept = visit.addons.every((a) => a.service_id && addons.some((line) => line.submittedAddonId === a.id && toCents(line.price) === toCents(a.estimated_price)))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
   const rise = toCents(total) - toCents(row.estimated_price);
   const moreDiscount = (toCents(appointmentDiscountDollars) || 0) - (toCents(row.discount_dollars) || 0);
+  // What more comes off is the visit's own percentage of the new price, or an old discount was worked out anew.
+  const ownShare = Number(row.discount_type === 'percentage') * cents * Number(row.discount_amount) / 100;
   const sound = [
-    kept, toCents(asItIs.json.total) === toCents(row.estimated_price), addons.length === visit.addons.length + 1, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
-    !added?.submittedAddonId, toCents(added?.price) === cents, moreDiscount >= 0, rise > 0, rise === cents - moreDiscount,
+    kept, addons.length === visit.addons.length + 1, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
+    !added?.submittedAddonId, toCents(added?.price) === cents, [0, Math.floor(ownShare), Math.ceil(ownShare)].includes(moreDiscount), rise > 0, rise === cents - moreDiscount,
   ].every(Boolean);
   if (!sound) return onSchedule('Adding this service would also change another price or discount on the visit.', 'other_prices_move');
   return { newCents: toCents(total), rise, lineName: added.serviceName };

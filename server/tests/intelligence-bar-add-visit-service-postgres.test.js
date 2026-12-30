@@ -110,7 +110,11 @@ postgres('add_visit_service on real Postgres', () => {
     }
     // A stored discount that no longer matches its rule would be worked out anew on the old work too.
     const stale = await booked({ estimated_price: 115, discount_type: 'percentage', discount_amount: 10, discount_dollars: 5 });
-    expect(await run(stale)).toMatchObject({ code: 'other_prices_move' });
+    for (const stacking of ['true', 'false']) {
+      const was = process.env.GATE_DISCOUNT_STACKING;
+      process.env.GATE_DISCOUNT_STACKING = stacking;
+      try { expect(await run(stale)).toMatchObject({ code: 'other_prices_move' }); } finally { if (was === undefined) delete process.env.GATE_DISCOUNT_STACKING; else process.env.GATE_DISCOUNT_STACKING = was; }
+    }
     // The save drops an old line with no name.
     const nameless = await booked();
     await line(nameless, { service_name: ' ', base_price: null, estimated_price: null });
@@ -244,6 +248,12 @@ postgres('add_visit_service on real Postgres', () => {
   test('services sold together on one estimate: a one-time visit is refused, a plan visit names them on the card', async () => {
     const mix = (names, over) => booked({ notes: `Gate is open\nAccepted service mix: ${names}.\nCall first`, ...over });
     expect(await run(await mix('Paper Wasps + Flea Treatment'))).toMatchObject({ code: 'visit_sold_as_bundle' });
+    // The notes can be edited: a one-time visit from an estimate has to say it sold one service.
+    const [sold] = await db('estimates').insert({ customer_name: 'Test Example', status: 'accepted', token: randomUUID() }).returning('id');
+    expect(await run(await booked({ source_estimate_id: sold.id, notes: 'Gate is open' }))).toMatchObject({ code: 'visit_sold_as_bundle' });
+    expect(await run(await mix('Paper Wasps', { source_estimate_id: sold.id }))).toMatchObject({ preview: true });
+    await db('scheduled_services').where({ source_estimate_id: sold.id }).update({ source_estimate_id: null });
+    await db('estimates').where({ id: sold.id }).del();
     expect(words(await run(await mix('4x Pest Control + 9x Lawn Care', { is_recurring: true })))).toMatch(/Its accepted estimate sold: 4x Pest Control \+ 9x Lawn Care\. Check .* is not one of these/);
     expect(words(await run(await mix('4x Pest Control')))).not.toMatch(/accepted estimate/);
   });

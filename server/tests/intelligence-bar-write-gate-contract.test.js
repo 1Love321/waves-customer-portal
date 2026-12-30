@@ -1496,7 +1496,7 @@ const UNCONFIRMED_CALLS = [
       ] : [];
     const addServiceSpies = toolName === 'add_visit_service'
       ? [
-        jest.spyOn(require('../routes/admin-schedule'), 'previewVisitDetails').mockResolvedValue({ status: 200, json: { total: 215, legacyGrossUnknown: false, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }).mockResolvedValueOnce({ status: 200, json: { total: 215, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }).mockResolvedValueOnce({ status: 200, json: { total: 120, addons: [] } }),
+        jest.spyOn(require('../routes/admin-schedule'), 'previewVisitDetails').mockResolvedValue({ status: 200, json: { total: 215, legacyGrossUnknown: false, addons: [{ submittedAddonId: null, serviceName: 'Nest Removal', price: 95 }] } }),
         jest.spyOn(require('../routes/admin-schedule'), 'updateVisitDetails').mockImplementation(async () => { throw new Error('add_visit_service preview ran the save'); }),
         jest.spyOn(require('../routes/admin-schedule'), 'findBillingCoveredVisits').mockResolvedValue(new Map()),
         jest.spyOn(require('../routes/admin-schedule'), 'findEstimateScopedCommitment').mockResolvedValue(null),
