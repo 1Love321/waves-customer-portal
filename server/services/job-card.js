@@ -557,6 +557,7 @@ const RODENT_PROCEDURE_ONLY_KEYS = new Set([
   'rodent_sanitation_heavy', 'rodent_dead_animal_removal', 'rodent_dead_animal_sanitation', 'rodent_trapping_sanitation', 'rodent_trapping_exclusion_sanitation',
 ]);
 const NONCHEMICAL_FIELD_KEYS = new Set(['mud_dauber_removal', 'area_addon_web_sweep', 'wildlife_trapping']);
+const LAWN_JOB_KEYS = new Set(['plugging', 'lawn_soil_test']);
 const BILLING_ONLY_KEYS = new Set(['waveguard_membership', 'rodent_guarantee']);
 const BILLING_ONLY_NOTE = 'Plan or warranty item — no field protocol';
 const noProtocolNote = (category, serviceKey) => (
@@ -574,6 +575,7 @@ const NONCHEMICAL_FIELD_NOTE = 'Field procedure: steps only, no products on this
 function procedureOnlySpec(category, serviceKey) {
   if (category === 'inspection' && INSPECTION_PROCEDURE_ONLY[serviceKey]) return INSPECTION_PROCEDURE_ONLY[serviceKey];
   if (category === 'rodent' && RODENT_PROCEDURE_ONLY_KEYS.has(serviceKey)) return ['rodent', PROCEDURE_ONLY_NOTE];
+  if (LAWN_JOB_KEYS.has(serviceKey)) return ['lawn_jobs', NONCHEMICAL_FIELD_NOTE];
   if (NONCHEMICAL_FIELD_KEYS.has(serviceKey)) return ['field_nonchemical', NONCHEMICAL_FIELD_NOTE];
   return [];
 }

@@ -405,12 +405,12 @@ export default function AdminLayoutV2({ pageBoundary }) {
     if (!sessionReady || !["admin", "technician"].includes(user?.role)) return undefined;
     const stopReader = prepareInAppReader();
     const stopPush = registerInAppPush({ subscribeAdminTokenRefresh, isSameStaffSessionRenewal });
-    // The tap-to-save mint and the glasses pass are admin-only on the server.
-    const adminStops = user.role === "admin" ? [registerSaveCardRelay(), keepGlassesPass()] : [];
+    // The tap-to-save mint is admin-only on the server.
+    const stops = [keepGlassesPass(), ...(user.role === "admin" ? [registerSaveCardRelay()] : [])];
     return () => {
       stopReader();
       stopPush();
-      adminStops.forEach((stop) => stop());
+      stops.forEach((stop) => stop());
     };
   }, [sessionReady, user?.role]);
   const pendingAlert = usePendingAlertBanner({ sessionReady, fieldBusy, location, navigate });

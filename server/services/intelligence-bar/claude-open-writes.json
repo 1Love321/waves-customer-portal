@@ -57,6 +57,7 @@
   {"method":"POST","endpoint":"/admin/agents/pathology/proposals/:id/review","fields":[]},
   {"method":"POST","endpoint":"/admin/agents/sealed-eval/runs","fields":["baselineRunId","resumeRunId"]},
   {"method":"POST","endpoint":"/admin/agents/sealed-eval/seal","fields":[]},
+  {"method":"DELETE","endpoint":"/admin/agents/subscriptions/:id","fields":[]},
   {"method":"PUT","endpoint":"/admin/agents/subscriptions/:id","fields":["account","plan"]},
   {"method":"POST","endpoint":"/admin/agents/voice-profiles/:id/review","fields":[]},
   {"method":"POST","endpoint":"/admin/analytics/data-manager/upload","fields":[]},
