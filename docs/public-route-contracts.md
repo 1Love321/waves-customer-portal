@@ -6929,7 +6929,11 @@ table, and the one-time lawn treatment and the lawn pest knockdown price at
 fungus work; the posted track still picks the program, the bahia review and
 the grass the line reports; a draft stored before that keeps its own grass
 rows and the old one-time multiple, estimate stamp `legacyLawnOneLane` (kept
-on the wizard's stored draft, not in the response)). Service-menu phase 2 (2026-09-03) widened the instant
+on the wizard's stored draft, not in the response); since 2026-12-30, new
+quotes only, a bahia lawn plan prices from the St. Augustine rows too: a draft
+stored before that keeps the bahia rows for the plan, estimate stamp
+`legacyBahiaLawnPrice`, kept the same way, and its one-time lawn price follows
+`legacyLawnOneLane` alone). Service-menu phase 2 (2026-09-03) widened the instant
 set by two keys: `oneTimeMosquito` (menu `mosquito_one_time`; priced by
 treatable lot area; station / dunk add-ons are staff-scoped and never
 site-selectable) and menu `lawn_pest_knockdown` → `lawnPestControl`
@@ -6998,9 +7002,9 @@ shortly." (the same copy as `unknown_grass_type_priced_st_augustine`; both
 reasons are in `RESIDENTIAL_VERIFICATION_REASONS`, so the lead is a residential
 verification, not a commercial one). The lead is captured with zero totals and
 no self-book handoff. One-time lawn requests are unchanged (not the recurring
-program), and with the gate off a bahia lawn prices exactly as before. Already
-sent estimates are not affected: a stored estimate replayed as sold keeps its
-price.
+program), and with the gate off a new bahia lawn prices from the St. Augustine
+rows like every lawn (since 2026-12-30). Already sent estimates are not
+affected: a stored estimate replayed as sold keeps its price.
 
 Keyed quote-on-request (a catalog `serviceKey`/`service_key` whose row is
 `public_quote_selectable=true` but carries NO `PUBLIC_QUOTE_REQUESTS` entry,
