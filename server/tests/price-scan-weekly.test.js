@@ -226,8 +226,10 @@ describe('runWeeklyScan (injected deps)', () => {
     const cheap = { isOpportunity: true, baseline: { vendor: 'SiteOne', price: 95, quantity: '78 oz' }, best: { vendor: 'DoMyOwn', price: 1, quantity: '78 oz', source_url: 'https://d/q' } };
     const scanMany = jest.fn(async (all) => all.map(({ product }) => ({ product, scan: { verified: [{ vendor: 'DoMyOwn' }], skipped: [], opportunity: product.isGeneric ? cheap : { isOpportunity: false } } })));
     const keepPrices = jest.fn(async () => 4);
+    const searchShopping = jest.fn(async () => null);
     const createDraft = jest.fn();
-    const r = await runWeeklyScan({ vendorByName: siteoneOnly, vendors: VENDORS, specs, genericSpecs: [generic], scanMany, keepPrices, createDraft, pastAsks: NO_PAST });
+    const r = await runWeeklyScan({ vendorByName: siteoneOnly, vendors: VENDORS, specs, genericSpecs: [generic], scanMany, keepPrices, searchShopping, createDraft, pastAsks: NO_PAST });
+    expect(searchShopping.mock.calls[0][1].map(({ name }) => name)).toEqual(['Quillmark SC']); // Google Shopping gets the generics too
     expect(keepPrices.mock.calls[0][0].map(({ product }) => product.name)).toEqual(['A', 'B', 'C', 'Quillmark SC']);
     expect(createDraft).not.toHaveBeenCalled();
     expect(r).toMatchObject({ ok: true, evaluated: 3, scanned: 3, generics: 1, opportunities: 0, pricesKept: 4 });

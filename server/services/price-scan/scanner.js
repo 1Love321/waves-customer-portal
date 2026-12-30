@@ -8,7 +8,7 @@
 // `deps.fetchCandidate`, so this orchestration — and the proof-of-price gating —
 // stay pure and unit-tested. The live browser wiring is in runScan().
 
-const { verifyMatch, deriveNormalizedUnitPrice } = require('./extract');
+const { verifyMatch, isSameProduct, bestPerSize, deriveNormalizedUnitPrice } = require('./extract');
 const { findOpportunity, isUnavailable } = require('./compare');
 const { selectAdapterKey, getAdapter } = require('./adapters/registry');
 
@@ -77,6 +77,12 @@ function buildReportItem(product, candidate) {
   };
 }
 
+// The other pack sizes of a page that is this product. Only kept (keep-prices.js), for the screens that compare per ounce: the
+// ask to SiteOne's rep stays one item in one size (owner 2026-12-29).
+function provenPacks({ other_packs: packs = [] }, product) {
+  return bestPerSize(packs.filter((pack) => hasProof(pack) && isSameProduct(pack, product)));
+}
+
 // Scan one product across vendors. Returns verified candidates, the
 // opportunity vs the SiteOne baseline, and a skip ledger (so a silently-dropped
 // vendor is always explained, never invisible).
@@ -92,6 +98,7 @@ async function scanProduct(product, vendors, deps = {}) {
   }
   const verified = [];
   const skipped = [];
+  const otherPacks = [];
 
   for (const vendor of vendors || []) {
     const adapter = getAdapter(selectAdapterKey(vendor));
@@ -109,6 +116,7 @@ async function scanProduct(product, vendors, deps = {}) {
       skipped.push({ vendor: vendorLabel(vendor), reason: 'no_candidate' });
       continue;
     }
+    otherPacks.push(...provenPacks(candidate, product));
     // Drop non-USD before verification/opportunity so a CAD/EUR number can't be
     // ranked against the USD baseline and printed as a (false) opportunity.
     const currency = (candidate.currency || 'USD').toUpperCase();
@@ -145,7 +153,7 @@ async function scanProduct(product, vendors, deps = {}) {
   }
 
   const opportunity = findOpportunity(product.baseline, verified);
-  return { product: product.name || product.productName || null, verified, skipped, opportunity };
+  return { product: product.name || product.productName || null, verified, otherPacks, skipped, opportunity };
 }
 
 // A desktop Chrome user agent whose version MATCHES the launched Chromium. A fixed stale
