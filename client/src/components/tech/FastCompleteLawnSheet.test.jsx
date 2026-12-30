@@ -1013,6 +1013,9 @@ describe('products', () => {
     expect(amountBlock('Green Granules').textContent).toContain('2.3 lb per 1,000 sq ft · Dial 9½');
     typeAmount('Green Granules', '25');
     expect(amountBlock('Green Granules').textContent).not.toContain('Dial');
+    await analyzeAndComplete();
+    // Nobody typed the lawn's own size.
+    expect(completeCalls()[0].body.products[0]).toMatchObject({ productId: P_GRANULE, totalAmount: 25, areaValue: 5000, sprayEntry: { entered: 'mix', typed: ['amount'] } });
   });
 
   test('Different rate on and off again with nothing entered keeps the plan\'s own pounds, not the catalog\'s', async () => {

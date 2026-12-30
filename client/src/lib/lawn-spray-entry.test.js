@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { entryRecord, fromDraft, heirOf, isPastRate, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, isPastRate, mixOn, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
 
 const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
 
@@ -81,6 +81,15 @@ describe('working out the other two', () => {
     const moved = (a, b) => stampEntries([a, b], [{ ...a, method: 'spot_treatment' }, b])[0];
     expect(moved(A, B)).toMatchObject({ totalAmount: '', entered: '' });
     expect(moved({ ...A, enteredSeq: 3 }, B)).toMatchObject({ totalAmount: '3', entered: 'amount' });
+  });
+
+  test('gallons picked for a tank go with whichever product leaves it, and a mix of its own keeps them exact', () => {
+    const picked = (id, enteredSeq) => row(id, 'herbicide', { ...water, entered: 'gallons', enteredSeq, sprayedGallons: 4 });
+    const [A, B] = [picked('A', 1), picked('B', 2)];
+    expect(stampEntries([A, B], [{ ...A, method: 'spot_treatment' }, B])[0].sprayedGallons).toBe(4);
+    expect(stampEntries([A, B], [A, { ...B, method: 'spot_treatment' }])[1].sprayedGallons).toBe(4);
+    const typed = { ...A, tankEntry: 'gallons', sprayedGallons: '10.4', gallonsOther: true };
+    expect(mixOn({ row: typed, shown: {} })).toMatchObject({ sprayedGallons: '10.4', gallonsOther: true, treatedSqft: '' });
   });
 
   test('an older draft with an amount and a size entered apart keeps both', () => {

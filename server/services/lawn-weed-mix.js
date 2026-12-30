@@ -355,10 +355,10 @@ const estimatedAreaIds = (structuredNotes) => entryIds(structuredNotes, (row) =>
 /** The products something was entered for: with no area on the record, theirs is not known, and is not the whole lawn. */
 const enteredIds = (structuredNotes) => entryIds(structuredNotes, () => true);
 
-/** Saved product rows as a customer may read them: worked-out square feet are left out. */
+/** Saved product rows as a customer may read them: worked-out square feet are left out. A row whose product has left the catalog has no id to tell by. */
 function withoutEstimatedAreas(rows, structuredNotes) {
   const estimated = estimatedAreaIds(structuredNotes);
-  return estimated.size ? rows.map((row) => (estimated.has(String(row.product_id).toLowerCase()) ? { ...row, area_value: null, area_unit: null } : row)) : rows;
+  return estimated.size ? rows.map((row) => (!row.product_id || estimated.has(String(row.product_id).toLowerCase()) ? { ...row, area_value: null, area_unit: null } : row)) : rows;
 }
 
 module.exports = {

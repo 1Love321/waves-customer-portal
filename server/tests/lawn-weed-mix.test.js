@@ -356,6 +356,8 @@ describe('what was entered for each product, on the visit record', () => {
     for (const saved of [notes, JSON.stringify(notes)]) {
       expect(withoutEstimatedAreas([row(LEAD), row(CERT)], saved).map((r) => [r.area_value, r.area_unit, r.total_amount])).toEqual([[null, null, '2'], ['2000', 'sqft', '2']]);
     }
+    // Its product deleted from the catalog, a row has no id left: nothing says its area was measured.
+    expect(withoutEstimatedAreas([{ ...row(LEAD), product_id: null }], notes)[0].area_value).toBeNull();
     for (const none of [null, '', 'not json', {}]) expect(withoutEstimatedAreas([row(LEAD)], none)).toEqual([row(LEAD)]);
   });
 });

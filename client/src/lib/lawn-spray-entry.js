@@ -43,7 +43,7 @@ const sizeEntered = (row) => ['gallons', 'sqft'].includes(entryKind(row));
 const latest = (rows) => rows.reduce((last, row) => (!last || (row.enteredSeq || 0) > (last.enteredSeq || 0) ? row : last), null);
 
 // What turning Different mix on changes in a row, and turning it off untouched puts back.
-const MIX_CHANGES = ['totalAmount', 'amountUnit', 'fromPlan', 'rateChanged', 'amountByHand', 'amountFilled', 'amountEntered', 'amountPicked', 'amountCarried', 'tankSize', 'treatedSqft', 'sprayedGallons', 'gallonsOther', 'entered', 'enteredSeq'];
+const MIX_CHANGES = ['totalAmount', 'amountUnit', 'fromPlan', 'rateChanged', 'amountByHand', 'amountFilled', 'amountEntered', 'amountPicked', 'amountCarried', 'tankSize', 'treatedSqft', 'areaCarried', 'sprayedGallons', 'gallonsOther', 'entered', 'enteredSeq'];
 
 // `entering: 'mix'` marks the switch itself. Anything entered in the tank after it, or a product that joins or leaves, and there is no going back.
 function withWayBack(before, after, rows) {
@@ -78,7 +78,10 @@ export function stampEntries(before, after) {
   const movedFrom = (row) => { const now = sameProduct(rows, row); return !now || tankKeyOf(now) !== tankKeyOf(row); };
   const gone = before.filter((row) => tankKeyOf(row) && sizeEntered(row) && movedFrom(row));
   const arrived = (row) => { const was = sameProduct(before, row); return !!was && tankKeyOf(was) !== tankKeyOf(row); };
-  const replaced = (row) => !row.ownMix && before.some((other) => other.productId !== row.productId && tankKeyOf(other) === tankKeyOf(sameProduct(before, row)) && (other.enteredSeq || 0) > (row.enteredSeq || 0));
+  // One tap on a tank's gallons is entered on each of its products in turn: the same number is not a later one.
+  const isSameSize = (one, other) => sizeEntered(one) && entryKind(one) === entryKind(other) && ['treatedSqft', 'sprayedGallons'].every((key) => String(one[key] ?? '') === String(other[key] ?? ''));
+  const replaced = (row) => !row.ownMix && before.some((other) => other.productId !== row.productId && tankKeyOf(other) === tankKeyOf(sameProduct(before, row))
+    && (other.enteredSeq || 0) > (row.enteredSeq || 0) && !isSameSize(row, other));
   return withWayBack(before, after, rows.map((row) => {
     const key = tankKeyOf(row);
     const mates = rows.filter((other) => other !== row && key && tankKeyOf(other) === key);
@@ -207,7 +210,7 @@ export function sqftBox(row, usual, lawnSqft) {
 export function entryRecord(row) {
   if (!row.tankEntry) return null;
   const gallons = gallonsTook(row, gallonsOf(row, MOST_LAWN_GALLONS));
-  const typed = [row.typedAmount && 'amount', (row.tankEntry === 'gallons' || (row.tankEntry === 'mix' && gallons)) && 'gallons', has(row.treatedSqft) && !row.areaWorked && 'sqft'].filter(Boolean);
+  const typed = [row.typedAmount && 'amount', (row.tankEntry === 'gallons' || (row.tankEntry === 'mix' && gallons)) && 'gallons', has(row.treatedSqft) && !row.areaWorked && !row.areaCarried && 'sqft'].filter(Boolean);
   return {
     entered: row.tankEntry, typed,
     ...(gallons ? { gallons: rounded(gallons, 1000) } : {}),
@@ -216,15 +219,23 @@ export function entryRecord(row) {
 }
 
 /**
- * The change that lets a tank's amounts and gallons be entered apart, or puts the tank back to one answer. The amounts start at what
- * their boxes show, still as worked out (`amountCarried`). Gallons and square feet nobody entered do not come along: they would be
- * recorded as sprayed and as measured. A granule keeps the lawn's square feet it was going down on.
+ * The change that lets a tank's amounts and gallons be entered apart. The amounts start at what their boxes show, still as worked out
+ * (`amountCarried`). Gallons and square feet nobody entered do not come along: they would be recorded as sprayed and as measured.
+ * A granule keeps the lawn's square feet it was going down on (`areaCarried`).
  */
-export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
-  if (on) {
-    const amount = { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount };
-    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), treatedSqft: (tankKeyOf(row) ? row.tankEntry === 'sqft' && row.treatedSqft : sqft?.value) || '' };
-  }
+export function mixOn({ row, shown, sqft }) {
+  const sizes = {
+    gallons: { sprayedGallons: row.sprayedGallons, gallonsOther: row.gallonsOther },
+    sqft: { treatedSqft: row.treatedSqft },
+  };
+  return {
+    ownMix: true, entering: 'mix', totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount,
+    ...NO_SIZE, ...sizes[row.tankEntry], ...(!tankKeyOf(row) && { treatedSqft: sqft?.value || '', areaCarried: row.tankEntry !== 'sqft' }),
+  };
+}
+
+/** The change that puts a tank back to one answer: its gallons, else its square feet, else the amount typed. */
+export function mixOff({ row, gallons, sqft, strong }) {
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT) };
 }

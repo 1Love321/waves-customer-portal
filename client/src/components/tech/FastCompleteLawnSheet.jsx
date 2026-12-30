@@ -149,7 +149,7 @@ import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
 import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
 import { inSharedWater, surfactantOf, takesSurfactant, tankKeyOf, withSurfactantMethod } from '../../lib/lawn-product-tabs';
-import { entryRecord, fromDraft, heirOf, isPastRate, ownMixPatch, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, isPastRate, mixOff, mixOn, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
@@ -2277,13 +2277,13 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   const enter = (entry, patch) => { mixOf(entry); updateRow(entry.row.productId, patch); };
   // Whichever is entered last works out the other two for its whole tank (lawn-spray-entry.js).
   const onGallons = (entry, patch) => enter(entry, { gallonsOther: !!entry.row.gallonsOther, ...patch, amountPicked: true, entering: 'gallons' });
-  const onArea = (entry, treatedSqft) => enter(entry, { treatedSqft, amountPicked: true, entering: 'sqft' });
+  const onArea = (entry, treatedSqft) => enter(entry, { treatedSqft, areaCarried: false, amountPicked: true, entering: 'sqft' });
   const onAmount = (entry, patch) => enter(entry, { amountUnit: entry.shown.amountUnit, amountPicked: true, entering: 'amount', ...patch });
   // Every product in the tank, one that is not entered in gallons too.
   const onOwnMix = (first, on) => mixOf(first)
     // Back to one answer: the amount typed last is the last one put back, so it is the one that stands.
     .sort((a, b) => (a.row.enteredSeq || 0) - (b.row.enteredSeq || 0))
-    .forEach((entry) => updateRow(entry.row.productId, ownMixPatch(entry, on)));
+    .forEach((entry) => updateRow(entry.row.productId, (on ? mixOn : mixOff)(entry)));
   // The server left the surfactant out of this visit's mix, for the heat.
   const surfactantNote = (row) => (shown && weedMix?.surfactant?.included === false && sameId(row.productId, weedMix.surfactant.productId) ? weedMix.surfactant.note : '');
   const notesOf = (row) => [...new Set([...rowNotes(row, { ctx, newSod, gov, rows, shown }), ...(row.gateNotes || []), surfactantNote(row)].filter(Boolean))];
