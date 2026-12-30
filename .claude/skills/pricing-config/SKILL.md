@@ -58,12 +58,14 @@ environment that carries the row (prod does), **editing
 
 ## Standing owner rulings (dated — don't relitigate)
 
-- **A change to a price on new quotes is a code rule with its own stamp.**
-  The rules below are CODE constants, not Settings rows, so no Settings edit
+- **The prices in this table are code rules, each with its own stamp.** Every
+  other price, the `pest_footprint` brackets included, follows the checklist
+  above (constants.js plus a `pricing_config` migration).
+  The table's rules are CODE constants, not Settings rows, so no Settings edit
   can move a link already sent. Quotes made before a rule replay the old price
   through the stamp in `pricingMetadata`; a priced estimate with no stamp reads
-  as made before. The full rule, its numbers and the owner's words are in the
-  comment at each constant: read it there, and give your change a new constant
+  as made before. The numbers and the owner's words are in the comment at each
+  constant: read them there. To change one of these numbers, add a new constant
   and a new stamp. The matching Settings row, where one exists, prices only the
   older quotes, with two exceptions: `onetime_pest` still prices apartment and
   condo (bedroom-priced) quotes, and `onetime_lawn.floor` ($115) is live for all.
