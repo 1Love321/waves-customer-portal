@@ -1569,6 +1569,7 @@ export function ProductsTab({
   const params = productsQuery({ query, page, filter, linkedId: initialProductId });
   const { list: { rows: products, total: totalProducts, held }, read } = useLastCopy(`products:${params}`); // held: last time's counts
   const [loading, setLoading] = useState(!held);
+  const [onTrucks, setOnTrucks] = useState(false);
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
     const show = read(`products:${params}`);
@@ -1577,6 +1578,7 @@ export function ProductsTab({
       if (sequence !== loadSequence.current) return;
       const rows = pData.products || [];
       show(rows, pData.total || 0);
+      setOnTrucks(Boolean(pData.onTrucks));
       setLoadError(null);
       // The last row of the last page is gone: step back instead of showing an empty page.
       if (!rows.length && page > 1) setPage(page - 1);
@@ -1703,7 +1705,7 @@ export function ProductsTab({
       />
       {canAuthor && showAddForm && (
         <Card className="mb-4">
-          <ProductForm title="New product" form={{ ...newProduct, onTrucks: products.some((p) => trucksOf(p).length > 0) }} setForm={setNewProduct} saving={saving}
+          <ProductForm title="New product" form={{ ...newProduct, onTrucks }} setForm={setNewProduct} saving={saving}
             onCancel={() => { setShowAddForm(false); ask.backToList(); }} onSave={addProduct}><ItemLookup form={newProduct} setForm={setNewProduct} /></ProductForm>
         </Card>
       )}

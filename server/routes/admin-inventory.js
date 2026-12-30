@@ -1005,6 +1005,7 @@ router.get('/', async (req, res, next) => {
         return isAdminRequest ? mapped : stripOwnerPricing(mapped);
       }),
       total: parseInt(totalCount),
+      ...(isAdminRequest && { onTrucks: Boolean(await truckSplit.splitTrucks().catch(() => null)) }), // for New product, whatever the search found
     });
   } catch (err) { next(err); }
 });

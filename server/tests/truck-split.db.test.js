@@ -247,6 +247,20 @@ postgres('stock split between two trucks', () => {
     expect([(await read()).difference, await total()]).toEqual([0, 148]);
   });
 
+  test('after a truck changed hands, old counts are no proof that all of it was counted: a paid reorder waits', async () => {
+    await start();
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 148 });
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).not.toBeNull();
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: samTruck }).update({ assigned_to: joe });
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).not.toBeNull();
+  });
+
   test('a count of everything while one truck was away is newer than what a later truck count carries over', async () => {
     await start();
     await adjust({ technicianId: alex, movementType: 'correction', setTotal: 48 });

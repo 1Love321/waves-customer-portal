@@ -72,6 +72,17 @@ describe('the product list', () => {
   });
 });
 
+describe('a new product', () => {
+  it.each([[true, 0], [false, 1]])('on two trucks (%s) after a search that found nothing: On hand fields %i', async (onTrucks, fields) => {
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, opts) => (String(url).includes('/inventory?') ? response({ products: [], total: 0, onTrucks }) : answer(url, opts)));
+    render(<MemoryRouter><IntelligenceBarPageDataProvider><ProductsTab canAuthor showAddForm setShowAddForm={() => {}} showToast={() => {}} /></IntelligenceBarPageDataProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields));
+    await waitFor(() => expect(screen.getByLabelText(/^Low at/)).toBeInTheDocument());
+    expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields);
+  });
+});
+
 describe('the stock form', () => {
   it('moves from one truck to the other', async () => {
     const showToast = await openProduct();

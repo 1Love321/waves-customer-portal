@@ -61,14 +61,23 @@ function unnamedRestocks(conn, { trucks, startedAt }, productIds = null) {
     .orderBy('m.created_at').select('m.id', 'm.product_id', 'm.quantity', 'm.unit', 'p.name', 'p.inventory_unit');
 }
 
+// Every truck was counted under its driver of now, and the trucks and the total agree.
+async function reconciled(productId, conn) {
+  const product = await conn('products_catalog').where({ id: productId }).first('id', 'name', 'inventory_unit', 'inventory_on_hand');
+  const { trucks, waiting, difference } = (await splitOf([product], conn)).get(productId) || { trucks: [] };
+  return !waiting && !difference && trucks.every((truck) => truck.current && !truck.countIt);
+}
+
 /**
  * When all of a product was last counted, or null: the newest count of everything, or, with the stock split, the moment
- * since which every truck has been counted. One truck's count is no proof of what another one holds (order-dispatch.js).
+ * since which every truck has been counted by the driver it has now, with nothing left over. One truck's count is no proof
+ * of what another one holds, and a paid reorder waits for this (order-dispatch.js).
  */
 async function allCountedAt(productId, conn = db) {
   const counts = await recentCounts(conn, productId);
   if (!counts.length) return null;
   const split = counts.some((count) => count.trucks) ? await splitTrucks(conn) : null;
+  if (split && !await reconciled(productId, conn)) return null;
   const newest = (split ? split.trucks.map((truck) => truck.technicianId) : [null]).map((technicianId) => countFor(counts, technicianId));
   return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));
 }
@@ -86,7 +95,8 @@ function splitOne(product, { trucks, startedAt: since }, { amounts, restocks, lo
   const held = trucks.map(({ technicianId, name }) => {
     const { amount: known, countedAt, roster: countedBy } = amounts.get(`${technicianId}:${product.id}`) || {};
     const raw = product.inventory_unit ? known ?? null : 0;
-    return { technicianId, name, countedAt, settled: Boolean(looseAt && countedAt > looseAt) && String(countedBy) === roster, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
+    const current = Boolean(countedAt) && String(countedBy) === roster;
+    return { technicianId, name, countedAt, current, settled: current && countedAt > looseAt, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
   });
   const parts = [...held.map((truck) => truck.raw), ...restocks.map((row) => convertInventoryQuantity(Number(row.quantity), row.unit, product.inventory_unit))];
   const unnamed = round4(parts.slice(held.length).reduce((sum, part) => sum + (part || 0), 0));
@@ -97,12 +107,12 @@ function splitOne(product, { trucks, startedAt: since }, { amounts, restocks, lo
 }
 
 /**
- * Map(product id -> { trucks: [{ technicianId, name, countedAt, settled, amount, raw, countIt }], since, waiting, unnamed, difference,
+ * Map(product id -> { trucks: [{ technicianId, name, countedAt, current, settled, amount, raw, countIt }], since, waiting, unnamed, difference,
  * loose }), empty while there is one truck. For the office only: it names every truck.
  *   amount      what to show; `raw` goes below zero when more was used than the truck held
  *   waiting     how many restocks have no truck named, `unnamed` what they add up to
- *   loose       the difference, when stock changed for no truck in use; `settled`: this truck was counted since,
- *               by when the trucks had the drivers they have now
+ *   current     this truck was counted when the trucks had the drivers they have now
+ *   loose       the difference, when stock changed for no truck in use; `settled`: `current`, and counted since then
  * `products`: products_catalog rows { id, name, inventory_unit, inventory_on_hand }.
  */
 async function splitOf(products, conn = db) {
