@@ -30,6 +30,7 @@ import { isAdminLogin } from "../../lib/adminAuth";
 import { endingsFor, OwnerOnly, withPromiseEnding } from "../../components/follow-through/usePromiseEnding";
 import PersonRow from "./quotes/PersonRow";
 import { leadInPeriod, leadSearchWords } from "./quotes/estimateSearch";
+import { leadEstimateHref } from "./quotes/lead-estimate";
 import { draftHold, eventTime, groupPeople, isOutWithCustomer, orderPeople, stageWord } from "./quotes/quote-people";
 import {
   ActionFeedback,
@@ -55,7 +56,6 @@ import { LOST_REASONS } from "../../lib/leadLostReasons";
 import { etDateString } from "../../lib/timezone";
 import { isConsultationVisit } from "../../lib/consultationVisit";
 import { appointmentStartTimes, bookLeadAppointment, leadAppointmentDraft, withAppointmentService } from "../../lib/leadAppointmentDraft";
-import { leadServiceAddress } from "../../utils/format-address";
 import { requestReason } from "../../lib/requestReason";
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
@@ -311,24 +311,6 @@ function isPageVisible() {
   return (
     typeof document === "undefined" || document.visibilityState !== "hidden"
   );
-}
-function leadEstimateParams(lead) {
-  const params = new URLSearchParams({
-    tab: "new",
-  });
-  const customerName = [lead.first_name, lead.last_name]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  if (lead.id) params.set("leadId", lead.id);
-  if (customerName) params.set("customerName", customerName);
-  if (lead.phone) params.set("customerPhone", lead.phone);
-  if (lead.email) params.set("customerEmail", lead.email);
-  const address = leadServiceAddress(lead);
-  if (address) params.set("address", address);
-  if (lead.service_interest)
-    params.set("serviceInterest", lead.service_interest);
-  return params;
 }
 
 function fmtCallDuration(seconds) {
@@ -823,7 +805,7 @@ function LinkedLeadHistory({ linkedHistory, onReview }) {
 export function LeadsSection({ newLeadRequest, desk, selectedEstimateId }) {
   const navigate = useNavigate();
   // Only this lead can seed the builder. Back restores the previous queue filters.
-  const startEstimate = (lead) => navigate(`/admin/pipeline?${leadEstimateParams(lead)}`);
+  const startEstimate = (lead) => navigate(leadEstimateHref(lead));
   const [searchParams, setSearchParams] = useSearchParams();
   const phone = useIsMobile();
   const openMessages = useCustomerSms();

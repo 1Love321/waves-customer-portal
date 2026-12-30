@@ -898,6 +898,10 @@ PDF's rendered document at all (`ServiceReportDocument.jsx` carries no
 therefore unaffected by this gate. No new route and no write; auth, headers
 and rate limits are unchanged.
 
+Bill locked for a moment (2026-12-30): `GET /api/pay/:token` answers 409 with
+`code: "INVOICE_BUSY_RETRY"` and `error: "This invoice is being updated. Please
+try again in a moment."` while a customer merge holds the row. It was a 500.
+
 Invoice line-item ownership metadata: `/api/pay/:token` and
 `/api/receipt/:token` return the invoice's persisted `line_items` as `lineItems`.
 On itemized accepted-plan invoices, each base-application row intentionally may

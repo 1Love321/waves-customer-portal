@@ -117,17 +117,13 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
     expect(screen.queryByText(/Over the label's yearly Taurus limit/i)).toBeNull();
   });
 
-  test('a tap on a spray\'s amount opens its box; what is typed stands until gallons are tapped', async () => {
+  test('an amount typed on a spray works out its gallons, and stands until gallons are tapped', async () => {
     const svc = { id: 'svc-typed', customerName: 'Pat Jones', serviceType: 'Quarterly Pest Control', serviceKey: 'quarterly_pest', reportFlow: true, laneFlow: false, typedFlow: false, status: 'confirmed' };
     const base = mockSheetRequest({ service: svc, dosageHints: { linearFtPerimeter: 240 } });
     render(<FastCompleteSheet service={svc} request={base} onClose={() => {}} onCompleted={() => {}} />);
     await screen.findByRole('button', { name: 'Taurus SC — ¾ gal · 0.3 fl oz' });
-    expect(within(productLine('Taurus SC')).queryByLabelText('How much?')).toBeNull();
-    fireEvent.click(within(productLine('Taurus SC')).getByRole('button', { name: 'Change amount' }));
-    const box = within(productLine('Taurus SC')).getByLabelText('How much?');
-    expect(document.activeElement).toBe(box);
-    fireEvent.change(box, { target: { value: '0.45' } });
-    expect(screen.getByRole('button', { name: 'Taurus SC — 0.45 fl oz' })).toBeTruthy();
+    fireEvent.change(within(productLine('Taurus SC')).getByLabelText('How much?'), { target: { value: '0.6' } });
+    expect(screen.getByRole('button', { name: 'Taurus SC — 1½ gal · 0.6 fl oz' })).toBeTruthy();
     tapGallons('Taurus SC', '2');
     expect(screen.getByRole('button', { name: 'Taurus SC — 2 gal · 0.8 fl oz' })).toBeTruthy();
     shownFeetByStop.clear();

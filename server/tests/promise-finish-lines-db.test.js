@@ -246,4 +246,97 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     await db('call_commitments').where({ id: row.id }).update({ status: 'dismissed' });
     expect(await status()).toBe('expired');
   });
+
+  test('a promised quote that expired unsent is a draft again; an older quote and one staff closed are not', async () => {
+    const { runEstimateExpiration } = require('../services/estimate-expiration');
+    const row = await promise('send_estimate');
+    const lapsed = { status: 'expired', disposition: 'expired_unsent', disposition_source: 'system', disposition_at: new Date(), expires_at: new Date(Date.now() - HOUR) };
+    const quoteRow = async (over) => (await db('estimates').insert({ customer_id: customer.id, customer_name: 'Fixture Promise', token: randomUUID().replaceAll('-', ''), ...lapsed, ...over }).returning('*'))[0];
+    const promised = await quoteRow({});
+    const older = await quoteRow({ created_at: new Date(Date.now() - 90 * 24 * HOUR) });
+    const closed = await quoteRow({ disposition_source: 'staff' });
+    const seen = await quoteRow({ viewed_at: new Date() });
+    await runEstimateExpiration();
+    const after = Object.fromEntries((await db('estimates').where({ customer_id: customer.id })).map((e) => [e.id, e]));
+    expect(after[promised.id]).toMatchObject({ status: 'draft', disposition: null, expires_at: promised.expires_at });
+    expect([older, closed, seen].map((e) => after[e.id].status)).toEqual(['expired', 'expired', 'expired']);
+    // Staff can finish it past its date; once a customer has it, the date closes it.
+    const { estimateReviseBlock } = require('../services/admin-estimate-persistence');
+    expect(estimateReviseBlock(after[promised.id])).toBeNull();
+    expect(estimateReviseBlock({ ...after[promised.id], status: 'sent', sent_at: new Date() })).toMatchObject({ statusCode: 409 });
+    // The automatic send still will not touch it.
+    const { callEstimateAutoSendEligibility } = require('../services/estimator-engine/call-estimate-auto-send');
+    expect(callEstimateAutoSendEligibility({ ...after[promised.id], source: 'estimator_engine' })).toMatchObject({ eligible: false, reason: 'expired' });
+    await db('call_commitments').where({ id: row.id }).update({ status: 'dismissed' });
+    await runEstimateExpiration();
+    expect((await db('estimates').where({ id: promised.id }).first()).status).toBe('expired');
+  });
+
+  test("a returning caller's older lead still brings its quote, unless the lead is now another customer's", async () => {
+    const { withPromiseQuotes } = require('../services/promise-quotes');
+    const { runEstimateExpiration } = require('../services/estimate-expiration');
+    const [lead] = await db('leads').insert({ first_name: 'Fixture', phone: testPhone(), twilio_call_sid: `CA${randomUUID()}` }).returning('*');
+    call = await insertCall({ customer_id: null, from_phone: lead.phone, metadata: { relay_lead_id: lead.id } });
+    const row = await promise('send_estimate');
+    const [quote] = await db('estimates').insert({ customer_name: 'Fixture Promise', token: randomUUID().replaceAll('-', ''), estimate_data: { lead_id: lead.id }, status: 'expired', onetime_total: 150,
+      disposition: 'expired_unsent', disposition_source: 'system', disposition_at: new Date(), expires_at: new Date(Date.now() - HOUR) }).returning('*');
+    const read = async () => (await withPromiseQuotes(db, [await db('call_commitments').where({ id: row.id }).first()]))[0].quote;
+    try {
+      expect(await read()).toMatchObject({ draft: null, lead: { id: lead.id } });
+      await runEstimateExpiration();
+      expect(await read()).toMatchObject({ draft: { id: quote.id }, lead: { id: lead.id } });
+      // Still promised, so the next night leaves it a draft.
+      await runEstimateExpiration();
+      expect((await read()).draft.id).toBe(quote.id);
+      const other = (await db('customers').insert({ first_name: 'Fixture', last_name: 'Other', phone: testPhone() }).returning('*'))[0];
+      await db('leads').where({ id: lead.id }).update({ customer_id: other.id });
+      await db('call_log').where({ id: call.id }).update({ customer_id: customer.id });
+      expect(await read()).toEqual({ draft: null, lead: null });
+      await db('leads').where({ id: lead.id }).update({ customer_id: null });
+      await db('customers').where({ id: other.id }).del();
+    } finally {
+      await db('estimates').where({ id: quote.id }).del();
+      await db('leads').where({ id: lead.id }).del();
+    }
+  });
+
+  test('a quote sent three weeks late still keeps the promise; one for another service does not', async () => {
+    call = await insertCall({ from_phone: customer.phone, created_at: new Date(Date.now() - 21 * 24 * HOUR), processing_generation: 1, v2_extraction_status: 'valid',
+      ai_extraction_enriched: { service_request: { quote_promised: true, primary_service_category: 'lawn_care' } } });
+    const row = await promise('send_estimate', { processing_generation: 1 });
+    const send = async (service) => (await db('estimates').insert({ customer_id: customer.id, customer_name: 'Fixture Promise', status: 'sent', sent_at: new Date(), service_interest: service,
+      estimate_data: { deliveryState: { firstDeliveredAt: new Date().toISOString(), lastDeliveredAt: new Date().toISOString() } }, token: randomUUID().replaceAll('-', '') }).returning('*'))[0];
+    await send('Pest Control');
+    expect((await judged(row)).status).toBe('open');
+    const lawn = await send('Lawn Care');
+    expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { kind: 'estimate_sent', record_id: lawn.id, basis: 'estimate_sent_to_same_customer_after_14_days' } });
+  });
+
+  test('a quote promise carries its draft, else the lead to start from', async () => {
+    const { withPromiseQuotes } = require('../services/promise-quotes');
+    const row = await promise('send_estimate');
+    const other = await promise('callback');
+    const [lead] = await db('leads').insert({ first_name: 'Fixture', phone: testPhone(), twilio_call_sid: call.twilio_call_sid, service_interest: 'Lawn' }).returning('*');
+    const read = async () => {
+      const rows = await withPromiseQuotes(db, await cc.listOpenCommitments(db, { customerId: customer.id }));
+      expect(rows.find((r) => r.id === other.id).quote).toBeUndefined();
+      return rows.find((r) => r.id === row.id).quote;
+    };
+    try {
+      expect(await read()).toMatchObject({ draft: null, lead: { id: lead.id, service_interest: 'Lawn' } });
+      const add = async (over) => (await db('estimates').insert({ customer_id: customer.id, customer_name: 'Fixture Promise', status: 'draft', token: randomUUID().replaceAll('-', ''), ...over }).returning('*'))[0];
+      const byLead = await add({ customer_id: null, estimate_data: { lead_id: lead.id }, onetime_total: 150 });
+      expect((await read()).draft).toEqual({ id: byLead.id, price: '$150 one time', proposal: false });
+      const fromCall = await add({ created_at: new Date(Date.now() - 40 * HOUR), estimate_data: { estimatorEngine: { callLogId: call.id } }, monthly_total: 84 });
+      expect((await read()).draft).toEqual({ id: fromCall.id, price: '$84 a month', proposal: false });
+      // Sent, or taken back by the engine: not a draft to finish.
+      await db('estimates').where({ id: fromCall.id }).update({ sent_at: new Date(), status: 'sent' });
+      expect((await read()).draft.id).toBe(byLead.id);
+      await db('estimates').where({ id: byLead.id }).update({ estimate_data: { lead_id: lead.id, estimatorEngine: { linkage_invalidated_at: 'x' } } });
+      expect((await read()).draft).toBeNull();
+    } finally {
+      await db('estimates').whereRaw("estimate_data ->> 'lead_id' = ?", [lead.id]).del();
+      await db('leads').where({ id: lead.id }).del();
+    }
+  });
 });
