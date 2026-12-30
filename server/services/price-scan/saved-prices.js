@@ -1,5 +1,5 @@
 // Every saved price, every day (owner 2026-12-30: "this agent should be looking at all prices on a daily basis to make sure
-// they're correct", and "You could change it if it's different"). The scheduled 6 AM price check reads the page behind each
+// they're correct", and "You could change it if it's different"). The scheduled morning price check reads the page behind each
 // saved price again (savedSpecs, on top of what it scans already) and SiteOne's prices from our signed-in reads, then
 // checkSavedPrices compares them with Inventory:
 //   - the same item, size and selling unit at another price: the saved price is corrected (GATE_PRICE_CORRECTIONS), by the
