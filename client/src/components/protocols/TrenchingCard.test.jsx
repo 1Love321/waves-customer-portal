@@ -45,7 +45,7 @@ it("shows drilling only on a job with concrete, and digging only on one with soi
   fireEvent.change(screen.getByLabelText("Concrete ft"), { target: { value: "30" } });
   tab("Treat");
   expect(screen.queryByRole("region", { name: "Soil" })).toBeNull();
-  expect(section("Concrete").getByText("Drill through the concrete")).toBeInTheDocument();
+  expect(section("Concrete").getByText("Drill 9/16 in holes through the concrete")).toBeInTheDocument();
 });
 
 it("says when the law wants a call to 811", () => {
@@ -70,9 +70,11 @@ it("treats inside where termites are, and logs the gallons on each wall", () => 
   expect(section("Next visit").getByText("In 30 days")).toBeInTheDocument();
 });
 
-it("says which drilling tools we do not have, and not the patch we do", () => {
+it("says which drilling tools are not bought yet, and not the patch we have", () => {
   show();
-  expect(section("Drill").getAllByText("Not picked yet")).toHaveLength(2);
+  expect(section("Drill").getByText("Milwaukee M18, not bought yet")).toBeInTheDocument();
+  expect(section("Drill").getByText("Not bought yet")).toBeInTheDocument();
+  expect(section("Dig").getByText("B&G VersaGun kit, not bought yet")).toBeInTheDocument();
   expect(section("Drill").getByText("Concrete patch")).toBeInTheDocument();
 });
 

@@ -19,8 +19,6 @@ export const trenchingMix = (product, { soil, concrete, depth }) =>
 // With no feet yet, both parts show. A house that is all soil never shows the drilling, and the reverse.
 const partsOf = ({ soil, concrete }) => ({ soil: Number(soil) > 0 || !(Number(concrete) > 0), concrete: Number(concrete) > 0 || !(Number(soil) > 0) });
 
-const NotPicked = ({ name }) => <OpenRow picture={<Icon of={HelpCircle} />} name={name} note="Not picked yet" />;
-
 function Bring({ product, mix, parts, pictures, steps, layer }) {
   const [opens, page] = useEquipmentSteps(steps, layer);
   return <>
@@ -34,12 +32,13 @@ function Bring({ product, mix, parts, pictures, steps, layer }) {
       {parts.soil && <Item url={pictures.spade} name="Trenching spade" />}
       <Item url={pictures.tape} name="Tape measure" />
       <Item url={pictures.flags} name="Marking flags" />
-      <NotPicked name="Termite rod" />
-      <NotPicked name="Flow meter" />
+      <Item url={pictures.kit} name="Termite rod" note="B&G VersaGun kit, not bought yet" />
+      <OpenRow picture={<Icon of={HelpCircle} />} name="Flow meter" note="Not picked yet" />
     </RowCard>
     {parts.concrete && <RowCard title="Drill">
-      <NotPicked name="SDS rotary hammer and bit" />
-      <NotPicked name="Slab injector, side-spray tip" />
+      <Item url={pictures.hammer} name="Rotary hammer" note="Milwaukee M18, not bought yet" />
+      <Item url={pictures.bit} name="Masonry bit, 9/16 in" note="Not bought yet" />
+      <Item url={pictures.kit} name="Slab injector, side-spray tip" note="In the VersaGun kit" />
       <Item name="Concrete patch" />
     </RowCard>}
     <RowCard title="Site">
@@ -85,7 +84,7 @@ const Treat = ({ mix, parts, pictures }) => <>
     <OpenRow name="Amount" value={AMOUNT} />
   </RowCard>
   {parts.soil && <SheetRows title="Soil" ordered lines={["Photo before", "Move mulch and rock off the soil", "Dig against the wall, 6 in wide and at least 6 in deep. On a slope, dig it in steps", "Footing top is deeper? Rod holes in the trench, 12 in apart or less, down to it", "Pour the mix in the trench", "Mix it into the soil as you put it back", "Put the mulch and rock back"]} />}
-  {parts.concrete && <SheetRows title="Concrete" ordered lines={["Photo before", "Mark holes along the wall, 12 in apart or less", "Drill through the concrete", "Rod the mix into the soil below", "Plug and patch every hole"]} />}
+  {parts.concrete && <SheetRows title="Concrete" ordered lines={["Photo before", "Mark holes along the wall, 12 in apart or less", "Drill 9/16 in holes through the concrete", "Rod the mix into the soil below", "Plug and patch every hole"]} />}
   <SheetRows title="Inside" lines={["Termites inside? Treat that spot, at least 2 ft out in two directions or more", "Attached garage: drill the slab along its inside walls, 12 in apart or less"]} />
   <SheetRows title="Stop if the mix" lines={["Pools or comes back up", "Gets inside", "Runs toward a drain or water"]} />
   <SheetRows title="Limits" lines={["Never below the footing", "Footing deeper than 4 ft? Treat 4 ft", "No gaps", "Soil will not take it all? Call the office"]} />

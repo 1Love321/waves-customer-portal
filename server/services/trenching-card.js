@@ -20,6 +20,8 @@ const PICTURES = {
   tank: '110 gallon spray tank', pump: 'Udor Kappa 18 12 hp', gun: 'LESCO MAG1 original spray gun', backpack: 'FlowZone Typhoon 2.5', gloves: 'flocked nitrile gloves',
   glasses: 'safety goggles', tape: 'Stanley PowerLock 25 ft tape measure', sticker: 'termite protection notice sticker', spade: 'Kobalt trenching spade',
   flags: 'Zozen orange marking flags', ears: 'eye-and-ear-protection',
+  // Not bought yet: on the Buy list, picked on reviews, parts and price (owner 2026-12-30).
+  kit: 'B&G VersaGun termite tool kit #435', hammer: 'Milwaukee M18 1 in SDS-Plus rotary hammer, D-handle (2613-20)', bit: 'Bosch SDS-Plus masonry bit, 9/16 x 12 in',
 };
 
 const isTrenching = ({ programKey, visitNumber }) => programKey === 'termite' && String(visitNumber) === '3';
