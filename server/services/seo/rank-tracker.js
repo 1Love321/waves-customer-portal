@@ -520,9 +520,11 @@ function reusableTodayResult(todayRow, kw = null) {
   };
 }
 
-// DataForSEO rejects Parrish by name, so its searches go by map point.
+// DataForSEO rejects Parrish by name, so its searches go by map point, with the radius serpPoint knows it accepts.
 function serpLocationFor(kw) {
-  if (kw.primary_city === 'Parrish') return require('./aio-gap-sweep').CITY_COORDS.Parrish;
+  if (kw.primary_city === 'Parrish') {
+    return require('./aio-pinned-capture').serpPoint(require('./aio-gap-sweep').CITY_COORDS.Parrish).location_coordinate;
+  }
   return `${kw.primary_city || 'Bradenton'},Florida,United States`;
 }
 

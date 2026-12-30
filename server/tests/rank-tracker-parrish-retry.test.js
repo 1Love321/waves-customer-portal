@@ -31,8 +31,21 @@ test('Parrish is searched by map point, every other town by name', async () => {
   dataforseo.serpOrganic.mockResolvedValue(page);
   await expect(tracker.trackRanks(1)).resolves.toMatchObject({ tracked: 3 });
   expect(dataforseo.serpOrganic.mock.calls.map((c) => c[1])).toEqual([
-    '27.5743,-82.4276', 'Venice,Florida,United States', 'Bradenton,Florida,United States',
+    '27.5743,-82.4276,200', 'Venice,Florida,United States', 'Bradenton,Florida,United States',
   ]);
+});
+
+test('the Parrish request DataForSEO receives has a map point with an accepted radius', async () => {
+  const real = jest.requireActual('../services/seo/dataforseo');
+  const request = jest.spyOn(real, 'request').mockResolvedValue(page);
+  try {
+    keywords = [kw('a', 'Parrish')];
+    dataforseo.serpOrganic.mockImplementation((...args) => real.serpOrganic(...args));
+    await tracker.trackRanks(1);
+    const [, [task]] = request.mock.calls[0];
+    expect(task.location_coordinate).toBe('27.5743,-82.4276,200');
+    expect(task).not.toHaveProperty('location_name');
+  } finally { request.mockRestore(); }
 });
 
 test('a blank search is asked once more, after the rest', async () => {
