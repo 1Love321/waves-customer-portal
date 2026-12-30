@@ -16,7 +16,7 @@ it('reviews only the selected job and toggles application without writing money'
   await screen.findByText('WaveGuard Gold · 15%');
   expect(fetch).toHaveBeenCalledWith('/admin/schedule/job-1/estimate-source?completion=1');
   await waitFor(() => expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 85, review: { witness: data.witness, applyDiscounts: true } })));
-  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('switch'));
   await waitFor(() => expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 100, apply: false })));
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -56,7 +56,7 @@ it('shows an accepted discount once when the same net is already stamped on the 
   render(<CompletionPricingCard service={service} adminFetch={vi.fn().mockResolvedValue({ completionPricing: saved })} onReviewChange={vi.fn()} />);
   expect(await screen.findByText('WaveGuard Gold · 15%')).toBeInTheDocument();
   expect(screen.getAllByText('−$15.00')).toHaveLength(1);
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
 });
 
 // Codex round-6 P2: a same-day combined per-application trip whose sibling
@@ -137,7 +137,7 @@ it('shows a technician the price without the discount choice or the estimate lin
   await waitFor(() => expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: 'job-1', ready: true,
     review: { witness: data.witness, applyDiscounts: false }, apply: false, amount: 100 })));
   expect(document.body).toHaveTextContent('$100.00');
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'View estimate' }));
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
 });

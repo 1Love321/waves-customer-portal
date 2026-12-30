@@ -6,7 +6,8 @@
 // list, only what the section's own products ask: the square feet treated, the gallons each tank sprayed, the amount of what was spread, and
 // how one the plan did not bring went down. Every rule and number is the sheet's (FastCompleteLawnSheet.jsx); this file draws them.
 import React, { useId, useState } from 'react';
-import { Checkbox, Tab, TabList, TabPanel, Tabs, cn } from '../ui';
+import { FieldSwitch } from './FieldSwitch';
+import { Tab, TabList, TabPanel, Tabs, cn } from '../ui';
 import { AmountEntry, MethodSection, ProductTileButton } from './FastCompleteParts';
 import GallonsPicker from './GallonsPicker';
 import LawnTargetPhotos from './LawnTargetPhotos';
@@ -36,10 +37,10 @@ function ProductRow({ product, entry, underOut = false, surfactant, locked, quic
       <LawnTargetPhotos name={name} targets={product.treats} />
       {on && surfactant.id && takesSurfactant(product) && (
         <>
-          <label className="tech-product-row-box tech-product-card-box">
-            <Checkbox checked={surfactant.on} disabled={locked} onChange={onSurfactant} aria-label={`Surfactant with ${name}`} />
+          <div className="tech-product-row-box tech-product-card-box">
+            <FieldSwitch checked={surfactant.on} disabled={locked} onChange={() => onSurfactant()} aria-label={`Surfactant with ${name}`} />
             <span>Surfactant</span>
-          </label>
+          </div>
           {surfactantBoxNote(product) && <p className="tech-product-row-note">{surfactantBoxNote(product)}</p>}
         </>
       )}
