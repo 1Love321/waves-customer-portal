@@ -2872,8 +2872,9 @@ function sanitizeClientSetupFeeWaivers(
 }
 
 // The staff termite terms of this save, with the server's own answer on quarterly pest at the home.
-async function applyOperatorTermiteTerms(trustedEstimateData, { database, body, ...rights }) {
-  sanitizeClientOperatorTermiteTerms(trustedEstimateData, rights);
+async function applyOperatorTermiteTerms(trustedEstimateData, { database, body, keepTermiteTerms, ...rights }) {
+  // A technician who may waive the setup fee still leaves the termite terms as the office saved them.
+  sanitizeClientOperatorTermiteTerms(trustedEstimateData, { ...rights, allowed: rights.allowed && !keepTermiteTerms });
   try {
     await stampQuarterlyPestAtHome(trustedEstimateData, database, { customerId: body.customerId, address: body.address });
   } catch (err) {
@@ -2896,7 +2897,7 @@ async function resolveEstimateWritePayload({
   requireLivePricing = false,
   priorPhone = null, // revise only: the ROW's customer_phone, so an unchanged echo is not re-judged
   moveAllowed = false, // create only: the saver is an admin, so body.moveId may start a new-home estimate
-  waiveSetupFeeAllowed, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments, operatorAdjustmentsAllowed, // explicit admin/permitted-tech permissions
+  waiveSetupFeeAllowed, keepTermiteTerms, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments, operatorAdjustmentsAllowed, // explicit admin/permitted-tech permissions
 }) {
   // A US-shaped phone that can never be texted (area code or exchange starting
   // 0/1, Twilio 21211) is refused at save, not first at Send (codex #6028 P2).
@@ -2990,7 +2991,7 @@ async function resolveEstimateWritePayload({
   if (requireLivePricing && !liveConfigVerified) {
     throw errorWithStatus('Live pricing configuration is unavailable. Retry when pricing is available; no estimate was saved.', 503);
   }
-  await applyOperatorTermiteTerms(trustedEstimateData, { database, body, storedEstimateData, allowed: waiveSetupFeeAllowed, liveConfigVerified });
+  await applyOperatorTermiteTerms(trustedEstimateData, { database, body, storedEstimateData, allowed: waiveSetupFeeAllowed, keepTermiteTerms, liveConfigVerified });
   normalizeClientPestFloorMetadata(trustedEstimateData, { liveConfigVerified });
   assertLivePestBaseForClientPayload(trustedEstimateData, { liveConfigVerified, storedEstimateData });
   assertNoDarkTermiteBondPayload(trustedEstimateData);
@@ -3380,7 +3381,7 @@ async function createOrReuseAdminEstimate({
   expectedEngineResultDigest = null,
   requireLivePricing = false,
   moveAllowed = false,
-  waiveSetupFeeAllowed, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
+  waiveSetupFeeAllowed, keepTermiteTerms, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
   replaceEstimateId,
 }) {
   // Moving PR B1: a new-home estimate's id is fixed before pricing so its
@@ -3398,7 +3399,7 @@ async function createOrReuseAdminEstimate({
   const pricingOut = {};
   const writeFields = await resolveEstimateWritePayload({
     database, body, technicianId, technician, now, recompute, pricingOut, requireLivePricing, moveAllowed,
-    waiveSetupFeeAllowed, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
+    waiveSetupFeeAllowed, keepTermiteTerms, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
   });
   const expiresAt = estimateExpiresAt(now);
   const memberLinkageWarning = await detectUnlinkedMemberAddress(database, body);
@@ -4213,7 +4214,7 @@ async function reviseAdminEstimate({
   dryRun = false,
   expectedEngineResultDigest = null,
   requireLivePricing = false,
-  waiveSetupFeeAllowed, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
+  waiveSetupFeeAllowed, keepTermiteTerms, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
 }) {
   const estimate = await database('estimates').where({ id: estimateId }).first();
   // The clarify re-price marker this revision OBSERVES before recomputing —
@@ -4302,7 +4303,7 @@ async function reviseAdminEstimate({
       satelliteUrl: body.satelliteUrl || (sameAddress ? estimate.satellite_url : null) || null,
     },
     technicianId, technician, now, recompute, pricingOut, requireLivePricing,
-    waiveSetupFeeAllowed, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
+    waiveSetupFeeAllowed, keepTermiteTerms, priceRaiseAllowed, savePolicy, requireServerPricing, disallowPriceAdjustments,
   });
   // Moving PR B1: early answer for the dry-run preflight; the LOCKED pass below repeats it.
   await assertMoveEstimateBinding(database, estimate, writeFields);
