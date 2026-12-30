@@ -6,6 +6,7 @@ const logger = require('../logger');
 const { etDateString } = require('../../utils/datetime-et');
 
 const TABLE = 'price_scan_progress';
+const MAX_TRIES = 3; // a day, for a product a store failed on
 
 // The question asked. A saved price or a store link changed since then is another question, so it is read again. A store
 // login is never part of it.
@@ -34,17 +35,23 @@ async function save(conn, day, spec, scan) {
   }
 }
 
-/** Runs scanMany for the products nobody read yet that day; the answer holds them all, in the order asked. `isAnswered`: whether a result is worth keeping. */
-async function scanTheRest(specs, { scanMany, conn, day: at, isAnswered, scanOptions }) {
+// Every store answered, or one of them failed each time it was tried. A store that is down all day cannot hold up the rest.
+const isDone = (scan, isFailed) => Boolean(scan) && (scan.tries >= MAX_TRIES || !(scan.skipped || []).some(isFailed));
+
+/**
+ * Runs scanMany for the products not read yet that day, then the ones a store failed on. The answer holds them all, in the
+ * order asked. `isFailed`: whether a store's skip means it could not be read. `isStopping`: nothing read from then on is kept.
+ */
+async function scanTheRest(specs, { scanMany, conn, day: at, isFailed, isStopping, scanOptions }) {
   const day = etDateString(at);
   const read = await loadDay(conn, day);
-  const isRead = (spec) => read.has(keyOf(spec));
-  const rest = specs.filter((spec) => !isRead(spec));
+  const triesOf = (spec) => read.get(keyOf(spec))?.tries || 0;
+  const rest = specs.filter((spec) => !isDone(read.get(keyOf(spec)), isFailed)).sort((a, b) => triesOf(a) - triesOf(b));
   if (rest.length < specs.length) logger.info(`[price-scan] carrying on: ${specs.length - rest.length} of ${specs.length} products were read earlier today`);
-  const onResult = async (spec, result) => { if (isAnswered(result)) await save(conn, day, spec, result.scan); };
+  const onResult = async (spec, { scan }) => { if (scan && !isStopping()) await save(conn, day, spec, { ...scan, tries: triesOf(spec) + 1 }); };
   const fresh = rest.length ? await scanMany(rest, { ...scanOptions, onResult }) : [];
-  const next = fresh[Symbol.iterator]();
-  return specs.map((spec) => (isRead(spec) ? { product: spec.product, scan: read.get(keyOf(spec)) } : next.next().value)).filter(Boolean);
+  const now = new Map(rest.map((spec, i) => [spec, fresh[i]]));
+  return specs.map((spec) => (now.has(spec) ? now.get(spec) : { product: spec.product, scan: read.get(keyOf(spec)) })).filter(Boolean);
 }
 
-module.exports = { scanTheRest, TABLE };
+module.exports = { scanTheRest, TABLE, MAX_TRIES };

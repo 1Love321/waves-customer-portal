@@ -635,8 +635,8 @@ async function scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAg
   try {
     found = await opts.scanTheRest([...specs, ...genericSpecs, ...savedAgain], {
       scanMany, conn: db, day: opts.day, scanOptions: { headless: true },
-      // Once the server is told to stop, the browser may close under a page: read that product again.
-      isAnswered: (result) => !interrupt.signal && !fetchFailureOf(result),
+      isFailed: ({ reason }) => FETCH_CLASS_SKIP_REASONS.includes(reason),
+      isStopping: () => Boolean(interrupt.signal), // the browser may close under a page
     });
   } catch (err) {
     await opts.checkSavedPrices(db, []); // SiteOne's are read without this browser

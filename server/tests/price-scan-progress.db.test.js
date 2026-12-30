@@ -37,7 +37,7 @@ d('a price check a release cut short', () => {
     return results;
   });
   const askedOf = (scanMany) => scanMany.mock.calls.flatMap(([specs]) => specs.map(({ product }) => product.name));
-  const run = (trx, specs, scanMany, day = MORNING) => scanTheRest(specs, { scanMany, conn: trx, day, isAnswered: () => true, scanOptions: {} });
+  const run = (trx, specs, scanMany, day = MORNING) => scanTheRest(specs, { scanMany, conn: trx, day, isFailed: ({ reason }) => reason === 'fetch_error', isStopping: () => false, scanOptions: {} });
 
   test('the next run reads only the rest, and answers for all of them in order', async () => {
     await inTrx(async (trx) => {
@@ -64,6 +64,24 @@ d('a price check a release cut short', () => {
       await run(trx, [first], tomorrow, new Date('2026-12-31T11:00:00Z'));
       expect(askedOf(tomorrow)).toEqual(['A']);
       expect(await trx('price_scan_progress')).toHaveLength(1); // yesterday's is cleared
+    });
+  });
+
+  test('a product one store failed on is read again after the rest, three times at most', async () => {
+    await inTrx(async (trx) => {
+      const specs = ['A', 'B', 'C'].map((name) => spec(name));
+      const timedOut = (one) => ({ product: one.product, scan: { verified: [{ price: 5 }], skipped: [{ vendor: 'Slow', reason: 'fetch_error' }], page: one.product.name } });
+      const answerOf = (one) => (one.product.name === 'A' ? timedOut(one) : answer(one));
+      await expect(run(trx, specs, reader('B', answerOf))).rejects.toThrow('closed');
+      const second = reader(null, answerOf);
+      expect((await run(trx, specs, second)).map(({ product, scan }) => [product.name, scan.page])).toEqual([['A', 'A'], ['B', 'B'], ['C', 'C']]);
+      expect(askedOf(second)).toEqual(['B', 'C', 'A']);
+      const third = reader(null, answerOf);
+      await run(trx, specs, third);
+      expect(askedOf(third)).toEqual(['A']);
+      const fourth = reader(null, answerOf);
+      await run(trx, specs, fourth);
+      expect(fourth).not.toHaveBeenCalled();
     });
   });
 
@@ -95,7 +113,7 @@ d('a price check a release cut short', () => {
       } finally { process.removeListener('SIGTERM', stop); }
       const again = reader();
       expect(await runWeeklyScan({ ...opts, scanMany: again })).toMatchObject({ ok: true, scanned: 3 });
-      expect(askedOf(again)).toEqual(['B', 'C']);
+      expect(askedOf(again)).toEqual(['C', 'B']); // C was read during the stop, so it was not kept
     });
   });
 });
