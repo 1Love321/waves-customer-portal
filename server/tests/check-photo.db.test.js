@@ -1,0 +1,177 @@
+/** A photo of a check (GATE_CHECK_PHOTO), through the real invoice routes and PostgreSQL. The model is a fake; synthetic data. */
+const { randomUUID } = require('crypto');
+const { once } = require('events');
+const express = require('express');
+
+const mockStaff = {};
+const mockAsk = jest.fn();
+jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
+jest.mock('../middleware/admin-auth', () => ({
+  adminAuthenticate: (req, _res, next) => { Object.assign(req, mockStaff); next(); },
+  requireTechOrAdmin: (_req, _res, next) => next(),
+  requireAdmin: (req, res, next) => (req.techRole === 'admin' ? next() : res.status(403).json({ error: 'Admin access required' })),
+}));
+jest.mock('../services/llm/call', () => ({ ...jest.requireActual('../services/llm/call'), dispatchWithFallback: mockAsk }));
+jest.mock('../services/admin-alert-compose', () => ({ ...jest.requireActual('../services/admin-alert-compose'), raiseAdminAlert: jest.fn(async () => ({})) }));
+
+// CI's DB-gated step selects suites by this exact line (.github/workflows/tests.yml).
+const SKIP = !process.env.DATABASE_URL;
+const postgres = SKIP ? describe.skip : describe;
+jest.setTimeout(60000);
+
+postgres('a photo of a check', () => {
+  const db = require('../models/db');
+  const { etDateString } = require('../utils/datetime-et');
+  const { normalizeModelId } = require('../services/llm-cost');
+  const { primary } = require('../config/models').TEXT_POLICIES.checkPhoto;
+  const GATES = ['GATE_CHECK_PHOTO', 'GATE_CHECKOUT_TENDER_RECEIPT', 'GATE_UNDO_MANUAL_PAYMENT', 'GATE_TECH_BILLING'];
+  const PHOTO = 'data:image/jpeg;base64,c3ludGhldGlj';
+  const CLEAR = { number: '2187', number_in_bottom_line: '002187', amount_in_numbers: '95.00', amount_in_words: '95.00' };
+  const saved = { ...process.env };
+  let server;
+  let techs;
+  let customerId;
+  let invoiceId;
+
+  const call = async (method, path, body) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/${invoiceId}/${path}`, {
+      method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const as = (techRole, technicianId) => Object.assign(mockStaff, { techRole, technicianId, technician: { name: 'Synthetic', can_manage_billing: true } });
+  const says = (json) => mockAsk.mockImplementation(async (_policy, _payload, { validate }) => (validate({ json })
+    ? { ok: false, failures: [] }
+    : { ok: true, json, provider: primary.provider, usage: { input_tokens: 2000, output_tokens: 100 }, failures: [] }));
+  const read = () => call('POST', 'check-photo', { photo: PHOTO });
+  const record = (more) => call('POST', 'record-payment', { method: 'check', reference: '2187', sendReceipt: false, checkoutTender: true, totalSeen: 95, ...more });
+  const undo = async () => call('POST', 'undo-payment', { reason: 'synthetic', paymentId: (await call('GET', 'undo-payment')).body.payment.id });
+  const status = async () => (await db('invoices').where({ id: invoiceId }).first('status')).status;
+  const receiptWait = async () => (new Date((await db('receipt_delivery_jobs').where({ invoice_id: invoiceId }).first('next_attempt_at')).next_attempt_at) - Date.now()) / 1000;
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json({ limit: '5mb' }));
+    app.use(require('../routes/admin-invoices'));
+    app.use((err, _req, res, _next) => res.status(500).json({ error: err.message }));
+    server = app.listen(0);
+    await once(server, 'listening');
+    techs = await db('technicians').insert(['One', 'Two'].map((name) => ({ name: `Synthetic check ${name}` }))).returning('id');
+    techs = techs.map(({ id }) => id);
+    await db('llm_model_prices').insert({ model_key: normalizeModelId(primary.model), provider: primary.provider, source: 'test', source_model_id: primary.model, input_per_mtok: 1, output_per_mtok: 5, fetched_at: new Date() }).onConflict('model_key').merge();
+  });
+
+  beforeEach(async () => {
+    for (const gate of GATES) process.env[gate] = 'true';
+    [{ id: customerId }] = await db('customers').insert({ first_name: 'Synthetic', last_name: 'Check', phone: '+15555550187' }).returning('id');
+    await db('scheduled_services').insert({ customer_id: customerId, technician_id: techs[0], scheduled_date: etDateString(), service_type: 'Synthetic', status: 'confirmed' });
+    [{ id: invoiceId }] = await db('invoices').insert({
+      token: randomUUID(), invoice_number: `INV-CHECK-${randomUUID().slice(0, 8)}`, customer_id: customerId, status: 'viewed', subtotal: 95, total: 95,
+    }).returning('id');
+    as('technician', techs[0]);
+    says(CLEAR);
+  });
+
+  afterEach(async () => {
+    process.env = { ...saved };
+    mockAsk.mockReset();
+    await db('check_photo_reads').where({ invoice_id: invoiceId }).del();
+    await db('receipt_delivery_jobs').where({ invoice_id: invoiceId }).del();
+    await db('invoice_followup_sequences').where({ invoice_id: invoiceId }).del();
+    const deposits = await db('check_deposit_invoices').where({ invoice_id: invoiceId }).pluck('check_deposit_id');
+    await db('check_deposit_invoices').where({ invoice_id: invoiceId }).del();
+    await db('check_deposits').whereIn('id', deposits).del();
+    await db('audit_log').whereIn('resource_id', [invoiceId, customerId]).del();
+    await db('activity_log').where({ customer_id: customerId }).del();
+    await db('payments').where({ customer_id: customerId }).del();
+    await db('invoices').where({ id: invoiceId }).del();
+    await db('scheduled_services').where({ customer_id: customerId }).del();
+    await db('customers').where({ id: customerId }).del();
+  });
+
+  afterAll(async () => {
+    await db('technicians').whereIn('id', techs).del();
+    await new Promise((done) => server.close(done));
+    await db.destroy();
+  });
+
+  it.each([
+    ['a clear check', {}, { number: '2187', amountCents: 9500 }],
+    ['no line of machine print', { number_in_bottom_line: '' }, { number: '2187', amountCents: 9500 }],
+    ['two different numbers', { number_in_bottom_line: '2181' }, { number: null, amountCents: 9500 }],
+    ['an account number for a number', { number: '063100277 1234567' }, { number: null, amountCents: 9500 }],
+    ['words and numbers that differ', { amount_in_words: '59.00' }, { number: '2187', amountCents: null }],
+    ['an amount in one place only', { amount_in_numbers: '' }, { number: '2187', amountCents: null }],
+    ['no check at all', { number: '', number_in_bottom_line: '', amount_in_numbers: '', amount_in_words: '' }, { number: null, amountCents: null }],
+  ])('reads %s', async (_name, change, expected) => {
+    says({ ...CLEAR, ...change });
+    expect(await read()).toEqual({ status: 200, body: expected });
+    expect(await status()).toBe('viewed');
+  });
+
+  it('keeps only what the read cost, never the photo or what it said', async () => {
+    await read();
+    const [row] = await db('check_photo_reads').where({ invoice_id: invoiceId });
+    expect(Object.keys(row).sort()).toEqual(['cost_cents', 'created_at', 'id', 'invoice_id', 'technician_id', 'updated_at']);
+    expect(Number(row.cost_cents)).toBeGreaterThan(0);
+    expect(Number(row.cost_cents)).toBeLessThan(1);
+  });
+
+  it('stops at $1 a month, before anything is sent', async () => {
+    await db('check_photo_reads').insert({ invoice_id: invoiceId, cost_cents: 99.9 });
+    expect(await read()).toEqual({ status: 409, body: { error: 'This month’s limit for reading checks is used up. Type the check number.' } });
+    expect(mockAsk).not.toHaveBeenCalled();
+  });
+
+  it('answers nothing read when no model answers, and refuses what is not a photo', async () => {
+    mockAsk.mockResolvedValue({ ok: false, failures: [] });
+    expect((await read()).body).toEqual({ number: null, amountCents: null });
+    expect((await call('POST', 'check-photo', { photo: 'data:text/html;base64,AAAA' })).status).toBe(400);
+  });
+
+  it('holds the receipt a minute, and the technician who recorded the payment can undo it before then', async () => {
+    expect((await record({ holdReceipt: true })).status).toBe(200);
+    expect(await status()).toBe('paid');
+    expect(await receiptWait()).toBeGreaterThan(50);
+    expect((await undo()).status).toBe(200);
+    expect(await status()).toBe('viewed');
+    expect(await db('receipt_delivery_jobs').where({ invoice_id: invoiceId })).toEqual([]);
+  });
+
+  it('a typed check number keeps its receipt on the usual time', async () => {
+    await record();
+    expect(await receiptWait()).toBeLessThan(5);
+  });
+
+  it('a technician cannot undo a payment someone else recorded, or their own after a minute', async () => {
+    as('admin', techs[1]);
+    await record({ holdReceipt: true });
+    as('technician', techs[0]);
+    expect(await undo()).toMatchObject({ status: 409, body: { code: 'office_only' } });
+    await db('audit_log').where({ resource_id: invoiceId, action: 'invoice.manual_payment_recorded' }).update({ actor_id: techs[0] });
+    const older = db.raw("created_at - interval '61 seconds'");
+    await db('audit_log').where({ resource_id: invoiceId, action: 'invoice.manual_payment_recorded' }).update({ created_at: older });
+    await db('payments').where({ customer_id: customerId }).update({ created_at: older });
+    await db('invoices').where({ id: invoiceId }).update({ payment_recorded_at: db.raw("payment_recorded_at - interval '61 seconds'"), updated_at: db.raw("payment_recorded_at - interval '61 seconds'") });
+    expect(await undo()).toMatchObject({ status: 409, body: { code: 'office_only' } });
+    expect(await status()).toBe('paid');
+  });
+
+  it('is only for a customer on the technician’s route', async () => {
+    as('technician', techs[1]);
+    expect((await read()).status).toBe(404);
+    expect((await call('GET', 'undo-payment')).status).toBe(404);
+    expect(mockAsk).not.toHaveBeenCalled();
+  });
+
+  it('switched off: no photo, no technician undo, and no held receipt', async () => {
+    delete process.env.GATE_CHECK_PHOTO;
+    expect((await call('GET', 'check-photo')).status).toBe(403);
+    await record({ holdReceipt: true });
+    expect(await receiptWait()).toBeLessThan(5);
+    expect((await call('GET', 'undo-payment')).status).toBe(403);
+    as('admin', techs[1]);
+    expect((await read()).status).toBe(404);
+    expect((await undo()).status).toBe(200);
+  });
+});

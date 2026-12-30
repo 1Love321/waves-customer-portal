@@ -319,7 +319,22 @@ async function reopenPaymentFailedBells(trx, invoiceId, since) {
   return trx('notifications').whereIn('id', reopen).update({ done_at: null, done_by: null, resolution: null });
 }
 
-async function undoManualPayment(invoiceId, { reason, paymentId, undoneBy = 'admin', undoneByTechnicianId = null } = {}) {
+// How long a payment recorded from a photo of the check keeps its receipt back, and a technician may undo it.
+const UNDO_WINDOW_MS = 60 * 1000;
+
+// A technician undoes only the payment they just recorded themselves, before its receipt goes out. Anything else is the office's.
+async function refuseOthersPayment(trx, tech, locked, payment) {
+  if (!tech) return;
+  const own = await trx('audit_log')
+    .where({ action: MANUAL_PAYMENT_RECORDED_ACTION, resource_type: 'invoices', resource_id: locked.id, actor_id: tech.technicianId })
+    .whereRaw("metadata->>'paymentId' = ?", [String(payment.id)])
+    .whereRaw("created_at > now() - ? * interval '1 millisecond'", [UNDO_WINDOW_MS])
+    .first('id');
+  if (!own) throw refusal(409, 'It is too late to undo this here. Ask the office.', { code: 'office_only' });
+  await require('./tech-billing').fenceTechRoute(trx, tech, locked.customer_id);
+}
+
+async function undoManualPayment(invoiceId, { reason, paymentId, undoneBy = 'admin', undoneByTechnicianId = null, billingTech } = {}) {
   if (!undoManualPaymentLive()) throw refusal(403, 'Undo payment is not turned on');
   const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 400) : '';
   if (!cleanReason) throw refusal(400, 'A reason is required to undo a payment');
@@ -343,6 +358,7 @@ async function undoManualPayment(invoiceId, { reason, paymentId, undoneBy = 'adm
       throw refusal(409, 'This invoice\'s payment changed since you opened this. Close and try again.', { code: 'payment_changed' });
     }
 
+    await refuseOthersPayment(trx, billingTech, locked, payment);
     await voidAutomaticCheck(trx, payment);
     const undone = {
       at: new Date().toISOString(), by: undoneBy, reason: cleanReason, method: isPart ? marker.method : locked.payment_method, amount: Number(payment.amount),
@@ -419,4 +435,4 @@ async function undoManualPayment(invoiceId, { reason, paymentId, undoneBy = 'adm
   };
 }
 
-module.exports = { undoManualPayment, describeManualPaymentUndo, manualPaymentUndoRefusal, reopenPaymentFailedBells };
+module.exports = { UNDO_WINDOW_MS, undoManualPayment, describeManualPaymentUndo, manualPaymentUndoRefusal, reopenPaymentFailedBells };

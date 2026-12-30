@@ -1,17 +1,91 @@
 // admin-ui-standard: v1
 // Check tender (the customer hands over a paper check).
-// Fires /admin/invoices/:id/record-payment with method='check'. Checkout
-// mints the invoice before this sheet opens, so the check payment must mark
-// that invoice paid for AR and completion-SMS branching.
-
+// Checkout mints the invoice before this sheet opens, so the check payment must mark that invoice paid for AR and
+// completion-SMS branching. With GATE_CHECK_PHOTO on, a photo of the check is read, and the payment records itself when the
+// number is clear and the amount is the invoice's; the sheet then says so and offers Undo while the receipt waits.
+import { useEffect, useRef, useState } from 'react';
+import { Camera } from 'lucide-react';
 import { PaymentSheet, PaymentTotal } from './PaymentSheet';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import useModalFocus from '../../hooks/useModalFocus';
-import { useRef, useState } from 'react';
 import { holdReloadWhileSending } from '../../lib/reloadHolds';
+import { checkPhotoOffered, readCheck, recordCheck, undoableCheck, undoCheck } from '../../lib/checkPayment';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+// The server keeps the receipt back this long.
+const UNDO_MS = 60 * 1000;
+
+function useCheckPhotoOffer(invoiceId) {
+  const [offered, setOffered] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (invoiceId) checkPhotoOffered(invoiceId).then((on) => { if (live) setOffered(on); });
+    return () => { live = false; };
+  }, [invoiceId]);
+  return offered;
+}
+
+// One request at a time; a page reload waits for it, and what went wrong is said on the sheet.
+function useOneAtATime(invoiceId) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState(null);
+  const running = useRef(false);
+  const run = async (name, work) => {
+    if (running.current) return;
+    if (!invoiceId) { setError('Missing invoice id'); return; }
+    running.current = true;
+    setBusy(name);
+    setError(null);
+    await holdReloadWhileSending('check-tender', async () => {
+      try { await work(); } catch (e) { setError(e.message || 'Failed to record payment'); }
+    });
+    running.current = false;
+    setBusy('');
+  };
+  return { busy, error, setError, run };
+}
+
+function PhotoButton({ again, busy, onPhoto }) {
+  const inputRef = useRef(null);
+  return (
+    <>
+      <button type="button" disabled={!!busy} onClick={() => inputRef.current?.click()}
+        className={`visit-sheet-panel visit-sheet-photo w-full ${again ? 'min-h-24' : 'min-h-40'} flex flex-col items-center justify-center gap-2 text-18 font-semibold`}>
+        <Camera aria-hidden="true" size={again ? 28 : 40} />
+        <span aria-live="polite">{busy === 'photo' ? 'Reading…' : again ? 'Retake photo' : 'Take photo of check'}</span>
+      </button>
+      <input ref={inputRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-label="Photo of check"
+        onChange={(event) => {
+          const [file] = event.target.files || [];
+          event.target.value = '';
+          if (file) onPhoto(file);
+        }} />
+    </>
+  );
+}
+
+function Recorded({ recorded, amountText, busy, onDone, onUndo }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <>
+      <PaymentTotal label="Payment recorded" amount={amountText} />
+      {recorded.number && <PaymentTotal label="Check number" amount={recorded.number} />}
+      {recorded.noReceipt && (
+        <div role="status" className="visit-sheet-panel p-4 text-center text-16">No receipt went out for this payment.</div>
+      )}
+      <Button density="touch" className="w-full !min-h-12" disabled={!!busy} onClick={onDone}>Done</Button>
+      {recorded.undoId && !late && (
+        <Button density="touch" variant="ghost" className="visit-sheet-panel w-full !min-h-12" disabled={!!busy} onClick={onUndo}>
+          {busy === 'undo' ? 'Undoing…' : 'Undo'}
+        </Button>
+      )}
+    </>
+  );
+}
 
 export default function MobileCheckTenderSheet({
   desktopVisible = false,
@@ -21,71 +95,39 @@ export default function MobileCheckTenderSheet({
   onClose,
   onRecorded,
 }) {
+  const offered = useCheckPhotoOffer(invoiceId);
+  const { busy, error, setError, run } = useOneAtATime(invoiceId);
   const [checkNumber, setCheckNumber] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const savingRef = useRef(false);
-  // Set when the server recorded the payment but sent no receipt ({ receipt: { manual: true } }: a part-paid invoice, whose
-  // receipt would name the whole bill). The sheet then says so and closes on Done. It does not ask for a resend: the Invoices
-  // page receipt names the whole bill too.
+  const [photographed, setPhotographed] = useState(false);
+  // { payload, number, undoId, noReceipt }: the sheet stays to say so when a photo recorded the payment, or when the server
+  // sent no receipt ({ receipt: { manual: true } }: a part-paid invoice, whose receipt would name the whole bill).
   const [recorded, setRecorded] = useState(null);
-  const finish = () => { onRecorded?.(recorded); onClose?.(); };
-  const back = recorded ? finish : onClose;
-  const dialogRef = useModalFocus(true, () => { if (!saving) back?.(); });
-
+  const finish = (payload) => { onRecorded?.(payload); onClose?.(); };
+  const back = recorded ? () => finish(recorded.payload) : onClose;
+  const dialogRef = useModalFocus(true, () => { if (!busy) back?.(); });
   const amountText = `$${Number(amount || 0).toFixed(2)}`;
 
-  async function handleRecord() {
-    if (savingRef.current || saving) return;
-    if (!invoiceId) {
-      setError('Missing invoice id');
-      return;
-    }
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
-    await holdReloadWhileSending('check-tender', async () => {
-      try {
-        const r = await fetch(`${API_BASE}/admin/invoices/${invoiceId}/record-payment`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem('waves_admin_token')}`,
-          },
-          body: JSON.stringify({
-            method: 'check',
-            note: null,
-            reference: checkNumber.trim() || null,
-            sendReceipt: false,
-            // With GATE_CHECKOUT_TENDER_RECEIPT on, the server queues the receipt and records exactly the amount this
-            // sheet showed (a balance that moved since is refused). Gate off, sendReceipt: false stands, as before.
-            checkoutTender: true,
-            totalSeen: Number(amount || 0),
-          }),
-        });
-        if (!r.ok) {
-          const d = await r.json().catch(() => ({}));
-          throw new Error(d.error || 'Failed to record payment');
-        }
-        const data = await r.json();
-        const payload = { amount: Number(amount || 0), method: 'check', invoice: data.invoice };
-        if (data.receipt?.manual) {
-          setRecorded(payload);
-          savingRef.current = false;
-          setSaving(false);
-          return;
-        }
-        savingRef.current = false;
-        setSaving(false);
-        onRecorded?.(payload);
-        onClose?.();
-      } catch (e) {
-        setError(e.message || 'Failed to record payment');
-        savingRef.current = false;
-        setSaving(false);
-      }
-    });
-  }
+  const record = async (number, byPhoto) => {
+    const data = await recordCheck(invoiceId, { number, amount, holdReceipt: byPhoto });
+    const payload = { amount: Number(amount || 0), method: 'check', invoice: data.invoice };
+    const noReceipt = !!data.receipt?.manual;
+    if (!byPhoto && !noReceipt) { finish(payload); return; }
+    setRecorded({ payload, number, noReceipt, undoId: byPhoto ? await undoableCheck(invoiceId) : null });
+  };
+  const readPhoto = (file) => run('photo', async () => {
+    setPhotographed(true);
+    const { number, problem } = await readCheck(invoiceId, file, amount);
+    setCheckNumber(number);
+    if (problem) setError(problem);
+    else await record(number, true);
+  });
+  const undo = () => run('undo', async () => {
+    await undoCheck(invoiceId, recorded.undoId);
+    setRecorded(null);
+    setCheckNumber('');
+    setPhotographed(false);
+  });
+  const problem = error && <div role="alert" className="text-center text-16 text-alert-fg">{error}</div>;
 
   return (
     <PaymentSheet
@@ -93,39 +135,36 @@ export default function MobileCheckTenderSheet({
       title="Check payment"
       back
       onClose={back}
-      busy={saving}
+      busy={!!busy}
       desktopVisible={desktopVisible}
       stackedOverSheet={stackedOverSheet}
     >
-      <PaymentTotal amount={amountText} />
-
-      <label className="block text-14 font-medium">
-        Check number
-        <Input
-          density="touch"
-          inputMode="numeric"
-          value={checkNumber}
-          disabled={saving || !!recorded}
-          onChange={(e) => setCheckNumber(e.target.value)}
-          className="mt-2 w-full !min-h-12"
-        />
-      </label>
-
-      <Button density="touch" className="w-full !min-h-12"
-        onClick={recorded ? finish : handleRecord}
-        disabled={saving}
-      >
-        {recorded ? 'Done' : saving ? 'Recording…' : 'Record payment'}
-      </Button>
-      {recorded && (
-        <div role="status" className="mt-3 rounded-lg bg-surface-hover px-3 py-3 text-center text-16 text-ink-primary break-words">
-          Payment recorded. No receipt went out for this payment.
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="mt-3 text-center text-14 text-alert-fg break-words">
-          {error}
-        </div>
+      {recorded ? (
+        <>
+          <Recorded recorded={recorded} amountText={amountText} busy={busy} onDone={back} onUndo={undo} />
+          {problem}
+        </>
+      ) : (
+        <>
+          <PaymentTotal amount={amountText} />
+          {offered && <PhotoButton again={photographed} busy={busy} onPhoto={readPhoto} />}
+          {problem}
+          <label className="block text-14 font-medium">
+            Check number
+            <Input
+              density="touch"
+              inputMode="numeric"
+              value={checkNumber}
+              disabled={!!busy}
+              onChange={(e) => setCheckNumber(e.target.value)}
+              className="mt-2 w-full !min-h-12"
+            />
+          </label>
+          <Button density="touch" className="w-full !min-h-12" disabled={!!busy || (offered && !checkNumber.trim())}
+            onClick={() => run('record', () => record(checkNumber.trim(), false))}>
+            {busy === 'record' ? 'Recording…' : 'Record payment'}
+          </Button>
+        </>
       )}
     </PaymentSheet>
   );

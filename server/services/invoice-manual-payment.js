@@ -284,6 +284,7 @@ async function maybeEnqueueSettledReceipt(trx, locked, paymentId, opts) {
     source: opts.automated ? 'zelle_notice_reconciler' : 'dispatch_checkout',
     customerInitiated: Boolean(opts.automated),
     database: trx,
+    nextAttemptAt: opts.receiptNotBefore,
   });
   return Boolean(opts.automated) || enqueued?.enqueued === true;
 }
@@ -519,7 +520,7 @@ async function recordManualPayment(id, {
   // for the invoice-issued closeout); null for automated settlements.
   recordedByTechnicianId = null,
   // The dispatch checkout's Cash / Check tender (see checkoutTender above): its receipt goes through the automatic receipt queue.
-  checkoutTender = false,
+  checkoutTender = false, receiptNotBefore, // receiptNotBefore: the queued receipt waits until then (the check photo's Undo)
   billingTech, // a technician's own payment (tech-billing.js): their route is proved again under lock before this commits
 } = {}) {
   // A receipt nobody tapped for (the Zelle reconciler, or the dispatch checkout) goes through the automatic receipt queue.
@@ -820,7 +821,7 @@ async function recordManualPayment(id, {
       recordedByTechnicianId,
       automated,
       checkoutTender,
-      queueReceipt,
+      queueReceipt, receiptNotBefore,
       approvedCloseoutTarget,
       approvedCloseoutVisit,
     });

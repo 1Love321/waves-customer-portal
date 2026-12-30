@@ -10,8 +10,9 @@ const InvoiceAttachments = require('../services/invoice-attachments');
 const { sendInvoiceReceipt } = require('../services/invoice-receipt-resend');
 const db = require('../models/db');
 const { VALID_PAYMENT_METHODS, recordManualPayment, retireOpenPaymentIntentBeforeSettlement } = require('../services/invoice-manual-payment');
-const { undoManualPayment, describeManualPaymentUndo } = require('../services/invoice-manual-payment-undo');
-const { undoManualPaymentLive, partialPaymentsLive, techCardOnFileLive, checkoutTenderReceiptLive } = require('../config/feature-gates');
+const { readCheckPhoto } = require('../services/check-photo');
+const { UNDO_WINDOW_MS, undoManualPayment, describeManualPaymentUndo } = require('../services/invoice-manual-payment-undo');
+const { undoManualPaymentLive, partialPaymentsLive, techCardOnFileLive, checkoutTenderReceiptLive, checkPhotoLive } = require('../config/feature-gates');
 const logger = require('../services/logger');
 const { etDateString, addETDays, parseETDateTime } = require('../utils/datetime-et');
 const { shortenOrPassthrough, invoiceShortCodePrefix } = require('../services/short-url');
@@ -23,7 +24,7 @@ const { getInvoiceEmailRecipients, getPrimaryContact } = require('../services/cu
 const { publicPortalUrl } = require('../utils/portal-url');
 const AnnualPrepayRenewals = require('../services/annual-prepay-renewals');
 const { technicianServicesCustomer, isTechnicianRequest, technicianCurrentVisitFilter, technicianMayChargeCardOnFile } = require('../services/technician-visit-scope');
-const { techHandlesBilling, billingAccess, alertTechBilling, bellForCommitted, invoiceForCaller, money, customerOfInvoice } = require('../services/tech-billing');
+const { techHandlesBilling, billingAccess, billingTech, alertTechBilling, bellForCommitted, invoiceForCaller, money, customerOfInvoice } = require('../services/tech-billing');
 const { applyCustomerSearchFilter, applyCustomerNameOrder, normalizedSearch } = require('../services/customer-list-search');
 const { findSoundAlikeCustomers, shouldSearchSoundAlike } = require('../services/customer-name-search');
 
@@ -47,7 +48,10 @@ const SINGLE_INVOICE_GET_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}$`, 'i');
 const CARD_ON_FILE_POST_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/(charge-card|charge-card-quote)$`, 'i');
 const TECH_BILLING_POST_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/(record-payment|void)$`, 'i');
 const TECH_BILLING_GET_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/zelle$`, 'i');
+// The photo of a check, and undoing the payment it recorded (each route keeps a technician to their own).
+const CHECK_PHOTO_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/(check-photo|undo-payment)$`, 'i');
 function staffInvoiceExemption(req) {
+  if (CHECK_PHOTO_RE.test(req.path)) return checkPhotoLive() && techHandlesBilling(req);
   if (req.method === 'GET') return SINGLE_INVOICE_GET_RE.test(req.path) || (TECH_BILLING_GET_RE.test(req.path) && techHandlesBilling(req));
   if (req.method !== 'POST') return false;
   if (CARD_ON_FILE_POST_RE.test(req.path)) return techCardOnFileLive();
@@ -3170,6 +3174,9 @@ function checkoutTenderOf(req) {
   return totalSeenCents ? { totalSeenCents } : { invalid: true };
 }
 
+// A payment recorded from a photo of the check keeps its receipt back while the screen offers Undo.
+const receiptNotBeforeOf = (req) => (req.body.holdReceipt === true && checkPhotoLive() ? new Date(Date.now() + UNDO_WINDOW_MS) : undefined);
+
 const recordPaymentHandler = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -3230,7 +3237,7 @@ const recordPaymentHandler = async (req, res, next) => {
       method, reference, note, recordedBy, sendReceipt: Boolean(checkout) || sendReceipt, via, recordedByTechnicianId: req.technicianId || null,
       // requireSelfPay: the checkout refuses in-person collection for a payer-billed visit when it opens, but a Bill-To change
       // while the sheet is open can keep the same balance. The existing self-pay fence (pre-lock and on the locked row) refuses it.
-      ...(checkout ? { checkoutTender: true, requireSelfPay: true } : {}),
+      ...(checkout ? { checkoutTender: true, requireSelfPay: true, receiptNotBefore: receiptNotBeforeOf(req) } : {}),
       ...(amountCents != null ? { amountCents, owedCentsSeen } : {}),
       ...cardPinsOf(req, tech),
     }), ({ settledAmount, settledPaymentId }) => ({ what: `${money(settledAmount)} ${method} payment`, did: 'recorded it', paymentId: settledPaymentId }));
@@ -3253,9 +3260,22 @@ const recordPaymentHandler = async (req, res, next) => {
 };
 router.post('/:id/record-payment', billingAccess(customerOfInvoice), recordPaymentHandler);
 
+// GET /:id/check-photo — does the Check screen offer a photo? POST { photo } (a JPEG data URL) → { number, amountCents }, each null when it was
+// not read clearly. Nothing is recorded or kept here (services/check-photo.js). 404 while GATE_CHECK_PHOTO is off.
+router.get('/:id/check-photo', billingAccess(customerOfInvoice), (req, res) => res.status(checkPhotoLive() ? 200 : 404).json({ enabled: checkPhotoLive() }));
+router.post('/:id/check-photo', billingAccess(customerOfInvoice), async (req, res, next) => {
+  if (!checkPhotoLive()) return res.status(404).json({ error: 'Not found' });
+  try {
+    if (!(await customerOfInvoice(req))) return res.status(404).json({ error: 'Not found' });
+    return res.json(await readCheckPhoto({ invoiceId: req.params.id, technicianId: req.technicianId, photo: req.body?.photo }));
+  } catch (err) {
+    return err.statusCode ? res.status(err.statusCode).json({ error: err.message }) : next(err);
+  }
+});
+
 // GET /:id/undo-payment — can the manual payment on this invoice be undone? The Invoices page asks before it opens the confirm, so the
 // rules live in one place (services/invoice-manual-payment-undo.js). 404 while GATE_UNDO_MANUAL_PAYMENT is off.
-router.get('/:id/undo-payment', requireAdmin, async (req, res, next) => {
+router.get('/:id/undo-payment', billingAccess(customerOfInvoice), async (req, res, next) => {
   try {
     if (!undoManualPaymentLive()) return res.status(404).json({ error: 'Not found' });
     res.json(await describeManualPaymentUndo(req.params.id));
@@ -3269,19 +3289,19 @@ router.get('/:id/undo-payment', requireAdmin, async (req, res, next) => {
 // a Billing bell each time. `correction` in the answer is the text the page may offer to send; nothing is sent here.
 // Body: { reason: string (required, <=400 chars), paymentId: the payment id GET returned (required; a different payment now → 409) }. The writer is undoManualPayment (also the future Intelligence Bar tool's); refusals
 // arrive as statusCode-shaped errors (400 no reason, 404, 409 not eligible with a plain `error` and a `code`). 404 while the gate is off.
-router.post('/:id/undo-payment', requireAdmin, async (req, res, next) => {
+router.post('/:id/undo-payment', billingAccess(customerOfInvoice), async (req, res, next) => {
   try {
     if (!undoManualPaymentLive()) return res.status(404).json({ error: 'Not found' });
     const undoneBy = req.technician?.name || req.technician?.email || req.technicianId || 'admin';
     const result = await undoManualPayment(req.params.id, {
-      reason: req.body?.reason, paymentId: req.body?.paymentId, undoneBy, undoneByTechnicianId: req.technicianId || null,
+      reason: req.body?.reason, paymentId: req.body?.paymentId, undoneBy, undoneByTechnicianId: req.technicianId || null, billingTech: billingTech(req),
     });
     // Its own key: the bell for recording this payment carries the payment's id.
     await alertTechBilling(req, {
       invoice: result.invoice, what: `undone $${result.payment.amount.toFixed(2)} payment`, did: `undid a ${result.payment.method} payment`,
       paymentId: `undo:${result.payment.id}`, office: true,
     });
-    res.json({ ok: true, ...result });
+    res.json({ ok: true, ...result, invoice: invoiceForCaller(req, result.invoice) });
   } catch (err) {
     if ([400, 404, 409].includes(err.statusCode)) {
       return res.status(err.statusCode).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
