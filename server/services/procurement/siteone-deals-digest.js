@@ -404,6 +404,17 @@ async function readLiveDeals({ conn, now = new Date() }) {
 }
 
 /**
+ * The deal mail of SiteOne, the makers and `extraSenders` since a day, newest first, for the Rebates list
+ * (price-scan/rebate-sources.js). The same sender proof and held-back rules as the bell.
+ */
+async function readMakerPrograms({ conn, now, since, extraSenders = [] }) {
+  const domains = [...SENDER_DOMAINS, ...extraSenders];
+  return (await candidateEmailQuery(conn, since, now, { domains }))
+    .filter((email) => isAuthenticatedSender(email, domains) && !isHeldBack(email) && !TRANSACTIONAL_SUBJECT.test(email.subject || ''))
+    .map(toLiveDeal);
+}
+
+/**
  * The live deals about a product: an email that names it (any of `names`), or a store's offer on
  * a whole order when that store is one of `stores`. An email can name a product that is not
  * itself on sale, and its codes are untested: this says what to look at, never a saving.
@@ -573,6 +584,6 @@ async function runSiteOneDealsCatchUp({ now = new Date(), db, notify } = {}) {
 
 module.exports = {
   weekIsMissing, runSiteOneDealsCatchUp, scheduledTickFor,
-  runSiteOneDealsDigest, isDealEmail, extractDeadline, extractOfferEndDate, matchProducts, isDealSenderDomain, isStoreDeal, dealsForProduct, readLiveDeals, dealsOn,
+  runSiteOneDealsDigest, isDealEmail, extractDeadline, extractOfferEndDate, matchProducts, isDealSenderDomain, isStoreDeal, dealsForProduct, readLiveDeals, dealsOn, readMakerPrograms,
   candidateEmailQuery, MAX_CANDIDATE_ROWS, BODY_CHARS, HTML_CHARS, claimAiPass, AI_PASS_KEY,
 };

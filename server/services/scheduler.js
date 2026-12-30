@@ -2971,6 +2971,15 @@ function initScheduledJobs() {
     } catch (err) {
       logger.error(`Weekly SiteOne deals digest failed: ${err.message}`);
     }
+    // The Rebates list, from the same mail, SiteOne's stored programs and each program's own page (once a month). $0.
+    try {
+      await runExclusive('rebates-refresh', async () => {
+        const result = await require('./price-scan/rebate-sources').refreshRebates();
+        logger.info(`[rebates] weekly run: ${JSON.stringify(result)}`);
+      });
+    } catch (err) {
+      logger.error(`Weekly rebates refresh failed: ${err.message}`);
+    }
   }, { timezone: 'America/New_York' });
 
   // Catch-up for the Monday 8:00 deals digest above: Monday and Tuesday at 10:52. A lost

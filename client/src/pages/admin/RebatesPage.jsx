@@ -14,13 +14,18 @@ const LINK = "u-focus-ring inline-flex min-h-11 min-w-11 shrink-0 items-center j
 const SUMMARY = "u-focus-ring cursor-pointer px-4 py-3 text-ui-body";
 
 const SECTIONS = [["now", "Do now"], ["owed", "Owed to us"], ["joined", "Joined"], ["open", "Open now"], ["later", "Comes back"]];
+// Folded away: programs whose minimum is far over what we buy, and what was skipped.
+const FOLDED = [["big", "Too big for us"], ["skipped", "Skipped"]];
 
 // The one date that decides what to do next. A date worked out from past years says "usually".
-function dateText({ group, opensOn, closesOn, expected, claimBy }) {
-  if (group === "later") return opensOn ? `${expected ? "Usually opens" : "Opens"} ${day(opensOn)}` : null;
+function dateText({ group, opensOn, closesOn, expected, claimBy, today }) {
+  if (group === "later" || (group !== "owed" && opensOn > today)) return opensOn ? `${expected ? "Usually opens" : "Opens"} ${day(opensOn)}` : null;
   if (group === "owed") return claimBy ? `Claim by ${day(claimBy)}` : null;
   return closesOn ? `${expected ? "Usually ends" : "Ends"} ${day(closesOn)}` : null;
 }
+
+// A deadline to act on that nobody has read on the program's own page yet.
+const isUnproven = ({ group, closesOn, expected, confirmed }) => group === "now" && Boolean(closesOn) && !expected && !confirmed;
 
 function productText(products) {
   const shown = products.slice(0, 3).join(", ");
@@ -31,14 +36,14 @@ function productText(products) {
 function choicesOf({ group, kind, status, claimed }) {
   if (group === "owed") return claimed ? [["Paid", "paid"]] : [["Paid", "paid"], ["Claimed", "claimed"]];
   if (group === "skipped") return [["Undo", "new"]];
-  if (group === "later" && status !== "joined") return [];
+  if (group === "big" || (group === "later" && status !== "joined")) return [];
   if (status !== "joined") return [["Joined", "joined"], ["Skip", "skipped"]];
   return kind === "points" ? [["Redeemed", "paid"]] : [["Owed", "owed"], ["Leave", "new"]];
 }
 
 function Program({ program, act }) {
-  const { id, name, benefit, products, step, owed, claimed, earned, status, group } = program;
-  const when = dateText(program);
+  const { id, name, benefit, products, step, owed, claimed, group } = program;
+  const when = dateText({ ...program, today: act.today });
   const href = safeExternalHref(program.url);
   const failure = act.failed?.id === id ? act.failed.message : null;
   const actions = choicesOf(program);
@@ -54,8 +59,8 @@ function Program({ program, act }) {
         <p className="min-w-0 break-words text-ui-body text-ink-primary u-nums">{benefit}</p>
         {href && <a className={LINK} href={href} target="_blank" rel="noopener noreferrer" aria-label={`See ${name}`}>See it</a>}
       </div>
-      {earned > 0 && status === "joined" && <Quiet>About {money(earned)} earned so far</Quiet>}
-      {products.length > 0 && <Quiet>We buy {productText(products)}</Quiet>}
+      {products.length > 0 && <Quiet>For {productText(products)}</Quiet>}
+      {isUnproven(program) && <Quiet>Date not confirmed</Quiet>}
       {actions.length > 0 && (
         <div role="group" aria-label={`${name} choices`} className="u-action-row mt-3 flex gap-2">
           {actions.map(([label, action], index) => (
@@ -80,15 +85,50 @@ function Section({ title, programs, act }) {
 
 const QUESTIONS = {
   owed: { title: "How much are we owed?", save: "Save", date: "Claim by" },
-  paid: { title: "How much did they pay?", save: "Save", date: "Paid on" },
+  paid: { title: "How much did we get?", save: "Save", date: "Paid on" },
 };
 
+// What has been paid, newest first. Undo takes back one entered by mistake.
+function PaidList({ paid, act }) {
+  if (!paid.length) return null;
+  const total = paid.reduce((sum, { amount }) => sum + amount, 0);
+  return (
+    <details>
+      <summary className={SUMMARY}>Paid to us ({money(total)})</summary>
+      <Card className="mb-4 min-w-0 overflow-hidden">
+        <ul className="m-0 list-none p-0">
+          {paid.map(({ id, name, amount, paidOn }) => (
+            <li key={id} className="flex items-center justify-between gap-3 border-b border-hairline border-zinc-200 p-4 last:border-b-0">
+              <div className="min-w-0">
+                <h3 className="break-words text-ui-body font-medium">{name}</h3>
+                <Quiet>{money(amount)}, {day(paidOn)}</Quiet>
+                {act.failed?.id === id && <p role="alert" className="text-ui-body text-alert-fg">{act.failed.message}</p>}
+              </div>
+              <Button variant="row" disabled={act.busy} aria-label={`Undo ${name}`} onClick={() => act.undo(id)}>Undo</Button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </details>
+  );
+}
+
+function Folded({ title, programs, act }) {
+  if (!programs.length) return null;
+  return (
+    <details>
+      <summary className={SUMMARY}>{title} ({programs.length})</summary>
+      <Card className="mb-4 min-w-0 overflow-hidden"><ul className="m-0 list-none p-0">{programs.map((program) => <Program key={program.id} program={program} act={act} />)}</ul></Card>
+    </details>
+  );
+}
+
 // Dollars owed or paid, with the one date that goes with them.
-function MoneyDialog({ asking, busy, onClose, onSave }) {
+function MoneyDialog({ asking, busy, failure, onClose, onSave }) {
   const { program, action } = asking;
   const { title, save, date } = QUESTIONS[action];
   const paid = action === "paid";
-  const [amount, setAmount] = useState(String((paid ? program.owed : program.earned) || ""));
+  const [amount, setAmount] = useState(String(program.owed || ""));
   const [on, setOn] = useState((paid ? asking.today : program.claimBy) || "");
   const ready = Number(amount) > 0 && (!paid || on);
   return (
@@ -99,6 +139,7 @@ function MoneyDialog({ asking, busy, onClose, onSave }) {
           <p className="text-ui-body font-medium">{program.name}</p>
           <Field label="Amount"><Input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
           <Field label={date}><Input type="date" value={on} onChange={(event) => setOn(event.target.value)} /></Field>
+          {failure && <p role="alert" className="text-ui-body text-alert-fg">{failure}</p>}
         </DialogBody>
         <DialogFooter><Button type="submit" variant="primary" disabled={!ready || busy}>{save}</Button></DialogFooter>
       </form>
@@ -129,37 +170,42 @@ export default function RebatesPage() {
   useEffect(() => { load(); }, [load]);
   useVisiblePageRefresh(load, { intervalMs: 300000, enabled: !busy && !asking });
 
-  const save = async (program, action, extra = {}) => {
+  // The answer to a save is the new list. A save that fails keeps the box open with what was typed.
+  const save = async (id, path, options) => {
     setBusy(true);
     setFailed(null);
+    reads.current += 1;
     try {
-      await adminFetch(`/admin/rebates/${program.id}`, { method: "POST", body: JSON.stringify({ action, ...extra }) });
-      if (!(await load())) setFailed({ id: program.id, message: "Saved, but this list did not refresh." });
+      setData(await adminFetch(`/admin/rebates/${path}`, options));
+      setAsking(null);
     } catch (err) {
-      setFailed({ id: program.id, message: err.message || "That did not save. Try again." });
+      setFailed({ id, message: err.message || "That did not save. Reload the page to see what it shows now." });
     } finally {
       setBusy(false);
-      setAsking(null);
     }
   };
-  const choose = (program, action) => (QUESTIONS[action] ? setAsking({ program, action, today: data.today }) : save(program, action));
-  const act = { busy, failed, choose };
-  const programs = data?.programs || [];
-  const skipped = programs.filter((program) => program.group === "skipped");
+  const decide = (program, action, extra = {}) => save(program.id, program.id, { method: "POST", body: JSON.stringify({ action, ...extra }) });
+  const choose = (program, action) => {
+    setFailed(null);
+    return QUESTIONS[action] ? setAsking({ program, action, today: data.today }) : decide(program, action);
+  };
+  const act = { busy, failed, choose, today: data?.today, undo: (id) => save(id, `paid/${id}`, { method: "DELETE" }) };
+  const inGroup = (group) => (data?.programs || []).filter((program) => program.group === group);
 
   return (
     <UiSurface density="comfortable" className="mx-auto max-w-[1300px]">
       {error && <ActionFeedback error onRetry={busy ? undefined : load} className="mb-4">{error}</ActionFeedback>}
       {!data && !error && <p role="status" className="text-ui-body text-ink-secondary">Loading…</p>}
-      {data?.notRead?.length > 0 && <p className="mb-4 text-ui-body text-alert-fg">Could not check this month: {data.notRead.join(", ")}</p>}
-      {SECTIONS.map(([group, title]) => <Section key={group} title={title} act={act} programs={programs.filter((program) => program.group === group)} />)}
-      {skipped.length > 0 && (
+      {SECTIONS.map(([group, title]) => <Section key={group} title={title} act={act} programs={inGroup(group)} />)}
+      <PaidList paid={data?.paid || []} act={act} />
+      {FOLDED.map(([group, title]) => <Folded key={group} title={title} act={act} programs={inGroup(group)} />)}
+      {data?.notRead?.length > 0 && (
         <details>
-          <summary className={SUMMARY}>Skipped ({skipped.length})</summary>
-          <Card className="mb-4 min-w-0 overflow-hidden"><ul className="m-0 list-none p-0">{skipped.map((program) => <Program key={program.id} program={program} act={act} />)}</ul></Card>
+          <summary className={SUMMARY}>Pages we could not read ({data.notRead.length})</summary>
+          <div className="px-4 pb-4"><Quiet>{data.notRead.join(", ")}</Quiet></div>
         </details>
       )}
-      {asking && <MoneyDialog asking={asking} busy={busy} onClose={() => setAsking(null)} onSave={(extra) => save(asking.program, asking.action, extra)} />}
+      {asking && <MoneyDialog asking={asking} busy={busy} failure={failed?.message} onClose={() => setAsking(null)} onSave={(extra) => decide(asking.program, asking.action, extra)} />}
     </UiSurface>
   );
 }
