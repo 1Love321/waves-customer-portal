@@ -16,12 +16,13 @@ const MIN_CONFIDENCE = 60;
 // The same five views the satellite read gets, so the model sees the same scale lines.
 const VIEWS = [['_microCloseB64', 22], ['_ultraCloseB64', 21], ['_superCloseB64', 20], ['_closeB64', 19], ['_wideB64', 18]];
 
-/** The county photo set that can show this home's lawn, or null. A home built in the photo's own year was still dirt. */
+/** The county photo set that can show this home's lawn and was not read yet, or null. A home built in the photo's own year was still dirt. */
 function countyPhotoSourceFor(record, aiAnalysis) {
   if (!detectStaleImageryTurfConflict(record, aiAnalysis)) return null;
   const source = COUNTY_IMAGERY[countyKey(record._parcel?.county)];
   const ring = outerRing(record._parcel?.polygon);
-  return source && ring?.length >= 4 && Number(record.yearBuilt) < source.year ? source : null;
+  const read = record._countyPhotoLawn?.source === source?.source;
+  return source && !read && ring?.length >= 4 && Number(record.yearBuilt) < source.year ? source : null;
 }
 
 async function outlinedView(photo, ring) {
@@ -47,27 +48,32 @@ async function fetchCountyPhotoViews({ lat, lng, record }) {
   return views.every(Boolean) ? { lat, ...Object.fromEntries(views), _parcelOverlayApplied: true } : null;
 }
 
-/** Keeps only a reading that shows a finished home with a lawn that fits its lot. */
-function lawnFromReading(reading, record, source) {
-  const turfSf = Math.round(Number(reading?.estimatedTurfSf));
+/** The lawn size in a reading that shows a finished home with a lawn that fits its lot, else null. */
+function lawnFromReading(reading, record) {
+  const turfSf = Math.round(Number(reading.estimatedTurfSf));
   const lotSf = Number(record._parcel?.polygonAreaSqft || record.lotSize);
   if (!(turfSf > 0) || !(turfSf < lotSf)) return null;
   if (!(reading.imperviousSurfacePercent > 0) || !(reading.confidenceScore >= MIN_CONFIDENCE)) return null;
-  return { turfSf, flown: source.flown || String(source.year), source: source.source, readAt: new Date().toISOString() };
+  return turfSf;
 }
 
 /**
- * `readViews` is the lookup's own satellite read. `hasTime` is false when someone is waiting on a deadline (the
- * website's lookup), which never pays for or waits on this read. Never throws: a miss leaves the lot estimate.
+ * Saves the reading on the record as `_countyPhotoLawn` and returns it. `turfSf` is null when the photo showed no
+ * usable lawn, so the same photos are never paid for twice. `readViews` is the lookup's own satellite read. `hasTime`
+ * is false when someone is waiting on a deadline (the website's lookup), which never pays for or waits on this read.
+ * Never throws: a photo or a read that did not come back saves nothing and leaves the lot estimate.
  */
-async function readCountyPhotoLawn({ record, aiAnalysis, lat, lng, hasTime, readViews }) {
+async function addCountyPhotoLawn({ record, aiAnalysis, lat, lng, hasTime, readViews }) {
   const source = hasTime && countyPhotoLawnLive() ? countyPhotoSourceFor(record, aiAnalysis) : null;
   if (!source) return undefined;
   try {
     const views = await fetchCountyPhotoViews({ lat, lng, record });
-    const lawn = views && lawnFromReading(await readViews(views), record, source);
-    logger.info('[county-photo-lawn] read', { county: record._parcel.county, yearBuilt: record.yearBuilt, turfSf: lawn?.turfSf ?? null });
-    return lawn || undefined;
+    const reading = views && await readViews(views);
+    if (!reading) return undefined;
+    const turfSf = lawnFromReading(reading, record);
+    record._countyPhotoLawn = { turfSf, flown: source.flown || String(source.year), source: source.source, readAt: new Date().toISOString() };
+    logger.info('[county-photo-lawn] read', { county: record._parcel.county, yearBuilt: record.yearBuilt, turfSf });
+    return record._countyPhotoLawn;
   } catch (err) {
     logger.warn('[county-photo-lawn] read failed', { message: err?.message || 'unknown' });
     return undefined;
@@ -75,8 +81,9 @@ async function readCountyPhotoLawn({ record, aiAnalysis, lat, lng, hasTime, read
 }
 
 /** What the profile shows: a saved reading, only while the picture still conflicts and the switch is on. */
-function suggestedCountyPhotoLawn(staleImageryConflict, aiAnalysis) {
-  return staleImageryConflict && countyPhotoLawnLive() ? aiAnalysis?.countyPhotoLawn : undefined;
+function suggestedCountyPhotoLawn(staleImageryConflict, record) {
+  const reading = record?._countyPhotoLawn;
+  return staleImageryConflict && reading?.turfSf && countyPhotoLawnLive() ? reading : undefined;
 }
 
-module.exports = { readCountyPhotoLawn, suggestedCountyPhotoLawn };
+module.exports = { addCountyPhotoLawn, suggestedCountyPhotoLawn };

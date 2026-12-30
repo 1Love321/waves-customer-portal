@@ -6,6 +6,7 @@ jest.mock('../services/property-lookup/lookup-cache', () => ({
   getVerifiedOverrides: jest.fn(async () => null),
   getCachedLookup: jest.fn(async () => null),
   applyVerifiedOverrides: jest.fn((record) => record),
+  attachCountyPhotoLawnToCachedLookup: jest.fn(async () => {}),
 }));
 jest.mock('../services/property-lookup/fema-nfhl', () => ({ lookupFloodZoneByPoint: jest.fn(async () => null) }));
 let mockRecord;
@@ -16,6 +17,7 @@ jest.mock('../services/property-lookup/ai-property-lookup', () => ({
 }));
 
 const sharp = require('sharp');
+const lookupCache = require('../services/property-lookup/lookup-cache');
 const { performPropertyLookup, buildEnrichedProfile, needsTurfManualConfirmation } = require('../routes/property-lookup-v2');
 const { COUNTY_IMAGERY } = require('../services/roof-imagery-geometry');
 
@@ -96,7 +98,7 @@ afterEach(() => {
 
 test('suggests the county photo lawn, and lawn pricing still waits for a person', async () => {
   mockNetwork();
-  const { enriched, aiAnalysis } = await lookup();
+  const { enriched, propertyRecord, aiAnalysis } = await lookup();
   expect(reads.length).toBe(2);
   expect(JSON.stringify(reads[1]).includes('outlined in RED')).toBe(true);
   expect(enriched.countyPhotoLawn).toMatchObject({ turfSf: 3200, flown: COUNTY_IMAGERY.manatee.flown });
@@ -105,7 +107,7 @@ test('suggests the county photo lawn, and lawn pricing still waits for a person'
   expect(needsTurfManualConfirmation(enriched, ['LAWN'])).toMatchObject({ field: 'measuredTurfSf' });
   // Turning the switch off hides a saved reading at once.
   delete process.env.GATE_COUNTY_PHOTO_LAWN;
-  expect(buildEnrichedProfile(mockRecord, aiAnalysis, LAT, LNG).countyPhotoLawn).toBeUndefined();
+  expect(buildEnrichedProfile(propertyRecord, aiAnalysis, LAT, LNG).countyPhotoLawn).toBeUndefined();
 });
 
 test.each([
@@ -142,4 +144,48 @@ test.each([
   expect(reads.length).toBe(2);
   expect(enriched.countyPhotoLawn).toBeUndefined();
   expect(enriched.turfFallbackPreviewSf).toBeGreaterThan(0);
+});
+
+describe('a lookup saved without a county reading', () => {
+  const saved = (over) => ({
+    property_record: { ...mockRecord, _floodZone: { zone: 'X' }, _waterGis: {}, _poolPermits: {}, _addressAudit: {} },
+    ai_analysis: { ...BARE }, lat: LAT, lng: LNG, payload_attempt_id: 'attempt-1', data_saved_at: new Date(), ...over,
+  });
+  const open = (row, options) => {
+    lookupCache.getCachedLookup.mockResolvedValue(row);
+    return performPropertyLookup(ADDRESS, { prioritizeAccuracy: true, ...options });
+  };
+  beforeEach(() => {
+    lookupCache.attachCountyPhotoLawnToCachedLookup.mockClear();
+    mockNetwork({ satellite: SEEN });
+  });
+  afterEach(() => lookupCache.getCachedLookup.mockResolvedValue(null));
+
+  test('is read once when staff open it, and saved', async () => {
+    const row = saved();
+    expect((await open(row)).enriched).toMatchObject({ countyPhotoLawn: { turfSf: 3200 }, estimatedTurfSf: 0, turfObservation: 'unobservable' });
+    expect((await open(row)).enriched.countyPhotoLawn.turfSf).toBe(3200);
+    expect(reads.length).toBe(1);
+    expect(lookupCache.attachCountyPhotoLawnToCachedLookup.mock.calls).toEqual([
+      [ADDRESS, expect.objectContaining({ turfSf: 3200 }), expect.objectContaining({ attemptId: 'attempt-1' })],
+    ]);
+  });
+
+  test('is not paid for twice when the county photo is bare too', async () => {
+    mockNetwork({ satellite: BARE });
+    const row = saved();
+    await open(row);
+    expect((await open(row)).enriched.countyPhotoLawn).toBeUndefined();
+    expect(reads.length).toBe(1);
+  });
+
+  test.each([
+    ['the website asks', {}, { prioritizeAccuracy: false }],
+    ['only a saved copy is wanted', {}, { cacheOnly: true }],
+    ['the lawn was already measured', { verified_overrides: { measuredTurfSf: { value: 3000 } } }, {}],
+  ])('is not read when %s', async (_why, row, options) => {
+    await open(saved(row), options);
+    expect(reads.length).toBe(0);
+    expect(countyRequests).toBe(0);
+  });
 });

@@ -50,6 +50,7 @@ const { applyLiveManateePixelTurf, startManateePixelTurfPrefetch, attachDeferred
 const {
   attachFloodZoneToCachedLookup,
   attachWaterGisToCachedLookup,
+  attachCountyPhotoLawnToCachedLookup,
   attachPoolPermitsToCachedLookup,
   attachAddressAuditToCachedLookup,
   attachCommercialSuiteSizeToCachedLookup,
@@ -95,7 +96,7 @@ const { hasStructuredCommercialAiSignal } = require('../services/property-lookup
 const { lookupPalmCountIsTrustworthy, structuralFactIsRecordBacked, structuralTrustVerdicts } = require('../services/lookup-confidence');
 const { normalizeRoachType } = require('../services/pricing-engine/service-pricing');
 const { countyPhotos } = require('../services/roof-imagery-geometry');
-const { readCountyPhotoLawn, suggestedCountyPhotoLawn } = require('../services/property-lookup/county-photo-lawn');
+const { addCountyPhotoLawn, suggestedCountyPhotoLawn } = require('../services/property-lookup/county-photo-lawn');
 const { calculatePropertyProfile } = require('../services/pricing-engine/property-calculator');
 
 router.use(adminAuthenticate, requireTechOrAdmin);
@@ -743,6 +744,7 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       // passed the freshness check, never the earlier read. A correction and
       // a refresh save that both land between the two reads would otherwise
       // put the older correction on top of the refreshed record.
+      await backfillCachedCountyPhotoLawn(address, cached, options);
       const hitOverrides = strictCacheReads ? verifiedOverridesOfRow(cached) : verifiedOverrides;
       return await buildResultFromCachedLookup(address, cached, hitOverrides, t0, options);
     }
@@ -1100,7 +1102,7 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       // underpriced (the cached aiAnalysis is then saved already-correct).
       applySatelliteAttachmentType(result.propertyRecord, result.aiAnalysis);
       applyParcelTurfBound(result.aiAnalysis, result.propertyRecord);
-      result.aiAnalysis.countyPhotoLawn = await readCountyPhotoLawn({
+      await addCountyPhotoLawn({
         record: result.propertyRecord, aiAnalysis: result.aiAnalysis, lat, lng, hasTime: fullVisionBudget,
         readViews: async (views) => (await readViews(views)).json,
       });
@@ -3314,7 +3316,7 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
     // vision 0 with the structure visible is a real measurement and never
     // carries this.
     turfObservation: imageryUnobservable ? 'unobservable' : undefined,
-    countyPhotoLawn: suggestedCountyPhotoLawn(staleImageryConflict, ai),
+    countyPhotoLawn: suggestedCountyPhotoLawn(staleImageryConflict, rc),
     turfReason: staleImageryConflict ? 'county_structure_vision_bare_land_conflict'
       : (vacantBareLandImagery ? 'vacant_roll_bare_land_imagery' : undefined),
     countyTurfPriorSf,
@@ -7033,6 +7035,22 @@ async function backfillCachedWaterGis(address, cached, { cacheOnly, persist }) {
   cached.property_record._waterGis = waterGis;
   if (persist && typeof attachWaterGisToCachedLookup === 'function') {
     await attachWaterGisToCachedLookup(address, waterGis);
+  }
+}
+
+// A lookup saved by the website, or before GATE_COUNTY_PHOTO_LAWN was on, has no county photo reading: staff's first
+// look adds it once. A lawn size already confirmed on site needs none.
+async function backfillCachedCountyPhotoLawn(address, cached, options) {
+  const { visionProviderTimeoutMs } = getLookupTimingConfig();
+  const reading = await addCountyPhotoLawn({
+    record: cached.property_record, aiAnalysis: cached.ai_analysis, lat: Number(cached.lat), lng: Number(cached.lng),
+    hasTime: options.prioritizeAccuracy && !options.cacheOnly && !cached.verified_overrides?.measuredTurfSf,
+    readViews: async (views) => (await dispatchPropertyViews({
+      address, record: cached.property_record, views, timeoutMs: visionProviderTimeoutMs * 2, maxAttemptMs: visionProviderTimeoutMs,
+    })).json,
+  });
+  if (reading && options.persist !== false) {
+    await attachCountyPhotoLawnToCachedLookup(address, reading, { attemptId: cached.payload_attempt_id, dataSavedAt: cached.data_saved_at });
   }
 }
 

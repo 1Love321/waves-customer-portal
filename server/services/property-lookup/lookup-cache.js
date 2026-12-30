@@ -449,6 +449,8 @@ const EVIDENCE_BACKFILL_KEYS = {
   // an existing resolved permit is never overwritten by a later null.
   _permitBuildingFacts: "(NOT (property_record \\? '_permitBuildingFacts') OR property_record->'_permitBuildingFacts' = 'null'::jsonb OR COALESCE((property_record->'_permitBuildingFacts'->>'conditionedSqft')::int, 0) <= 0)",
   _permitLiveStatus: 'TRUE',
+  // The lawn read off the county's newer photo (county-photo-lawn.js). A read of a newer photo set replaces an older one.
+  _countyPhotoLawn: 'TRUE',
   // County wall lengths (termite-bait-walls.js). A drawing of this row's parcel is never replaced, only completed with
   // its photo (`replaces`), so one that finishes late cannot overwrite a newer one.
   _countyWalls: "(property_record->'_countyWalls' IS NULL OR property_record->'_countyWalls'->>'parcelId' IS DISTINCT FROM property_record->'_parcel'->>'paoParcelId')",
@@ -544,6 +546,10 @@ async function attachAddressAuditToCachedLookup(address, addressAudit) {
 
 async function attachCommercialSuiteSizeToCachedLookup(address, stamp) {
   return attachEvidenceToCachedLookup(address, '_commercialSuiteSize', stamp);
+}
+
+async function attachCountyPhotoLawnToCachedLookup(address, reading, { attemptId, dataSavedAt }) {
+  return attachEvidenceToCachedLookup(address, '_countyPhotoLawn', reading, { attemptId, dataSavedAt, requireRowVersionGuard: true });
 }
 
 async function attachPixelTurfShadowToCachedLookup(address, shadow, attemptId) {
@@ -968,6 +974,7 @@ module.exports = {
   attachFloodZoneToCachedLookup,
   attachCountyWallsToCachedLookup,
   attachWaterGisToCachedLookup,
+  attachCountyPhotoLawnToCachedLookup,
   attachPoolPermitsToCachedLookup,
   attachAddressAuditToCachedLookup,
   attachCommercialSuiteSizeToCachedLookup,
