@@ -26,6 +26,7 @@ async function draftApi(bidId, path = "", options = {}) {
   return body;
 }
 
+const stem = (name) => name.replace(/\.[^.]+$/, "").toLowerCase();
 const fileText = (name) => name.replace(/^(Email, .*)\.txt$/, "$1");
 
 // "p. 9" is a page of the main document (the longest file); a page of any other file carries that file's name.
@@ -210,7 +211,8 @@ function useFiles(draft) {
     due: !draft.missing || draft.status === "failed" || added.length > 0 || unread,
     add: (list) => setAdded((cur) => [...cur, ...list]),
     drop: (file) => setAdded((cur) => cur.filter((entry) => entry !== file)),
-    unreadable: draft.unreadable || [],
+    // It stays named until the same file is added in a kind Draft can open.
+    unreadable: (draft.unreadable || []).filter((name) => ![...(draft.documents || []), ...added].some((file) => stem(file.name) === stem(name))),
     remove: (id) => setRemoved((cur) => [...cur, id]),
     clear: () => setAdded([]),
   };
@@ -235,7 +237,7 @@ function DraftFiles({ files, reading, busy, unsaved, onDraft }) {
         </ul>
       )}
       {files.due && count > 0 && files.lost.length > 0 && <p className="mb-3 text-ui-body text-warn-fg">Add {files.lost.map((doc) => doc.name).join(", ")} again, or the new draft leaves it out.</p>}
-      {files.due && files.unreadable.length > 0 && <p className="mb-3 break-words text-ui-body text-warn-fg">Draft cannot open {files.unreadable.join(", ")}. Add {files.unreadable.length > 1 ? "them as PDFs" : "it as a PDF"}.</p>}
+      {files.unreadable.length > 0 && <p className="mb-3 break-words text-ui-body text-warn-fg">Draft cannot open {files.unreadable.join(", ")}. Add {files.unreadable.length > 1 ? "them as PDFs" : "it as a PDF"}.</p>}
     </>
   );
 }
