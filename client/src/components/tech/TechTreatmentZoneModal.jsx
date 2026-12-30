@@ -11,6 +11,7 @@
 // The saved snapshot replaces the generic schematic on the customer's service
 // report (treatmentMap.traced). Gated server-side by GATE_TREATMENT_ZONE_MAP.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FieldSwitchRow } from './FieldSwitch';
 import useModalFocus from '../../hooks/useModalFocus';
 import useLockBodyScroll from '../../hooks/useLockBodyScroll';
 import { getAdminAuthToken } from '../../lib/adminAuth';
@@ -851,18 +852,7 @@ export default function TechTreatmentZoneModal({
             {!lawnMode && (
               /* Interior spray showcase (owner 2026-07-29): also flood the
                  traced footprint with the brand-blue wash on the report. */
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 0',
-                fontSize: smallText, color: T.text, cursor: 'pointer', width: 'fit-content',
-              }}>
-                <input
-                  type="checkbox"
-                  checked={interior}
-                  onChange={(e) => setInterior(e.target.checked)}
-                  style={{ width: 18, height: 18, accentColor: LIGHT.accent }}
-                />
-                Interior spray too — shade the whole home as treated
-              </label>
+              <FieldSwitchRow style={{ margin: '10px 0 0', color: T.text }} label="Interior spray too — shade the whole home as treated" checked={interior} onChange={setInterior} />
             )}
             {(lawnMode || interior) && points.length >= 3 && !closed && (
               <p style={{ margin: '8px 0 0', fontSize: smallText, color: T.muted }}>

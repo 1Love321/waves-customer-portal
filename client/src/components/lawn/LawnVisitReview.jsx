@@ -1,11 +1,11 @@
 // admin-ui-standard: v1
 import React, { useId } from 'react';
+import { FieldSwitchRow } from '../tech/FieldSwitch';
 import {
   Badge,
   Button,
   Card,
   CardBody,
-  Checkbox,
   Field,
   Select,
   Textarea,
@@ -224,12 +224,11 @@ export default function LawnVisitReview({ visitAssessment, value, onChange, disa
                 ) : null}
               </div>
 
-              <Checkbox
-                id={`${surfaceId}-finding-${findingId}-keep`}
+              <FieldSwitchRow
                 label={`Keep ${title}`}
                 checked={decision.keep !== false}
                 disabled={disabled}
-                onChange={(event) => updateFinding(findingId, { keep: event.target.checked })}
+                onChange={(keep) => updateFinding(findingId, { keep })}
               />
 
               <Field label={`Finding label for ${title}`}>

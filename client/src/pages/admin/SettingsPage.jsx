@@ -34,7 +34,6 @@ import {
   CardBody,
   CardHeader,
   CardTitle,
-  Checkbox,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -44,6 +43,7 @@ import {
   Input, SearchInput,
   Select,
   Switch,
+  SwitchRow,
   Table,
   TBody,
   TD,
@@ -410,10 +410,7 @@ function GateBlackoutOverride({ blackoutWindow, ready, checked, onCheckedChange,
       </ActionFeedback>
       {ready && (
         <>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ui-body text-ink-primary">
-            <Checkbox checked={checked} onChange={(e) => onCheckedChange(e.target.checked)} />
-            <span>Override blackout window</span>
-          </label>
+          <SwitchRow label="Override blackout window" checked={checked} onChange={onCheckedChange} />
           {checked && (
             <Field label="Override reason" required>
               <Input

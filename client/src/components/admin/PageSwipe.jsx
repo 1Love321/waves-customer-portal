@@ -121,8 +121,8 @@ export default function PageSwipe({ sections, active, onSelect, disabled, childr
 }
 
 const TICKS = '[type="checkbox"], [type="radio"]';
-// A form's switch (SwitchRow). A switch on its own saves at once or picks a row in a list, so it holds nothing.
-const SWITCHES = '.ui-switch-row [role="switch"]';
+// A form's switch (SwitchRow, and the technician screens' FieldSwitch). A switch on its own saves at once or picks a row in a list, so it holds nothing.
+const SWITCHES = '.ui-switch-row [role="switch"], .field-switch';
 const valueOf = (field) => {
   if (field.matches(SWITCHES)) return field.getAttribute('aria-checked') === 'true';
   return field.matches(TICKS) ? field.checked : field.value;

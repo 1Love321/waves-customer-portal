@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { StaffInboxPane } from './StaffChatInbox';
 import AdminCommandHeader from './AdminCommandHeader';
 import { Switch, SwitchRow } from '../ui';
+import { FieldSwitchRow } from '../tech/FieldSwitch';
 import { registerLeaveGuard } from '../../lib/navigation-guard';
 
 const SECTIONS = ['board', 'schedule', 'truck'];
@@ -352,6 +353,16 @@ it('keeps a switch turned in a form, by a tap on its words, until it is turned b
   tapWords();
   go(-150);
   expect(went()).toEqual(['two']);
+});
+
+it("keeps a technician screen's switch turned in a form", () => {
+  const Field = () => { const [on, setOn] = useState(false); return <FieldSwitchRow label="Text customer" checked={on} onChange={setOn} />; };
+  render(<Tabbed><Field /></Tabbed>);
+  const box = screen.getByRole('switch');
+  fireEvent.pointerDown(box);
+  fireEvent.click(box);
+  go(-150);
+  expect(opened).not.toHaveBeenCalled();
 });
 
 it('does not take a filter switch, or a switch alone in a list, for work', () => {
