@@ -212,6 +212,8 @@ function officeSendReasons(estimate, heldFor = []) {
   ].filter(Boolean))];
 }
 
+// The office extends one that ran out. The nightly job marks it later, so its date decides.
+const sendable = ({ status, price_locked_at: locked, expires_at: expires }) => SENDABLE.includes(status) && !locked && !(expires && new Date(expires) <= new Date());
 const isLive = (estimate) => !UNSENT.includes(estimate.status) || Boolean(estimate.sent_at);
 
 const STALE = 'ESTIMATE_REVIEW_STALE';
@@ -224,14 +226,28 @@ function assertClientEditable(scope, isAdmin, expectedEditVersion) {
   if (block) throw refuse(409, block, 'OFFICE_EDITS');
 }
 
-// An AI draft flagged for the office's review stays flagged after a technician's save. Only the office clears it.
-async function keepReview(trx, scope, saved) {
-  const { lane, laneReasons } = dataOf(scope.estimate).estimatorEngine || {};
-  if (lane !== 'yellow' || !saved) return saved;
+// What the office reviews an AI draft by. The save itself decides about the send and re-price markers beside it.
+const REVIEW_KEYS = ['laneReasons', 'reviewNotes', 'evidence', 'constraintFlags', 'operationalNotes', 'propertyFacts', 'propertyFactsV2', 'comps', 'calibration', 'composer'];
+
+// An AI draft flagged for the office's review stays flagged after a technician's save, with what the office reviews it by.
+async function keepReview(trx, prior, saved) {
+  const engine = dataOf(prior).estimatorEngine;
+  if (engine?.lane !== 'yellow') return saved;
   const data = dataOf(saved);
+  const review = Object.fromEntries(REVIEW_KEYS.filter((key) => key in engine).map((key) => [key, engine[key]]));
   const [row] = await trx('estimates').where({ id: saved.id })
-    .update({ estimate_data: JSON.stringify({ ...data, estimatorEngine: { ...data.estimatorEngine, lane, laneReasons: laneReasons || [] } }) }).returning('*');
+    .update({ estimate_data: JSON.stringify({ ...data, estimatorEngine: { ...data.estimatorEngine, ...review, lane: 'yellow' } }) }).returning('*');
   return row;
+}
+
+// A technician's save, in its own transaction: still their customer now that it is priced, still flagged, and held for the
+// office wherever it can be sent from. The technician tool sends by the holds stored on its own record.
+async function finishTechnicianSave(trx, scope, technician, saved) {
+  await routeCustomer(trx, { technicianId: technician.id }, scope.customer_id);
+  const estimate = await keepReview(trx, scope.estimate, saved);
+  const holds = officeSendReasons(estimate, scope.held_for).filter((reason) => reason !== 'earlier_send');
+  await trx('tech_estimates').where({ estimate_id: estimate.id }).update({ office_first_reasons: JSON.stringify(holds) });
+  return estimate;
 }
 
 // A saved change shows on a sent estimate's page at once, with no Send to hold it. So the limits apply to the save too.
@@ -257,7 +273,7 @@ function presentClientScope(scope, isAdmin) {
       reason: block,
       token: opens(estimate) ? estimate.token : null,
       editVersion: versionOf(estimate),
-      canSend: SENDABLE.includes(estimate.status) && !estimate.price_locked_at,
+      canSend: sendable(estimate),
     },
   };
 }
@@ -279,7 +295,7 @@ async function assertClientSendable({ scope, technician, isAdmin, expectedEditVe
   // A retry of a send already recorded: the office's send answers it from its record and sends nothing again.
   const attempts = dataOf(estimate).manualSendAttempts;
   if (Array.isArray(attempts) && attempts.some((attempt) => attempt?.key === attemptKey)) return;
-  if (!SENDABLE.includes(estimate.status) || estimate.price_locked_at) throw refuse(409, 'This estimate can no longer be sent.', 'ESTIMATE_NOT_SENDABLE');
+  if (!sendable(estimate)) throw refuse(409, 'This estimate can no longer be sent.', 'ESTIMATE_NOT_SENDABLE');
   // The office's send checks this version again under its lock, so what passed here is what goes out.
   if (!expectedEditVersion || expectedEditVersion !== versionOf(estimate)) throw refuse(409, 'This estimate changed. Open it again before sending.', STALE);
   const reasons = isAdmin ? [] : officeSendReasons(estimate, scope.held_for);
@@ -340,7 +356,7 @@ module.exports = {
   forTechnician,
   assertClientEditable,
   assertLiveRevisionAllowed,
-  keepReview,
+  finishTechnicianSave,
   presentClientScope,
   sendClientEstimate,
 };

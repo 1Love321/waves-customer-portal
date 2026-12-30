@@ -374,13 +374,13 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   });
 
   test('an AI draft flagged for review can be finished, stays flagged, and the office sends it', async () => {
-    const data = { ...quote(), estimatorEngine: { lane: 'yellow', laneReasons: ['lot size unsure'] } };
+    const data = { ...quote(), estimatorEngine: { lane: 'yellow', laneReasons: ['lot size unsure'], reviewNotes: 'Caller said half an acre.' } };
     const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
     const path = `/intakes/estimate-${est.id}/estimates/${est.id}`;
     const saved = await call(path, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote(2600) });
     expect(saved.status).toBe(200);
     expect(saved.body.editVersion).toBe(await versionOf(est.id));
-    expect((await stored(est.id)).estimate_data.estimatorEngine).toMatchObject({ lane: 'yellow', laneReasons: ['lot size unsure'] });
+    expect((await stored(est.id)).estimate_data.estimatorEngine).toMatchObject({ lane: 'yellow', laneReasons: ['lot size unsure'], reviewNotes: 'Caller said half an acre.' });
     await expect(send(`estimate-${est.id}`, { expectedEditVersion: saved.body.editVersion })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
     expect(mockBell.ringOfficeFirst).toHaveBeenCalledWith(expect.objectContaining({ detailed: ['engine_review'] }));
   });
@@ -395,6 +395,20 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const est = await officeEstimate((await client(mockStaff)).customerId, { source: 'one_tap_purchase' });
     expect((await call('/mine')).body).toEqual([]);
     expect((await call(`/intakes/estimate-${est.id}`)).status).toBe(404);
+  });
+
+  test('a change that makes it one the office sends is held in the technician tool too', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    await trx('tech_estimates').insert({ estimate_id: est.id, technician_id: mockStaff.id, office_first_reasons: '[]', request_fingerprint: 'f' });
+    const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote(2000, ['TERMITE_BAIT']) });
+    expect(saved.status).toBe(200);
+    expect((await trx('tech_estimates').where({ estimate_id: est.id }).first()).office_first_reasons).toContain('termite');
+  });
+
+  test('one that ran out is not sent, before the nightly job marks it', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { status: 'sent', expires_at: new Date(Date.now() - 60000) });
+    expect((await call(`/intakes/estimate-${est.id}`)).body.readOnly.canSend).toBe(false);
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'ESTIMATE_NOT_SENDABLE' });
   });
 
   test('goes only to the phone on the screen', async () => {

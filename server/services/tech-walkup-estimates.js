@@ -785,7 +785,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
     waiveSetupFeeAllowed: false,
     priceRaiseAllowed: isAdmin,
   });
-  if (intake.client_scope && !isAdmin && !dryRun) saved.estimate = await clientEstimates.keepReview(trx, intake, saved.estimate);
+  if (intake.client_scope && !isAdmin && !dryRun) saved.estimate = await clientEstimates.finishTechnicianSave(trx, intake, technician, saved.estimate);
   if (intake.client_scope) clientEstimates.assertLiveRevisionAllowed(intake, saved.estimate, isAdmin);
   if (!dryRun && intakeEarnsCreatorCredit(intake) && saved.estimate?.id) {
     await creditCreator(trx, saved.estimate, { technicianId: intake.technician_id, now });

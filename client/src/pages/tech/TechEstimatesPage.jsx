@@ -12,8 +12,8 @@ import { formatETDate } from '../../lib/timezone';
 const money = (value) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
 const STATUS = { sending: 'Sending', viewed: 'Viewed', declined: 'Declined', expired: 'Expired', send_failed: 'Not sent' };
 
-export const priceOf = ({ monthlyTotal, oneTimeTotal, oneTimeInstead }) => [monthlyTotal && `${money(monthlyTotal)} a month`, oneTimeTotal && `${money(oneTimeTotal)} one time`]
-  .filter(Boolean).join(oneTimeInstead ? ' or ' : ' + ');
+export const priceOf = ({ monthlyTotal, oneTimeTotal, oneTimeInstead }) => [monthlyTotal && `${money(monthlyTotal)} a month${oneTimeInstead ? ', or one time' : ''}`, oneTimeTotal && `${money(oneTimeTotal)} one time`]
+  .filter(Boolean).join(' + ');
 
 export function stateOf({ status, createdAt, sentAt, acceptedAt }) {
   const on = (at) => formatETDate(at, { month: 'short', day: 'numeric' });

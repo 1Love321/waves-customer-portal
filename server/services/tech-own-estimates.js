@@ -33,8 +33,9 @@ function estimateRow(row, now = new Date()) {
     sentAt: row.sent_at || null,
     acceptedAt: row.accepted_at || null,
     monthlyTotal: money(row.monthly_total),
-    oneTimeTotal: money(row.onetime_total),
-    oneTimeInstead: row.show_one_time_option === true, // the customer picks one or the other
+    // The customer picks one or the other. The one-time price they see is not this total, so it is not shown.
+    oneTimeInstead: row.show_one_time_option === true,
+    oneTimeTotal: row.show_one_time_option ? null : money(row.onetime_total),
     token: (row.intake_id || row.on_route) && opens(row) ? row.token : null, // for Preview
     editIntakeId: editIdOf(row, now),
   };
