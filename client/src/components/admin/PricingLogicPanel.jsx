@@ -162,7 +162,7 @@ const FIELD_HELP = {
   "onetime_lawn.recurringPerAppMultiplier": "Applies to quotes made before the one-price lawn rule, as do the treatment multipliers below. New quotes use a fixed 1.8x of the St. Augustine price, plus 20% for insect or fungus work.",
 };
 // The lawn tables that price only quotes made before the one-price lawn rule: a new quote for these grasses reads the St. Augustine table.
-const LAWN_TABLES_FOR_OLD_QUOTES = ["bermuda", "zoysia"];
+const LAWN_TABLES_FOR_OLD_QUOTES = ["bermuda", "zoysia", "bahia"];
 const fieldHelp = (configKey, field) => FIELD_HELP[`${configKey}.${field}`] || "";
 
 // Main coloured a changelog category by what it means: bug red, leak amber,

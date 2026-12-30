@@ -6917,12 +6917,13 @@ which expands SERVER-SIDE via `quoteServicesForKey` — the posted body can
 only add the site-collected options `mergeKeyedRequestOptions` allows
 (today: the lawn grass `track`, forwarded into `lawn` AND
 `lawnPestControl`; since 2026-11-26, new quotes only, the one lawn price lane:
-a bermuda or zoysia lawn plan prices from the St. Augustine rows of the market
-table, and the one-time lawn treatment and the lawn pest knockdown price at
+a bermuda, zoysia or (since 2026-12-30) bahia lawn plan prices from the St.
+Augustine rows of the market table, and the one-time lawn treatment and the lawn pest knockdown price at
 1.8 x the St. Augustine 6-visit anchor for every grass, +20% for insect or
 fungus work; the posted track still picks the program, the bahia review and
 the grass the line reports; a draft stored before that keeps its own grass
-rows and the old one-time multiple, estimate stamp `legacyLawnOneLane` (kept
+rows and the old one-time multiple, estimate stamp `legacyLawnOneLane` (bahia:
+`legacyBahiaLawnPrice`) (kept
 on the wizard's stored draft, not in the response)). Service-menu phase 2 (2026-09-03) widened the instant
 set by two keys: `oneTimeMosquito` (menu `mosquito_one_time`; priced by
 treatable lot area; station / dunk add-ons are staff-scoped and never

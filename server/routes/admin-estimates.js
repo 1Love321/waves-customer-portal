@@ -1196,7 +1196,7 @@ function mergeSnapshotBooleanStamp(target, key, value) {
   target.sendSnapshot = { ...(target.sendSnapshot || {}), [key]: value };
 }
 
-// The mosquito, sealing, bed bug and one-time price lists a saved quote was priced under: stamped on the copy its bundle is rebuilt from, and returned for the sent snapshot.
+// The mosquito, sealing, bed bug, bahia lawn and one-time price lists a saved quote was priced under: stamped on the copy its bundle is rebuilt from, and returned for the sent snapshot.
 function carryPriceListRules(estimateData, target) {
   const replay = require('../services/estimate-floor-signal-replay');
   const water = replay.savedLegacyMosquitoWaterFlatSignal(estimateData).legacyMosquitoWaterFlat;
@@ -1209,7 +1209,9 @@ function carryPriceListRules(estimateData, target) {
   for (const [key, value] of Object.entries(minimums)) mergeSnapshotBooleanStamp(target, key, value);
   const bedBug = replay.pickBooleanRuleStamps(replay.savedLegacyBedBugPricesSignal(estimateData), ['legacyBedBugPrices1228']);
   mergeSnapshotBooleanStamp(target, 'legacyBedBugPrices1228', bedBug.legacyBedBugPrices1228);
-  return { legacyMosquitoWaterFlat: water === true, ...plan, ...sealing, ...minimums, ...bedBug };
+  const bahia = replay.pickBooleanRuleStamps(replay.savedLegacyBahiaLawnPriceSignal(estimateData), ['legacyBahiaLawnPrice']);
+  mergeSnapshotBooleanStamp(target, 'legacyBahiaLawnPrice', bahia.legacyBahiaLawnPrice);
+  return { legacyMosquitoWaterFlat: water === true, ...plan, ...sealing, ...minimums, ...bedBug, ...bahia };
 }
 
 function preservePestGateSnapshotStamps(estimateData, estimateDataForBundle, finalSendSnapshot = null) {
