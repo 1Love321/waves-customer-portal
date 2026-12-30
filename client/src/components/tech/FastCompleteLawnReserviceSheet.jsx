@@ -34,7 +34,7 @@
 // /admin/dispatch/:id/lawn-reservice/fast-context (404 {enabled:false} when the
 // gate is off, 409 when the visit is no longer a lawn re-service: this visit
 // then needs the full form).
-import { atVisitRate, visitRateIn } from '../../lib/visit-rates';
+import { atVisitRate, visitRate, visitRateIn } from '../../lib/visit-rates';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CustomerContact } from './FastCompleteLawnSheet';
 import useVisitPicks from './useVisitPicks';
@@ -155,6 +155,8 @@ function mixRow(planned, mix, ctx) {
 // Every other spray whose strength per gallon is on file is entered in gallons too (owner 2026-12-26): the month's program rate and
 // water for a spot product, else the strength it was mixed or is kept at per gallon. Neither known: the amount box, never a guess.
 const GALLON_METHODS = new Set(['', 'spot_treatment', 'broadcast_spray', 'foliar_spray']);
+// The water a rate per 1,000 sq ft was mixed in on this visit links its gallons to square feet.
+const inVisitWater = (each, mixed) => (each && mixed?.per === '1000' ? { ...each, carrier: Number(mixed.carrier) } : each);
 function gallonRateOf(row, ctx) {
   if (!GALLON_METHODS.has(row.method)) return null;
   const program = row.method !== 'broadcast_spray' && ctx.sprays.find((item) => String(item.productId) === String(row.productId));
@@ -163,7 +165,7 @@ function gallonRateOf(row, ctx) {
   const listed = source && areaRateOf(source);
   const planned = listed?.rate > 0 && atVisitRate({ ratePer1000: listed.rate, rateUnit: listed.base, carrierGalPer1000: program.carrierGalPer1000 }, ctx.visit?.id, row.productId);
   const unit = planned && measureUnit(planned.rateUnit, row.dimension);
-  if (!unit || unit === 'lb') return tankRateOf(row.product, { visitId: ctx.visit?.id, serviceLine: 'lawn', method: row.method, dimension: row.dimension });
+  if (!unit || unit === 'lb') return inVisitWater(tankRateOf(row.product, { visitId: ctx.visit?.id, serviceLine: 'lawn', method: row.method, dimension: row.dimension }), visitRate(ctx.visit?.id, row.productId));
   return { amount: planned.ratePer1000 / planned.carrierGalPer1000, unit, carrier: planned.carrierGalPer1000, rate: { rate: planned.ratePer1000, unit: planned.rateUnit } };
 }
 
@@ -214,6 +216,8 @@ function mixedRate(row, visit) {
 }
 
 const normalRate = (row, visit) => mixedRate(row, visit) || rowRate(row);
+// What its amount works out to goes by the catalog's rate for a product just added too, which is not one it records.
+const strengthRate = (row, visit) => mixedRate(row, visit) || rowRate({ ...row, added: false });
 const NO_RATE = { rate: '', rateUnit: '', max: null, from: '' };
 
 // A weed mix records no rate per 1,000 sq ft, and neither does a mix of its own. Any other spray records the rate its gallons were
@@ -221,8 +225,8 @@ const NO_RATE = { rate: '', rateUnit: '', max: null, from: '' };
 function rateOf(row, { visit, lawnSqft }) {
   if (isMixRow(row) || row.tankEntry === 'mix') return NO_RATE;
   const normal = gallonsRate(row, visit) || normalRate(row, visit);
-  const over = pastLawn(row, strengthOf(row, normalRate(row, visit)), lawnSqft);
-  return over && !/gal/i.test(normal.rateUnit) ? { ...normal, rate: String(Number((normal.rate * over).toFixed(3))), from: '' } : normal;
+  const over = pastLawn(row, strengthOf(row, strengthRate(row, visit)), lawnSqft);
+  return over && !/\/\s*gal/i.test(normal.rateUnit) ? { ...normal, rate: String(Number((normal.rate * over).toFixed(3))), from: '' } : normal;
 }
 
 function gallonsRate(row, visit) {
@@ -412,11 +416,13 @@ function useProductRows(ctx) {
   const takeBack = useCallback((row) => (row.added ? removeRow(row.productId) : updateRow(row.productId, { active: false, totalAmount: '' })), [removeRow, updateRow]);
   useVisitPicks(ctx.visit?.id, 'lawn', ctx.products, rows, addProduct, removeRow);
   // `productId`: the one the patch is for; every product of the mix without it.
-  const addMix = useCallback((mix, patch, productId = null) => setRows((prev) => stamped(prev, [...prev, ...mix.items.map((item) => {
-    const row = mixRow(item, mix, ctx);
-    if (productId && row.productId !== productId) return row;
-    return { ...row, ...patch, ...('totalAmount' in patch && { amountEntered: patch.totalAmount !== '' }) };
-  })])), [ctx]);
+  const addMix = useCallback((mix, patch, productId = null) => setRows((prev) => {
+    const key = mixKeyOf(mix.items);
+    // The mix switch reaches here once for each product.
+    const started = prev.some((row) => row.weedGroup === key) ? prev : [...prev, ...mix.items.map((item) => mixRow(item, mix, ctx))];
+    return stamped(started, started.map((row) => (row.weedGroup !== key || (productId && row.productId !== productId) ? row
+      : { ...row, ...patch, ...('totalAmount' in patch && { amountEntered: patch.totalAmount !== '' }) })));
+  }), [ctx]);
   // Voice fill: a row built the way "+ Other product" builds it, and the read's
   // rows and patches landed the way the tech's own taps land (a way
   // set seeds the square feet it needs).
@@ -435,7 +441,7 @@ function useProductRows(ctx) {
       return stamped(prev, [
         ...prev.map((row) => (patches[row.productId] ? land(row, patches[row.productId]) : row)),
         // A row the note built holds the amount it read.
-        ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered ? { totalAmount: row.totalAmount } : {})),
+        ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered || row.amountFilled ? { totalAmount: row.totalAmount } : {})),
       ]);
     });
   }, [ctx]);
@@ -446,7 +452,7 @@ function useProductRows(ctx) {
       return latest ? { ...row, product: { ...row.product, inventory_on_hand: latest.inventory_on_hand, inventory_unit: latest.inventory_unit } } : row;
     }));
   }, []);
-  const shown = useMemo(() => workedRows(rows.map((row) => withStrength(row, ctx)), (row) => normalRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
+  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => strengthRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
   return { rows: shown, updateRow, activate, addProduct, addMix, removeRow, applyStock, makeRow, applyVoiceFill, takeBack };
 }
 
@@ -480,10 +486,22 @@ function missingRequirement({ rows, ctx, dictationPending, voice = null }) {
   return reason;
 }
 
+// Asked where the method needs them, and where water on file links them to the gallons.
+const showsSqft = (ctx, row) => needsSqft(ctx, row) || (row.byGallons && row.waterKnown);
+
+// A row as it is worked out. Square feet entered for one method say nothing under another that does not ask them, and come back with it.
+// A draft from before the last entry won keeps the amount and the square feet it was given apart.
+function readRow(stored, ctx) {
+  const row = withStrength(stored, ctx);
+  if (!row.entered && row.amountEntered && row.area && !row.areaFrom) return { ...row, treatedSqft: row.area, ownMix: true };
+  if (row.entered !== 'sqft' || showsSqft(ctx, row)) return row;
+  return { ...row, entered: row.amountEntered ? 'amount' : '', treatedSqft: '' };
+}
+
 // The area a method needs, and the square feet typed for a spot. Worked-out feet are never a spot's area.
 function sentArea(ctx, row) {
   if (needsSqft(ctx, row)) return { areaValue: recordedSqft(row, areaOf(row), ctx.lawnSqft), areaUnit: 'sqft' };
-  return row.tankEntry && row.treatedSqft && !row.areaWorked ? { areaValue: Number(row.treatedSqft), areaUnit: 'sqft' } : {};
+  return showsSqft(ctx, row) && row.tankEntry && row.treatedSqft && !row.areaWorked ? { areaValue: Number(row.treatedSqft), areaUnit: 'sqft' } : {};
 }
 
 function completionBody({ form, rows, ctx, customerText }) {
@@ -791,9 +809,8 @@ const spotGallonsText = ({ gallons }) => (gallons ? gallonsText(gallons) : 'How 
 // A row as its boxes read it (LawnEntryAsks). The square feet are asked where the method needs them, and where water on file links them to the gallons.
 function entryOf(row, ctx) {
   const shown = inUsageUnit(row);
-  const strong = !!strengthOf(row, normalRate(row, ctx.visit));
-  const asksSqft = needsSqft(ctx, row) || (row.byGallons && row.waterKnown);
-  const sqft = asksSqft ? sqftBoxOf(row, ctx.lawnSqft) : null;
+  const strong = !!strengthOf(row, strengthRate(row, ctx.visit));
+  const sqft = showsSqft(ctx, row) ? sqftBoxOf(row, ctx.lawnSqft) : null;
   const rate = rateOf(row, ctx);
   const { amount, unit } = row.gallonRate || {};
   return {

@@ -1061,6 +1061,10 @@ function BedArea({ row, locked, onChange }) {
   );
 }
 
+// Another unit for an amount the square feet worked out is not an amount entered: the square feet stand.
+const bedAmountPatch = (row, patch) => (row.tankEntry === 'sqft' && !('totalAmount' in patch) ? patch
+  : { amountUnit: row.amountUnit, totalAmount: row.totalAmount, amountPicked: true, entering: 'amount', ...patch });
+
 // An applied product: how much (blank until the tech enters it, or last
 // time's amount, labeled), how it went down, and the server's warnings for it.
 function ProductEditor({ row, form = null, setField = null, locked, quickAmounts = false, onChange, onRemove }) {
@@ -1072,7 +1076,7 @@ function ProductEditor({ row, form = null, setField = null, locked, quickAmounts
       <PalmDoseHelper row={row} form={form} setField={setField} locked={locked} />
       {row.gallonRate
         ? <SprayGallons row={row} locked={locked} onChange={onChange} />
-        : <AmountEntry id={amountId} row={row} locked={locked} quickAmounts={quickAmounts} suggestedDose={row.homeSized ? null : row.dose} onChange={row.needsArea ? (patch) => onChange({ amountUnit: row.amountUnit, totalAmount: row.totalAmount, amountPicked: true, entering: 'amount', ...patch }) : onChange} />}
+        : <AmountEntry id={amountId} row={row} locked={locked} quickAmounts={quickAmounts} suggestedDose={row.homeSized ? null : row.dose} onChange={row.needsArea ? (patch) => onChange(bedAmountPatch(row, patch)) : onChange} />}
       {row.homeSized && <p className="tech-visit-muted">{row.dose.label}</p>}
       {row.needsArea && <BedArea row={row} locked={locked} onChange={onChange} />}
       {row.added ? (

@@ -86,7 +86,7 @@ Retired for sale means nobody new is offered it. Whoever has one on a sent quote
 | --- | --- | --- |
 | Quotes is one list of people. There is no separate Leads and Estimates work list to rebuild. | 2026-12-25 | `docs/design/decisions/2026-12-25-quotes-are-one-list-of-people.md` |
 | No explaining sentences on admin screens, and no Refresh buttons. | 2026-12-28 | `docs/design/decisions/2026-12-24-no-explanatory-text.md`, `docs/design/decisions/2026-12-28-screens-reload-instead-of-refresh.md` |
-| Technicians have the same Intelligence Bar as the office, limited to what the app lets them do. "Field Coach" is gone. | 2026-12-28 | `docs/design/decisions/2026-12-28-one-intelligence-bar-for-technicians.md` |
+| Technicians have the office's Intelligence Bar, also on the glasses, within what the app lets them do. "Field Coach" is gone. | 2026-12-28 | `docs/design/decisions/2026-12-28-one-intelligence-bar-for-technicians.md` |
 | A technician can cancel or skip their own visit, change its price and take a payment from the Intelligence Bar. The admins are told each time. | 2026-12-30 | `docs/design/decisions/2026-12-30-technicians-change-their-visit-from-the-bar.md` |
 | Agents, Waiting (owner only) is one list: approvals, promises, questions, audits. Wrong taps and staff fixes to what a call saved teach the AI; its fixes are approved there. | 2026-12-30 | `docs/design/decisions/2026-12-30-corrections-teach-the-ai.md` |
 | A staff document's draft can be issued from a card in Agents, Waiting, not only on its page. | 2026-12-30 | `docs/design/decisions/2026-12-30-issue-a-staff-document-from-a-card.md` |

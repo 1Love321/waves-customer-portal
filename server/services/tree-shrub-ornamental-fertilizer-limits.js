@@ -167,8 +167,8 @@ async function withKnownAreas({ rows, svc, record, database }) {
   const isEstimated = (row) => estimated.has(String(row.product_id).toLowerCase());
   if (!rows.some(isEstimated)) return rows;
   const { bedSqft } = ['tree_shrub', 'palm'].includes(detectServiceLine(svc.service_type)) ? await require('./tree-shrub-fast-context').loadBedSqft(svc, database) : { bedSqft: null };
-  // Whole square feet can read a hair over.
-  const isOver = (row) => ratePer1000(row) > CAP_LB_PER_1000 * 1.01;
+  // Recorded in whole square feet, a worked-out area can read a hair over: up to half a foot was rounded off.
+  const isOver = (row) => ratePer1000({ ...row, area_value: Number(row.area_value) + 0.5 }) > CAP_LB_PER_1000;
   return rows.map((row) => (!isEstimated(row) || (!bedSqft && isOver(row)) ? row : { ...row, area_value: bedSqft }));
 }
 

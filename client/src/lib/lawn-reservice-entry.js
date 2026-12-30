@@ -42,10 +42,10 @@ function atEntry(row, was, strength) {
   return { ...row, fromLast: false, ...doseOf(row, strength) };
 }
 
-// Every product of a mix went down in the same water: one with none of its own on file takes the others'.
+// Every product of a mix went down in the same water: the most any of them has on file, as on the lawn sheet (inSharedWater).
 const inOneWater = (rows) => rows.map((row) => {
-  const mate = row.weedGroup && !row.waterKnown && rows.find((other) => other.weedGroup === row.weedGroup && other.waterKnown);
-  return mate ? { ...row, waterKnown: true, plannedCarrierGalPer1000: mate.plannedCarrierGalPer1000 } : row;
+  const water = row.weedGroup ? Math.max(0, ...rows.filter((other) => other.weedGroup === row.weedGroup && other.waterKnown).map((other) => other.plannedCarrierGalPer1000)) : 0;
+  return water ? { ...row, waterKnown: true, plannedCarrierGalPer1000: water } : row;
 });
 
 /** The rows as the sheet shows, checks and sends them: what was entered for each tank, and the rest worked out from it. */

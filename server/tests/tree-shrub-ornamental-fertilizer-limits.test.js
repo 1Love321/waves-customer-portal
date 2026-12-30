@@ -53,6 +53,8 @@ describe('square feet the sheet worked out from the pounds', () => {
     expect(await run(1000)).toEqual([['ornamental_fertilizer_rate', 10]]);
     expect(await run(null)).toEqual([['ornamental_fertilizer_rate_unchecked', null]]);
     expect(await run(null, { area_value: 1000 })).toEqual([['ornamental_fertilizer_rate', 10]]);
+    // 33 whole feet for 33.3: rounding, not a rate over the cap.
+    expect(await run(null, { total_amount: 0.25, area_value: 33 })).toEqual([['ornamental_fertilizer_rate_unchecked', null]]);
     // A lawn's feeding is not judged by its beds.
     expect(await run(2000, {}, { ...svc, service_type: 'Lawn Care' })).toEqual([['ornamental_fertilizer_rate_unchecked', null]]);
   });

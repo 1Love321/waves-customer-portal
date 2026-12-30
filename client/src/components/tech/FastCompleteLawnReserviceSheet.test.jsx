@@ -380,6 +380,17 @@ describe('application method and area', () => {
     expect(body.products[0]).toEqual({ productId: 'celsius', applicationMethod: 'spot_treatment', totalAmount: 1.5, amountUnit: 'oz', targets: [] });
   });
 
+  test('square feet typed for a broadcast do not go out with a spot treatment', async () => {
+    const request = makeRequest();
+    await readyVisit(request);
+    fireEvent.click(within(howGroup('Celsius WG')).getByRole('button', { name: 'Broadcast spray' }));
+    fireEvent.change(areaInput('Celsius WG'), { target: { value: '3000' } });
+    fireEvent.click(within(howGroup('Celsius WG')).getByRole('button', { name: 'Spot treatment' }));
+    const [sent] = (await completeBody(request)).products;
+    expect(sent.areaValue).toBeUndefined();
+    expect(sent.sprayEntry?.typed || []).not.toContain('sqft');
+  });
+
   test('a context with no methods cannot complete a product (nothing is guessed)', async () => {
     await openSheet(makeRequest({ context: { ...CONTEXT, methods: [] } }));
     fireEvent.click(tile('Celsius WG'));
@@ -402,6 +413,9 @@ describe('rate (mirrors the pest sheet)', () => {
     await openSheet();
     fireEvent.click(tile('Celsius WG'));
     expect(within(editorFor('Celsius WG')).getByText('0.035 oz per gallon')).toBeTruthy();
+    // The water it was mixed in links its gallons to the square feet.
+    fireEvent.click(within(within(editorFor('Celsius WG')).getByRole('group', { name: /^Gallons of/ })).getByRole('button', { name: '4' }));
+    expect(within(editorFor('Celsius WG')).getByLabelText('Sq ft treated').placeholder).toBe('about 2,000');
   });
 
   test('a last-visit rate shows, labeled "last time", and goes out with its unit', async () => {
@@ -790,6 +804,22 @@ describe('the Weed spots card', () => {
     expect(celsius.rate).toBeUndefined();
   });
 
+  test('products of one mix with two waters on file went down in the most of them', async () => {
+    const [celsius, surf] = MIXES[0].items;
+    await open([{ note: null, items: [{ ...celsius, carrierGalPer1000: 1 }, { ...surf, carrierGalPer1000: 2 }] }]);
+    fireEvent.change(within(cards()[0]).getByLabelText('Sq ft treated'), { target: { value: '2000' } });
+    expect(within(cards()[0]).getByRole('button', { name: '4' }).getAttribute('aria-pressed')).toBe('true');
+    expect(amounts()).toEqual(['0.17', '1.28']);
+  });
+
+  test('Different mix can be the first thing tapped: each product is on the visit once, for its own amount', async () => {
+    const request = await open();
+    fireEvent.click(within(cards()[0]).getByRole('switch', { name: 'Different mix' }));
+    expect(within(cards()[0]).getByRole('switch', { name: 'Different mix' }).getAttribute('aria-checked')).toBe('true');
+    for (const [name, value] of [[/^Amount of Celsius/, '0.2'], [/^Amount of (?!Celsius)/, '1']]) fireEvent.change(within(within(cards()[0]).getByRole('group', { name })).getByRole('spinbutton'), { target: { value } });
+    expect((await completeBody(request)).products.map((row) => [row.productId, row.totalAmount])).toEqual([['celsius', 0.2], ['surf', 1]]);
+  });
+
   test('two mixes: two cards, each with its own gallons', async () => {
     await open(MIXES);
     tap('4', cards()[0]);
@@ -856,6 +886,15 @@ describe('a spray entered in gallons', () => {
     expect(sent.sprayedGallons).toBeUndefined();
   });
 
+  test('more of a spray than the whole lawn takes shows the rate that goes on the record', async () => {
+    const request = await open([recorded('velista', 'Velista')]);
+    fireEvent.click(tile('Velista'));
+    enterAmount('Velista', 181.44);
+    expect(within(editorFor('Velista')).getByText('The lawn is 6,400 sq ft.')).toBeTruthy();
+    expect(within(editorFor('Velista')).getByText('1 oz')).toBeTruthy();
+    expect((await completeBody(request)).products[0]).toMatchObject({ totalAmount: 181.44, rate: 1, rateUnit: 'oz' });
+  });
+
   test('a granule with a rate on file: pounds and square feet work each other out; past the lawn it warns and records what the lawn got', async () => {
     const granule = { id: 'gran', name: 'Rated Granules', category: 'fertilizer', formulation: 'granular', default_rate_per_1000: 3, default_unit: 'lb', rate_unit: 'lb' };
     const request = makeRequest({ context: { ...CONTEXT, products: [...products, granule], lastVisit: last([recorded('gran', 'Rated Granules', { totalAmount: 10, amountUnit: 'lb', method: 'granular_broadcast', areaValue: 5200, areaUnit: 'sqft' })]) } });
@@ -870,6 +909,16 @@ describe('a spray entered in gallons', () => {
     enterAmount('Rated Granules', 38.4);
     expect(within(editorFor('Rated Granules')).getByText('The lawn is 6,400 sq ft.')).toBeTruthy();
     expect((await completeBody(request)).products[0]).toMatchObject({ totalAmount: 38.4, areaValue: 6400, rate: 6, sprayEntry: { entered: 'amount', estimatedSqft: 12800 } });
+  });
+
+  test('a granule added from the whole list goes by its catalog rate, and records none', async () => {
+    const granule = { id: 'gran', name: 'Rated Granules', category: 'fertilizer', formulation: 'granular', default_rate_per_1000: 3, default_unit: 'lb', rate_unit: 'lb' };
+    const request = makeRequest({ context: { ...CONTEXT, products: [...products, granule] } });
+    await readyVisit(request);
+    pickProduct(/Rated Granules/);
+    fireEvent.change(within(editorFor('Rated Granules')).getByLabelText('Sq ft treated'), { target: { value: '2000' } });
+    expect(within(editorFor('Rated Granules')).getByLabelText('How much?').value).toBe('6');
+    expect((await completeBody(request)).products.find((row) => row.productId === 'gran')).toMatchObject({ totalAmount: 6, areaValue: 2000 });
   });
 
   test('no water on file: the amount box stays, and no gallons are guessed', async () => {

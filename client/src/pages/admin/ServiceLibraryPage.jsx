@@ -211,7 +211,7 @@ function ServiceForm({ svc, version, saving, setSaving, onSave, onRefresh, onLoa
 
   return (
     <div className="space-y-5">
-      <ServiceFields form={form} saved={saved} set={set} isNew={isNew} archived={svc?.is_archived} closeoutSource={closeoutSourceLabel(svc)} blankColor={EMPTY_SVC.color} />
+      <ServiceFields form={form} saved={saved} set={set} isNew={isNew} closeoutSource={closeoutSourceLabel(svc)} blankColor={EMPTY_SVC.color} />
       {message && <ActionFeedback error>{message}</ActionFeedback>}
       <SaveActions
         outdated={outdated}

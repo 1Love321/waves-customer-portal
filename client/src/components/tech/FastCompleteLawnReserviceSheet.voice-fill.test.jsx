@@ -183,6 +183,16 @@ describe('lawn re-service, voice fill on', () => {
     expect(within(editorFor('Headway G')).getByLabelText('Sq ft treated').value).toBe('');
   });
 
+  test('an added granule with no rate on file asks for its square feet too', async () => {
+    const context = { ...CONTEXT, lastVisit: { ...CONTEXT.lastVisit, products: CONTEXT.lastVisit.products.slice(0, 1) } };
+    const request = makeRequest({ context, fill: read([HEADWAY_THREE]) });
+    await openSheet(request);
+    typeNote();
+    await fill(request);
+    expect(within(editorFor('Headway G')).getByLabelText('Sq ft treated').value).toBe('');
+    expect(completeButton().disabled).toBe(true);
+  });
+
   test('a product the note names that is not a tile is added from the catalog', async () => {
     const request = makeRequest({ fill: read([{ productId: 'dismiss', amount: 2, unit: 'fl_oz', sameAsLast: false, method: '', heard: 'two ounces of Dismiss' }]) });
     await openSheet(request);

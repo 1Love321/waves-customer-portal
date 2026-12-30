@@ -1298,6 +1298,7 @@ app.use('/api/admin/sms-templates', require('./routes/admin-sms-templates'));
 app.use('/api/admin/email', require('./routes/admin-email'));
 // Bid Desk: staff-only list, detail and decisions for bid invites.
 app.use('/api/admin/bid-desk', require('./routes/admin-bid-desk'));
+app.use('/api/admin/bid-contracts', require('./routes/admin-bid-contracts'));
 // Bid kit (admin only).
 app.use('/api/admin/bid-kit', require('./routes/admin-bid-kit'));
 // Prospects: the Builders permit list (admin only, read only).
