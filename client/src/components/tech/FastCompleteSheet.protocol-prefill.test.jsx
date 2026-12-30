@@ -164,8 +164,8 @@ describe('FastCompleteSheet protocol prefill & 1-tap dosage helpers', () => {
 
     render(<FastCompleteSheet service={svc} request={request} onClose={() => {}} onCompleted={() => {}} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Atticus Antapex WSG, not used' }));
-    expect(screen.queryByRole('button', { name: 'Atticus Antapex WSG, not used' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Atticus Antapex WSG — not used' }));
+    expect(screen.queryByRole('button', { name: 'Atticus Antapex WSG — not used' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^\+ Atticus/ })).toBeNull();
   });
 

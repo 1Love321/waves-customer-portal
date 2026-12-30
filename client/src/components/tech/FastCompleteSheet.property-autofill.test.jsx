@@ -81,7 +81,7 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
       const svc = { id: 'svc-picked', customerName: 'Pat Jones', serviceType: 'Quarterly Pest Control', serviceKey: 'quarterly_pest', reportFlow: true, laneFlow: false, typedFlow: false, status: 'confirmed' };
       const request = mockSheetRequest({ service: svc, propertySizedAutofill, dosageHints: { homeSqft: 3200, homeSqftSource: 'lookup' } });
       render(<FastCompleteSheet service={svc} request={request} onClose={() => {}} onCompleted={() => {}} />);
-      expect(await screen.findByRole('button', { name: 'LESCO Crosscheck Plus, 3½ gal · 2.19 fl oz' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'LESCO Crosscheck Plus — 3½ gal · 2.19 fl oz' })).toBeTruthy();
     } finally {
       shownFeetByStop.clear();
     }
@@ -106,14 +106,14 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
     // Must NOT falsely warn over-limit because rateInput='0.4' classifies the tank as 0.03%.
     expect(screen.queryByText(/Over the label's yearly Taurus limit/i)).toBeNull();
 
-    expect(screen.getByRole('button', { name: 'Taurus SC, ¾ gal · 0.3 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC — ¾ gal · 0.3 fl oz' })).toBeTruthy();
     expect(within(productLine('Taurus SC')).getByText('0.4 fl oz per gallon')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus, 2¼ gal · 1.41 fl oz' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant, 2¼ gal · 0.14 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus — 2¼ gal · 1.41 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant — 2¼ gal · 0.14 fl oz' })).toBeTruthy();
 
     // More gallons at the same mix is still 0.03%.
     typeGallons('Taurus SC', '8');
-    expect(screen.getByRole('button', { name: 'Taurus SC, 8 gal · 3.2 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC — 8 gal · 3.2 fl oz' })).toBeTruthy();
     expect(screen.queryByText(/Over the label's yearly Taurus limit/i)).toBeNull();
   });
 
@@ -121,15 +121,15 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
     const svc = { id: 'svc-typed', customerName: 'Pat Jones', serviceType: 'Quarterly Pest Control', serviceKey: 'quarterly_pest', reportFlow: true, laneFlow: false, typedFlow: false, status: 'confirmed' };
     const base = mockSheetRequest({ service: svc, dosageHints: { linearFtPerimeter: 240 } });
     render(<FastCompleteSheet service={svc} request={base} onClose={() => {}} onCompleted={() => {}} />);
-    await screen.findByRole('button', { name: 'Taurus SC, ¾ gal · 0.3 fl oz' });
+    await screen.findByRole('button', { name: 'Taurus SC — ¾ gal · 0.3 fl oz' });
     expect(within(productLine('Taurus SC')).queryByLabelText('How much?')).toBeNull();
     fireEvent.click(within(productLine('Taurus SC')).getByRole('button', { name: 'Change amount' }));
     const box = within(productLine('Taurus SC')).getByLabelText('How much?');
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: '0.45' } });
-    expect(screen.getByRole('button', { name: 'Taurus SC, 0.45 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC — 0.45 fl oz' })).toBeTruthy();
     tapGallons('Taurus SC', '2');
-    expect(screen.getByRole('button', { name: 'Taurus SC, 2 gal · 0.8 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC — 2 gal · 0.8 fl oz' })).toBeTruthy();
     shownFeetByStop.clear();
     pickedFeetByStop.clear();
   });
@@ -140,7 +140,7 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
     const base = mockSheetRequest({ service: svc, dosageHints: { homeSqft: 3200, homeSqftSource: 'lookup' } });
     const request = async (path, opts) => { if (!path.endsWith('/complete')) return base(path, opts); sent = JSON.parse(opts.body); return { success: true, serviceRecordId: 'rec-typed' }; };
     render(<FastCompleteSheet service={svc} request={request} onClose={() => {}} onCompleted={() => {}} />);
-    await screen.findByRole('button', { name: 'Taurus SC, How much?' });
+    await screen.findByRole('button', { name: 'Taurus SC — How much?' });
     fireEvent.click(within(productLine('Taurus SC')).getByRole('button', { name: 'Change amount' }));
     fireEvent.change(within(productLine('Taurus SC')).getByLabelText('How much?'), { target: { value: '0.45' } });
     expect(within(productLine('Taurus SC')).getByText(/0\.4 fl oz per gallon/)).toBeTruthy();
@@ -177,7 +177,7 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
     render(<FastCompleteSheet service={svc} request={request} onClose={() => {}} onCompleted={() => {}} />);
 
     // A re-service opens blank, whatever home size is on file.
-    await screen.findByRole('button', { name: 'Taurus SC, How much?' });
+    await screen.findByRole('button', { name: 'Taurus SC — How much?' });
     expect(screen.queryByLabelText(/Feet around home/)).toBeNull();
     sprayBothTanks();
     fireEvent.click(screen.getByRole('button', { name: 'Perimeter spray' }));
@@ -227,8 +227,8 @@ describe('PR 3: GATE_PROPERTY_SIZED_PRODUCT_AUTOFILL & EPA label guards', () => 
 
     // Its Crosscheck and surfactant stay; the capped Taurus is not on the sheet.
     expect(screen.queryByRole('group', { name: 'Taurus SC' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus, 2 gal · 1.25 fl oz' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant, 2 gal · 0.13 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus — 2 gal · 1.25 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant — 2 gal · 0.13 fl oz' })).toBeTruthy();
   });
 
   test('Mosquito auto-fills editable Polyzone + Tekko Pro from treatable area; unknown area stays blank with clear label', async () => {

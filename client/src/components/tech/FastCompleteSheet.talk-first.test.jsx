@@ -151,7 +151,7 @@ test('an amount said for an inside spray stands', async () => {
 
 test('a tap puts on Gentrol alone', async () => {
   await open(withInside([]));
-  fireEvent.click(screen.getByRole('button', { name: 'Gentrol IGR, not used' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gentrol IGR — not used' }));
   expect(line('Gentrol IGR').textContent).toContain('0.1 gal · 0.1 fl oz');
   expect(line('Atticus Antapex WSG').textContent).toContain('Not used');
 });

@@ -41,7 +41,7 @@ test('each spray on the visit asks its gallons by name, and the surfactant is a 
 test('a tap on a product from the shelf adds it; only one that is out has Order', async () => {
   request.mockResolvedValue({ products: { d: { sizeKey: 'x', quantity: 1, cents: 100, order: 'add' } } });
   render(sheet());
-  fireEvent.click(screen.getByRole('button', { name: 'Demand CS, not used' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Demand CS — not used' }));
   expect(spies.onAdd).toHaveBeenCalledWith(OUT);
   await waitFor(() => expect(screen.getAllByRole('button', { name: /^Add: / })).toHaveLength(1));
   expect(spies.onScale).not.toHaveBeenCalled();

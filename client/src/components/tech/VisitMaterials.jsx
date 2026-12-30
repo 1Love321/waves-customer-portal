@@ -92,7 +92,7 @@ function MaterialTile({ item, amount, locked, onPick }) {
     <div ref={groupRef} role="group" aria-label={item.label} className="tech-product-line">
       <AmountTile
         productId={productId} row={{ productId, name: item.label }} detail={used ? String(amount) : 'Not used'} off={!used} added={used} disabled={locked}
-        ariaProps={{ 'aria-pressed': used, 'aria-label': used ? undefined : `${item.label}, not used` }} onClick={() => onPick(used ? 0 : item.step)}
+        ariaProps={{ 'aria-pressed': used, 'aria-label': used ? undefined : `${item.label} — not used` }} onClick={() => onPick(used ? 0 : item.step)}
       />
       {used && (
         <div className="tech-product-line-editor tech-material-lines">

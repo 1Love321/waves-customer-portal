@@ -19,7 +19,7 @@ export default function LawnProductLine({ row, state, detail, locked, onTap, onA
     <div ref={groupRef} role="group" aria-label={row.name} className="tech-product-line">
       <AmountTile
         productId={row.productId} row={row} detail={off ? 'Not used' : detail} off={off} added={state === 'on'} disabled={locked}
-        ariaProps={{ 'aria-pressed': state === 'on', 'aria-label': state === 'on' ? undefined : `${row.name}, not used` }}
+        ariaProps={{ 'aria-pressed': state === 'on', 'aria-label': state === 'on' ? undefined : `${row.name} — not used` }}
         onClick={() => { shut(); onTap?.(); }}
         onAmount={state === 'on' ? () => { onAmountTap?.(); tap(); } : undefined}
       />

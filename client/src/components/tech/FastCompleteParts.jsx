@@ -824,11 +824,11 @@ export function ProductTileButton({ tileRef, row, detail, off = false, added = f
       {...ariaProps}
     >
       {/* Two lines on the tile (the amount never wraps apart from its unit);
-          one name for assistive tech: "Taurus SC, 4 fl oz". */}
+          one name for assistive tech: "Taurus SC — 4 fl oz". */}
       {/* `pictures`: the products behind a line that is not one itself, such as a mix. */}
       <span className="flex gap-1 empty:hidden">{(row.pictures || [row.productId]).map((id) => <ProductPhotoById key={id} productId={id} size={pictureSize} />)}</span>
       <span className="tech-visit-product-name">{row.name}</span>
-      <span className="sr-only">, </span>
+      <span className="sr-only"> — </span>
       <span className="tech-visit-product-amount">{detail}</span>
     </Button>
   );

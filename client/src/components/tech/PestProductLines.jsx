@@ -131,7 +131,7 @@ function PestProductLine({ row, rows, method, waits, locked, warning, how, card 
     <div ref={groupRef} role="group" aria-label={row.name} className="tech-product-line">
       <AmountTile
         productId={row.productId} row={row} detail={lineDetail(rows, row, shown)} {...(shown ? { added: row.active } : NOT_USED)} disabled={locked} said={card.said}
-        ariaProps={{ 'aria-pressed': row.active, 'aria-label': shown ? undefined : `${row.name}, not used` }}
+        ariaProps={{ 'aria-pressed': row.active, 'aria-label': shown ? undefined : `${row.name} — not used` }}
         onClick={card.onTap || (() => { shut(); onScale(tapPatches(rows, row)); })}
         onAmount={measured ? tap : undefined}
       >

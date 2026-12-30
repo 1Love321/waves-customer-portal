@@ -203,7 +203,7 @@ describe('the visit step', () => {
     // One product per line with its amount, under a search box that is always there, its gallons in sight.
     expect(screen.getByLabelText('Search products')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^LESCO Crosscheck Plus — .+ gal · 1.25 fl oz$/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Taurus SC, ¾ gal · 0.3 fl oz' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Taurus SC — ¾ gal · 0.3 fl oz' }).getAttribute('aria-pressed')).toBe('true');
     expect(within(productLine('Taurus SC')).getByRole('group', { name: 'Gallons sprayed' })).toBeTruthy();
   });
 
@@ -212,7 +212,7 @@ describe('the visit step', () => {
     await openSheet(makeRequest({ products: [...CATALOG, extra] }));
     fireEvent.change(screen.getByLabelText('Search products'), { target: { value: 'alpine' } });
     fireEvent.click(screen.getByRole('button', { name: /Alpine WSG/ }));
-    expect(screen.getByRole('button', { name: 'Alpine WSG, How much?' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Alpine WSG — How much?' })).toBeTruthy();
     expect(document.activeElement).toBe(within(productLine('Alpine WSG')).getByLabelText('How much?'));
     expect(screen.getByLabelText('Search products').value).toBe('');
   });
