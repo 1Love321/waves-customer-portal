@@ -105,7 +105,8 @@ export function ProductForm({ title, form, setForm, saving, onCancel, onSave, ch
             </Select>
           </Field>
         ) : box("containerSize", "Size")}
-        {box("inventoryOnHand", amountLabel("On hand"), AMOUNT)}
+        {/* With two trucks a count names its truck, in the stock form (truckStock.jsx). */}
+        {!form.onTrucks && box("inventoryOnHand", amountLabel("On hand"), AMOUNT)}
         {!form.inBlocks && <Field label="Stock unit"><UnitSelect value={form.inventoryUnit} onChange={set("inventoryUnit")} /></Field>}
         {box("lowStockThreshold", amountLabel("Low at"), AMOUNT)}
         {"labelUrl" in form && DOCUMENT_LINKS.map(([key, label]) => (
@@ -150,7 +151,7 @@ export const formatStockText = (p) => {
   return `${amount} ${unitText(p.inventoryUnit || (amount === 0 && sizeUnit(p.containerSize)))}`.trim();
 };
 
-export function ProductNameButton({ product, expanded }) {
+export function ProductNameButton({ product, expanded, children }) {
   const label = product.displayName || product.name;
   return (
     <div className="flex items-center gap-[10px]">
@@ -161,6 +162,7 @@ export function ProductNameButton({ product, expanded }) {
           {label}
           {product.active === false && !product.archivedAt && <span className="inv-row-inactive"> · Inactive</span>}
           {product.missingDocuments?.length > 0 && <span className="block text-alert-fg">{product.missingDocuments.join(", ")}</span>}
+          {children}
         </span>
       </button>
     </div>

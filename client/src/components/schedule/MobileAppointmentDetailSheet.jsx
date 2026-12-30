@@ -328,7 +328,7 @@ function DetailRainOutOverlay({ show, service, arrivalAlert, adminActions, commi
       }}
       onDone={(result) => {
         if (result?.movedCount > 0) committedRef.current = true;
-        const keepOpen = Boolean(result?.failedCount || result?.notTexted || result?.overlapCount);
+        const keepOpen = Boolean(result?.needsAttention);
         onRescheduled?.(service, { keepOpen });
         if (!keepOpen) {
           onDismissRainOut();
