@@ -15,7 +15,7 @@ const { runScanMany } = require('./scanner');
 const { createDraft, emailOwnerNote, retireDrafts, DRAFTS_CHANGED } = require('./price-match-draft');
 const { loadPastAsks, planAsks, withYearlySaving, answerKey } = require('./asks');
 const { selectAdapterKey, getAdapter } = require('./adapters/registry');
-const { quantityToOz } = require('./extract');
+const { quantityToOz, packAmount } = require('./extract');
 const { isUnavailable } = require('./compare');
 const { keepPrices } = require('./keep-prices');
 const { recordRun } = require('./scan-runs');
@@ -28,13 +28,20 @@ const { addETDays, etCalendarDaysUntil, etDateString, etParts } = require('../..
 // size gate and the per-unit ($/oz) comparison need. In practice vendor_pricing.quantity
 // is often the catalog placeholder "Each (1)" (the real size lives in
 // products_catalog.container_size / unit_size_oz; the unit is split into
-// vendor_pricing.unit), and a count like "1 station" is a device, not a measure. None of
-// those can be compared, so they must NOT shadow a real size column. Returns the trimmed
-// string when it parses, else null.
+// vendor_pricing.unit). It cannot be compared, so it must NOT shadow a real size column, and
+// neither may a count (countPack below). Returns the trimmed string when it parses, else null.
 function realPackSize(v) {
   const s = String(v == null ? '' : v).trim();
   if (!s) return null;
   return quantityToOz(s) != null ? s : null;
+}
+
+// The pack of something sold by the piece, compared per trap or station when no column states a weight or a volume. SiteOne's
+// own count only: a bare number or "Each (1)" is the placeholder, and so is one piece when the catalog says a pack has more.
+function countPack({ siteone_quantity: listed, container_size: catalog }) {
+  const label = String(listed ?? catalog ?? '').trim();
+  const pack = /[a-z]/i.test(label) ? packAmount(label) : null;
+  return pack && !(pack.amount === 1 && packAmount(catalog)?.amount > 1) ? label : null;
 }
 
 // How many top-spend products to scan per run. Kept modest — each product is scraped
@@ -50,7 +57,12 @@ function scheduledRun(now = new Date()) {
   const { hour } = etParts(now);
   const day = hour < RUN_HOUR ? addETDays(now, -1) : now;
   // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
-  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping };
+  const { savedSpecs, checkSavedPrices } = require('./saved-prices');
+  return {
+    day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping,
+    savedSpecs: (db, vendors) => savedSpecs(db, vendors, { isOnHost }),
+    checkSavedPrices: (db, found) => checkSavedPrices({ conn: db, found }),
+  };
 }
 
 // Everything we bought from SiteOne and its approved generics, looked up on Google Shopping (shopping.js). Last, so they only
@@ -153,7 +165,8 @@ function toScanSpec(row, vendors = [], urlByVendorId = null, spend = 0) {
   const siteonePack = realPackSize(row.siteone_quantity);
   const quantity = siteonePack
     || realPackSize(row.container_size)
-    || (row.unit_size_oz ? `${Number(row.unit_size_oz)} oz` : null);
+    || (row.unit_size_oz ? `${Number(row.unit_size_oz)} oz` : null)
+    || countPack(row);
   const product = {
     product_id: row.id,
     name: row.name,
@@ -492,7 +505,7 @@ function throwIfScanFailed(result) {
 
 // Run one scan. Returns a summary; never throws. deps are injectable for tests:
 //   { db, scanMany, createDraft, keepPrices, selectSpecs, scrapableVendors, vendorByName, specs,
-//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping }   (day, monday: scheduledRun)
+//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping, savedSpecs, checkSavedPrices }   (day, monday: scheduledRun)
 async function runWeeklyScan(opts = {}) {
   const db = opts.db || dbModule;
   const scanMany = opts.scanMany || runScanMany;
@@ -519,8 +532,11 @@ async function runWeeklyScan(opts = {}) {
     logger.info(`[price-scan] scan (select-only): ${specs.length} products x ${vendors.length} vendors (${vendors.map((v) => v.name).join(', ')})`);
     return { ok: true, selectOnly: true, evaluated: specs.length, vendors: vendors.map((v) => v.name), products: specs.map((s) => s.product.name), generics: genericSpecs.map((s) => s.product.name) };
   }
-  if (![...specs, ...genericSpecs].length) {
+  const { savedSpecs, checkSavedPrices } = { ...NO_SAVED, ...opts };
+  const savedAgain = await savedSpecs(db, vendors); // needs no SiteOne price to compare with
+  if (![...specs, ...genericSpecs, ...savedAgain].length) {
     logger.info('[price-scan] scan: no products with an approved SiteOne baseline to scan');
+    await checkSavedPrices(db, []); // SiteOne's are read without a store page
     await noteAlone(db, opts);
     return { ok: true, evaluated: 0, scanned: 0, opportunities: 0, draftId: null, vendors: vendors.map((v) => v.name) };
   }
@@ -529,7 +545,7 @@ async function runWeeklyScan(opts = {}) {
   // that kills Chromium mid-run is recorded as interrupted, not as an empty success.
   const interrupt = watchInterrupt();
   try {
-    return await scanAndStage({ db, scanMany, create, specs, genericSpecs, vendors, opts, interrupt });
+    return await scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAgain, vendors, opts: { ...opts, checkSavedPrices }, interrupt });
   } finally {
     interrupt.dispose();
   }
@@ -540,7 +556,7 @@ async function runWeeklyScan(opts = {}) {
 function answeredSellers(results) {
   return new Set(results.flatMap(({ product, scan }) => {
     const { baseline, ranked = [] } = scan?.opportunity || {};
-    const answers = [...(baseline?.landedPerOz != null ? ranked : []), ...(scan?.verified || []).filter((entry) => isUnavailable(entry))];
+    const answers = [...(baseline?.landedPerUnit != null ? ranked : []), ...(scan?.verified || []).filter((entry) => isUnavailable(entry))];
     return answers.map((entry) => answerKey(product?.name, entry.vendor));
   }));
 }
@@ -600,18 +616,23 @@ async function whatWasFound(db, results, opts) {
   const { productsMatched, verifiedTotal, vendors: vendorBreakdown } = tallyBreakdown(results);
   const pricesKept = await (opts.keepPrices || keepPrices)(results, { conn: db });
   await (opts.recordRun || recordRun)(vendorBreakdown, { conn: db });
+  await opts.checkSavedPrices(db, results);
   await opts.searchShopping?.(db, results.map(({ product }) => product).filter((product) => product?.isGeneric));
   return { productsMatched, verifiedTotal, vendorBreakdown, pricesKept };
 }
 
-async function scanAndStage({ db, scanMany, create, specs, genericSpecs, vendors, opts, interrupt }) {
+// Only the scheduled run reads the saved prices again (scheduledRun).
+const NO_SAVED = { savedSpecs: async () => [], checkSavedPrices: async () => null };
+
+async function scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAgain, vendors, opts, interrupt }) {
   // Decrypt + attach login credentials for any login-adapter vendors (Veseris account pricing).
-  await (opts.attachLoginCredentials || attachLoginCredentials)(db, [...specs, ...genericSpecs], opts);
+  await (opts.attachLoginCredentials || attachLoginCredentials)(db, [...specs, ...genericSpecs, ...savedAgain], opts);
 
   let found;
   try {
-    found = await scanMany([...specs, ...genericSpecs], { headless: true });
+    found = await scanMany([...specs, ...genericSpecs, ...savedAgain], { headless: true });
   } catch (err) {
+    await opts.checkSavedPrices(db, []); // SiteOne's are read without this browser
     if (interrupt.signal) {
       logger.error(`[price-scan] scan interrupted by ${interrupt.signal}: ${err.message}`);
       return { ok: false, reason: 'interrupted', signal: interrupt.signal, evaluated: specs.length, error: err.message };
@@ -623,7 +644,7 @@ async function scanAndStage({ db, scanMany, create, specs, genericSpecs, vendors
       : { ok: false, reason, evaluated: specs.length };
   }
 
-  const results = found.filter(({ product }) => !product?.isGeneric);
+  const results = found.filter(({ product }) => !product?.isGeneric && !product?.savedRowId); // a page read again is no ask
   const summary = { evaluated: specs.length, generics: genericSpecs.length, scanned: 0, opportunities: 0, errors: 0, duplicates: 0 };
   const matches = [];
   const spendOf = new Map(specs.map((spec) => [spec.product.name, spec.spend]));
