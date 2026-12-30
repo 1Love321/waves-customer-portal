@@ -62,22 +62,33 @@ async function getBankAccounts({ days: back = 30, search, direction }) {
   };
 }
 
+// Mercury can refuse the approval list to a key that may read the account: null then, so the balance still answers.
+async function mercuryRequests(client) {
+  try {
+    return await client.listRequests();
+  } catch (err) {
+    if (err.kind !== 'auth') throw err;
+    return null;
+  }
+}
+
 async function getMercuryAccount({ days: back = 30 }) {
   const client = require('../mercury-client').createClient();
   if (!client.configured) return notSetUp('Mercury');
   const [balance, requests, payments] = await Promise.all([
-    client.getBalance(), client.listRequests(), client.listTransactions({ start: sinceDate(back) }),
+    client.getBalance(), mercuryRequests(client), client.listTransactions({ start: sinceDate(back) }),
   ]);
   const since = sinceDate(back);
   return {
     available: dollars(balance.availableCents),
-    requests: requests.filter((row) => row.createdAt && etDateString(new Date(row.createdAt)) >= since).slice(0, MOST_ROWS)
+    ...(requests ? {} : { requests_note: 'Mercury does not let this key see payments waiting for approval. Check them in Mercury.' }),
+    requests: requests && requests.filter((row) => row.createdAt && etDateString(new Date(row.createdAt)) >= since).slice(0, MOST_ROWS)
       .map((row) => ({ status: row.status, amount: dollars(row.amountCents), memo: row.memo, created_at: row.createdAt })),
     transactions: payments.slice(0, MOST_ROWS).map((row) => ({
       status: row.status, amount: dollars(row.amountCents), direction: row.isOutbound ? 'out' : 'in', memo: row.externalMemo, note: row.note,
       created_at: row.createdAt, posted_at: row.postedAt, failed_at: row.failedAt, returned: row.hasReturn,
     })),
-    more: payments.length > MOST_ROWS || requests.length > MOST_ROWS,
+    more: payments.length > MOST_ROWS || requests?.length > MOST_ROWS,
   };
 }
 
@@ -152,7 +163,9 @@ async function executeOutsideAccountTool(name, input = {}) {
     return await run(input);
   } catch (err) {
     // The kind only: a database or bank error can echo a row.
-    logger.error(`[intelligence-bar:outside-accounts] ${name} failed (${err.kind || err.code || err.name || 'error'})`);
+    const kind = [err.kind || err.code || err.name || 'error', err.status].filter(Boolean).join(' ');
+    logger.error(`[intelligence-bar:outside-accounts] ${name} failed (${kind})`);
+    if (err.kind === 'auth') return { error: `Mercury refused the key (HTTP ${err.status}). 401 means the saved key is wrong or was removed. 403 means the key may not read this account.` };
     return { error: 'That account could not be read right now.' };
   }
 }
