@@ -108,4 +108,33 @@ describeOrSkip('review matcher auto-link', () => {
     const linked = [await readReview(a.id), await readReview(b.id)].filter((r) => r.customer_id === owner.id);
     expect(linked).toHaveLength(1);
   });
+
+  test('links on two profiles: the automatic mark clears only when the last one is undone', async () => {
+    const wrong = await customer('Marlow', surname('k'));
+    const right = await customer('Trent', surname('l'));
+    const first = await review('two-a', `Marlow ${swapped(surname('k'))}`);
+    await runReviewNameMatch();
+    const second = await review('two-b', `Marlow ${swapped(surname('k'))}`, { location_id: 'parrish' });
+    await runReviewNameMatch();
+    expect(await readReview(second.id)).toMatchObject({ customer_id: wrong.id, auto_linked_at: expect.any(Date) });
+    await incentives.manualAttributeGoogleReview({ reviewId: first.id, customerId: right.id, noVisit: true });
+    expect(await readCustomer(wrong.id)).toMatchObject({ has_left_google_review: true });
+    await incentives.manualAttributeGoogleReview({ reviewId: second.id, customerId: right.id, noVisit: true });
+    expect(await readCustomer(wrong.id)).toEqual({ has_left_google_review: false, review_marked_at: null });
+  });
+
+  test('a reviewer renamed after the pass scored them is not linked on the old name', async () => {
+    await customer('Tessa', surname('m'));
+    const row = await review('renamed', `Tessa ${swapped(surname('m'))}`);
+    // The rename lands as this review's decision is written, before its link.
+    const conn = Object.assign((table) => db(table), {
+      raw: db.raw.bind(db),
+      transaction: async (work) => {
+        await db('google_reviews').where({ id: row.id }).update({ reviewer_name: 'Someone Else' });
+        return db.transaction(work);
+      },
+    });
+    await runReviewNameMatch({ conn });
+    expect(await readReview(row.id)).toMatchObject({ customer_id: null, link_source: null, name_match_result: 'pause' });
+  });
 });

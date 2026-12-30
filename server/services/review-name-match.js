@@ -107,25 +107,29 @@ async function computeDecisions(conn) {
 // is the unconfirmed automatic link: payouts, reply grounding, the match queue, re-matching and a
 // review removed from Google already treat it as unproven.
 async function linkDecision(trx, { review, next }, now) {
+  // A sync can rewrite the reviewer's name or date after the pass scored them: only the evidence
+  // that was scored links.
+  const live = await trx('google_reviews')
+    .where({ id: review.id, name_match_result: next.result, name_match_customer_id: next.customerId })
+    .whereNull('customer_id').whereNull('missing_since').forUpdate().first('reviewer_name', 'review_created_at');
+  const sameEvidence = live && live.reviewer_name === review.reviewer_name
+    && Number(new Date(live.review_created_at)) === Number(new Date(review.review_created_at));
+  if (!sameEvidence) return false;
   const customer = await trx('customers').where({ id: next.customerId, active: true }).whereNull('deleted_at')
-    .forUpdate().first('id', 'has_left_google_review');
+    .forUpdate().first('id', 'has_left_google_review', 'review_marked_at');
   if (!customer) return false;
-  const linkedHere = await trx('google_reviews')
-    .where({ customer_id: customer.id, location_id: review.location_id }).whereNull('missing_since').first('id');
-  if (linkedHere) return false;
+  const links = await trx('google_reviews').where({ customer_id: customer.id })
+    .select('location_id', 'missing_since', 'link_source', 'auto_linked_at');
+  if (links.some((l) => l.location_id === review.location_id && !l.missing_since)) return false;
   const alreadyMarked = customer.has_left_google_review === true;
-  const linked = await trx('google_reviews')
-    .where({ id: review.id, name_match_result: next.result, name_match_customer_id: customer.id })
-    .whereNull('customer_id').whereNull('missing_since')
-    .update({
-      customer_id: customer.id,
-      link_source: 'click_auto',
-      // The undo clears the customer's mark only when this stamp says the link made it. A mark that
-      // was already there is not this link's to clear.
-      auto_linked_at: alreadyMarked ? null : now,
-      updated_at: now,
-    });
-  if (!linked) return false;
+  // The undo clears the customer's mark only when the link's stamp says an automatic link made it.
+  // A mark another automatic link made stays theirs to clear, whichever is undone last; a mark a
+  // person made gets no stamp here.
+  const markIsAutomatic = !alreadyMarked || links.some((l) => l.link_source === 'click_auto' && l.auto_linked_at
+    && customer.review_marked_at && customer.review_marked_at <= l.auto_linked_at);
+  await trx('google_reviews').where({ id: review.id }).update({
+    customer_id: customer.id, link_source: 'click_auto', auto_linked_at: markIsAutomatic ? now : null, updated_at: now,
+  });
   if (!alreadyMarked) {
     await trx('customers').where({ id: customer.id }).update({ has_left_google_review: true, review_marked_at: now });
   }
