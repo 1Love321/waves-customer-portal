@@ -7,7 +7,9 @@ const knex = require('knex');
 
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 jest.mock('../services/calendar-reminders-geo', () => ({ ...jest.requireActual('../services/calendar-reminders-geo'), resolveReminderPin: jest.fn() }));
+jest.mock('../services/scheduling/tech-day-lock', () => { const actual = jest.requireActual('../services/scheduling/tech-day-lock'); return { ...actual, lockTechDays: jest.fn(actual.lockTechDays) }; });
 const { resolveReminderPin } = require('../services/calendar-reminders-geo');
+const { lockTechDays } = require('../services/scheduling/tech-day-lock');
 const { addStop, addedStops, refitStops, stopAhead, gasFor, siteOneStop } = require('../services/truck-stops');
 const { loadRouteDay, bestSlot } = require('../services/truck-stop-plan');
 const { MONTH_LIMIT } = require('../services/gas-stations');
@@ -104,9 +106,15 @@ postgres('stops added to a day', () => {
       expect(await add({ now: tenFive })).toMatchObject({ date: '2031-03-07' });
     });
 
-    test('something already at opening time takes its place', async () => {
-      await insert('calendar_reminders', { kind: 'reminder', title: 'Call', reminder_date: date, reminder_time: '07:00', duration_minutes: 15, assigned_to_id: sam, created_by_id: sam, status: 'active' });
+    const call = (time, duration) => insert('calendar_reminders', { kind: 'reminder', title: 'Call', reminder_date: date, reminder_time: time, duration_minutes: duration, assigned_to_id: sam, created_by_id: sam, status: 'active' });
+    test.each([['at opening time', '07:00', 15], ['on the drive there', '06:30', 30]])('something already %s takes its place', async (_when, time, duration) => {
+      await call(time, duration);
       await expect(add()).rejects.toThrow('It does not fit in the next 7 days.');
+    });
+
+    test('something over before the drive there is not in the way', async () => {
+      await call('05:00', 15);
+      expect(await add()).toMatchObject({ date, time: '07:00' });
     });
 
     test('gas goes after the last visit', async () => {
@@ -304,6 +312,17 @@ postgres('stops added to a day', () => {
       await trx('tech_schedule_blocks').where({ id: off }).delete();
       await visit(sam, null, '10:00');
       await keeps();
+    });
+
+    test.each([
+      ['moved to another day', () => ({ reminder_date: '2031-03-06' })],
+      ['given to someone else', () => ({ assigned_to_id: alex })],
+      ['given another address', () => ({ lat: null, lng: null })],
+    ])('a stop %s while its new place is worked out keeps its time', async (_what, edit) => {
+      await optimize();
+      lockTechDays.mockImplementationOnce(async (conn) => { await conn('calendar_reminders').where({ id: mine.id }).update(edit()); });
+      await refitStops({ date, now, conn: trx });
+      expect(await timeOf(mine)).toBe(mine.time);
     });
   });
 

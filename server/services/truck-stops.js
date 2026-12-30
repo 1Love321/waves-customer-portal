@@ -151,7 +151,9 @@ async function refitStop(stop, { date, now, conn }) {
     await lockTechDays(trx, [{ techId: stop.assigned_to_id, date }]);
     const route = await loadRouteDay({ technicianId: stop.assigned_to_id, date, now, without: stop.id, conn: trx });
     const slot = bestSlot(route, { lat: Number(stop.lat), lng: Number(stop.lng), hours });
-    if (slot) await trx('calendar_reminders').where({ id: stop.id, status: 'active', reminder_time: stop.reminder_time }).update({ reminder_time: clock(slot.startMin), updated_at: new Date() });
+    // Only as it was read: one someone moved, handed over or re-addressed meanwhile keeps what they gave it.
+    const asRead = { id: stop.id, status: 'active', reminder_date: date, assigned_to_id: stop.assigned_to_id, reminder_time: stop.reminder_time, lat: stop.lat, lng: stop.lng };
+    if (slot) await trx('calendar_reminders').where(asRead).update({ reminder_time: clock(slot.startMin), updated_at: new Date() });
   });
 }
 
