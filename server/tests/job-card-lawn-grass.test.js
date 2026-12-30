@@ -18,10 +18,10 @@ describe('lawnGrassState', () => {
     expect(state({ grass: { grassType: null, trackKey: 'zoysia' } }).state).toBe('saved');
   });
 
-  test('Bahia says it has no program, with or without a size', () => {
-    const bahia = { noProgram: true, grassType: 'bahia', trackKey: 'bahia' };
-    expect(state({ grass: bahia })).toMatchObject({ state: 'no_program', title: 'No lawn program for Bahia' });
-    expect(state({ grass: bahia, lawnSqft: null }).title).toBe('No lawn program for Bahia');
+  test('Bahia is a grass like any other: saved with a size, asked for the size without one', () => {
+    const bahia = { grassType: 'bahia', trackKey: 'bahia' };
+    expect(state({ grass: bahia })).toMatchObject({ state: 'saved', title: null, covers: [] });
+    expect(state({ grass: bahia, lawnSqft: null }).title).toBe('No lawn size on file');
   });
 
   test('a grass from the estimate needs no check', () => {

@@ -40,12 +40,6 @@ const PLAN_RULES = [{ key: 'anuew', pattern: '\\banuew\\b', restrictOn: ['st_aug
 const ruleFor = (name) => [...PRODUCT_GRASS_RULES, ...PLAN_RULES].find(({ pattern }) => new RegExp(pattern, 'i').test(name || ''));
 const keepsOff = ({ key, restrictOn }) => [...restrictOn, ...(ALSO_NOT_ON[key] || [])];
 
-// Bahia has no lawn program, so its visit shows no products: what to use and what to leave on the truck.
-const BAHIA_GUIDE = {
-  use: [{ problem: 'Broadleaf weeds', name: 'Three-Way' }, { problem: 'Sedge and kyllinga', name: 'Certainty' }],
-  avoid: ['Celsius', 'Blindside', 'Drive', 'Recognition', 'Fusilade II', 'Torocity'],
-};
-
 /** Every grass a product has something to say about: { bahia: { stop: true, text } }, or null. */
 function grassNotes(name) {
   const rule = ruleFor(name);
@@ -78,4 +72,4 @@ const withGrassNotes = (products, lawnGrass) => (lawnGrass ? products.map((produ
   return grassNote ? { ...product, grassNote } : product;
 }) : products);
 
-module.exports = { BAHIA_GUIDE, lawnHold, grassNotes, lawnGrassNote, withGrassNotes };
+module.exports = { lawnHold, grassNotes, lawnGrassNote, withGrassNotes };

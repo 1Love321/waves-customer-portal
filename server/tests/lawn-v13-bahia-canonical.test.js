@@ -1,17 +1,10 @@
-// ONE canonical bahia predicate (isBahiaGrass) and ONE gate-aware check (lawnV13NoBahiaProgram /
-// bahiaHasNoProgram), used by every site: grass context, plan engine, completion actions, estimate
-// review, protocol reader, operating layer, pricing, ranges, knowledge, AI context, the turf-profile
-// route and the pricing cache. A lawn recorded as D, d_bahia, Argentine or Pensacola is bahia everywhere.
+// ONE canonical bahia predicate (isBahiaGrass) and ONE planning map (plannedLawnTrack): a lawn recorded as D, d_bahia, Argentine
+// or Pensacola is bahia everywhere, keeps that identity, and runs the same v13 program as every other lawn (owner 2026-12-30).
 jest.mock('../models/db', () => jest.fn());
-jest.mock('../middleware/admin-auth', () => ({
-  adminAuthenticate: jest.fn((r, s, n) => n()), requireAdmin: jest.fn(), requireTechOrAdmin: jest.fn((r, s, n) => n()),
-}));
-jest.mock('../services/technician-visit-scope', () => ({ technicianServicesCustomer: async () => true }));
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 
-const db = require('../models/db');
 const {
-  isBahiaGrass, lawnV13NoBahiaProgram, bahiaHasNoProgram,
+  isBahiaGrass, plannedLawnTrack,
 } = require('../services/lawn-program');
 const { resolveTrackKey, normalizeGrassType, loadCustomerGrassContext, recordedGrassNamesBahia } = require('../services/lawn-grass-context');
 const { getProtocol, normalizeLawnTrack } = require('../services/protocol-reader');
@@ -28,22 +21,19 @@ describe('the canonical predicate', () => {
   test.each(BAHIA)('isBahiaGrass(%j) is true', (value) => expect(isBahiaGrass(value)).toBe(true));
   test.each(NOT_BAHIA)('isBahiaGrass(%j) is false', (value) => expect(isBahiaGrass(value)).toBe(false));
 
-  test('the gate-aware check follows GATE_LAWN_V13 and the program, never the alias', () => {
-    expect(lawnV13NoBahiaProgram()).toBe(false);
-    expect(bahiaHasNoProgram('D')).toBe(false);
+  test('gate on, bahia plans from the shared program; every other value and gate off are unchanged', () => {
+    for (const value of [...BAHIA, ...NOT_BAHIA]) expect(plannedLawnTrack(value)).toBe(value);
     process.env.GATE_LAWN_V13 = 'true';
-    expect(lawnV13NoBahiaProgram()).toBe(true);
-    for (const value of BAHIA) expect(bahiaHasNoProgram(value)).toBe(true);
-    for (const value of NOT_BAHIA) expect(bahiaHasNoProgram(value)).toBe(false);
+    for (const value of BAHIA) expect(plannedLawnTrack(value)).toBe('st_augustine');
+    for (const value of NOT_BAHIA) expect(plannedLawnTrack(value)).toBe(value);
   });
 });
 
 describe('grass context (C)', () => {
   test.each(BAHIA)('normalizeGrassType(%j) is bahia', (value) => expect(normalizeGrassType(value)).toBe('bahia'));
 
-  // Identity is separate from availability: the lawn keeps its bahia track identity (historical
-  // readers), and `noProgram` is what planning consumers ask.
-  test.each(BAHIA)('gate on: %j recorded as the track key or the legacy lawn text is a no-program bahia lawn', async (code) => {
+  // The lawn keeps its bahia identity (warnings, historical readers); only planning maps it.
+  test.each(BAHIA)('gate on: %j recorded as the track key or the legacy lawn text is a bahia lawn', async (code) => {
     process.env.GATE_LAWN_V13 = 'true';
     expect(recordedGrassNamesBahia({ track_key: code }, null)).toBe(true);
     expect(recordedGrassNamesBahia(null, code)).toBe(true);
@@ -54,12 +44,13 @@ describe('grass context (C)', () => {
       return b;
     };
     const ctx = await loadCustomerGrassContext('cust-1', fakeKnex);
-    expect(ctx).toMatchObject({ grassType: 'bahia', trackKey: 'bahia', noProgram: true });
+    expect(ctx).toMatchObject({ grassType: 'bahia', trackKey: 'bahia' });
+    expect(ctx).not.toHaveProperty('noProgram');
     // a recorded profile outranks the legacy text
     expect(recordedGrassNamesBahia({ grass_type: 'zoysia' }, code)).toBe(false);
   });
 
-  test('gate on: the track identity is unchanged by the gate; only noProgram follows it', () => {
+  test('gate on: the track identity is unchanged by the gate', () => {
     process.env.GATE_LAWN_V13 = 'true';
     expect(resolveTrackKey('bahia', null)).toBe('bahia');
     expect(resolveTrackKey(null, 'bahia')).toBe('bahia');
@@ -76,25 +67,25 @@ describe('grass context (C)', () => {
 
 describe('plan engine', () => {
   const date = new Date(Date.UTC(2026, 1, 15, 16));
-  test.each(BAHIA)('gate on: %j in track_key or grass_type, or legacy text, has no program', (code) => {
+  test.each(BAHIA)('gate on: %j in track_key or grass_type, or legacy text, plans the visit a St. Augustine lawn plans', (code) => {
     process.env.GATE_LAWN_V13 = 'true';
-    for (const [profile, legacy] of [[{ track_key: code }, null], [{ grass_type: code, track_key: 'st_augustine' }, null], [null, code]]) {
-      expect(engine.selectProtocolVisit(profile, date, legacy)).toMatchObject({ trackKey: null, track: null, v13NoProgram: true });
+    const plain = engine.selectProtocolVisit({ grass_type: 'st_augustine' }, date, null);
+    expect(plain).toMatchObject({ trackKey: 'st_augustine', visit: { month: 'Feb' } });
+    for (const [profile, legacy] of [[{ track_key: code }, null], [{ grass_type: code, track_key: 'st_augustine' }, null], [{ grass_type: code }, null], [null, code]]) {
+      expect(engine.selectProtocolVisit(profile, date, legacy)).toEqual(plain);
     }
   });
 });
 
 describe('protocol reader', () => {
-  test.each(BAHIA)('gate on: %j has no program and is not offered', (code) => {
+  test.each(BAHIA)('gate on: %j answers with the one lawn program', (code) => {
     process.env.GATE_LAWN_V13 = 'true';
-    expect(normalizeLawnTrack(code)).toBe('bahia');
-    const result = getProtocol({ service_type: 'lawn', lawn_track: code });
-    expect(result.no_program).toBe(true);
-    expect(result.protocol).toBeUndefined();
+    expect(normalizeLawnTrack(code)).toBe('st_augustine');
+    expect(getProtocol({ service_type: 'lawn', lawn_track: code })).toEqual(getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }));
   });
 });
 
-describe('estimate review detection', () => {
+describe('the grass a stored estimate records', () => {
   test.each(BAHIA)('%j on a lawn line is a bahia lawn plan', (code) => {
     expect(estimateHasBahiaLawn({ engineInputs: { services: { lawn: { track: code } } } })).toBe(true);
     expect(estimateHasBahiaLawn({ inputs: { svcLawn: true, grassType: code } })).toBe(true);
@@ -104,43 +95,11 @@ describe('estimate review detection', () => {
   });
 });
 
-describe('pricing and ranges follow the same predicate', () => {
+describe('pricing follows the same predicate', () => {
   const { priceLawnCare } = require('../services/pricing-engine/service-pricing');
-  test.each(['D', 'bahia', 'BAHIA'])('gate on: track %s is parked for review', (track) => {
+  test.each(['D', 'bahia', 'BAHIA'])('gate on: track %s prices with no review', (track) => {
     process.env.GATE_LAWN_V13 = 'true';
-    expect(priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track }).manualReviewReasons).toContain('lawn_v13_bahia_no_program');
-  });
-});
-
-describe('turf-profile route tells the client (B)', () => {
-  const router = require('../routes/admin-customer-turf-profile');
-  const get = router.stack.find((layer) => layer.route?.methods.get).route.stack.at(-1).handle;
-  const call = async (profile, lawnType) => {
-    db.mockImplementation((table) => {
-      const row = table === 'customers' ? { id: 'c1', lawn_type: lawnType } : (table === 'customer_turf_profiles' ? profile : null);
-      const b = { where: () => b, first: () => Promise.resolve(row) };
-      return b;
-    });
-    const res = { json: jest.fn(), status() { return this; } };
-    await get({ params: { customerId: 'c1' } }, res, (err) => { throw err; });
-    return res.json.mock.calls[0][0];
-  };
-
-  test('gate off: never a no-program lawn (the client keeps its old resolution)', async () => {
-    expect((await call({ grass_type: 'bahia' }, null)).lawn_v13_no_program).toBe(false);
-  });
-
-  test.each([
-    [{ grass_type: 'bahia', track_key: 'st_augustine' }, null, true],
-    [{ grass_type: 'zoysia', track_key: 'D' }, null, true],
-    [{ grass_type: 'st_augustine' }, null, false],
-    [null, 'D', true],
-    [null, 'Zoysia', false],
-  ])('gate on: profile %j with legacy text %j -> %s', async (profile, lawnType, expected) => {
-    process.env.GATE_LAWN_V13 = 'true';
-    const body = await call(profile, lawnType);
-    expect(body.lawn_v13_no_program).toBe(expected);
-    expect(body).toHaveProperty('profile');
+    expect(priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track })).toMatchObject({ track: 'bahia', requiresManualReview: false, manualReviewReasons: [] });
   });
 });
 

@@ -9,7 +9,6 @@
 const db = require('../models/db');
 const logger = require('./logger');
 const { estimateSavedSizesLive } = require('../config/feature-gates');
-const { lawnV13NoBahiaProgram } = require('./lawn-program');
 const { canonicalAddressMatches } = require('./outline-reuse');
 const { grassConfirmedAfterMove, lawnSqftConfirmedAfterMove } = require('./irrigation-schedule-confirmation');
 const { KNOWN_TRACK_GRASS, normalizeGrassType } = require('./lawn-grass-context');
@@ -19,8 +18,7 @@ const MAX_AREA_SQFT = 1000000;
 const MAX_PALMS = 200; // the pricer's own ceiling
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-// A grass with no program of its own right now is not offered on the estimate screen either.
-const pricedGrass = (grass) => (KNOWN_TRACK_GRASS.has(grass) && !(grass === 'bahia' && lawnV13NoBahiaProgram()) ? grass : null);
+const pricedGrass = (grass) => (KNOWN_TRACK_GRASS.has(grass) ? grass : null);
 const firstSize = (max, ...values) => values.map(Number).find((n) => Number.isInteger(n) && n > 0 && n <= max) || null;
 
 // The turf profile belongs to the customer's own home, never a second property. A move keeps the same rows and stamps

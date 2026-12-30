@@ -1,12 +1,11 @@
 const crypto = require('crypto');
 const {
-  bahiaHasNoProgram,
   isBahiaGrass,
   lawnProtocols,
   lawnV13AnyGrassTrack,
 } = require('./lawn-program');
 const { PROGRAM_DETAIL_V13 } = require('./service-report/lawn-program-line');
-const { estimateHasBahiaLawn, estimateLawnGrassValues } = require('./estimate-bahia-review');
+const { estimateLawnGrassValues } = require('./estimate-bahia-review');
 const featureGates = require('../config/feature-gates');
 const { etDateString } = require('../utils/datetime-et');
 const { parseRawAddress } = require('../utils/address-normalizer');
@@ -212,16 +211,14 @@ function normalizeTurfTypeV13(value) {
 }
 
 // The v13 outline: the composer's pick, else the grass the estimate records for its lawn plan,
-// read from the stored shapes the send path's bahia review reads (estimate-bahia-review.js). Never a
+// read from the stored shapes estimate-bahia-review.js lists. Never a
 // guess from the rest of the estimate: a scan of the whole estimate read the bermudaSuppression
 // add-on flag as Bermuda on most St. Augustine estimates, and a note can name a grass the lawn does
 // not have. A pest-only estimate's default grassType is not a lawn plan and is not read.
 function resolveTurfV13({ estimateData = {}, input = {} }) {
   const picked = firstNonEmpty(input.turfType, input.turf_type);
   const source = picked || firstNonEmpty(...estimateLawnGrassValues(estimateData));
-  // With no composer pick, any bahia record is the bahia lawn the send path parks for review.
-  const recordedBahia = !picked && estimateHasBahiaLawn(estimateData);
-  const turfType = recordedBahia ? 'bahia' : (source ? normalizeTurfTypeV13(source) : 'unknown');
+  const turfType = source ? normalizeTurfTypeV13(source) : 'unknown';
   return {
     turfType,
     label: TURF_LABELS[turfType] || TURF_LABELS.unknown,
@@ -230,10 +227,10 @@ function resolveTurfV13({ estimateData = {}, input = {} }) {
   };
 }
 
-// v13 files its one program under the three grass keys. A mixed or unknown lawn plans from
-// the shared key, as the plan engine does; bahiagrass has no v13 program and gets none.
+// v13 files its one program under the three grass keys. A bahia, mixed or unknown lawn plans from
+// the shared key, as the plan engine does.
 function v13TrackKey(turfType) {
-  return lawnProtocols()?.[turfType] ? turfType : lawnV13AnyGrassTrack(turfType);
+  return lawnProtocols()?.[turfType] ? turfType : lawnV13AnyGrassTrack();
 }
 
 function resolveJurisdictionId(address) {
@@ -687,7 +684,6 @@ function v13YearLines(visual) {
 
 const titledLines = (items) => items.map((item) => `${item.title}: ${item.text}`);
 
-const V13_NO_BAHIA_PROGRAM_ERROR = 'Bahiagrass has no lawn program (Celsius and Blindside are not labeled for bahiagrass); the office reviews each bahia lawn before quoting. Pick the grass the lawn has to send an outline.';
 
 function productNeedlesFromVisit(visit) {
   const text = `${visit?.primary || ''}\n${visit?.secondary || ''}`;
@@ -802,14 +798,13 @@ const jurisdictionValidationWarnings = (rule, serviceLine = 'lawn_care') => ['la
   ? ['Confirm the service property\'s city or county before relying on fertilizer dates.']
   : [];
 
-function validateContent(content, { turfType, includeProductCards, jurisdictionRule, noProgram = false }) {
+function validateContent(content, { turfType, includeProductCards, jurisdictionRule }) {
   const text = JSON.stringify(content).toLowerCase();
   const errors = [];
   const warnings = jurisdictionValidationWarnings(jurisdictionRule, content.serviceLine);
   for (const phrase of BANNED_PHRASES) {
     if (text.includes(phrase)) errors.push(`Banned phrase detected: ${phrase}`);
   }
-  if (noProgram) errors.push(V13_NO_BAHIA_PROGRAM_ERROR);
   if (includeProductCards && ['unknown', 'mixed'].includes(turfType)) {
     errors.push('Product cards cannot be sent until turf type is confirmed for unknown or mixed turf.');
   }
@@ -1131,7 +1126,7 @@ function v13ProductsSection(productList) {
 // The v13 outline: the one v13 program for every lawn, every section boxed (owner 2026-10-24):
 // the detailed layout's cards and month list, the visit as four
 // steps, rule, safety and after-visit tiles, and the exclusions as tags. Nothing in it depends on the
-// grass: the grass only blocks a bahia lawn, which has no v13 program. Each drawn section keeps text
+// grass. Each drawn section keeps text
 // bullets for readers that draw none (the composer preview, the stored HTML).
 function v13Sections({ month, trackKey, jurisdictionRule, productList = [], now = new Date(), visualPlan = null }) {
   const typicalVisit = makeSection('typical_visit', 'What A Typical Visit Includes', '', titledLines(V13_COPY.visitSteps), { type: 'steps', items: V13_COPY.visitSteps });
@@ -1194,7 +1189,6 @@ const OUTLINES = Object.freeze({
     property: (turf) => ({ turfType: turf.label }),
     treatmentCategories: ({ turf, visit, seasonBand }) => buildTreatmentCategories({ turfType: turf.turfType, visit, seasonBand }),
     productCardReason: (name, visit, turfType) => `${name} appears in the ${visit.month} ${TURF_LABELS[turfType]} protocol as a conditional or seasonal option.`,
-    noProgram: () => false,
     regenerationTurfType: (packet, snapshot) => packet?.turf_type || snapshot.turfType || null,
   }),
   v13: Object.freeze({
@@ -1207,7 +1201,6 @@ const OUTLINES = Object.freeze({
     property: () => ({ turfType: null, programLabel: V13_COPY.programLabel }),
     treatmentCategories: () => V13_TREATMENT_CATEGORIES.map((item) => ({ ...item })),
     productCardReason: (name, visit) => `${name} appears in the ${visit.month} lawn program as a conditional or seasonal option.`,
-    noProgram: (turf) => bahiaHasNoProgram(turf.turfType),
     // Only the staff's own pick: the packet's turf_type may be a grass the old outline guessed.
     regenerationTurfType: (_packet, snapshot) => snapshot.turfType || null,
   }),
@@ -1309,7 +1302,7 @@ async function buildOutline({ db, estimate, input = {}, now = new Date() }) {
 
   applyVisualContent(content, visualPlan);
 
-  const validation = validateContent(content, { turfType: turf.turfType, includeProductCards, jurisdictionRule, noProgram: variant.noProgram(turf) });
+  const validation = validateContent(content, { turfType: turf.turfType, includeProductCards, jurisdictionRule });
 
   return {
     estimateData,

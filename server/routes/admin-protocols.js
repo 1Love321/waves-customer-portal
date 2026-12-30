@@ -73,7 +73,7 @@ const {
   protocolReferenceSyncIssues,
   lockDraftProtocol,
 } = require('../services/lawn-protocol-operating-layer');
-const { lawnProtocols, lawnV13AnyGrassTrack, isBahiaGrass, bahiaHasNoProgram } = require('../services/lawn-program');
+const { lawnProtocols, lawnV13AnyGrassTrack, isBahiaGrass, plannedLawnTrack } = require('../services/lawn-program');
 const { stripPriceTokensFromText, deepStripPriceTokens, stripOwnerOnlyProtocolCostFields } = require('../services/protocol-reader');
 const bermudaRemoval = require('../services/lawn-bermuda-removal');
 const roundsCatchUp = require('../services/lawn-rounds-catchup');
@@ -1382,7 +1382,7 @@ async function sendLawnMix(req, res, plan) {
 
 router.get('/lawn-mix', async (req, res, next) => {
   try {
-    const trackKey = TRACK_MAP[req.query.track] || req.query.track || 'st_augustine';
+    const trackKey = plannedLawnTrack(TRACK_MAP[req.query.track] || req.query.track || 'st_augustine');
     const track = lawnProtocols()?.[trackKey];
     if (!track) return res.status(404).json({ error: 'Lawn protocol track not found' });
 
@@ -1634,15 +1634,9 @@ router.get('/completion-actions', async (req, res, next) => {
 
     if (await takesLawnApplications(req, serviceType)) {
       programKey = 'lawn';
-      // Celsius and Blindside are not labeled for bahiagrass, so under v13 a bahia lawn (any of its
-      // spellings, in any of the three inputs) gets no chips, never another grass's: decided on the raw
-      // inputs, before lawnTrackFromInput defaults an unknown value to St. Augustine.
       const lawnInputs = [req.query.lawnType, req.query.grassType, req.query.track];
-      if (lawnInputs.some(bahiaHasNoProgram)) {
-        return res.status(404).json({ error: 'Bahiagrass has no lawn program under v13', code: 'lawn_v13_bahia_no_program' });
-      }
       // With a booked visit the active turf profile's grass sets the track, not the request's.
-      track = await bermudaRemoval.trackForVisit(db, visitOnce, lawnTrackFromInput(lawnInputs.find(Boolean)));
+      track = plannedLawnTrack(await bermudaRemoval.trackForVisit(db, visitOnce, lawnTrackFromInput(lawnInputs.find(Boolean))));
       program = lawnProtocols()?.[track];
       month = monthAbbr(req.query.month);
       appointmentMonth = month;
@@ -2585,7 +2579,7 @@ router.get('/programs', async (req, res, next) => {
 
     // Backward compat: map old track letters to new keys
     const TRACK_MAP = { A_St_Aug_Sun: 'st_augustine', B_St_Aug_Shade: 'st_augustine', C1_Bermuda: 'bermuda', C2_Zoysia: 'zoysia', D_Bahia: 'bahia' };
-    const resolvedTrack = TRACK_MAP[track] || track;
+    const resolvedTrack = plannedLawnTrack(TRACK_MAP[track] || track);
     const lawn = lawnProtocols();
     if (resolvedTrack && lawn[resolvedTrack]) {
       return res.json(protocolCatalogForViewer(req, { track: lawn[resolvedTrack] }));
@@ -2627,7 +2621,7 @@ router.get('/programs/:track/visit/:num', async (req, res, next) => {
     }
 
     const VISIT_TRACK_MAP = { A_St_Aug_Sun: 'st_augustine', B_St_Aug_Shade: 'st_augustine', C1_Bermuda: 'bermuda', C2_Zoysia: 'zoysia', D_Bahia: 'bahia' };
-    const resolvedVisitTrack = VISIT_TRACK_MAP[track] || track;
+    const resolvedVisitTrack = plannedLawnTrack(VISIT_TRACK_MAP[track] || track);
     const trackData = lawnProtocols()[resolvedVisitTrack];
     if (!trackData) return res.status(404).json({ error: 'Track not found' });
 

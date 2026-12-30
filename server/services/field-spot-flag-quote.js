@@ -9,8 +9,7 @@ const pricingEngine = require('./pricing-engine');
 const { isCommercialProperty } = require('./pricing-engine/commercial-helpers');
 const { deriveTotals, stampPestCurveVersion } = require('./estimator-engine/draft-builder');
 const { computeMembershipContext } = require('./estimate-membership-context');
-const { normalizeGrassType, resolveTrackKey, recordedGrassNamesBahia } = require('./lawn-grass-context');
-const { isBahiaGrass, lawnV13NoBahiaProgram } = require('./lawn-program');
+const { normalizeGrassType, resolveTrackKey } = require('./lawn-grass-context');
 const { resolveCustomerQualifyingEvidence, loadOwnedRecurringServiceKeys } = require('./waveguard-existing-services');
 const { normalizedEstimateStreet, normalizedStampedStreet } = require('./estimate-property-linkage');
 const { resolveVisitPropertyScope, sameResolvedProperty, customerHasOnlyPrimaryPremises } = require('./service-report/visit-property-scope');
@@ -79,9 +78,8 @@ async function loadPriorDims(trx, { customerId, scope, address, cachedLookup }) 
   return prior;
 }
 function resolveLawnTrack(prop, pTurf, pCust, isPrimary) {
-  if (prop?.lawn_type) return isBahiaGrass(prop.lawn_type) && lawnV13NoBahiaProgram() ? null : resolveTrackKey(null, normalizeGrassType(prop.lawn_type));
+  if (prop?.lawn_type) return resolveTrackKey(null, normalizeGrassType(prop.lawn_type));
   if (!isPrimary) return null;
-  if (recordedGrassNamesBahia(pTurf, pCust?.lawn_type) && lawnV13NoBahiaProgram()) return null;
   return resolveTrackKey(pTurf?.track_key, normalizeGrassType(pTurf?.grass_type || pCust?.lawn_type));
 }
 async function resolveDims(trx, { customer, property, scope, address, isPrimary, cachedLookup }) {

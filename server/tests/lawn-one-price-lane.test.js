@@ -102,12 +102,11 @@ describe('recurring lawn care: a new bermuda or zoysia plan prices from the St. 
     expect(floor('zoysia')).not.toBe(floor('st_augustine'));
   });
 
-  test('the bahia review is untouched: with GATE_LAWN_V13 on a new bahia plan still parks, a bermuda plan does not', () => {
+  test('with GATE_LAWN_V13 on, no grass parks a new plan for review', () => {
     const saved = process.env.GATE_LAWN_V13;
     process.env.GATE_LAWN_V13 = 'true';
     try {
-      expect(plan(5000, 'bahia').manualReviewReasons).toContain('lawn_v13_bahia_no_program');
-      expect(plan(5000, 'bermuda').manualReviewReasons || []).not.toContain('lawn_v13_bahia_no_program');
+      for (const grass of ['bahia', 'bermuda', 'zoysia', 'st_augustine']) expect(plan(5000, grass).manualReviewReasons).toEqual([]);
     } finally {
       if (saved === undefined) delete process.env.GATE_LAWN_V13; else process.env.GATE_LAWN_V13 = saved;
     }

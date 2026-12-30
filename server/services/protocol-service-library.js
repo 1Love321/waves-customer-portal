@@ -33,7 +33,7 @@ function matchedProgram(protocols, service, key, { month, grass, visit, planned 
   month = month || etParts().month;
   if (key === 'lawn') {
     const tracks = lawnProtocols();
-    const shared = lawnV13AnyGrassTrack(grass);
+    const shared = lawnV13AnyGrassTrack();
     const programKey = shared || grass;
     if (!Object.hasOwn(tracks, programKey)) return {};
     const program = tracks[programKey];
