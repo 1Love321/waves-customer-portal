@@ -23,6 +23,10 @@ describe('the strength an entered amount goes on the record with', () => {
   test('Taurus above its house tank stays without one, so the yearly count still reads the stronger mix', () => {
     expect(shownStrength({ ...taurus, totalAmount: '2.8' }, 'perimeter_spray')).toBeNull();
     expect(shownStrength({ ...taurus, totalAmount: '1', amountUnit: 'gal' }, 'perimeter_spray')).toBeNull();
+    // Known by its EPA number under another name.
+    const renamed = { ...taurus, name: 'Fipronil 9.1', mixRate: '0.4', product: { ...taurus.product, name: 'Fipronil 9.1', epa_reg_number: '53883-279' } };
+    expect(shownStrength(renamed, 'perimeter_spray')).toMatchObject({ rate: '0.4' });
+    expect(shownStrength({ ...renamed, totalAmount: '2.8' }, 'perimeter_spray')).toBeNull();
   });
   test('the surfactant is not a treatment and shows no strength of its own', () => {
     expect(shownStrength({ ...taurus, name: 'LESCO 90/10 Nonionic Surfactant' }, 'spot_treatment')).toBeNull();

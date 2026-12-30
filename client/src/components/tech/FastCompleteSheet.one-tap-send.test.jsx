@@ -16,7 +16,8 @@ vi.mock('./TechServicePhotosModal', () => ({
 
 import FastCompleteSheet from './FastCompleteSheet';
 import { sizedForMethod } from '../../lib/fast-complete-dosage';
-import { buildVisitFooterConfig, hydrateProductRowsFromUndo, shouldShowRecoveredCompletion } from './fastCompleteOneTap';
+import { shownStrength } from '../../lib/pest-sheet-rows';
+import { buildVisitFooterConfig, hydrateProductRowsFromUndo, oneTapVisitCompletionBody, shouldShowRecoveredCompletion } from './fastCompleteOneTap';
 import { rowAmountText } from './FastCompleteProductSizing';
 import { putFastCompletionAttempt, getFastCompletionAttempt } from '../../lib/completion-resume-store';
 import { useDrivewaySheetBridge } from '../../pages/tech/sameDrivewayFlow';
@@ -419,6 +420,18 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     expect(restored({ sprayedGallons: 3 })).toMatchObject({ sprayedGallons: 3, gallonsOther: false, mixRate: '0.8' });
     expect(restored({ sprayedGallons: 1.25 })).toMatchObject({ sprayedGallons: 1.25, gallonsOther: true });
     expect(restored({})).toMatchObject({ sprayedGallons: '', gallonsOther: false });
+  });
+
+  test('Undo brings back an amount a note gave with the strength its line shows', () => {
+    const product = { name: 'Atticus Antapex WSG', default_rate: '10-30', default_unit: 'g/gal' };
+    const row = { productId: 'antapex', name: product.name, product, dimension: 'weight', active: true, totalAmount: '15', amountUnit: 'g', mixRate: '10', rateInput: null, saidOnLine: true, amountFilled: '15|g' };
+    const body = oneTapVisitCompletionBody({
+      form: { note: '' }, rows: [row], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {},
+      recordedApplication: () => ({ applicationMethod: 'spot_treatment' }), followsVisitMethod: () => true,
+    });
+    const [back] = hydrateProductRowsFromUndo([{ ...row, amountFilled: '', saidOnLine: false }], { ...body, autoGenerateReport: true });
+    expect(back.totalAmount).toBe('15');
+    expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '10', rateUnit: 'g/gal' });
   });
 
   test('Undo brings back a typed spray amount as typed, so the house rate is not sent beside it', () => {

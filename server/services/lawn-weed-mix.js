@@ -293,6 +293,8 @@ async function reserviceWeedMix(svc, knex) {
 
 // Ten fills of the 4 gallon backpack: anything above is a typing slip.
 const MAX_SPRAYED_GALLONS = 40;
+// The application record's rate column holds nothing above this (decimal(8,4)): a larger one would fail the whole completion.
+const MAX_RECORDED_RATE = 9999;
 
 /**
  * What the technician measured on a weed spot: `{ lawnSprayedGallons: { v: 1, rows: [{ productId, gallons }] } }` to spread into
@@ -328,7 +330,7 @@ function recordedStrength(line, { amount, unit, overCeiling = false }) {
   if (sent.application_rate || overCeiling || Number(line.areaValue) > 0 || !(gallons > 0 && gallons <= MAX_SPRAYED_GALLONS)) return sent;
   // The column keeps three decimals.
   const strength = Math.round((Number(amount) / gallons) * 1000) / 1000;
-  return strength > 0 && isValidRateUnit(`${unit}/gal`) ? { application_rate: strength, rate_unit: `${unit}/gal` } : sent;
+  return strength > 0 && strength <= MAX_RECORDED_RATE && isValidRateUnit(`${unit}/gal`) ? { application_rate: strength, rate_unit: `${unit}/gal` } : sent;
 }
 
 module.exports = {

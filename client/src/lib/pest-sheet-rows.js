@@ -2,13 +2,14 @@
 //
 // The products on a general pest visit and a pest re-service (owner 2026-12-26): one fixed unit each (never teaspoons), the gallons in
 // sight under each spray, and a re-service that starts blank, with no home size behind it.
-import { COUNTED_NAME_SOURCE, HOUSE_TAURUS_FL_OZ, flOzAmount } from '@taurus-concentration';
+import { HOUSE_TAURUS_FL_OZ, flOzAmount } from '@taurus-concentration';
 import { houseMixKey, pestGallonsPatches, pestTankRows } from './fast-complete-dosage';
 import { TSP_PER_FL_OZ } from './measure-units';
 import { UNIT_CHOICES, hasAmount, rowAmount } from './fast-complete-products';
 import { GALLON_CHOICES, gallonsOf } from './lawn-weed-gallons';
 import { flOzNumber } from './mix-amount';
 import { DEFAULT_HOME_FEET, PER_GALLON, gallonsText, isTested, pestHomeSize, pestTanks, pickedFeetByStop, shownFeetByStop } from './pest-tanks';
+import { isCountedFipronil } from './taurus-yearly-limit';
 import { SPRAYED as SPRAY_METHODS, gallonsPatch, perGallonOf } from './spray-gallons';
 
 // The indoor sprays, in the order they stand after the outside tanks (owner 2026-12-29): Antapex where ants are active, 10 g per
@@ -50,8 +51,7 @@ export function eachGallon(row, method) {
 
 // Taurus, Navigator and Termidor SC above the house tank: the yearly label count reads such an amount as the stronger mix, so no
 // strength is filled in for it.
-const COUNTED = new RegExp(`${COUNTED_NAME_SOURCE}\\b`, 'i');
-const isOverHouseTank = (row) => COUNTED.test(row.name) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
+const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
 
 /**
  * The strength an entered amount goes on the record with, `{ rate, rateUnit }`: the one its line shows ("10 g per gallon"). Null when the

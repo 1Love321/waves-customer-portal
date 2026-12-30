@@ -118,6 +118,9 @@ export function hydrateProductRowsFromUndo(rows, draft, catalogProducts = [], bu
   return [...updated, ...extras];
 }
 
+// An amount a note gave on a pest line comes back from Undo as a typed one does: no rate box, the strength its line shows.
+const sentRateInput = (row) => row.rateInput ?? (row.saidOnLine && row.amountFilled && !gallonsOf(row) ? '' : null);
+
 export function oneTapVisitCompletionBody({
   form, rows, mode, lane, houseMix, perimeterFeet, trace, visitIdentity, tipsAvailable,
   customerText, traceOnReport = true, visitPhotos, timeOnSiteField,
@@ -164,7 +167,7 @@ export function oneTapVisitCompletionBody({
         followsVisitMethod: followsVisitMethod(row),
         catalogMethod: row.catalogMethod,
         methodInput: row.methodInput || null,
-        rateInput: row.rateInput ?? null,
+        rateInput: sentRateInput(row),
         ...(typeof rowRate === 'function' ? {
           spotRate: ratePayloadOf(rowRate(row, 'spot_treatment')),
           perimeterRate: ratePayloadOf(rowRate(row, 'perimeter_spray')),
