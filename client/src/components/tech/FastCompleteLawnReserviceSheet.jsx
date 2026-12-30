@@ -216,6 +216,8 @@ function mixedRate(row, visit) {
 }
 
 const normalRate = (row, visit) => mixedRate(row, visit) || rowRate(row);
+// What its amount works out to goes by the catalog's rate for a product just added too, which is not one it records.
+const strengthRate = (row, visit) => mixedRate(row, visit) || rowRate({ ...row, added: false });
 const NO_RATE = { rate: '', rateUnit: '', max: null, from: '' };
 
 // A weed mix records no rate per 1,000 sq ft, and neither does a mix of its own. Any other spray records the rate its gallons were
@@ -223,8 +225,8 @@ const NO_RATE = { rate: '', rateUnit: '', max: null, from: '' };
 function rateOf(row, { visit, lawnSqft }) {
   if (isMixRow(row) || row.tankEntry === 'mix') return NO_RATE;
   const normal = gallonsRate(row, visit) || normalRate(row, visit);
-  const over = pastLawn(row, strengthOf(row, normalRate(row, visit)), lawnSqft);
-  return over && !/gal/i.test(normal.rateUnit) ? { ...normal, rate: String(Number((normal.rate * over).toFixed(3))), from: '' } : normal;
+  const over = pastLawn(row, strengthOf(row, strengthRate(row, visit)), lawnSqft);
+  return over && !/\/\s*gal/i.test(normal.rateUnit) ? { ...normal, rate: String(Number((normal.rate * over).toFixed(3))), from: '' } : normal;
 }
 
 function gallonsRate(row, visit) {
@@ -450,7 +452,7 @@ function useProductRows(ctx) {
       return latest ? { ...row, product: { ...row.product, inventory_on_hand: latest.inventory_on_hand, inventory_unit: latest.inventory_unit } } : row;
     }));
   }, []);
-  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => normalRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
+  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => strengthRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
   return { rows: shown, updateRow, activate, addProduct, addMix, removeRow, applyStock, makeRow, applyVoiceFill, takeBack };
 }
 
@@ -807,7 +809,7 @@ const spotGallonsText = ({ gallons }) => (gallons ? gallonsText(gallons) : 'How 
 // A row as its boxes read it (LawnEntryAsks). The square feet are asked where the method needs them, and where water on file links them to the gallons.
 function entryOf(row, ctx) {
   const shown = inUsageUnit(row);
-  const strong = !!strengthOf(row, normalRate(row, ctx.visit));
+  const strong = !!strengthOf(row, strengthRate(row, ctx.visit));
   const sqft = showsSqft(ctx, row) ? sqftBoxOf(row, ctx.lawnSqft) : null;
   const rate = rateOf(row, ctx);
   const { amount, unit } = row.gallonRate || {};

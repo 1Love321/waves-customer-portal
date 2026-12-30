@@ -911,6 +911,16 @@ describe('a spray entered in gallons', () => {
     expect((await completeBody(request)).products[0]).toMatchObject({ totalAmount: 38.4, areaValue: 6400, rate: 6, sprayEntry: { entered: 'amount', estimatedSqft: 12800 } });
   });
 
+  test('a granule added from the whole list goes by its catalog rate, and records none', async () => {
+    const granule = { id: 'gran', name: 'Rated Granules', category: 'fertilizer', formulation: 'granular', default_rate_per_1000: 3, default_unit: 'lb', rate_unit: 'lb' };
+    const request = makeRequest({ context: { ...CONTEXT, products: [...products, granule] } });
+    await readyVisit(request);
+    pickProduct(/Rated Granules/);
+    fireEvent.change(within(editorFor('Rated Granules')).getByLabelText('Sq ft treated'), { target: { value: '2000' } });
+    expect(within(editorFor('Rated Granules')).getByLabelText('How much?').value).toBe('6');
+    expect((await completeBody(request)).products.find((row) => row.productId === 'gran')).toMatchObject({ totalAmount: 6, areaValue: 2000 });
+  });
+
   test('no water on file: the amount box stays, and no gallons are guessed', async () => {
     await open([recorded('velista', 'Velista')], null);
     fireEvent.click(tile('Velista'));
