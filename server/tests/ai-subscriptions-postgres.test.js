@@ -288,6 +288,29 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     expect((await read(new Date('2035-07-15T15:00:00Z'))).subscriptions).toMatchObject([{ creditOnly: false, plan: 'Pro 500', account: 'a@example.com', due: '2035-08-14' }]);
   });
 
+  test('the first full charge of an upgrade takes over from the old plan, unless that one is still paid', async () => {
+    const old = await book('2035-06-07', 'OPENAI *CHATGPT SUBSCR', 200);
+    await label(old, { plan: 'Pro', account: 'a@example.com' }, { now: NOW, conn });
+    await credit({ company: 'openai', plan: 'Pro 500', price: '500', left: '400.25', total: '500', expiresOn: '2035-07-14' });
+    const next = await book('2035-07-14', 'OPENAI *CHATGPT SUBSCR', 500);
+    const july = async () => (await read(new Date('2035-07-15T15:00:00Z'))).subscriptions;
+    expect(await july()).toMatchObject([{ id: next, plan: 'Pro 500', account: 'a@example.com', amount: 500, due: '2035-08-14', charges: [{ day: '2035-07-14' }, { day: '2035-06-07' }] }]);
+    await book('2035-07-07', 'OPENAI *CHATGPT SUBSCR', 200);
+    await book('2035-08-07', 'OPENAI *CHATGPT SUBSCR', 200);
+    expect((await read(new Date('2035-08-08T15:00:00Z'))).subscriptions.map((s) => s.amount).sort()).toEqual([200, 500]);
+  });
+
+  test('a new name for a plan known from its credit shows at once, and a cleared one keeps the credit usable', async () => {
+    const id = await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    await credit();
+    await label(id, { plan: 'Bigger', account: 'b@example.com' }, { now: NOW, conn });
+    const { subscriptions, credits } = await read();
+    expect(subscriptions).toMatchObject([{ id, plan: 'Bigger', account: 'b@example.com' }]);
+    expect(credits).toMatchObject([{ plan: 'Bigger', account: 'b@example.com', left: 150.2 }]);
+    await label(id, {}, { now: NOW, conn });
+    expect((await read()).credits).toMatchObject([{ plan: 'Bigger', account: 'b@example.com' }]);
+  });
+
   test('a credit names the plan that renews nearest its day, never one that ended months ago', async () => {
     await book('2035-04-01', 'ANTHROPIC* CLAUDE SUB', 200);
     await credit();

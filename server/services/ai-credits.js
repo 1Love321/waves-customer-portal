@@ -81,9 +81,14 @@ async function change(id, body, { now = new Date(), conn = db } = {}) {
   return { id };
 }
 
+// A credit with a plan always has both names, so a cleared one stays as it was.
+async function rename(credit, { plan, account }, { now, conn }) {
+  await conn('ai_credits').where({ id: credit.id }).update({ plan: plan || credit.plan, account: account || credit.account, updated_at: now }).catch(once);
+}
+
 async function remove(id, { conn = db } = {}) {
   if (!UUID.test(id) || !(await conn('ai_credits').where({ id }).del())) throw wrong(GONE, 404);
   return { deleted: true };
 }
 
-module.exports = { add, change, list, remove, textOrNull, wrong };
+module.exports = { add, change, list, remove, rename, textOrNull, wrong };

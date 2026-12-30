@@ -187,19 +187,23 @@ function daysApart(sub, { price, expiresOn }) {
 
 // The plan a credit came with: the one he gave the same account, or the unnamed one that renews nearest the credit's day.
 function planFor(credit, subs) {
-  const latest = subs.filter((s) => !s.credit && s.charges[0].kind.name === PRODUCTS[credit.company]).sort((a, b) => lastDay(b).localeCompare(lastDay(a)));
-  return latest.find((s) => accountOf(s) === credit.account.toLowerCase())
-    || latest.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit))[0];
+  const latest = subs.filter((s) => !s.credit && s.charges[0]?.kind.name === PRODUCTS[credit.company]).sort((a, b) => lastDay(b).localeCompare(lastDay(a)));
+  const named = latest.find((s) => accountOf(s) === credit.account.toLowerCase());
+  const [near] = latest.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit));
+  // An upgrade's first bill can come on another day than the old plan's. It began after he saved the credit, so it is that plan.
+  const renewed = named && near && near.charges[0].day > credit.notedOn && !stillPaid(named, near);
+  return renewed ? { sub: near, replaced: named } : { sub: named || near };
 }
 
 // The credit the owner saved for a plan also says that the plan is paid, its price and its next bill (owner 2026-12-30: a plan
 // whose charge is not in the books looked cancelled). It goes with that plan's charges, or stands for the plan without any.
 function withCredits(subs, credits) {
-  const all = subs.map((sub) => ({ ...sub }));
+  let all = subs.map((sub) => ({ ...sub }));
   for (const credit of credits.filter((c) => c.price)) {
-    const sub = planFor(credit, all.filter((x) => x.charges.length));
-    if (sub) sub.credit = credit;
-    else all.push({ charges: [], credit });
+    const { sub, replaced } = planFor(credit, all);
+    if (!sub) all.push({ charges: [], credit });
+    else Object.assign(sub, { credit }, replaced && { before: [...(replaced.before || []), ...replaced.charges] });
+    all = all.filter((s) => s !== replaced);
   }
   return all;
 }
@@ -269,13 +273,18 @@ async function label(id, body = {}, { now = new Date(), conn = db } = {}) {
   const plan = textOrNull(body?.plan, 60, 'Plan');
   const account = textOrNull(body?.account, 120, 'Account');
   const charges = withoutDoubles(await readCharges(conn)).filter((c) => c.kind.plan);
-  const sub = onePerAccount(subscriptionsOf(charges)).find((s) => [...s.charges, ...(s.before || [])].some((c) => c.ids.includes(id)));
+  const subs = withCredits(onePerAccount(subscriptionsOf(charges)), await AiCredits.list({ conn }));
+  const sub = subs.find((s) => [...s.charges, ...(s.before || [])].some((c) => c.ids.includes(id)));
   if (!sub) throw wrong('That subscription is not in the books anymore.', 404);
   const rowsOf = (list, planFor) => list.flatMap((c) => c.ids.map((expense_id) => ({ expense_id, plan: planFor(c), account, updated_at: now })));
   // A plan it replaced moves to the new account with it and keeps its own name.
   const rows = [...rowsOf(sub.charges, () => plan), ...rowsOf(sub.before || [], (c) => c.label?.plan || null)];
-  await conn('ai_subscription_labels').insert(rows).onConflict('expense_id').merge(['plan', 'account', 'updated_at']);
-  await conn('ai_subscription_labels').whereNull('plan').whereNull('account').del();
+  await conn.transaction(async (trx) => {
+    await trx('ai_subscription_labels').insert(rows).onConflict('expense_id').merge(['plan', 'account', 'updated_at']);
+    await trx('ai_subscription_labels').whereNull('plan').whereNull('account').del();
+    // The list reads the name from the credit until the next charge, so the two change together.
+    if (sub.credit) await AiCredits.rename(sub.credit, { plan, account }, { now, conn: trx });
+  });
   return { saved: true };
 }
 

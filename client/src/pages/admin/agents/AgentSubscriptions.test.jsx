@@ -20,7 +20,8 @@ const READ = {
   credits: [
     { id: "c1", company: "anthropic", account: "office@example.com", plan: "Big", price: 200, left: 150.5, total: 200, expiresOn: "2035-07-03", notedOn: "2035-06-20", over: false },
     { id: "c2", company: "gemini", account: "office@example.com", plan: null, price: null, left: 80, total: null, expiresOn: null, notedOn: "2035-06-20", over: false },
-    { id: "c3", company: "openai", account: "old@example.com", plan: null, price: null, left: 60, total: 100, expiresOn: "2035-06-10", notedOn: "2035-06-01", over: true },
+    { id: "c3", company: "openai", account: "old@example.com", plan: "Pro", price: 100, left: 60, total: null, expiresOn: "2035-06-10", notedOn: "2035-06-01", over: true },
+    { id: "c4", company: "openai", account: "bought@example.com", plan: null, price: null, left: 60, total: 100, expiresOn: "2035-06-11", notedOn: "2035-06-01", over: true },
   ],
 };
 
@@ -69,6 +70,7 @@ describe("Agents subscriptions", () => {
     expect(credit.getByRole("button", { name: /Claude.*\$150\.50 of \$200.*office@example\.com.*Expires Jul 3.*As of Jun 20/ })).toBeInTheDocument();
     expect(credit.getByRole("button", { name: /Gemini.*\$80.*As of Jun 20$/ })).toBeInTheDocument();
     expect(credit.getByRole("button", { name: /ChatGPT.*Renewed Jun 10/ })).not.toHaveTextContent("$60");
+    expect(credit.getByRole("button", { name: /bought@example\.com.*Expired Jun 11/ })).toBeInTheDocument();
   });
 
   it("adds, changes and deletes a credit, and asks before it deletes", async () => {

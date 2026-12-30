@@ -79,10 +79,10 @@ function CostFigures({ subscriptions, api }) {
   );
 }
 
-// After its day a credit is renewed or gone, so the amount he typed is no longer what is left.
+// After its day a plan's credit is renewed and any other is gone, so the amount he typed is no longer what is left.
 const creditRow = (credit) => {
-  const { left, total, expiresOn, over } = credit;
-  const ends = over && total ? "Renewed" : over ? "Expired" : "Expires";
+  const { left, total, expiresOn, over, plan } = credit;
+  const ends = over && plan ? "Renewed" : over ? "Expired" : "Expires";
   return {
     company: credit.company, name: COMPANIES[credit.company], under: credit.account, note: over ? null : `As of ${day(credit.notedOn)}`,
     amount: over ? null : `${price(left)}${total ? ` of ${price(total)}` : ""}`, when: expiresOn && `${ends} ${day(expiresOn)}`,
