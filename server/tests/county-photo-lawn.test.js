@@ -19,6 +19,7 @@ jest.mock('../services/property-lookup/ai-property-lookup', () => ({
 const sharp = require('sharp');
 const lookupCache = require('../services/property-lookup/lookup-cache');
 const { performPropertyLookup, buildEnrichedProfile, needsTurfManualConfirmation } = require('../routes/property-lookup-v2');
+const { publicEnrichedProfile } = require('../routes/public-property-lookup')._test;
 const { COUNTY_IMAGERY } = require('../services/roof-imagery-geometry');
 
 const ADDRESS = '200 Example Way, Bradenton, FL 34203';
@@ -105,6 +106,7 @@ test('suggests the county photo lawn, and lawn pricing still waits for a person'
   expect(enriched.estimatedTurfSf).toBe(0);
   expect(enriched.turfObservation).toBe('unobservable');
   expect(needsTurfManualConfirmation(enriched, ['LAWN'])).toMatchObject({ field: 'measuredTurfSf' });
+  expect(publicEnrichedProfile(enriched)).not.toHaveProperty('countyPhotoLawn');
   // Turning the switch off hides a saved reading at once.
   delete process.env.GATE_COUNTY_PHOTO_LAWN;
   expect(buildEnrichedProfile(propertyRecord, aiAnalysis, LAT, LNG).countyPhotoLawn).toBeUndefined();
