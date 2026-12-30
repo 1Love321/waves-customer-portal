@@ -1,7 +1,7 @@
 import KeptRoom from "../../components/KeptRoom";
 import useKeptRead from "../../hooks/useKeptRead";
 import { HoldUntilFresh, PhoneListLoading } from "../../hooks/usePhoneListReturn";
-import { Button, Field, Select, Badge, Card, ActionFeedback, Table, THead, TBody, TR, TH, TD, Input, Checkbox, cn, useConfirmDialog } from "../../components/ui";
+import { Button, Field, Select, Badge, Card, ActionFeedback, Table, THead, TBody, TR, TH, TD, Input, SwitchRow, cn, useConfirmDialog } from "../../components/ui";
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ChevronRight, Truck, Wrench, Droplets, Cog, RotateCw, Syringe, Leaf, ShieldCheck } from "lucide-react";
 import EquipmentPicture from "../../components/EquipmentPicture";
@@ -700,20 +700,20 @@ export function MaintenanceForm({
       {actionError && <ActionFeedback error className="mb-4">{actionError}</ActionFeedback>}
       {confirmDialog}
       {!record && <h2 className="mb-3 text-18 font-medium text-ink-primary">Record maintenance</h2>}
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-        <Field label="Schedule (optional)" className="min-w-0">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+        <Field label="Schedule (optional)" className="col-span-2 min-w-0">
           <Select value={form.scheduleId} onChange={e => selectSchedule(e.target.value)} disabled={saving}>
             <option value="">None</option>
             {schedules.map(s => <option key={s.id} value={s.id}>{s.is_overdue ? `${s.task_name}, overdue` : s.task_name}</option>)}
           </Select>
         </Field>
+        <Field label="Task" required className="col-span-2 min-w-0">
+          <Input value={form.taskName} onChange={e => set("taskName", e.target.value)} disabled={saving} />
+        </Field>
         <Field label="Type" className="min-w-0">
           <Select value={form.maintenanceType} onChange={e => set("maintenanceType", e.target.value)} disabled={saving}>
             {MAINTENANCE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
-        </Field>
-        <Field label="Task" required className="min-w-0 md:col-span-2">
-          <Input value={form.taskName} onChange={e => set("taskName", e.target.value)} disabled={saving} />
         </Field>
         <Field label="Date done" className="min-w-0">
           <Input type="date" max={etDateString()} value={form.performedAt} onChange={e => set("performedAt", e.target.value)} disabled={saving} />
@@ -721,27 +721,22 @@ export function MaintenanceForm({
         {MAINTENANCE_FIELDS.map(([key, label, number]) => <Field key={key} label={label} className="min-w-0">
           <Input {...number} value={form[key]} onChange={e => set(key, e.target.value)} disabled={saving} />
         </Field>)}
-        <Field label="Notes" className="min-w-0 md:col-span-2">
+        <Field label="Notes" className="col-span-2 min-w-0">
           <Input value={form.description} onChange={e => set("description", e.target.value)} disabled={saving} />
         </Field>
-        <div className="flex flex-wrap items-center gap-4 md:col-span-2">
-          <label className="ui-choice-label flex items-center gap-1 text-14 text-ink-primary">
-            <Checkbox type="checkbox" checked={form.followUpNeeded} onChange={e => set("followUpNeeded", e.target.checked)} disabled={saving} />
-            Follow-up needed
-          </label>
-          <label className="ui-choice-label flex items-center gap-1 text-14 text-ink-primary">
-            <Checkbox type="checkbox" checked={form.warrantyClaim} onChange={e => set("warrantyClaim", e.target.checked)} disabled={saving} />
-            Warranty claim
-          </label>
+        <div className="col-span-2">
+          <SwitchRow label="Follow-up needed" checked={form.followUpNeeded} onChange={on => set("followUpNeeded", on)} disabled={saving}>
+            {form.followUpNeeded && <>
+              <Field label="Follow-up date" error={form.followUpDate ? undefined : "Needed for the reminder"}>
+                <Input type="date" value={form.followUpDate} onChange={e => set("followUpDate", e.target.value)} disabled={saving} />
+              </Field>
+              <Field label="Follow-up notes">
+                <Input value={form.followUpNotes} onChange={e => set("followUpNotes", e.target.value)} disabled={saving} />
+              </Field>
+            </>}
+          </SwitchRow>
+          <SwitchRow label="Warranty claim" checked={form.warrantyClaim} onChange={on => set("warrantyClaim", on)} disabled={saving} />
         </div>
-        {form.followUpNeeded && <>
-          <Field label="Follow-up date" className="min-w-0" error={form.followUpDate ? undefined : "Needed for the reminder"}>
-            <Input type="date" value={form.followUpDate} onChange={e => set("followUpDate", e.target.value)} disabled={saving} />
-          </Field>
-          <Field label="Follow-up notes" className="min-w-0">
-            <Input value={form.followUpNotes} onChange={e => set("followUpNotes", e.target.value)} disabled={saving} />
-          </Field>
-        </>}
       </div>
       <div className="mt-3 flex gap-2 [&>*]:flex-1 md:[&>*]:flex-none">
         <Button onClick={submit} disabled={saving || !form.taskName.trim() || (form.followUpNeeded && !form.followUpDate)} type="button" variant="primary" loading={saving}>
