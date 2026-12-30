@@ -66,6 +66,24 @@ test('an account that is not connected says so, and one that fails never echoes 
   expect((await ask('get_youtube_stats')).error).toMatch(/YouTube did not answer/);
 });
 
+test('Mercury: a refused approval list keeps the balance, a refused key is named, and any other failure is an error', async () => {
+  const refused = (status) => Object.assign(new Error('secret detail'), { kind: 'auth', status });
+  mockMercury.configured = true;
+  mockMercury.getBalance.mockResolvedValue({ availableCents: 100 });
+  mockMercury.listTransactions.mockResolvedValue([]);
+  mockMercury.listRequests.mockRejectedValue(refused(403));
+  expect(await ask('get_mercury_account')).toEqual({
+    available: 1, requests: null, requests_note: expect.stringMatching(/does not let this key/), transactions: [], more: false,
+  });
+  mockMercury.listRequests.mockRejectedValue(Object.assign(new Error('secret detail'), { kind: 'unknown' }));
+  expect(await ask('get_mercury_account')).toEqual({ error: 'That account could not be read right now.' });
+  mockMercury.listRequests.mockResolvedValue([]);
+  mockMercury.getBalance.mockRejectedValue(refused(401));
+  const { error } = await ask('get_mercury_account');
+  expect(error).toMatch(/^Mercury refused the key \(HTTP 401\)/);
+  expect(error).not.toMatch(/secret/);
+});
+
 test('Local Services Ads leaves out the leads one by one', async () => {
   mockPaid.mockResolvedValue({ since: 'a', until: 'b', weekBudget: 1, total: { leads: 2 }, byArea: [], byLine: [], leads: [{ name: 'Example' }] });
   expect(Object.keys(await ask('get_local_services_ads_results', { days: 7 }))).toEqual(['since', 'until', 'week_budget', 'total', 'by_area', 'by_service']);
