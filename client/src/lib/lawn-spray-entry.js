@@ -194,10 +194,10 @@ export function entryRecord(row) {
  */
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
-    const amount = has(shown.totalAmount) ? { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount } : {};
+    const amount = { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount };
     return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), ...(row.tankEntry === 'sqft' && { treatedSqft: row.treatedSqft }) };
   }
-  const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (has(shown.totalAmount) ? 'amount' : '');
+  const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };
 }
 
@@ -206,7 +206,7 @@ export const fromDraft = (row) => (!row.entered && row.amountEntered && (has(row
 
 /** The product that keeps a tank's size when the one its amount was entered on (`gone`) leaves it, or null. A surfactant only when it is alone. */
 export function heirOf(rows, gone) {
-  if (gone?.tankEntry !== 'amount' || !(gone.typedAmount || gone.tankSize) || !tankKeyOf(gone)) return null;
+  if (gone?.tankEntry !== 'amount' || !(gone.typedAmount || gone.tankSize) || !(gone.areaWorked || gone.sprayedGallons > 0) || !tankKeyOf(gone)) return null;
   const mates = rows.filter((row) => row !== gone && tankKeyOf(row) === tankKeyOf(gone) && has(row.totalAmount));
   return mates.some((row) => row.typedAmount) ? null : mates.find((row) => !isSurfactant(row.product)) || mates[0] || null;
 }

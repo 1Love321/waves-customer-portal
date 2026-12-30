@@ -60,6 +60,9 @@ describe('working out the other two', () => {
     const heir = heirOf(shown, shown[0]);
     const [kept] = withEntries([{ ...row('B', 'herbicide', water), entered: 'amount', enteredSeq: 2, ...sizeKept(tank[0]) }], strength);
     expect(heir?.productId).toBe('B');
+    // An amount that came to no size (no rate on file) hands nothing on.
+    const sizeless = [{ ...shown[0], areaWorked: false, treatedSqft: '' }, shown[1]];
+    expect(heirOf(sizeless, sizeless[0])).toBeNull();
     expect(kept.treatedSqft).toBe(125);
     expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: [], gallons: 0.25, estimatedSqft: 125 });
   });

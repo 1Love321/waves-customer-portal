@@ -1060,8 +1060,12 @@ function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
   const strengths = new Map(spotted(mixed).map((row) => [row.productId, strengthOf(row)]));
   const entered = withEntries(mixed, (row) => strengths.get(row.productId));
   const sized = withLawnGallons(withTankGallons(spotted(entered.map((row) => atTreatedSize(row, lawnSqft, wholeLawn)))), lawnSqft);
-  // Past the whole lawn it went down at more than its rate: the amount and the lawn's own square feet say how much.
-  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (row.areaWorked && isOverLawn(row, lawnSqft) ? { ...row, derivedRate: null, rateChanged: true } : row));
+  // Past the whole lawn it went down at more than its rate: the amount and the lawn's own square feet say how much, a spot spray's too.
+  const overRate = (row) => {
+    const shown = inUsageUnit(row);
+    return surfactantSpotPlan(row) ? row.derivedRate : { ...rateWorkedOut(shown, lawnSqft), unit: shown.amountUnit };
+  };
+  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (row.areaWorked && isOverLawn(row, lawnSqft) ? { ...row, derivedRate: overRate(row), rateChanged: true } : row));
 }
 
 // A row as the sheet reads, checks and sends it: its figured amount in place
@@ -2270,6 +2274,8 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   const onAmount = ({ row, shown: usage }, patch) => updateRow(row.productId, { amountUnit: usage.amountUnit, amountPicked: true, entering: 'amount', ...patch });
   // Every product in the tank, one that is not entered in gallons too.
   const onOwnMix = ({ row }, on) => entries.filter((entry) => entry.row === row || (tankKeyOf(row) && tankKeyOf(entry.row) === tankKeyOf(row)))
+    // Back to one answer: the amount typed last is the last one put back, so it is the one that stands.
+    .sort((a, b) => (a.row.enteredSeq || 0) - (b.row.enteredSeq || 0))
     .forEach((entry) => updateRow(entry.row.productId, ownMixPatch(entry, on)));
   // The server left the surfactant out of this visit's mix, for the heat.
   const surfactantNote = (row) => (shown && weedMix?.surfactant?.included === false && sameId(row.productId, weedMix.surfactant.productId) ? weedMix.surfactant.note : '');

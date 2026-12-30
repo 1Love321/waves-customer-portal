@@ -2719,7 +2719,27 @@ describe('weed spots and the spot area', () => {
       expect(within(amountBlock('Blind Herbicide')).getByText('1.6 fl oz per 1,000 sq ft on 5,000')).toBeTruthy();
       expect(within(amountBlock('Cert Herbicide')).getByText('0.8 fl oz per 1,000 sq ft on 5,000')).toBeTruthy();
       await analyzeAndComplete();
-      for (const id of [P_BLIND, P_CERT]) { expect(sentProduct(id).areaValue).toBe(5000); expect(sentProduct(id).rate).toBeUndefined(); }
+      for (const id of [P_BLIND, P_CERT]) { expect(sentProduct(id).areaValue).toBe(5000); expect(sentProduct(id).rate).toBe(id === P_BLIND ? 1.6 : 0.8); }
+    });
+
+    test('Different mix taken off goes by the amount typed last, not by one that only came along', async () => {
+      await joined();
+      typeAmount('Cert Herbicide', '1.5');
+      const box = () => screen.getByRole('switch', { name: /^Different mix/ });
+      fireEvent.click(box());
+      typeAmount('Cert Herbicide', '2');
+      expect(cardAmount('Blind Herbicide')).toBe('3 fl oz');
+      fireEvent.click(box());
+      expect([cardAmount('Blind Herbicide'), cert()]).toEqual(['4 fl oz', '2 fl oz']);
+    });
+
+    test('Different mix does not bring back an amount that was emptied', async () => {
+      await joined();
+      typeAmount('Blind Herbicide', '3');
+      fireEvent.click(within(screen.getByRole('group', { name: /^Gallons sprayed/ })).getByRole('button', { name: 'Other' }));
+      expect(cardAmount('Blind Herbicide')).toBe('How much?');
+      fireEvent.click(screen.getByRole('switch', { name: /^Different mix/ }));
+      expect(cardAmount('Blind Herbicide')).toBe('How much?');
     });
 
     test('Different mix taken off puts the tank back to one answer, its gallons', async () => {
@@ -2875,6 +2895,17 @@ describe('weed spots and the spot area', () => {
     expect(sentProduct(P_LEAD).sprayedGallons).toBeUndefined();
     // The customer's report reads the size only from this marker (owner 2026-12-30: it stays as it is).
     expect(completeCalls()[0].body.lawnFast.spotAreas).toBeUndefined();
+  });
+  test('gallons past the whole lawn on a spot spray send the rate the lawn got, so its warnings show, and no area', async () => {
+    await open(soloContext({ ratePer1000: 0.5, rateUnit: 'oz', carrierGalPer1000: 2 }));
+    tapCard('Lead WG');
+    fireEvent.click(gallons().getByRole('button', { name: 'Other' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Gallons sprayed' }), { target: { value: '12' } });
+    await analyzeAndComplete();
+    // 3 oz on 5,000 sq ft is 0.6 oz, 17.01 g, for each 1,000.
+    expect(sentProduct(P_LEAD).rate).toBeCloseTo(17.01, 1);
+    expect(sentProduct(P_LEAD).rateUnit).toBe('g');
+    expect(sentProduct(P_LEAD).areaValue).toBeUndefined();
   });
   test('Different mix on a spot spray nobody gave a size: the whole lawn it opened at is not recorded as its area', async () => {
     await open(soloContext({ ratePer1000: 0.2203, rateUnit: 'oz', carrierGalPer1000: 4 }));
