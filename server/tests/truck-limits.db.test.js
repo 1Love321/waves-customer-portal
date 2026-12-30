@@ -221,8 +221,10 @@ postgres('each truck on its own', () => {
       await trx('product_inventory_movements').insert({ product_id: product, movement_type: 'restock', quantity: 12, unit: 'fl_oz', stock_before: 148, stock_after: 160, created_at: trx.raw('clock_timestamp()') });
       await visits(alex, 5);
       await visits(null, 14);
-      const { mine, unassigned } = await list();
+      const { mine, part, unassigned } = await list();
       expect(mine(alex)).toMatchObject({ shortQty: 20 });
+      const { suggestedItems, noteOf } = require('../services/procurement/order-cart');
+      expect(noteOf(suggestedItems([part(alex)]).find(({ productId }) => productId === product))).toBe("18 fl oz left on Alex's truck, booked visits need 50 fl oz");
       expect(mine(alex).move).toBeUndefined();
       expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
     });
@@ -244,7 +246,7 @@ postgres('each truck on its own', () => {
       expect(mine(alex)).toMatchObject({ shortQty: 32, move: { from: 'Sam', spare: 10, quantity: 10 } });
       const built = await buildWeeklyBuyList({ knex: trx });
       const said = detailFor(wholeOf(built), built);
-      expect(said).toContain(', Sam has 10 fl oz to spare, which leaves 22 fl oz to buy');
+      expect(said).toContain(', Sam has 10 fl oz to spare, which leaves 22 fl oz short');
       expect(said).not.toContain('or move 10 fl oz');
     });
 
