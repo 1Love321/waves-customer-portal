@@ -9083,7 +9083,8 @@ Under `GATE_DAY_REMINDER_FIRST_STOP` `GET /api/public/appointment/:token?day=<ke
 with exactly `address` (street line), `service`, `arrivalWindow` (null when only the day is promised or no window is set), `dayOnly` (true: the window comes the day before; judged at the day's earliest visit, so one 24-hour text releases them all), `state` (`scheduled`,
 `en_route`, `on_property`, `complete`, from `customerTrackState`; `past` when it is still open after its time) and `thisVisit`; no ids, tokens, notes, access codes, city or
 coordinates. `day` is an HMAC over this visit, the customer and the visit's date (`services/appointment-link.js`
-`dayListKeyValid`, `JWT_SECRET`); only the link in that day's one reminder text carries it, under its own short code
+`dayListKeyValid`, `JWT_SECRET`); only the link in that day's one reminder text carries it, and (`GATE_QUICKMOVE_CUSTOMER_DAY`) the one moved text when Quick Move moves
+all of a customer's stops that day (`services/customer-day-move.js`, same account rule), under its own short code
 (`appointment_day`), because the visit's token may have been given to a tenant or buyer who has since left the account. A
 missing, wrong or old key (another visit, another date) leaves `dayVisits` out and changes nothing else. It is also absent on an
 account with a service contact or a third-party payer (`linkReachesOnlyAccountHolder`, re-read on every load, this visit's own
