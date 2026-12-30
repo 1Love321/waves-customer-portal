@@ -106,8 +106,8 @@ function resolveTurfModes(enrichedProfile, aiSf, lookupStale) {
 // The county photo reading of a home whose satellite picture is older than the house, while the Lot and home boxes
 // still hold the home it was read for (lookupDimsChanged).
 export function countyPhotoSuggestion(profile, dimsChanged) {
-  if (profile?.turfObservation !== "unobservable" || dimsChanged.lot || dimsChanged.building) return null;
-  return profile.countyPhotoLawn || null;
+  if (profile?.turfObservation !== "unobservable" || dimsChanged.lot || dimsChanged.building) return undefined;
+  return profile.countyPhotoLawn;
 }
 
 // The lawn size an unconfirmed quote shows: the county photo, then the pricing engine's live answer, then the answer

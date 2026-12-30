@@ -173,6 +173,6 @@ describe("describeTurfProvenance", () => {
     expect(preview({ profile: { ...profile, countyPhotoLawn: undefined } })).toBe(2400);
     expect(preview({ profile: { ...profile, countyPhotoLawn: undefined }, enginePreviewSf: null })).toBe(2368);
     expect(preview({ dimsChanged: { lot: true, building: false }, enginePreviewSf: null })).toBeNull();
-    expect(countyPhotoSuggestion({ ...profile, turfObservation: undefined }, same)).toBeNull();
+    expect(countyPhotoSuggestion({ ...profile, turfObservation: undefined }, same)).toBeUndefined();
   });
 });

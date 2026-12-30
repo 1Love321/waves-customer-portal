@@ -800,6 +800,8 @@ function buildTurfRequestProfile(baseProfile, form) {
     delete profile.turfCappedToParcel;
     delete profile.countyTurfPriorSf;
   }
+  // Same for the county photo reading: saved with a corrected lot or home size, it would look valid again on reopen.
+  profile.countyPhotoLawn = countyPhotoSuggestion(baseProfile, lookupDimsChanged(baseProfile, dims));
   // footprintUnknown (association aggregate, story count unknown): the
   // summed living area over a defaulted story count is NOT a ground-floor
   // footprint — deriving one here would hand pricing the exact fake slab
