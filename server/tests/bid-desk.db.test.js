@@ -139,7 +139,11 @@ describeDb('Bid Desk (PostgreSQL)', () => {
       for (const [subject, kind] of [['Reminder: PR31-04 Mole Cricket Application', 'reminder'], ['Addendum #1 - PR31-04 Mole Cricket Application', 'addendum']]) {
         expect(await service.ingestEmail(await cityMail({ subject }))).toMatchObject({ created: false, bidId: first.bidId, kind });
       }
-      expect(await links(first.bidId)).toHaveLength(3);
+      // One that asks for nothing still joins, and one for a number we never filed is not a bid.
+      const plain = { body_text: 'Responses are due tomorrow at 2 p.m.' };
+      expect(await service.ingestEmail(await cityMail({ ...plain, subject: 'Reminder: PR31-04 Mole Cricket Application' }))).toMatchObject({ created: false, bidId: first.bidId, kind: 'reminder' });
+      expect(await service.ingestEmail(await cityMail({ ...plain, subject: 'Reminder: PR31-99 Mole Cricket Application' }))).toEqual({ skipped: 'not_bid' });
+      expect(await links(first.bidId)).toHaveLength(4);
       expect(await bidRow(first.bidId)).toMatchObject({ solicitation_number: 'PR 31-04', source: 'gov_email', due_at: null });
       expect(await service.ingestEmail(await cityMail({ subject: 'PR31-05 Turf Fertilization' }))).toMatchObject({ created: true });
       const forged = await cityMail({ subject: 'Addendum #2 - PR31-04 Mole Cricket Application', authentication_results: 'mx.google.com; dmarc=fail header.from=samplecity.gov' });

@@ -101,7 +101,13 @@ const DIRECT_ASK = new RegExp([
   "\\b(?:attached|following|this|our|the|an?) requests? for (?:quotes?|quotations?|proposals?|bids?)\\b",
 ].join('|'), 'i');
 // A seller writes the same words about our trade ("we are looking for a pest control company to send our leads to").
-const SALES_PITCH = /\b(?:leads|seo|google|marketing|exclusiv\w*|investment|commission|franchise|free (?:audit|trial|review|website)|rankings?|unsubscribe|opt[\s-]?out|guest posts?|backlinks?|new customers|more (?:customers|jobs|calls|bookings)|per month for)\b/i;
+// Whole selling phrases only: a buyer may say "I found you on Google" or sign for a county commission.
+const SALES_PITCH = new RegExp([
+  '\\b(?:exclusive|qualified|shared|more|new|our|your|free|pay[\\s-]per)(?: \\w+)? leads?\\b', '\\blead (?:gen\\w*|sites?)\\b', '\\bseo\\b', '\\bunsubscribe\\b', '\\bopt[\\s-]?out\\b',
+  '\\bguest posts?\\b', '\\bbacklinks?\\b', '\\b(?:rank\\w*|calls?|traffic|first page|page one)\\b.{0,30}\\bgoogle\\b', '\\bgoogle (?:ads|rankings?|premier|partner)\\b',
+  '\\bdigital marketing\\b', '\\bmarketing (?:agency|services)\\b', '\\bfree (?:audit|trial|website)\\b', '\\bnew customers\\b', '\\bmore (?:customers|jobs|calls|bookings)\\b',
+  '\\bwe help (?:[\\w&-]+ ){0,4}(?:companies|businesses|exterminators)\\b',
+].join('|'), 'i');
 const PERSONAL_DOMAINS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com', 'aol.com', 'icloud.com', 'me.com', 'mac.com', 'comcast.net', 'verizon.net', 'att.net', 'bellsouth.net', 'protonmail.com', 'proton.me', 'ymail.com', 'gmx.com', 'mail.com'];
 const NO_REPLY = /^(?:do[-_.]?not[-_.]?reply|no[-_.]?reply|notifications?|alerts?|mailer|newsletter)\b/;
 // Our own domain, and the bid sites: their mail is read by their own rules, never as a person writing to us.

@@ -62,6 +62,12 @@ describe('the 12 requests we received reach Bids', () => {
   });
 });
 
+test.each(['I found you on Google.', 'Pat Sample, County Commission', 'Pat Sample, VP Marketing', 'This is an investment property.'])(
+  'a real request is not taken for a sales pitch: %s', (words) => {
+    expect(detectBidEmail(mail('office@sample-hoa.example', 'Pest control', ['We need a pest control vendor. Please send us a quote.', words])).bid).toBe(true);
+  },
+);
+
 describe('mail that is not a request stays out of Bids', () => {
   const ASK = 'We need a licensed pest control company to treat our building. Please send us a quote.';
   test.each([
