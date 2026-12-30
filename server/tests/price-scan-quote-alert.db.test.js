@@ -1,7 +1,8 @@
 // The bell for quoted SiteOne prices that are not held, on a real database. Every item and price here is made up.
 jest.mock('../services/price-scan/price-watch', () => ({ runPriceWatch: jest.fn() }));
 
-const describeDb = process.env.DATABASE_URL ? describe : describe.skip;
+const SKIP = !process.env.DATABASE_URL;
+const describeDb = SKIP ? describe.skip : describe;
 
 describeDb('quoted prices not held: one standing bell', () => {
   const db = require('../models/db');
