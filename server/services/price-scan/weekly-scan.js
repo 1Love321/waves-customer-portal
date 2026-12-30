@@ -53,10 +53,11 @@ function scheduledRun(now = new Date()) {
 }
 
 // Everything we bought from SiteOne and its approved generics, looked up on Google Shopping (shopping.js).
-async function searchShopping(db, { siteoneId, genericSpecs }) {
+async function searchShopping(db, generics) {
   const { runShopping, MAX_SEARCHES } = require('./shopping');
-  const bought = await selectScanProducts(db, { limit: MAX_SEARCHES, siteoneId });
-  return runShopping([...genericSpecs, ...bought].map(({ product }) => product), { conn: db });
+  const siteone = await vendorByName(db, 'SiteOne');
+  const bought = await selectScanProducts(db, { limit: MAX_SEARCHES, siteoneId: siteone.id });
+  return runShopping([...generics, ...bought.map(({ product }) => product)], { conn: db });
 }
 
 // Every day checks the ten products we spend most on, and a share of the others: over four days, all of them, or
@@ -523,8 +524,6 @@ async function runWeeklyScan(opts = {}) {
     return { ok: true, evaluated: 0, scanned: 0, opportunities: 0, draftId: null, vendors: vendors.map((v) => v.name) };
   }
 
-  await opts.searchShopping?.(db, { siteoneId: siteone.id, genericSpecs });
-
   // From here the browser runs. Observe SIGTERM / SIGINT for the whole scan so a deploy
   // that kills Chromium mid-run is recorded as interrupted, not as an empty success.
   const interrupt = watchInterrupt();
@@ -599,6 +598,7 @@ async function noteAlone(db, opts) {
 async function whatWasFound(db, results, opts) {
   const { productsMatched, verifiedTotal, vendors: vendorBreakdown } = tallyBreakdown(results);
   const pricesKept = await (opts.keepPrices || keepPrices)(results, { conn: db });
+  await opts.searchShopping?.(db, results.map(({ product }) => product).filter((product) => product?.isGeneric));
   return { productsMatched, verifiedTotal, vendorBreakdown, pricesKept };
 }
 
