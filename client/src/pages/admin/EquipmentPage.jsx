@@ -286,6 +286,20 @@ function useEquipmentRead(key, read) {
   return { ...kept, rows: kept.value || NO_ROWS, loading: !kept.fresh && !kept.error, failed: kept.error?.message };
 }
 
+function equipmentPayload(editing, kitKeyKnown) {
+  const payload = { ...editing };
+  ["purchase_price", "current_hours", "current_miles", "next_service_hours", "book_value"].forEach(k => {
+    payload[k] = payload[k] === "" || payload[k] == null ? null : Number(payload[k]);
+  });
+  ["assigned_to", "assigned_vehicle_id", "asset_tag", "location", "kit_key", "purchase_date"].forEach(k => {
+    payload[k] = payload[k] || null;
+  });
+  // No Kit key field without the vocabulary read: never send the column back.
+  if (!kitKeyKnown) delete payload.kit_key;
+  if (!payload.receipt_line_id) delete payload.receipt_line_id;
+  return payload;
+}
+
 function EquipmentTab({
   showToast,
   editing,
@@ -352,59 +366,32 @@ function EquipmentTab({
   };
   const vehicles = items.filter(isLiveTruck);
   const categories = [...new Set([...CATEGORIES, ...items.map(e => e.category).filter(Boolean)])];
-  const save = async () => {
+  // One write at a time; the form stays open with the reason when it fails.
+  const write = async (send, done, failed = "") => {
     if (actionRef.current) return;
-    actionRef.current = true;
-    setActionError("");
-    try {
-      if (!editing.name?.trim()) return setActionError("Name is required");
-      setSaving(true);
-      try {
-        const payload = { ...editing };
-        ["purchase_price", "current_hours", "current_miles", "next_service_hours", "book_value"].forEach(k => {
-          payload[k] = payload[k] === "" || payload[k] == null ? null : Number(payload[k]);
-        });
-        ["assigned_to", "assigned_vehicle_id", "asset_tag", "location", "kit_key"].forEach(k => {
-          if (payload[k] === "" || payload[k] == null) payload[k] = null;
-        });
-        if (!payload.purchase_date) payload.purchase_date = null;
-        // No Kit key field without the vocabulary read: never send the column back.
-        if (!kitKeys.enabled) delete payload.kit_key;
-        if (!payload.receipt_line_id) delete payload.receipt_line_id;
-        if (editing.id) {
-          await adminFetch(`/admin/equipment/equipment/${editing.id}`, { method: "PUT", body: JSON.stringify(payload) });
-          showToast("Equipment updated");
-        } else {
-          await adminFetch("/admin/equipment/equipment", { method: "POST", body: JSON.stringify(payload) });
-          showToast("Equipment added");
-        }
-        closeEdit(true);
-        await reload();
-      } catch (e) {
-        setActionError(`Failed: ${e.message}`);
-      } finally {
-        setSaving(false);
-      }
-    } finally {
-      actionRef.current = false;
-    }
-  };
-  const remove = async () => {
-    if (actionRef.current || !(await confirm(`Delete “${editing.name}”?`, { confirmLabel: "Delete" })) || actionRef.current) return;
     actionRef.current = true;
     setActionError("");
     setSaving(true);
     try {
-      await adminFetch(`/admin/equipment/equipment/${editing.id}`, { method: "DELETE" });
-      showToast("Equipment deleted");
+      await send();
+      showToast(done);
       closeEdit(true);
       await reload();
     } catch (e) {
-      setActionError(e.message);
+      setActionError(`${failed}${e.message}`);
     } finally {
       setSaving(false);
       actionRef.current = false;
     }
+  };
+  const path = `/admin/equipment/equipment${editing?.id ? `/${editing.id}` : ""}`;
+  const save = () => {
+    if (!editing.name?.trim()) return setActionError("Name is required");
+    const body = JSON.stringify(equipmentPayload(editing, kitKeys.enabled));
+    return write(() => adminFetch(path, { method: editing.id ? "PUT" : "POST", body }), editing.id ? "Equipment updated" : "Equipment added", "Failed: ");
+  };
+  const remove = async () => {
+    if (await confirm(`Delete “${editing.name}”?`, { confirmLabel: "Delete" })) await write(() => adminFetch(path, { method: "DELETE" }), "Equipment deleted");
   };
   const form = editing && <EquipmentForm key={editing.id || "new"} equipment={editing} categories={categories} vehicles={vehicles} technicians={technicians} kitKeys={kitKeys} onChange={setEditing} onClose={() => closeEdit(false)} onSave={save} onDelete={remove} saving={saving} error={actionError} />;
   return <div className="inv-compact">
@@ -423,10 +410,10 @@ function EquipmentTab({
 // Add and Edit, open in the list where Inventory opens its product form.
 function EquipmentForm({
   equipment: e,
-  categories = CATEGORIES,
-  vehicles = [],
-  technicians = [],
-  kitKeys = { enabled: false, keys: [] },
+  categories,
+  vehicles,
+  technicians,
+  kitKeys,
   onChange,
   onClose,
   onSave,
