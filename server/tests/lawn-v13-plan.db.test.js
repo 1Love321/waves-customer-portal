@@ -200,12 +200,13 @@ describeDb('the v13 plan through PostgreSQL', () => {
 
   describe('July: the 0-0-50 on the 12-visit plan only (20261230223000)', () => {
     const { PRODUCT, ROW, NEW_WINDOW, WINDOW_KEY } = require('../models/migrations/20261230223000_lawn_v13_july_potassium');
+    const { AFTER } = require('../models/migrations/20261230224000_lawn_v13_july_window_title');
     const stored = (spec) => Object.fromEntries(Object.entries(spec).map(([column, value]) => [column, value && typeof value === 'object' ? JSON.stringify(value) : value]));
     beforeAll(async () => {
       const staged = await knex('lawn_protocols').where({ protocol_key: KEY, version: LAWN_V13_VERSION }).first();
       // The catalog default stays 2.0 lb, as in production: only the row says 1.0.
       const [bag] = await knex('products_catalog').insert({ name: PRODUCT, category: 'fertilizer', product_type: 'fertilizer', default_rate_per_1000: 2, rate_unit: 'lb', analysis_n: 0, analysis_p: 0, analysis_k: 50, label_verified_at: new Date(), inventory_on_hand: 1000, inventory_unit: 'lb', active: true }).returning('*');
-      const [window] = await knex('lawn_protocol_windows').insert({ lawn_protocol_id: staged.id, month: 7, window_key: WINDOW_KEY, ...stored(NEW_WINDOW) }).returning('*');
+      const [window] = await knex('lawn_protocol_windows').insert({ lawn_protocol_id: staged.id, month: 7, window_key: WINDOW_KEY, ...stored({ ...NEW_WINDOW, ...AFTER }) }).returning('*');
       await knex('lawn_protocol_products').insert({ lawn_protocol_window_id: window.id, product_id: bag.id, ...stored(ROW) });
     });
     const julyCard = async (recurring_pattern) => {

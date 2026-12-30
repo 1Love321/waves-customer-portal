@@ -1,6 +1,7 @@
 // July potassium on the 12-visit plan (migration 20261230223000), through PostgreSQL: what up() writes, what it leaves alone, the way back.
 const { randomUUID } = require('node:crypto');
 const migration = require('../models/migrations/20261230223000_lawn_v13_july_potassium');
+const titleMigration = require('../models/migrations/20261230224000_lawn_v13_july_window_title');
 const { LAWN_V13_VERSION } = require('../services/lawn-program');
 
 // CI runs a DB suite only when it carries this exact line (tests.yml greps for it).
@@ -20,7 +21,7 @@ const SKIP = !process.env.DATABASE_URL;
   beforeAll(() => { db = require('knex')({ client: 'pg', connection: process.env.DATABASE_URL }); });
   afterAll(() => db.destroy());
   // The migrated database already holds the new row: each test starts from July before it and rolls back.
-  beforeEach(async () => { trx = await db.transaction(); await migration.down(trx); jest.spyOn(console, 'log').mockImplementation(() => {}); });
+  beforeEach(async () => { trx = await db.transaction(); await titleMigration.down(trx); await migration.down(trx); jest.spyOn(console, 'log').mockImplementation(() => {}); });
   afterEach(async () => { await trx.rollback(); jest.restoreAllMocks(); });
 
   test.each(['st_augustine', 'bermuda', 'zoysia'])('%s: one 0-0-50 row at 1.0 lb, a spreader window, and the spot rows as they were', async (track) => {
@@ -28,7 +29,7 @@ const SKIP = !process.env.DATABASE_URL;
     expect([before.window.production_mode, before.bags]).toEqual(['scout_or_premium_route', []]);
     await migration.up(trx);
     const { window, rows, spots, bags } = await julyOf(track);
-    expect(window).toMatchObject({ visit_type: 'granular_production_plus_spots', production_mode: 'spreader_plus_spot_backpack', title: 'July Lawn Visit' });
+    expect(window).toMatchObject({ visit_type: 'granular_production_plus_spots', production_mode: 'spreader_plus_spot_backpack', title: 'July Potassium Feeding (spreader)' });
     expect(window.required_tasks).toEqual([...before.window.required_tasks, 'blackout_zero_np']);
     expect(rows[0].id).toBe(bags[0].id);
     expect(bags).toHaveLength(1);
@@ -76,5 +77,18 @@ const SKIP = !process.env.DATABASE_URL;
     const after = await julyOf('bermuda');
     expect([after.rows, await audits()]).toEqual([before.rows, []]);
     expect({ ...after.window, updated_at: null }).toEqual({ ...before.window, updated_at: null });
+  });
+
+  test('the title step: a neutral window title everywhere it is stored, an edited window left alone, and the way back', async () => {
+    await migration.up(trx);
+    const { window: edited } = await julyOf('zoysia');
+    await trx('lawn_protocol_windows').where({ id: edited.id }).update({ title: 'Office title' });
+    await titleMigration.up(trx);
+    const { window } = await julyOf('bermuda');
+    expect(window).toMatchObject(titleMigration.AFTER);
+    expect(JSON.stringify(window)).not.toMatch(/[Pp]otassium|0-0-50/);
+    expect((await julyOf('zoysia')).window.title).toBe('Office title');
+    await titleMigration.down(trx);
+    expect((await julyOf('bermuda')).window).toMatchObject(titleMigration.BEFORE);
   });
 });

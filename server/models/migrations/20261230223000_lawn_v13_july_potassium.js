@@ -4,8 +4,8 @@
  * whole-lawn step, so July is a spreader visit. The recipe (server/config/lawn-protocol-v13.json) says the same. It has no nitrogen
  * or phosphorus, so the June 1 to September 30 ban allows it. The row states its own 1.0 lb: the catalog default is 2.0.
  *
- * The 9-visit plan does not change: its July 13 round runs the August step, and the recipe's July visit keeps variants with no whole-lawn
- * product for every shorter plan. They read this same window, so its title and goal name no product.
+ * The 9-visit plan does not change: its July 13 round runs the August step, and the recipe's July visit keeps a 9-visit variant with
+ * no whole-lawn product.
  *
  * Per v13 protocol, both or neither: the July window becomes a spreader window and the 0-0-50 row is added. A window an admin edited,
  * or one that already holds an active 0-0-50 row, is left alone and logged. The July spot rows and the catalog are not touched (the
@@ -36,7 +36,7 @@ const OLD_WINDOW = windowShape({
   visitType: 'scout_first', mode: 'scout_or_premium_route',
 });
 const NEW_WINDOW = windowShape({
-  title: 'July Lawn Visit', goal: 'Inspect the whole lawn, treat spots, and follow the plan step for July.', tasks: [...TASKS, 'blackout_zero_np'],
+  title: 'July Potassium Feeding (spreader)', goal: 'Inspect the whole lawn, treat spots, and follow the plan step for July.', tasks: [...TASKS, 'blackout_zero_np'],
   visitType: 'granular_production_plus_spots', mode: 'spreader_plus_spot_backpack',
 });
 const ROW = {
