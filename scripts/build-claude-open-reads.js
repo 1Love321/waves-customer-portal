@@ -66,8 +66,17 @@ function mayAnswer(route, segments) {
     || (!rules.isParam(segments[i]) && seg.toLowerCase() === segments[i].toLowerCase()));
 }
 
-// Express gives a request to the first route that fits, so one written later in the same file never sees what `route` takes.
-const hiddenBy = (route, other) => other.file === route.file && other.line > route.line && !/[*?()+]/.test(route.full);
+// Express gives a request to the first route that fits, so one written later in the same file never sees what `route` takes,
+// unless `route` can pass it on: a check with no handler of its own (`router.get(path, requireAdmin)`), or a bare `next()`.
+// `sendCharts(...)` makes a handler that always answers.
+const HANDS_ON_RE = /\bnext\(\s*(['"]route['"]\s*)?\)/;
+function answersItself(route) {
+  const handler = route.route.args.at(-1);
+  if (handler?.callee?.name === 'sendCharts') return true;
+  if (!handler?.body) return false;
+  return !HANDS_ON_RE.test(fs.readFileSync(path.resolve(__dirname, '..', route.file), 'utf8').slice(handler.start, handler.end));
+}
+const hiddenBy = (route, other) => other.file === route.file && other.line > route.line && !/[*?()+]/.test(route.full) && answersItself(route);
 
 // Other routes a parameter value could spell (`/x/:key` and `/x/export`): the reader refuses a value that lands on one.
 function blockedBy(segments, table) {
@@ -100,4 +109,4 @@ if (require.main === module) {
   console.log(`Wrote ${entries.length} screens to ${path.relative(process.cwd(), OUT_FILE)}`);
 }
 
-module.exports = { buildOpenReads, isPlainRead, OUT_FILE };
+module.exports = { answersItself, buildOpenReads, isPlainRead, OUT_FILE };

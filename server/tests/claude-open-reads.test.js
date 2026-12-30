@@ -3,7 +3,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
 jest.mock('../models/db', () => jest.fn());
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 
-const { buildOpenReads, isPlainRead } = require('../../scripts/build-claude-open-reads');
+const { answersItself, buildOpenReads, isPlainRead } = require('../../scripts/build-claude-open-reads');
 const listed = require('../services/intelligence-bar/claude-open-reads.json');
 const catalog = require('../services/intelligence-bar/admin-read-catalog.json');
 const rules = require('../utils/admin-read-rules');
@@ -49,6 +49,15 @@ test('AI spend, models and draft scores are open; the price pull is not', () => 
   expect(['/admin/agents/control/usage', '/admin/agents/models', '/admin/agents/shadow-scores'].filter(screen => !open.has(screen))).toEqual([]);
   expect(isPlainRead({ signals: ['outside_service:llm-cost'], unresolved: [] })).toBe(true);
   expect(isPlainRead({ signals: ['outside_service:llm-cost', 'write:insert'], unresolved: [] })).toBe(false);
+});
+
+test('a route that only checks and passes the request on hides nothing written after it', () => {
+  const { table } = require('../../scripts/build-ib-admin-read-catalog').routeTable();
+  const first = full => table.find(route => route.full === full);
+  expect(answersItself(table.find(route => route.file.endsWith('admin-equipment-maintenance.js') && /\/mileage$/.test(route.full)))).toBe(false);
+  expect(answersItself(first('/admin/leads/sources'))).toBe(true);
+  // Its real handler sits behind a table set-up step that writes, so the screen stays shut.
+  expect(listed.some(entry => entry.endpoint === '/admin/equipment-maintenance/:id/mileage')).toBe(false);
 });
 
 describe('screens read to the end by hand (scripts/claude-read-by-hand.json)', () => {

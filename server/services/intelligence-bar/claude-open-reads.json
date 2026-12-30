@@ -231,7 +231,6 @@
   {"endpoint":"/admin/email/scheduled","blocked":[],"query":[]},
   {"endpoint":"/admin/email/stats","blocked":[],"query":[]},
   {"endpoint":"/admin/email/thread/:threadId","blocked":[],"query":[]},
-  {"endpoint":"/admin/equipment-maintenance/:id/mileage","blocked":[],"query":[]},
   {"endpoint":"/admin/equipment-systems","blocked":[],"query":[]},
   {"endpoint":"/admin/equipment-systems/:id","blocked":["/admin/equipment-systems/calibrations","/admin/equipment-systems/reconciliation"],"query":[]},
   {"endpoint":"/admin/equipment-systems/calibrations","blocked":[],"query":[]},
