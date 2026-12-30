@@ -236,7 +236,7 @@ describe('first review ask', () => {
     fireEvent.click(box);
     expect(await screen.findByText(/Complaint on site/)).toBeTruthy();
     expect(nativeConfirm).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep on' })); });
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(true);
     expect(wrapUp.fields()).toEqual(FOUR_FLAGS);
   });
@@ -245,7 +245,7 @@ describe('first review ask', () => {
     await showFirst();
     const box = await screen.findByRole('checkbox', { name: 'First review ask' });
     fireEvent.click(box);
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'OK' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Turn off' })); });
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(false);
     expect(wrapUp.fields()).toMatchObject({ requestReview: false, reviewOptOutReason: 'complaint_on_site' });
     expect(screen.queryByLabelText('Review request timing')).toBeNull();
@@ -317,23 +317,23 @@ describe('a customer already marked as reviewed and the second off reason (GATE_
     expect(ok).toBe(true);
   });
 
-  test('a first ask turned off asks "already reviewed" first; OK posts that reason', async () => {
+  test('a first ask turned off asks "already reviewed" first; Already reviewed posts that reason', async () => {
     render(<Harness request={makeRequest({ previews: [{ ...PREVIEW, firstReviewAsk: true, alreadyReviewed: null, firstAskReasons: BOTH }] })} />);
     const box = await screen.findByRole('checkbox', { name: 'First review ask' });
     fireEvent.click(box);
     expect(await screen.findByText(/already leave a Google review/)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'OK' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Already reviewed' })); });
     expect(wrapUp.fields()).toMatchObject({ requestReview: false, reviewOptOutReason: 'already_left_review' });
   });
 
-  test('Cancel on "already reviewed", then OK on the complaint, posts the complaint', async () => {
+  test('No on "already reviewed", then Turn off on the complaint, posts the complaint', async () => {
     render(<Harness request={makeRequest({ previews: [{ ...PREVIEW, firstReviewAsk: true, alreadyReviewed: null, firstAskReasons: BOTH }] })} />);
     const box = await screen.findByRole('checkbox', { name: 'First review ask' });
     fireEvent.click(box);
     expect(await screen.findByText(/already leave a Google review/)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'No' })); });
     expect(await screen.findByText(/complaint on site/i)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'OK' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
     expect(wrapUp.fields()).toMatchObject({ requestReview: false, reviewOptOutReason: 'complaint_on_site' });
   });
 
@@ -342,7 +342,7 @@ describe('a customer already marked as reviewed and the second off reason (GATE_
     const box = await screen.findByRole('checkbox', { name: 'First review ask' });
     fireEvent.click(box);
     expect(await screen.findByText(/The only reason to skip it is: Complaint on site/)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'OK' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
     expect(wrapUp.fields()).toMatchObject({ requestReview: false, reviewOptOutReason: 'complaint_on_site' });
   });
 });

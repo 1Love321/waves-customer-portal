@@ -79,7 +79,7 @@ describe.each([[1024, 'desktop'], [390, 'phone']])('the review box at %i px (%s)
     stubFetch({ ...PREVIEW, firstReviewAsk: true });
     const onSubmit = await renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'First review ask' }));
-    await answer('Cancel', /Complaint on site/);
+    await answer('Keep on', /Complaint on site/);
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(true);
     const body = await submit(onSubmit);
     expect(body.requestReview).toBe(true);
@@ -90,12 +90,12 @@ describe.each([[1024, 'desktop'], [390, 'phone']])('the review box at %i px (%s)
     stubFetch({ ...PREVIEW, firstReviewAsk: true });
     const onSubmit = await renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'First review ask' }));
-    await answer('OK', /Complaint on site/i);
+    await answer('Turn off', /Complaint on site/i);
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(false);
     fireEvent.click(screen.getByRole('checkbox', { name: 'First review ask' }));
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'First review ask' }));
-    await answer('OK', /Complaint on site/i);
+    await answer('Turn off', /Complaint on site/i);
     const body = await submit(onSubmit);
     expect(body.requestReview).toBe(false);
     expect(body.reviewOptOutReason).toBe('complaint_on_site');
@@ -143,7 +143,7 @@ describe.each([[1024, 'desktop'], [390, 'phone']])('GATE_REVIEW_ALREADY_REVIEWED
     stubFetch({ ...PREVIEW, firstReviewAsk: true, alreadyReviewed: null, firstAskReasons: BOTH_REASONS });
     const onSubmit = await renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'First review ask' }));
-    await answer('OK', /already leave a Google review/);
+    await answer('Already reviewed', /already leave a Google review/);
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(false);
     const body = await submit(onSubmit);
     expect(body.requestReview).toBe(false);
@@ -154,12 +154,12 @@ describe.each([[1024, 'desktop'], [390, 'phone']])('GATE_REVIEW_ALREADY_REVIEWED
     stubFetch({ ...PREVIEW, firstReviewAsk: true, alreadyReviewed: null, firstAskReasons: BOTH_REASONS });
     const onSubmit = await renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'First review ask' }));
-    await answer('Cancel', /already leave a Google review/);
-    await answer('Cancel', /complaint on site/i);
+    await answer('No', /already leave a Google review/);
+    await answer('Keep on', /complaint on site/i);
     expect(screen.getByRole('checkbox', { name: 'First review ask' }).checked).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'First review ask' }));
-    await answer('Cancel', /already leave a Google review/);
-    await answer('OK', /Complaint on site/i);
+    await answer('No', /already leave a Google review/);
+    await answer('Turn off', /Complaint on site/i);
     const body = await submit(onSubmit);
     expect(body.requestReview).toBe(false);
     expect(body.reviewOptOutReason).toBe('complaint_on_site');
@@ -179,7 +179,7 @@ describe('a saved draft (autosave and restore)', () => {
     stubFetch({ ...PREVIEW, firstReviewAsk: true });
     await renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'First review ask' }));
-    await answer('OK', /Complaint on site/i);
+    await answer('Turn off', /Complaint on site/i);
     fireEvent.change(screen.getByPlaceholderText('Notes about this service...'), { target: { value: 'Draft note' } });
     await waitFor(() => expect(JSON.parse(localStorage.getItem(draftKey) || '{}')).toMatchObject({ requestReview: false, reviewOptOutReason: 'complaint_on_site' }), { timeout: 3000 });
     cleanup();
