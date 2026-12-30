@@ -14535,7 +14535,7 @@ export function CompletionPanel({
       }
       if (lawnDefaultsEnabled) {
         setProtocolActions(lawnPlanActionOptions(lawnCompletionDefaults.options));
-        setProtocolActionMeta({ source: "appointment_plan", grassType: lawnCompletionDefaults.grassType, ...(lawnCompletionDefaults.planWarnings ? { warnings: lawnCompletionDefaults.planWarnings } : {}) });
+        setProtocolActionMeta({ source: "appointment_plan", ...(lawnCompletionDefaults.planWarnings ? { warnings: lawnCompletionDefaults.planWarnings } : {}) });
         setProtocolActionsLoaded(true);
         setProtocolActionsLoading(false);
         return () => { cancelled = true; };
@@ -14669,7 +14669,7 @@ export function CompletionPanel({
         const plan = data?.plan;
         const planWarnings = (Array.isArray(plan?.propertyGate?.warnings) ? plan.propertyGate.warnings : [])
           .filter((warning) => String(warning?.code || "").startsWith("lawn_bermuda_"));
-        setLawnCompletionDefaults({ ...(plan?.completionDefaults || { enabled: false }), serviceId: service.id, grassType: plan?.grassType, ...(planWarnings.length ? { planWarnings } : {}) });
+        setLawnCompletionDefaults({ ...(plan?.completionDefaults || { enabled: false }), serviceId: service.id, ...(planWarnings.length ? { planWarnings } : {}) });
         const blocks = plan?.propertyGate?.blocks || plan?.protocol?.blocked || [];
         setTreatmentPlanBlocks(Array.isArray(blocks) ? blocks : []);
         setTreatmentPlanCalibrationBlocks(
@@ -20543,7 +20543,7 @@ export function CompletionPanel({
                       }}
                     >
                       {" "}
-                      <AppliedProductName service={service} product={sp} onBahia={protocolActionMeta?.grassType === "bahia"} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
+                      <AppliedProductName service={service} product={sp} onBahia={protocolCompletionDefaults?.grassType === "bahia"} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
                       <span style={{ fontSize: 14, fontWeight: 500, color: M.ink3 }}>
                         {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                       </span>{" "}
@@ -22541,7 +22541,7 @@ export function CompletionPanel({
                   }}
                 >
                   {" "}
-                  <AppliedProductName service={service} product={sp} onBahia={protocolActionMeta?.grassType === "bahia"} style={{ fontSize: 14, color: D.text }} />{" "}
+                  <AppliedProductName service={service} product={sp} onBahia={protocolCompletionDefaults?.grassType === "bahia"} style={{ fontSize: 14, color: D.text }} />{" "}
                   <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                     {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                   </span>{" "}

@@ -952,6 +952,12 @@ describe('Phase 2 Flag-to-Quote (Office Review First) guard tests', () => {
       }, { deps: realEngineDeps })).draftCreated).toBe(true);
       expect(JSON.parse(legacyKnex.inserts.find((i) => i.table === 'estimates').row.estimate_data).engineInputs.services.lawn.track).toBe('bahia');
 
+      // A grass somebody recorded outranks that old code.
+      const recordedKnex = createDraftFakeKnex({ customer: { ...lawnMember, property_sqft: 4500, lot_sqft: 9500 }, turfProfile: { lawn_sqft: 4500, grass_type: 'mixed', track_key: 'D' } });
+      expect((await prepareSpotFlagDraftQuote(recordedKnex, {
+        status: 'created', leadId: 'lead-1', customerId: 'cust-1', serviceKey: 'lawn_care', service: 'Lawn Care',
+      }, { deps: realEngineDeps })).draftCreated).toBe(false);
+
       // Bahia named with another grass waits for the office.
       const mixedKnex = createDraftFakeKnex({ customer: { ...lawnMember, property_sqft: 4500, lot_sqft: 9500, lawn_type: 'Bahia / Paspalum' } });
       expect(await prepareSpotFlagDraftQuote(mixedKnex, {

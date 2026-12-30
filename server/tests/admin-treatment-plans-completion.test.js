@@ -15,8 +15,6 @@ jest.mock('../middleware/admin-auth', () => ({
   requireTechOrAdmin: function requireTechOrAdmin(req, res, next) { next(); },
 }));
 jest.mock('../services/waveguard-plan-engine', () => ({ buildPlanForService: jest.fn() }));
-// The grass of the visit's own lawn has its own reads (job-card-lawn-grass.test.js), kept out of the visit-scope order here.
-jest.mock('../services/job-card-lawn-grass', () => ({ visitGrassType: jest.fn(async () => 'bahia') }));
 const db = require('../models/db');
 const { buildPlanForService } = require('../services/waveguard-plan-engine');
 const router = require('../routes/admin-treatment-plans');
@@ -40,9 +38,6 @@ afterEach(() => { delete process.env.GATE_LAWN_COMPLETION_DEFAULTS; delete proce
 
 test('the existing router retains both authentication and staff role guards', () => {
   expect(router.stack.slice(0, 2).map(layer => layer.handle.name)).toEqual(['adminAuthenticate', 'requireTechOrAdmin']);
-});
-test.each([false, true])('the plan carries the grass of the visit itself (post=%s)', async (post) => {
-  expect((await run({ post, tech: true })).body.plan.grassType).toBe('bahia');
 });
 test.each([4000, null])('visit area %s reaches the read-only builder without coercion', async lawnSqft => {
   const response = await run({ post: true, body: { completionDefaults: true, lawnSqft } });

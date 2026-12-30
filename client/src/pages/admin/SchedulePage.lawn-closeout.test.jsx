@@ -20,7 +20,7 @@ let withdrawDefaults;
 let catalog;
 let optionalOptions;
 let planWarnings;
-let planGrass;
+let visitGrass;
 let delayFlags;
 let flagResolvers;
 let reentryDefaultsFromEvidence;
@@ -46,7 +46,7 @@ beforeEach(async () => {
   catalog = products;
   optionalOptions = [];
   planWarnings = [];
-  planGrass = null;
+  visitGrass = null;
   localStorage.clear();
   localStorage.setItem('waves_admin_token', 'test-token');
   localStorage.setItem('waves_admin_user', JSON.stringify({ role: 'technician' }));
@@ -65,6 +65,7 @@ beforeEach(async () => {
     if (url.includes('turf-profile')) data = { profile: { lawn_sqft: 5000 } };
     if (url.includes('lawn-assessment/service')) data = { assessment: { id: 'assessment-current', confirmed_by_tech: true, turf_density: 82, weed_suppression: 85, color_health: 85, stress_damage: 80 } };
     if (url.includes('lawn-assessment/history')) data = { history };
+    if (url.includes('/default-products')) data = { grassType: visitGrass };
     if (url.includes('treatment-plans')) {
       const body = options.body ? JSON.parse(options.body) : {};
       const sqft = Object.hasOwn(body, 'lawnSqft') ? body.lawnSqft : 5000;
@@ -72,7 +73,6 @@ beforeEach(async () => {
       if (delayPlan) await new Promise((resolve) => { planResolvers.push(resolve); });
       if (failPlan) throw new Error('Synthetic plan outage');
       data = { plan: { protocol: {}, mixCalculator: { items: [{ product: products[0], mix: { ratePer1000: 3, rateUnit: 'fl_oz', amount: mixAmount, amountUnit: 'fl_oz', treatedSqft: 5000 } }] } } };
-      if (planGrass) data.plan.grassType = planGrass;
       if (planWarnings.length) data.plan.propertyGate = { warnings: planWarnings };
       if (defaultsEnabled) {
         const items = (withdrawDefaults ? [] : catalog).map((product, index) => ({ product, selected: true, applicationMethod: 'broadcast_spray',
@@ -1576,11 +1576,11 @@ it('with the appointment plan in use, the plan\'s bermuda warnings show beside t
   expect(fetch.mock.calls.some(([url]) => /completion-actions/.test(url))).toBe(false);
 });
 
-// The full form's own lawn comes with the plan, or with the actions list when the plan has no defaults; never from the older text on the customer.
+// The visit's own lawn comes with its default products; never from the older text on the customer.
 it.each([['bahia', 'St. Augustine', 1], ['st_augustine', 'Bahia', 0]])('with the appointment plan in use, a lawn recorded as %s (customer text %s) says so beside Celsius: %s', async (grassType, lawnType, times) => {
   enableDefaults();
   catalog = [{ ...products[0], name: 'Celsius WG', category: 'herbicide' }, secondProduct];
-  planGrass = grassType;
+  visitGrass = grassType;
   render(<CompletionPanel service={{ ...service, lawnType }} products={catalog} onClose={() => {}} onSubmit={submit} />);
   await waitFor(() => expect(totals()).toHaveLength(2));
   expect(screen.queryAllByText('Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.')).toHaveLength(times);

@@ -10,6 +10,7 @@ const { isCommercialProperty } = require('./pricing-engine/commercial-helpers');
 const { deriveTotals, stampPestCurveVersion } = require('./estimator-engine/draft-builder');
 const { computeMembershipContext } = require('./estimate-membership-context');
 const { quotedGrassType, resolveTrackKey } = require('./lawn-grass-context');
+const { isBahiaGrass } = require('./lawn-program');
 const { resolveCustomerQualifyingEvidence, loadOwnedRecurringServiceKeys } = require('./waveguard-existing-services');
 const { normalizedEstimateStreet, normalizedStampedStreet } = require('./estimate-property-linkage');
 const { resolveVisitPropertyScope, sameResolvedProperty, customerHasOnlyPrimaryPremises } = require('./service-report/visit-property-scope');
@@ -80,7 +81,9 @@ async function loadPriorDims(trx, { customerId, scope, address, cachedLookup }) 
 function resolveLawnTrack(prop, pTurf, pCust, isPrimary) {
   if (prop?.lawn_type) return resolveTrackKey(null, quotedGrassType(prop.lawn_type));
   if (!isPrimary) return null;
-  return resolveTrackKey(pTurf?.track_key, quotedGrassType(pTurf?.grass_type || pCust?.lawn_type));
+  // A grass somebody recorded outranks an older Bahia code ('D').
+  const staleCode = pTurf?.grass_type && isBahiaGrass(pTurf.track_key);
+  return resolveTrackKey(staleCode ? null : pTurf?.track_key, quotedGrassType(pTurf?.grass_type || pCust?.lawn_type));
 }
 async function resolveDims(trx, { customer, property, scope, address, isPrimary, cachedLookup }) {
   const [prior, turf] = await Promise.all([loadPriorDims(trx, { customerId: customer.id, scope, address, cachedLookup }), isPrimary ? trx('customer_turf_profiles').where({ customer_id: customer.id, active: true }).first('lawn_sqft', 'grass_type', 'track_key').catch(() => null) : Promise.resolve(null)]);

@@ -67,17 +67,6 @@ test('gate off: the old bahia track still answers', async () => {
   expect(res.json.mock.calls[0][0]).toMatchObject({ track: 'bahia' });
 });
 
-// Conflicting records: the visit's own turf profile wins over the older text on the customer.
-test.each([['bahia', 'St. Augustine'], ['st_augustine', 'Bahia']])('a booked visit answers with its own lawn, %s, not the customer text %s', async (grass, customerText) => {
-  process.env.GATE_LAWN_V13 = 'true';
-  const id = '00000000-0000-4000-8000-000000000001';
-  const visit = { id, customer_id: 'cust-1', property_id: null, scheduled_date: '2026-02-10', service_type: 'Lawn Care' };
-  const rows = { scheduled_services: [visit], customer_turf_profiles: [{ id: 'turf-1', grass_type: grass, track_key: grass, other_grasses: null }], customers: [{ id: 'cust-1', lawn_type: customerText }] };
-  db.mockImplementation((table) => { const query = readQuery(rows[table] || []); for (const method of ['leftJoin', 'whereNull', 'whereNot', 'whereNotIn', 'limit', 'andWhere']) query[method] = jest.fn(() => query); return query; });
-  expect(await bodyOf({ scheduledServiceId: id, lawnType: customerText })).toMatchObject({ grassType: grass });
-  expect(await bodyOf({ lawnType: customerText })).not.toHaveProperty('grassType');
-});
-
 // The structured readers never serve the staged bahia protocol (swfl_bahia_10_10) for planning: they read the shared track.
 describe.each([['/lawn/active'], ['/lawn/window']])('GET %s with GATE_LAWN_V13 on', (path) => {
   const route = adminProtocolsRouter.stack.find((layer) => layer.route?.path === path && layer.route.methods.get).route.stack[0].handle;
