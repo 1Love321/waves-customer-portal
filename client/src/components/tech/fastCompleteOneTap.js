@@ -99,6 +99,7 @@ function patchRestoredProductRow(row, saved, meta = null) {
     ...(methodInput ? { methodInput } : {}),
     ...restoredTyping(row, saved, rateInput),
     ...restoredEntry(saved.sprayEntry),
+    typedLast: !!meta?.typedLast,
   };
 }
 
@@ -177,6 +178,7 @@ export function oneTapVisitCompletionBody({
       photoCount: visitPhotos.photos.length,
       ...(captions.length ? { photoCaptions: captions } : {}),
       productMeta: active.map((row) => ({
+        ...(row.ownMix && row.typedLast && { typedLast: true }),
         productId: row.productId,
         name: row.name,
         followsVisitMethod: followsVisitMethod(row),

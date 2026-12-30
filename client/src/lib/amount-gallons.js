@@ -90,7 +90,12 @@ export function strengthPatches(rows, row, level, method) {
 export function onOffPatches(rows, row, method) {
   const patches = tapPatches(rows, row);
   const mate = !row.active && inTank(rows, row).find((item) => item.productId !== row.productId && item.active);
-  if (!mate) return patches;
+  // What comes back with it goes in its tank as that is now.
+  if (!mate) {
+    const next = rows.map((item) => (item.productId === row.productId ? { ...item, ...ON } : item));
+    const others = row.active ? [] : next.filter((item) => item.productId !== row.productId && patches[item.productId]);
+    return Object.assign({}, patches, ...others.map((item) => onOffPatches(next, item, method)));
+  }
   if (mate.ownMix) return { [row.productId]: { ...ON, ownMix: true, ...NO_STRENGTH, workedGallons: null, sprayedGallons: mate.sprayedGallons, gallonsOther: mate.gallonsOther } };
   const outOfMix = row.ownMix ? { ownMix: false, rateInput: null } : {};
   const worked = workedGallons(mate, eachGallon(mate, method));

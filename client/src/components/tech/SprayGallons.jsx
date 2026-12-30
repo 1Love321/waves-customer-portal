@@ -10,8 +10,8 @@ import { pickerRow } from '../../lib/amount-gallons';
 import { MOST_LAWN_GALLONS, inUsageUnit, lawnRateText } from '../../lib/lawn-sheet-rows';
 import { gallonsOf, perGallonOf } from '../../lib/lawn-weed-gallons';
 
-/** The gallons picked for a spot spray: they replace an amount said aloud or kept from last time. */
-export const spotGallonsPatch = (row, patch) => ({ ...patch, ...(!row.ownMix && (row.amountTyped || row.fromLast) ? { totalAmount: '' } : {}) });
+/** The gallons picked for a spot spray: they replace any amount that stood, outside a different mix. */
+export const spotGallonsPatch = (row, patch) => ({ ...patch, ...(row.ownMix ? {} : { totalAmount: '', amountTyped: false }) });
 
 // "Different mix" on keeps the amount as it shows, and any gallons entered. Off, the amount goes back to the gallons entered.
 const ownMixPatch = (row, shown) => (row.ownMix

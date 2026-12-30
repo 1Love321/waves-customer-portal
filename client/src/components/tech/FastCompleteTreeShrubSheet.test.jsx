@@ -1118,6 +1118,17 @@ describe('a spray entered in gallons', () => {
     expect(sent.sprayEntry).toEqual({ entered: 'mix', typed: ['gallons'] });
   });
 
+  test('gallons picked after a different mix is switched off work the amount out again', async () => {
+    const request = await open();
+    const mix = () => fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
+    pick('4');
+    mix();
+    pick('Other');
+    mix();
+    pick('2');
+    expect((await completeBody(request)).products.find((row) => row.productId === 'tank')).toMatchObject({ sprayedGallons: 2, totalAmount: 1 });
+  });
+
   test('last time\'s amount stands until gallons are picked', async () => {
     const request = await open({ totalAmount: 3, amountUnit: 'fl_oz', serviceDate: '2026-09-01' });
     pick('2');

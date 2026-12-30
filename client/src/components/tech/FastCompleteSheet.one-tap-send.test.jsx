@@ -450,11 +450,11 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     const product = { name: 'Atticus Antapex WSG', default_rate: '10-30', default_unit: 'g/gal' };
     const fresh = { productId: 'antapex', name: product.name, product, dimension: 'weight', active: true, totalAmount: '', amountUnit: 'g', mixRate: '10', rateInput: null };
     const body = oneTapVisitCompletionBody({
-      form: { note: '' }, rows: [{ ...fresh, ownMix: true, totalAmount: '45', rateInput: '', amountTyped: true, sprayedGallons: 2 }], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {},
+      form: { note: '' }, rows: [{ ...fresh, ownMix: true, totalAmount: '45', rateInput: '', amountTyped: true, typedLast: true, sprayedGallons: 2 }], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {},
       recordedApplication: () => ({ applicationMethod: 'spot_treatment' }), followsVisitMethod: () => true,
     });
     const [back] = hydrateProductRowsFromUndo([fresh], { ...body, autoGenerateReport: true });
-    expect(back).toMatchObject({ ownMix: true, totalAmount: '45', amountTyped: true, sprayedGallons: 2, mixRate: '10' });
+    expect(back).toMatchObject({ ownMix: true, totalAmount: '45', amountTyped: true, typedLast: true, sprayedGallons: 2, mixRate: '10' });
     expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '22.5', rateUnit: 'g/gal' });
   });
 
