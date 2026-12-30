@@ -8,6 +8,7 @@ jest.mock('../services/notification-triggers', () => ({ triggerNotification: jes
 jest.mock('../services/estimate-deposits', () => ({ sweepTerminalEstimateDeposits: jest.fn() }));
 
 const { randomUUID } = require('node:crypto');
+const { testPhone } = require('./helpers/test-phone');
 const { etDateString, addETDays, parseETDateTime } = require('../utils/datetime-et');
 
 const SKIP = !process.env.DATABASE_URL;
@@ -29,7 +30,7 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     await db.destroy();
   });
   beforeEach(async () => {
-    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+    const phone = testPhone();
     [customer] = await db('customers').insert({ first_name: 'Fixture', last_name: 'Promise', phone, email: `${randomUUID()}@example.com`,
       address_line1: '1 Test St', city: 'Bradenton', state: 'FL', zip: '34205', referral_code: randomUUID().slice(0, 10) }).returning('*');
     call = await insertCall({ from_phone: phone, created_at: new Date(Date.now() - 48 * HOUR) });
