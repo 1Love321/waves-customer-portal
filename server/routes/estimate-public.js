@@ -27952,19 +27952,18 @@ function isOnlyShrubProgram(serviceKey, tierKeys) {
 // accept handler can resolve the exact same number. Returns null when there is
 // nothing extra to vary (pest-only, or no non-pest service has >1 tier), or for
 // no-pest bundles — in those cases the existing (non-combo) ladder already
-// covers it. Per-service combos require a pest axis: the billing cadence /
-// interval is driven by the pest cadence, so a no-pest bundle must NOT inherit a
-// placeholder pest cadence (it would mis-resolve billing to quarterly/per-app).
-// One exception: shrubs offered at 4 and 6 visits without pest vary on that alone.
-// Those combinations name no pest cadence and are priced on the bundle's own entry.
+// covers it. Without pest every service with more than one visit count still varies
+// (owner 2026-12-30: "All the 9 and 12 should show"). Those combinations name no pest
+// cadence, so billing never inherits a placeholder one, and are priced on the bundle's own entry.
 function buildServiceCadenceCombos(v1, prefs, resultStats, { pestOnly = false, programMinMonthly, lawnCostFloorArmed, lawnFloorMonthly, lawnNetMinPerVisit, breachAuthorizedPestKey = null } = {}) {
   if (!v1 || !Array.isArray(v1.services)) return null;
   const hasPest = Array.isArray(v1.pestTiers) && v1.pestTiers.length > 0;
   const recurringKeys = Array.from(new Set(v1.services.map(recurringServiceKey).filter(Boolean)));
   const tierBaseMap = nonPestTierBaseMap(resultStats, programMinMonthly, { lawnCostFloorArmed });
-  const shrubsVaryAlone = recurringKeys.length > 1 && shrubChoice.isVisitChoice(resultStats?.ts);
+  const tierCount = (k) => Object.keys(tierBaseMap[k] || {}).length;
+  if (!hasPest && (recurringKeys.length < 2 || !recurringKeys.some((k) => tierCount(k) > 1))) return null;
   const selectableNonPest = recurringKeys.filter(
-    (k) => tierBaseMap[k] && (hasPest || (k === 'tree_shrub' && shrubsVaryAlone)) && (Object.keys(tierBaseMap[k]).length > 1 || isOnlyShrubProgram(k, Object.keys(tierBaseMap[k]))),
+    (k) => tierCount(k) > 1 || isOnlyShrubProgram(k, Object.keys(tierBaseMap[k] || {})),
   );
   if (!selectableNonPest.length) return null;
 
@@ -28510,8 +28509,8 @@ function buildPricingServices(payload = {}, estimate = {}, estData = {}) {
     if (canSplitRecurringSelectableLadder(frequencies, allRecurringKeys)) {
       const hasRecurringPestSection = recurringKeys.includes('pest_control');
       const hasSelectableLadder = frequencies.filter((frequency) => frequency?.key).length > 1;
-      // Without pest only the shrub program can vary (buildServiceCadenceCombos).
-      const ownLadderKeys = recurringKeys.filter((key) => hasServiceCadenceCombos && key !== 'pest_control' && (hasRecurringPestSection || key === 'tree_shrub'));
+      // Without pest, only what the combinations vary: a page copy frozen at send may vary shrubs alone.
+      const ownLadderKeys = recurringKeys.filter((key) => hasServiceCadenceCombos && key !== 'pest_control' && (hasRecurringPestSection || payload.serviceCadenceCombos[0].selection?.[key]));
       const splitSections = recurringRows.map(([key, recurringService]) => {
         const category = categoryForRecurringServiceKey(key) || key;
         // Non-pest services in a bundle expose their OWN cadence ladder (the
