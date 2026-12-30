@@ -324,6 +324,26 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     await expect(changeCredit(id, CREDIT, { conn })).rejects.toMatchObject({ status: 404 });
   });
 
+  test('a credit updated after the upgrade renewed still leaves one plan', async () => {
+    await label(await book('2035-06-07', 'OPENAI *CHATGPT SUBSCR', 200), { plan: 'Pro', account: 'a@example.com' }, { now: NOW, conn });
+    await book('2035-07-14', 'OPENAI *CHATGPT SUBSCR', 500);
+    const later = new Date('2035-07-15T15:00:00Z');
+    await AiCredits.add({ ...CREDIT, company: 'openai', plan: 'Pro 500', price: '500', left: '500', total: '500', expiresOn: '2035-08-14' }, { now: later, conn });
+    expect((await read(later)).subscriptions).toMatchObject([{ plan: 'Pro 500', account: 'a@example.com', amount: 500, due: '2035-08-14' }]);
+  });
+
+  test('with two paid plans on one account, a credit goes with the one at its price', async () => {
+    for (const [day, amount] of [['05-02', 100], ['05-15', 200], ['06-02', 100], ['06-15', 200]]) {
+      await label(await book(`2035-${day}`, 'ANTHROPIC* CLAUDE SUB', amount), { account: 'a@example.com' }, { now: NOW, conn });
+    }
+    const now = new Date('2035-06-20T15:00:00Z');
+    for (const expiresOn of ['2035-07-02', '2035-07-09']) {
+      const { id } = await AiCredits.add({ ...CREDIT, left: '50', total: '100', price: '100', expiresOn }, { now, conn });
+      expect((await read(now)).subscriptions.map((s) => s.amount).sort()).toEqual([100, 200]);
+      await AiCredits.remove(id, { conn });
+    }
+  });
+
   test('a credit names the plan that renews nearest its day, never one that ended months ago', async () => {
     await book('2035-04-01', 'ANTHROPIC* CLAUDE SUB', 200);
     await credit();

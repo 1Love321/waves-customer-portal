@@ -176,23 +176,32 @@ const PRODUCTS = { anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Google One' 
 
 const lastDay = (sub) => sub.charges.at(-1).day;
 
-// How many days apart a subscription nobody named and a credit renew, or null when it is not the credit's plan: another price,
-// another day, or more than one bill missing from the books, as with a plan that ended.
+const priceOf = (sub) => sub.charges.at(-1).amount;
+
+// How many days apart a subscription and a credit renew, or null when it is not the credit's plan: another price, another day,
+// or more than one bill missing from the books, as with a plan that ended.
 function daysApart(sub, { price, expiresOn }) {
-  if (accountOf(sub) || !samePrice(sub.charges.at(-1).amount, price)) return null;
+  if (!samePrice(priceOf(sub), price)) return null;
   const due = nextDay(sub.charges);
   const near = Array.from({ length: 14 }, (_, i) => Math.abs(diffDateOnlyDays(addMonthsSameDay(due, 1 - i), expiresOn)));
   return Math.min(...near) <= EARLY_DAYS ? Math.min(...near) : null;
 }
 
-// The plan a credit came with: the one he gave the same account, or the unnamed one that renews nearest the credit's day.
+const nearest = (subs, credit) => subs.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit))[0];
+
+// The plan a credit came with, by what the charges say and not by the day he saved it, which moves each time he updates it.
 function planFor(credit, subs) {
   const latest = subs.filter((s) => !s.credit && s.charges[0]?.kind.name === PRODUCTS[credit.company]).sort((a, b) => lastDay(b).localeCompare(lastDay(a)));
-  const named = latest.find((s) => accountOf(s) === credit.account.toLowerCase());
-  const [near] = latest.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit));
-  // An upgrade's first bill can come on another day than the old plan's. It began after he saved the credit, so it is that plan.
-  const renewed = named && near && near.charges[0].day > credit.notedOn && !stillPaid(named, near);
-  return renewed ? { sub: near, replaced: named } : { sub: named || near };
+  const mine = latest.filter((s) => accountOf(s) === credit.account.toLowerCase());
+  const exact = nearest(mine, credit);
+  if (exact) return { sub: exact };
+  const own = mine.find((s) => samePrice(priceOf(s), credit.price)) || mine[0];
+  const near = nearest(latest.filter((s) => !accountOf(s)), credit);
+  if (!own || !near) return { sub: own || near };
+  // An upgrade's first bill can come on another day than the old plan's, so it began where his old plan stopped.
+  if (near.charges[0].day > lastDay(own)) return { sub: near, replaced: own };
+  // His other plan is still paid at its own price, so the credit is not an upgrade of it.
+  return { sub: stillPaid(own, near) && !samePrice(priceOf(own), credit.price) ? near : own };
 }
 
 // The credit the owner saved for a plan also says that the plan is paid, its price and its next bill (owner 2026-12-30: a plan
