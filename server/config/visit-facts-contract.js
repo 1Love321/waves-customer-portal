@@ -677,7 +677,7 @@ function genericCompletionFacts(opts = {}) {
         { file: REENTRY, section: 'Re-entry ready-time summary (exterior dry-down), read by the report and delivery paths' },
       ]),
       whenMissing: 'fallback',
-      notes: 'Prefilled from the product label REI / service-line default (productReentryFloor, getAdvisoryDefaults); the tech\'s stepper only raises or lowers it, and a lowering override is dropped when the applied product\'s REI is unverifiable (the computed default stands unmarked). Absent a tech adjustment, the computed default is what persists here — never a missing value.',
+      notes: 'Prefilled from the product label REI / service-line default (productReentryFloor, getAdvisoryDefaults); the tech\'s stepper only raises or lowers it, and a lowering override is dropped when the applied product\'s REI is unverifiable (the computed default stands unmarked). Absent a tech adjustment, the computed default is what persists here — never a missing value. Outside lawn, when every applied product\'s label says until dry and no person set the minutes, advisory.reentry_until_dry is stored beside it and the report shows "once dry" outside and inside instead of a time.',
     },
     {
       key: 'reentry_interior_minutes',
@@ -1253,7 +1253,7 @@ const UNREGISTERED_INTERNAL_KEYS = Object.freeze({
   reviewFirstAskLock: 'Review-ask audit marker (first review ask): a never-asked customer\'s "no ask" kept on, or turned off with the "Complaint on site" reason or (GATE_REVIEW_ALREADY_REVIEWED) the "Already left a review" reason, which also marks the customer reviewed; read back by a committed retry and the visit-closeout packet, never a report claim.',
   incompleteReason: 'Internal completion-state bookkeeping (why a visit is marked incomplete), not a customer-facing fact.',
   payLinkOmitted: 'Office bookkeeping: the operator chose "report only, no pay link"; read by the next-day office alert (report-only-payment-alert.js), never rendered on the report.',
-  cardChargeSkippedAtCloseout: 'Office billing bookkeeping: operator chose "Don\'t charge saved card" at closeout (check, cash, Zelle, or already-sent invoice); read by completion charge rails, stripe.js, completion-balance-sweep, autopay-invoice-hold, and report-only-payment-alert, never rendered on the customer report.',
+  cardChargeSkippedAtCloseout: 'Office billing bookkeeping: operator chose "Don\'t charge saved card" at closeout (another way to pay, or an already-sent invoice); read by completion charge rails, stripe.js, completion-balance-sweep, autopay-invoice-hold, and report-only-payment-alert, never rendered on the customer report.',
   noPesticideApplied: 'Internal closeout-compliance marker: technician confirmed a performed visit applied no pesticide (e.g., physical nest removal or heat-only treatment), read by closeout-status.js.',
   servicePhotoVisit: 'Frozen visit identity for binding recovered photo uploads and report reconciliation to their original completion record; internal ownership/revision bookkeeping, not a customer report fact.',
   propertyServiceArea: 'Frozen job-coverage bookkeeping (area treated vs the reviewed property area at completion) for job quantities and product-area math; not rendered on the customer report.',

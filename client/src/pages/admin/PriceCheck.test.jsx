@@ -46,7 +46,7 @@ it("says so when no customer named a price", async () => {
   adminFetch.mockImplementation(() => answer({ ...fixture, services: [], bundles: 0, competitors: [] }));
   show();
   expect(await screen.findByText("No customer has named one in 12 months")).toBeInTheDocument();
-  expect(screen.getByText("No data yet")).toBeInTheDocument();
+  expect(screen.getByText("No services to compare yet")).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Price check charts" })).not.toBeInTheDocument();
 });
 

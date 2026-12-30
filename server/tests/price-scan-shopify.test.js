@@ -62,6 +62,16 @@ describe('a pack size stated only in the page title', () => {
     expect(await fetchCandidate(storePage({ visited }), store, product)).toMatchObject({ price: 89.95, quantity: '1 gallon' });
     expect(visited.filter((url) => url.endsWith('/products/zorvex-tc'))).toHaveLength(1);
   });
+  test('the other pack sizes of the page come along, each with its own link; a page without our size still gives them', async () => {
+    const sized = (id, title, price) => ({ id, title, price, available: true, weight: 1000 });
+    const data = { ...listing, variants: [sized(1, '1 Pint', 2500), sized(2, '1 Gallon', 8995), sized(3, '2.5 Gallon', 19900), sized(4, '2.5 Gallon', 18900)] };
+    const packsOf = (candidate) => candidate.other_packs.map((pack) => [pack.quantity, pack.price, pack.source_url.split('=')[1]]);
+    const found = await fetchCandidate(storePage({ data }), store, product);
+    expect([found.quantity, found.price]).toEqual(['1 Gallon', 89.95]);
+    expect(packsOf(found)).toEqual([['1 Pint', 25, '1'], ['2.5 Gallon', 189, '4']]);
+    const without = await fetchCandidate(storePage({ data: { ...data, variants: data.variants.slice(2) } }), store, product);
+    expect(packsOf(without)).toEqual([['2.5 Gallon', 189, '4']]);
+  });
   test('a listing that is another product is not opened', async () => {
     const visited = [];
     await fetchCandidate(storePage({ visited, data: { ...listing, title: 'Quilbar Fungicide' } }), store, product);
