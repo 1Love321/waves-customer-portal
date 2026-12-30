@@ -51,6 +51,7 @@ import KeptRows from "../../components/admin/KeptRows";
 import KeptRoom from "../../components/KeptRoom";
 import useKeptRead from "../../hooks/useKeptRead";
 import { HoldUntilFresh } from "../../hooks/usePhoneListReturn";
+import { midSentence, requestReason } from "../../lib/requestReason";
 
 const ANY_WIDTH = { anyWidth: true };
 
@@ -126,7 +127,7 @@ function adminFetch(path, options = {}) {
       } catch {
         /* non-JSON error body */
       }
-      throw Object.assign(new Error(detail || `HTTP ${r.status}`), { status: r.status });
+      throw Object.assign(new Error(requestReason(detail, r.status, options.method)), { status: r.status });
     }
     return r.json();
   });
@@ -2095,7 +2096,7 @@ function MileageTotals({ read }) {
             fontSize: 14,
           }}
         >
-          Couldn't load mileage totals ({read.error.message}). YTD figures are unknown,
+          Couldn't load mileage totals ({midSentence(read.error.message)}). YTD figures are unknown,
           not zero.
         </div>
       )}
@@ -2616,7 +2617,7 @@ function ExportsTab() {
             Authorization: `Bearer ${localStorage.getItem("waves_admin_token")}`,
           },
         });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (!resp.ok) throw new Error(requestReason("", resp.status));
         const blob = await resp.blob();
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
@@ -4214,7 +4215,7 @@ export function BankImportTab() {
                               .catch((error) =>
                                 setNotice({
                                   error: true,
-                                  text: `Could not load matching candidates: ${error.message}. Choose the load-more option to retry.`,
+                                  text: `Could not load matching candidates: ${midSentence(error.message)}. Choose the load-more option to retry.`,
                                 }),
                               );
                             return;
@@ -4311,7 +4312,7 @@ export function BankImportTab() {
                               .catch((error) =>
                                 setNotice({
                                   error: true,
-                                  text: `Could not load matching candidates: ${error.message}. Choose the load-more option to retry.`,
+                                  text: `Could not load matching candidates: ${midSentence(error.message)}. Choose the load-more option to retry.`,
                                 }),
                               );
                             return;
@@ -4329,7 +4330,7 @@ export function BankImportTab() {
                               .catch((error) =>
                                 setNotice({
                                   error: true,
-                                  text: `Could not load matching candidates: ${error.message}. Choose the load-more option to retry.`,
+                                  text: `Could not load matching candidates: ${midSentence(error.message)}. Choose the load-more option to retry.`,
                                 }),
                               );
                             return;
