@@ -520,9 +520,18 @@ function reusableTodayResult(todayRow, kw = null) {
   };
 }
 
+// DataForSEO rejects Parrish by name, so its searches go by map point.
+function serpLocationFor(kw) {
+  if (kw.primary_city === 'Parrish') return require('./aio-gap-sweep').CITY_COORDS.Parrish;
+  return `${kw.primary_city || 'Bradenton'},Florida,United States`;
+}
+
+// Most blank searches one run asks for a second time. Each is a paid lookup.
+const MAX_BLANK_RETRIES = 25;
+
 async function fetchKeywordSnapshot(kw) {
   if (dataforseo.configured) {
-    const location = `${kw.primary_city || 'Bradenton'},Florida,United States`;
+    const location = serpLocationFor(kw);
     const serpData = dataforseo.isPaymentRequired() ? null : await dataforseo.serpOrganic(kw.keyword, location);
     if (!serpData && dataforseo.isPaymentRequired()) return { skipped: 'payment_required' };
     const items = extractSerpResultItems(serpData);
@@ -564,13 +573,21 @@ class RankTracker {
     logger.info(`Rank tracker: checking ${keywords.length} keywords`);
 
     let tracked = 0;
+    // A search that came back blank goes to the end of the line once.
+    const queue = [...keywords];
+    let retries = 0;
 
-    for (const kw of keywords) {
+    for (let i = 0; i < queue.length; i += 1) {
+      const kw = queue[i];
       try {
         const result = await this.checkKeyword(kw, today);
         if (result?.skipped === 'payment_required') {
           logger.warn('Rank tracker: stopping run — DataForSEO returned 402 Payment Required');
           break;
+        }
+        if (result?.skipped === 'no_result' && i < keywords.length && retries < MAX_BLANK_RETRIES) {
+          queue.push(kw);
+          retries += 1;
         }
         if (result?.skipped || result?.wrote === false) continue;
         tracked++;
@@ -583,7 +600,7 @@ class RankTracker {
     // when keywords were processed (including all-reused retries after an alert failure).
     const alerts = keywords.length > 0 ? await refreshDailyRankDropAlert(today) : [];
 
-    logger.info(`Rank tracker: ${tracked} checked, ${alerts.length} alerts`);
+    logger.info(`Rank tracker: ${tracked} checked, ${retries} asked twice, ${alerts.length} alerts`);
     return { tracked, alerts };
   }
 
