@@ -1095,6 +1095,22 @@ describeDb('Bid Desk (PostgreSQL)', () => {
       await service.closeLapsedBids({ now: NOW });
       expect(await mockPg('bid_opportunities').where({ id: bidId }).first()).toMatchObject({ status: 'no_bid', decision_note: 'Closed by itself: 14 days passed with no decision.' });
     });
+    test('an addendum and the date reminders stay silent until it is marked Bid', async () => {
+      const first = await notice('Facility Maintenance Services');
+      const { bidId } = await service.ingestEmail(first);
+      const addendum = () => storeEmail({ from_address: 'procurement@fixture-county.example', subject: 'Addendum 1: Facility Maintenance Services', body_text: 'Addendum 1. Bid Due: October 3, 2026', gmail_thread_id: first.gmail_thread_id });
+      const rung = () => raiseAdminAlert.mock.calls.length + raiseAdminAlertWithReopen.mock.calls.length;
+      await mockPg('bid_opportunities').where({ id: bidId }).update({ due_at: new Date(NOW.getTime() + 2 * DAY), due_confirmed: true, questions_due_at: new Date(NOW.getTime() + DAY) });
+      await service.sendDueReminders({ now: NOW });
+      expect(rung()).toBe(0);
+      await service.sendDateReminders({ now: NOW });
+      expect(rung()).toBe(0);
+      expect((await service.ingestEmail(await addendum())).bidId).toBe(bidId);
+      expect(rung()).toBe(0);
+      await mockPg('bid_opportunities').where({ id: bidId }).update({ status: 'bid', needs_date_confirmation: false });
+      await service.ingestEmail(await addendum());
+      expect(rung()).toBe(1);
+    });
     test('is left out when it plainly names another trade, and in old mail', async () => {
       expect(await service.ingestEmail(await notice('Roofing Replacement'))).toEqual({ skipped: 'outside_trade' });
       expect(await service.ingestEmail(await notice('Facility Maintenance Services'), { historical: true })).toEqual({ skipped: 'outside_trade' });

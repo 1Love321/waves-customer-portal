@@ -316,6 +316,8 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
 
 // ---------- owed notifications ----------
 
+const undecidedCheck = (bid) => bid.trade_unclear && bid.status === 'new';
+
 /**
  * Rings the notification owed for one filed email, at most once. A bid that is no longer open (decided while the
  * bell was down) or was filed as history is marked delivered without ringing.
@@ -329,8 +331,8 @@ async function deliverOwedAlert(linkId) {
       .first(['id', 'subject', 'from_name', 'from_address', 'classification', 'label_ids', 'authentication_results']);
     const email = row ? withProviderCheck(row) : null;
     // Moot: the bid is gone, history or closed, or the bell's own job is already done (a new-bid bell after the
-    // decision; an addendum bell after the date was confirmed).
-    const moot = !bid || bid.historical || !OPEN_STATUSES.includes(bid.status) || !email || isSpam(email)
+    // decision; an addendum bell after the date was confirmed). A Check bid rings nothing until it is marked Bid.
+    const moot = !bid || bid.historical || undecidedCheck(bid) || !OPEN_STATUSES.includes(bid.status) || !email || isSpam(email)
       || (link.alert_kind === 'new' && bid.status !== 'new')
       || (link.alert_kind === 'addendum' && !bid.needs_date_confirmation);
     if (!moot) {
@@ -509,6 +511,7 @@ async function sendDueReminders({ now = new Date() } = {}) {
   const candidates = await db('bid_opportunities')
     // A date waiting on an addendum check is not reminded until it is confirmed again.
     .where({ due_confirmed: true, historical: false, needs_date_confirmation: false })
+    .whereNot((q) => q.where({ trade_unclear: true, status: 'new' }))
     // A notice closed on SAM.gov never reminds (email bids have no source_active, NULL).
     .whereRaw('source_active IS DISTINCT FROM false')
     .whereIn('status', ['new', 'bid'])
@@ -562,6 +565,7 @@ async function sendDateReminders({ now = new Date() } = {}) {
   const window = (column, stamp) => (q) => q.whereNull(stamp).where(column, '>', now).where(column, '<=', twoDays);
   const candidates = await db('bid_opportunities')
     .where({ historical: false, needs_date_confirmation: false })
+    .whereNot((q) => q.where({ trade_unclear: true, status: 'new' }))
     .whereRaw('source_active IS DISTINCT FROM false')
     .whereIn('status', ['new', 'bid'])
     // A questions date is typed (confirmed); a job-walk date needs the operator's confirmation.
