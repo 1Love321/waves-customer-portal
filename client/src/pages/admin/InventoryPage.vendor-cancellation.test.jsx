@@ -118,7 +118,7 @@ describe('Record vendor cancellation', () => {
     expect(within(dialog).getByText(/The request is cancelled\./)).toBeInTheDocument();
     const record = within(dialog).getByRole('button', { name: 'Record cancellation' });
     expect(record).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: CONFIRM }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: CONFIRM }));
     expect(record).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep order' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -130,7 +130,7 @@ describe('Record vendor cancellation', () => {
     mount();
     const dialog = await openDialog();
     const loadsBefore = queueLoads();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: CONFIRM }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: CONFIRM }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record cancellation' }));
     expect(await screen.findByText('Vendor cancellation recorded. The request is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -154,7 +154,7 @@ describe('Record vendor cancellation', () => {
     installFetch({ record: () => reply({ error: 'This order changed after the Restock tab loaded. Reload it and check the order again.', code: 'order_changed' }, 409) });
     mount();
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: CONFIRM }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: CONFIRM }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record cancellation' }));
     expect(await within(dialog).findByText('This order changed after the Restock tab loaded. Reload it and check the order again.')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe('Record vendor cancellation', () => {
     expect(await screen.findByText('Late auto-order — receive it, or record a vendor cancellation.')).toBeInTheDocument();
     const dialog = await openDialog();
     expect(within(dialog).getByText(/The request stays received\./)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: CONFIRM }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: CONFIRM }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record cancellation' }));
     expect(await screen.findByText('Vendor cancellation recorded. The request stays received.')).toBeInTheDocument();
   });
