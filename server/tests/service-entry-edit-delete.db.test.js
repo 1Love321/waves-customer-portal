@@ -186,6 +186,16 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect((await readings(one))[0]).toBe(33900);
   });
 
+  test('an entry logged without miles gets its own count back when a newer one goes', async () => {
+    const one = await setup();
+    const first = await log(one, {});
+    // Moved back ten days as if it had been logged then.
+    await db('maintenance_records').where({ id: first.id }).update({ performed_at: addETDays(new Date(), -10), created_at: addETDays(new Date(), -10) });
+    const newer = await log(one, { milesAtService: 39000 });
+    await remove(one, newer);
+    expect(await due(one)).toEqual([40500, addMonthsSameDay(daysAgo(10), 6), daysAgo(10), false]);
+  });
+
   test('corrected follow-up notes reach the open alert', async () => {
     const one = await setup();
     const entry = await log(one, { followUpNeeded: true, followUpDate: daysAgo(1), followUpNotes: 'Check the left side' });
