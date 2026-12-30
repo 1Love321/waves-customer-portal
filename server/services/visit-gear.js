@@ -63,6 +63,14 @@ const GEAR = {
   hardware_cloth: { name: 'Wire mesh (hardware cloth), 1/4 in', machine: 'Salmut hardware cloth, 1/4 in mesh' },
   wall_sealant: { name: 'DAP Concrete sealant, walls', machine: 'DAP Concrete sealant, gray (tube)' },
   metal_sealant: { name: 'ASI 502 silicone, metal', machine: 'ASI 502 silicone sealant (10.2 oz)' },
+  sheet_metal: { name: 'Sheet metal flashing', machine: 'galvanized-sheet-metal-flashing' },
+  mortar: { name: 'Mortar mix, tile eaves', machine: 'mortar-mix-bag' },
+  hex_screws: { name: 'Stainless hex screws', machine: 'stainless-hex-head-self-drilling-screws' },
+  seal_washers: { name: 'Rubber-backed washers', machine: 'rubber-backed-sealing-washers' },
+  concrete_screws: { name: 'Concrete screws, 3/16 in', machine: 'bobibbi-3-16-x-1-1-4-in-concrete-screws' },
+  impact_driver: { name: 'Impact driver', machine: 'milwaukee-m18-impact-driver' },
+  nut_driver: { name: 'Magnetic nut driver', machine: 'milwaukee-magnetic-nut-driver' },
+  caulk_gun: { name: 'Caulk gun', machine: 'caulk-gun-red' },
   steel_wool: { name: 'Steel wool', machine: 'Rhodes American steel wool, grade #2' },
   tin_snips: { name: 'Tin snips', machine: 'Craftsman tin snips' },
   headlamp: { name: 'Milwaukee light', machine: 'Milwaukee M18 Rover work light' },
@@ -125,7 +133,9 @@ const TRAPS = ['rat_traps', 'peanut_butter', ...LIGHT_AND_GLOVES];
 const COVER = ['hardware_cloth', 'wall_sealant', 'metal_sealant'];
 // Steel wool, and no copper mesh (owner 2026-12-28).
 const SEAL = ['steel_wool', ...COVER];
-const EXCLUDE = [...SEAL, 'tin_snips', 'driver', 'marker', 'safety_glasses', ...LIGHT_AND_GLOVES];
+// What the sealing card's Bring step lists (rodent-seal-card.js): to seal, to fasten, the tools and what to wear.
+const SEAL_CARD_GEAR = [...SEAL, 'sheet_metal', 'mortar', 'hex_screws', 'seal_washers', 'concrete_screws', 'impact_driver', 'nut_driver', 'station_drill', 'caulk_gun', 'tin_snips', 'tape_measure', 'ladder', 'flashlight', ...LIGHT_AND_GLOVES, 'safety_glasses'];
+const EXCLUDE = [...SEAL_CARD_GEAR, 'marker'];
 const CLEAN = ['bleach', 'respirator', 'safety_glasses', ...LIGHT_AND_GLOVES];
 // Every roach visit mixes Antapex or may (owner 2026-12-27: the cup, the Vulcan gloves and the respirator). The labels ask for gloves
 // and eye protection, so the glasses carry no "Optional"; the respirator inside is our own rule.
@@ -324,6 +334,7 @@ const CARD_GEAR = {
   palm_injection: PALM_CARD_GEAR,
   bed_bug: BED_BUG_CARD_GEAR,
   cockroach: ROACH_CARD_GEAR,
+  rodent: { 3: SEAL_CARD_GEAR, 6: SEAL_CARD_GEAR },
   termite: { 3: ['backpack_sprayer', 'nitrile_gloves_14'], 4: ['foam_drill_kit'], 5: ['bg_sprayer', 'nitrile_gloves_14'] },
 };
 
@@ -338,4 +349,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return shown.filter(({ key, steps }) => ((roach && !onCard.length) || steps || pictured.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, ASSESSMENT_CARD_GEAR, PLUGGING_CARD_GEAR, SOIL_TEST_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, ASSESSMENT_CARD_GEAR, PLUGGING_CARD_GEAR, SOIL_TEST_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR, SEAL_CARD_GEAR };

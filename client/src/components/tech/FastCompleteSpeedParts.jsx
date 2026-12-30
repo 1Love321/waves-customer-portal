@@ -57,7 +57,7 @@ export function OvernightTimerChips({ since, service, value = null, locked = fal
   return (
     <div className="tech-visit-card" role="group" aria-label="Adjust overnight timer">
       <p className="tech-visit-muted tech-visit-status--warn">
-        {`Timer ran ${spanLabel} — tap actual time on site:`}
+        {`Timer ran ${spanLabel}. Tap actual time on site:`}
       </p>
       <div className="tech-speed-chips">
         {OVERNIGHT_DURATION_CHOICES.map((mins) => (

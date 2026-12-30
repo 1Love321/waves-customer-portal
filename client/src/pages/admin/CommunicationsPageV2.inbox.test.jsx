@@ -1017,7 +1017,7 @@ it("blocks submit when the selected photos belong to different customers", async
   expect(checkboxes).toHaveLength(2);
   fireEvent.click(checkboxes[1]);
   fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
-  expect(screen.getByText("Selected photos belong to different customers — pick photos from one customer.")).toBeInTheDocument();
+  expect(screen.getByText("Selected photos belong to different customers. Pick photos from one customer.")).toBeInTheDocument();
   expect(fetch.mock.calls.some(([url]) => String(url).includes("/photo-assessments/"))).toBe(false);
 });
 
@@ -1045,7 +1045,7 @@ it("blocks submit when a linked photo is mixed with an UNLINKED one (null custom
   expect(checkboxes).toHaveLength(2);
   fireEvent.click(checkboxes[1]);
   fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
-  expect(screen.getByText("Selected photos belong to different customers — pick photos from one customer.")).toBeInTheDocument();
+  expect(screen.getByText("Selected photos belong to different customers. Pick photos from one customer.")).toBeInTheDocument();
   expect(fetch.mock.calls.some(([url]) => String(url).includes("/photo-assessments/"))).toBe(false);
 });
 
