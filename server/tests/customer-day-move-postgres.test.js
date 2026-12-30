@@ -786,11 +786,27 @@ postgres('Quick Move moves one customer\'s whole day with one text (real Postgre
     expect((await offered(f, f.stops[0])).stops.map((s) => s.id)).toEqual(f.stops.map((v) => v.id));
   });
 
-  test('the day text was edited to leave the link out: each stop sends its own text', async () => {
+  test('the link choices could not follow the day: the stops still moved, and the sheet says so', async () => {
     const f = await fixture();
-    const row = () => db('sms_templates').where({ template_key: 'rain_out_moved_day_v2' });
+    jest.spyOn(require('../services/linked-day-jobs'), 'lockDay').mockRejectedValue(new Error('lock failed'));
+    expect((await move(f, f.stops[0], body(f.stops, day(4), '09:00'))).json).toMatchObject({ movedCount: 3, failedCount: 0, linksStayed: true });
+    jest.restoreAllMocks();
+    const g = await fixture();
+    expect((await move(g, g.stops[0], body(g.stops, day(4), '09:00'))).json).toMatchObject({ movedCount: 3, linksStayed: false });
+  });
+
+  test('the tapped stop moved while the day was being read: the new times count from where it is now', () => {
+    const { landingsOf } = require('../services/customer-day-move');
+    const at = (id, start, end) => ({ id, scheduled_date: today, window_start: start, window_end: end });
+    const landings = landingsOf({ service: at('a', '10:00', '11:00'), stops: [at('a', '09:00', '10:00'), at('b', '11:00', '12:00')], target: { date: day(4), window: { start: '14:00', end: '15:00' } } });
+    expect([...landings.values()].map((l) => l.start)).toEqual(['14:00', '16:00']);
+  });
+
+  test.each([['rain_out_moved_day_v2', '{link_clause}'], ['rain_out_moved_day_v2', '{service_type}'], ['rain_out_moved_v4', '{service_type}']])('%s was edited to leave %s out: each stop sends its own text', async (key, part) => {
+    const f = await fixture();
+    const row = () => db('sms_templates').where({ template_key: key });
     const { body: before } = await row().first('body');
-    await row().update({ body: before.replace('{link_clause}', '') });
+    await row().update({ body: before.replace(part, 'visit') });
     try {
       expect((await checked(f, day(4), '09:00')).customerDay.oneText).toBeFalsy();
       await move(f, f.stops[0], body(f.stops, day(4), '09:00'));

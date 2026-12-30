@@ -112,10 +112,12 @@ async function oneTextOn(customerId, date, stops, conn = db) {
 /**
  * Pure: where each stop lands: Map id -> { start, end }, or null when they cannot keep their spacing: one would leave the
  * day, end before it starts, or start off the full hour (AGENTS.md; an old half-hour visit). The picked time comes from the
- * request, so it is held to the same, and only its hours and minutes are passed on.
+ * request, so it is held to the same, and only its hours and minutes are passed on. The tapped stop counts as it was read with
+ * the others: `service` may be older.
  */
-function landingsOf({ service, stops, target }) {
+function landingsOf({ service: { id }, stops, target }) {
   const { bookedTarget } = rainOut();
+  const service = stops.find((row) => String(row.id) === String(id));
   const from = dateOnlyString(service.scheduled_date);
   const date = String(target.date).split('T')[0];
   const booked = bookedTarget(service, { date, window: target.window }, from).window;
@@ -134,9 +136,9 @@ function landingsOf({ service, stops, target }) {
 }
 
 // Why these stops cannot all land there, or null. The sheet and the move ask the same question.
-function landingProblem(service, { day, stops }, landings, date) {
+function landingProblem({ day, stops }, landings, date) {
   if (!landings || date < etDateString() || stops.some((row) => sameDayWindowElapsed(date, landings.get(String(row.id)).end))) return 'stops_do_not_fit';
-  return date === day && clock(landings.get(String(service.id)).start) === clock(service.window_start) ? 'stops_do_not_move' : null;
+  return date === day && clock(landings.get(String(stops[0].id)).start) === clock(stops[0].window_start) ? 'stops_do_not_move' : null;
 }
 
 // The stops outside their own technician's shift, one reader for each technician of the day: (target) => rows.
@@ -164,7 +166,7 @@ function conflictsOf(service, { stops }, landings, date, occupancy) {
 async function answerFor(service, offer, target, { occupancy, shiftRows }) {
   const landings = landingsOf({ service, stops: offer.stops, target });
   const date = String(target.date).split('T')[0];
-  if (landingProblem(service, offer, landings, date)) return { fits: false };
+  if (landingProblem(offer, landings, date)) return { fits: false };
   const { quickMoveShiftsPlan } = require('./lawn-rounds');
   return {
     fits: true,
@@ -263,7 +265,7 @@ async function moveStops(order, argsFor) {
   return { results, qualityDates, failure };
 }
 
-// The office's Link and Unlink answers hold for the day they were given on: when the whole day moves, they move with it.
+// The office's Link and Unlink answers hold for the day they were given on: when the whole day moves, they move with it. Did they?
 async function carryLinkChoices(service, stops, newDay) {
   const { lockDay } = require('./linked-day-jobs');
   const day = dateOnlyString(service.scheduled_date);
@@ -272,8 +274,10 @@ async function carryLinkChoices(service, stops, newDay) {
       for (const locked of [day, newDay].sort()) await lockDay(trx, service.customer_id, locked);
       await trx('linked_day_choices').whereIn('scheduled_service_id', stops.map((r) => r.id)).where({ service_date: day }).update({ service_date: newDay });
     });
+    return true;
   } catch (err) {
     logger.error(`[customer-day-move] link choices of customer ${service.customer_id} did not follow to ${newDay}: ${err.message}`);
+    return false;
   }
 }
 
@@ -347,7 +351,7 @@ async function planMove({ service, target, reasonCode, shownStops, ...asked }) {
   if (!offer || !sameSlots(shownStops, offer)) return refuse('stops_changed');
   const date = String(target.date).split('T')[0];
   const landings = landingsOf({ service, stops: offer.stops, target });
-  const problem = landingProblem(service, offer, landings, date);
+  const problem = landingProblem(offer, landings, date);
   if (problem) return refuse(problem);
   const oneText = await oneTextOn(service.customer_id, date, offer.stops);
   if (asked.note && asked.notifyCustomer) {
@@ -468,14 +472,14 @@ async function commitCustomerDay({ service, target, reasonCode, notifyCustomer, 
     ...args, reasonCode, technicianId: row.technician_id, target: { date, window: landings.get(String(row.id)) }, pinned: { tapped: row.id === service.id, address: addresses.get(String(row.id)) },
     notifyCustomer: notifyCustomer && !oneText, customerNote: row.id === service.id ? note : null,
   }));
-  if (!failure && date !== day) await carryLinkChoices(service, stops, date);
+  const linksStayed = !failure && date !== day && !await carryLinkChoices(service, stops, date);
   const moved = byLanding(stops.filter((row) => results.some((r) => r.ok && String(r.id) === String(row.id))), landings);
   const told = oneText && notifyCustomer ? await tellMoved(results, moved, {
     service, landings, date, note, reasonCode, actorUserId: args.actorUserId, operatorInitiated: args.operatorInitiated,
   }) : { results };
   // expectSchedule: the route syncs each reminder after the whole run, and must not undo a newer move.
   const answers = (await realWarnings(told.results, moved)).map((r) => (r.ok ? { ...r, expectSchedule: { date, windowStart: r.newWindow.start } } : r));
-  return { ...rainOut().summarizeCommitResults(answers), qualityDates: [...qualityDates], plansStayed: plansThatStayed(results, stops, date), ...(told.noteLeftOut ? { noteLeftOut: true } : {}) };
+  return { ...rainOut().summarizeCommitResults(answers), qualityDates: [...qualityDates], plansStayed: plansThatStayed(results, stops, date), linksStayed, ...(told.noteLeftOut ? { noteLeftOut: true } : {}) };
 }
 
 // Did the text about this moved stop also stand for its reminder? Asked by the route that syncs the reminders.

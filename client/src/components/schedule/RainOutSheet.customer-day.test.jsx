@@ -231,7 +231,8 @@ describe('RainOutSheet: all of this customer\'s stops', () => {
     const results = [{ id: 'a', ok: true, smsSent: true }];
     const say = (extra) => summarizeQuickMoveResult({ movedCount: 1, failedCount: 0, results, ...extra }, { notify: true, display: 'today' });
     expect(say({ noteLeftOut: true })).toMatchObject({ needsAttention: true, message: expect.stringContaining('The text went out without your note.') });
-    expect(say({}).needsAttention).toBe(false);
+    expect(say({ linksStayed: true })).toMatchObject({ needsAttention: true, message: expect.stringContaining('Link them again on the new day.') });
+    expect(say({ linksStayed: false }).needsAttention).toBe(false);
   });
 
   it.each([
