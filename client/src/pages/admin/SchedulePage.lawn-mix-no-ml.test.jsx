@@ -72,6 +72,12 @@ describe('Service Protocol drawer lawn mix', () => {
     expect(screen.getByRole('dialog', { name: 'Service Protocol' }).textContent).not.toMatch(ML_WORD);
   });
 
+  it.each([['St. Augustine with Bahia patches', 'st_augustine'], ['Palmetto with bahia', 'st_augustine'], ['Argentine bahia', 'bahia']])('older lawn text "%s" opens the %s program', async (lawnType, track) => {
+    vi.stubGlobal('fetch', vi.fn((url) => reply(String(url).includes('/turf-profile') ? { profile: null } : fixture(url))));
+    await act(async () => { render(<ProtocolPanel service={{ ...service, lawnType }} onClose={() => {}} />); });
+    await waitFor(() => expect(fetch.mock.calls.map(([url]) => String(url)).filter((url) => /programs\?track=|lawn-mix\?track=/.test(url)).map((url) => /track=([a-z_]+)/.exec(url)[1])).toEqual([track, track]));
+  });
+
   it('on a Bahia lawn, says what stays off it even with product warnings off; other product warnings stay hidden', async () => {
     const asked = [];
     vi.stubGlobal('fetch', vi.fn((url) => {

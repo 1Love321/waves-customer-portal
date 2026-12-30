@@ -1092,13 +1092,9 @@ function protocolTrackForLawnType(lawnType) {
     return value;
   if (value.includes("bermuda")) return "bermuda";
   if (value.includes("zoysia")) return "zoysia";
+  // Read before Bahia, as the server does: "St. Augustine with Bahia patches" is a St. Augustine lawn.
+  if (/augustine|floratam|palmetto|seville/.test(value)) return "st_augustine";
   if (value.includes("bahia")) return "bahia";
-  if (
-    value.includes("st. augustine") ||
-    value.includes("st augustine") ||
-    value.includes("st_augustine")
-  )
-    return "st_augustine";
   return null;
 }
 

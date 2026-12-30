@@ -2145,13 +2145,13 @@ function matchGrassTrack(grassType) {
   return null;
 }
 
-// A new lawn plan reads every name for Bahia (Argentine, Pensacola, 'D_Bahia') as Bahia. A value that names another grass too still parks
-// for review, and a quote saved before 2026-12-30 is read as it was sold.
+// A new lawn plan reads the plain names for Bahia as Bahia. The exact names only: a text that names anything else too still parks for
+// review. New plans only (the engine stamps legacyBahiaLawnPrice false on them): a saved quote, and the one-time anchor, which carries no
+// such stamp, read the grass as they always did.
+const BAHIA_PLAN_NAMES = new Set(['DBAHIA', 'BAHIAGRASS', 'ARGENTINE', 'ARGENTINEBAHIA', 'ARGENTINEBAHIAGRASS', 'PENSACOLA', 'PENSACOLABAHIA', 'PENSACOLABAHIAGRASS']);
 function lawnPlanTrack(grassType, options) {
-  const matched = matchGrassTrack(grassType);
-  if (matched || options.legacyBahiaLawnPrice === true) return matched;
-  const onlyBahia = !/augustine|floratam|bermuda|zoysia|mix/i.test(grassType);
-  return onlyBahia && require('../lawn-program').isBahiaGrass(grassType) ? 'bahia' : null;
+  const named = options.legacyBahiaLawnPrice === false && BAHIA_PLAN_NAMES.has(String(grassType || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  return named ? 'bahia' : matchGrassTrack(grassType);
 }
 
 function normalizeGrassType(grassType) {

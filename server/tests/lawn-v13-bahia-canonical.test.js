@@ -107,18 +107,29 @@ describe('pricing follows the same predicate', () => {
   const { priceLawnCare } = require('../services/pricing-engine/service-pricing');
   test.each(BAHIA)('gate on: track %s prices with no review', (track) => {
     process.env.GATE_LAWN_V13 = 'true';
-    expect(priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track })).toMatchObject({ track: 'bahia', requiresManualReview: false, manualReviewReasons: [] });
+    expect(priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track, legacyBahiaLawnPrice: false })).toMatchObject({ track: 'bahia', requiresManualReview: false, manualReviewReasons: [] });
   });
 });
 
 describe('what naming Bahia does not change', () => {
   const { priceLawnCare } = require('../services/pricing-engine/service-pricing');
-  const price = (track, options) => priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track, ...options });
+  const price = (track, options) => priceLawnCare({ turfSf: 4500, turfConfidence: 'HIGH' }, { track, legacyBahiaLawnPrice: false, ...options });
   test('a Bahia name costs what St. Augustine costs; a quote saved before keeps its review; another grass named too is still reviewed', () => {
     process.env.GATE_LAWN_V13 = 'true';
     expect(price('Pensacola').annual).toBe(price('st_augustine').annual);
     expect(price('Pensacola', { legacyBahiaLawnPrice: true })).toMatchObject({ track: 'st_augustine', requiresManualReview: true });
-    for (const other of ['St. Augustine with Bahia patches', 'paspalum']) expect(price(other)).toMatchObject({ track: 'st_augustine', requiresManualReview: true });
+    for (const other of ['St. Augustine with Bahia patches', 'Bahia / Paspalum', 'Palmetto with Bahia patches', 'paspalum']) expect(price(other)).toMatchObject({ track: 'st_augustine', requiresManualReview: true });
+  });
+
+  // A saved one-time quote carries only the one-lane stamp, so its anchor must read the grass as it did when it was sold.
+  test.each(['oneTimeLawn', 'lawnPestControl'])('a saved %s quote keeps its price whatever name for Bahia it holds', (service) => {
+    const { generateEstimate } = require('../services/pricing-engine/estimate-engine');
+    const total = (track) => {
+      const { lineItems } = generateEstimate({ homeSqFt: 2000, lotSqFt: 9000, measuredTurfSf: 4500, legacyLawnOneLane: true, legacyBahiaLawnPrice: true, services: { [service]: { track, treatmentType: 'weed' } } });
+      return lineItems.map((line) => [line.service, line.price]);
+    };
+    expect(total('st_augustine')[0][1]).toBeGreaterThan(0);
+    for (const name of ['D_Bahia', 'Pensacola', 'bahiagrass']) expect(total(name)).toEqual(total('paspalum'));
   });
 
   test('a St. Augustine lawn with Bahia patches is answered as St. Augustine: keep off the patches, no whole-lawn replacement', () => {
