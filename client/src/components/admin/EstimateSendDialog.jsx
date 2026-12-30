@@ -92,7 +92,7 @@ function parseCcEmails(raw, primaryEmail) {
   const list = [...seen];
   if (list.length > CC_MAX_COUNT) return { error: `You can CC up to ${CC_MAX_COUNT} email addresses.` };
   const primary = String(primaryEmail || "").trim().toLowerCase();
-  if (primary && list.includes(primary)) return { error: "Remove the customer's email from CC — they are already the main recipient." };
+  if (primary && list.includes(primary)) return { error: "Remove the customer's email from CC. They are already the main recipient." };
   return { list };
 }
 
@@ -507,6 +507,7 @@ export default function EstimateSendDialog({ request, onClose }) {
           {ccOffered && preview.proposalMode && <p className="text-14 text-ink-secondary">Proposal PDF attaches automatically.</p>}
           {ccOffered && <ProductDocsPicker estimateId={request.id} disabled={locked} selected={selectedProductDocs} onChange={(next) => { setSelectedProductDocs(next); setError(""); }} />}
           {ccOffered && <Field label="CC"><Input aria-label="CC" type="text" inputMode="email" autoComplete="off" disabled={locked} placeholder="name@example.com, second@example.com" value={ccInput} onChange={(e) => { setCcInput(e.target.value); setError(""); }} /></Field>}
+          {/* admin-ui-keep: money */}
           {preview.satellitePalmCount != null && <Field label="Palms you counted on the aerial photo" help="The satellite count can be too high. Count a clump or a multi-trunk palm as one palm." required><Input type="text" inputMode="numeric" autoComplete="off" disabled={locked} value={palmCount} onChange={(e) => { setPalmCount(e.target.value.replace(/\D/g, "").slice(0, 4)); setError(""); }} /></Field>}
           {needsAcknowledgment && <SwitchRow label={`${notice} I reviewed this warning and authorize this send.`} disabled={locked} checked={acknowledged} onChange={setAcknowledged} />}
           {outcome && <EstimateSendOutcome outcome={outcome} preview={preview} />}

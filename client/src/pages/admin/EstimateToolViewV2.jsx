@@ -316,7 +316,7 @@ const SPEND_SOURCE_LABEL = {
   prepaid_allocation: "prepaid allocation",
   per_application_fee: "billing stamp",
   monthly_rate_derived: "derived from monthly rate",
-  mixed_basis: "mixed basis — see properties",
+  mixed_basis: "mixed basis, see properties",
 };
 
 // A service active at more than one property is several contracts, each with
@@ -652,9 +652,9 @@ function commercialSuiteSizeNote(enrichedProfile) {
   const buildingNote = Number(enrichedProfile?.suiteBuildingTotalSqFt) > 0
     ? ` Building total ${Number(enrichedProfile.suiteBuildingTotalSqFt).toLocaleString()} sq ft.`
     : "";
-  const nameNote = suite.businessName ? ` — ${suite.businessName}` : "";
-  const linkNote = suite.source === "listing_verified_text" && suite.url ? ` Listing: ${suite.url} — confirm on site.` : "";
-  return `Suite size ${Number(suite.value).toLocaleString()} sq ft — from ${sourceLabel}${seatsNote}.${buildingNote}${nameNote}${linkNote}`;
+  const nameNote = suite.businessName ? ` ${suite.businessName}.` : "";
+  const linkNote = suite.source === "listing_verified_text" && suite.url ? ` Listing: ${suite.url}. Confirm on site.` : "";
+  return `Suite size ${Number(suite.value).toLocaleString()} sq ft, from ${sourceLabel}${seatsNote}.${buildingNote}${nameNote}${linkNote}`;
 }
 
 // Read-only roof evidence line (owner 2026-11-19): the county's own roof words
@@ -1720,7 +1720,7 @@ export function roofStyleReset() {
 const spotRepairPrice = (form, saved, live) => (form.exclSealScope === "whole_home" ? null : saved?.sealSpotPrice ?? (live === undefined ? false : live));
 const keptSpotPrice = (saved, id, form) => (saved && saved.id === id && form.svcExclusion ? { sealSpotPrice: saved.sealSpotPrice } : {});
 const perSpot = (spotPrice, older) => (spotPrice === false ? "price not loaded" : `$${spotPrice || older}/pt`);
-const exclusionStandardLabel = (spotPrice) => `Standard — ${perSpot(spotPrice, 75)}`;
+const exclusionStandardLabel = (spotPrice) => `Standard: ${perSpot(spotPrice, 75)}`;
 
 // The Roof/High points label. A home of two or more stories adds 30% to these points (rodent exclusion, owner 2026-11-26);
 // the label names the base rate and the rise so it never shows a rate the engine will not charge.
@@ -1729,8 +1729,8 @@ export function exclusionRoofHighLabel(form, exclusionPricingV2 = false, spotPri
   const twoStory = Number(form?.stories) >= 2;
   const storyText = exclusionPricingV2 ? "+50% two-story" : "+30% two-story";
   const tileText = exclusionPricingV2 ? "1.5x tile rate applies" : "tile rate applies";
-  if (tile) return twoStory ? `Roof/High — ${tileText}, ${storyText}` : `Roof/High — ${tileText}`;
-  return twoStory ? `Roof/High — $150/pt, ${storyText}` : `Roof/High — ${perSpot(spotPrice, 150)}`;
+  if (tile) return twoStory ? `Roof/High: ${tileText}, ${storyText}` : `Roof/High: ${tileText}`;
+  return twoStory ? `Roof/High: $150/pt, ${storyText}` : `Roof/High: ${perSpot(spotPrice, 150)}`;
 }
 
 // A saved roof style pick cannot be regenerated while the server has not confirmed the gate is on: the request would
@@ -1757,7 +1757,7 @@ function ExclusionRoofStyle({ evidence = null, blockedReason = "" }) {
         <div className="text-14 text-zinc-600" data-testid="exclusion-tile-note">Tile roofs raise roof/high points by the Settings tile rate.</div>
       ) : null}
       {barrel && (
-        <Field label="Eave to close — ft ($12/ft, $395 minimum)" id="estimate-exclBarrelEaveFt" className="mb-4">
+        <Field label="Eave to close, ft ($12/ft, $395 minimum)" id="estimate-exclBarrelEaveFt" className="mb-4">
           <InputV2 k="exclBarrelEaveFt" type="number" min="0" />
         </Field>
       )}
@@ -1802,8 +1802,8 @@ function ExclusionSealScope({ estimate, blockedReason = "", commercial = false, 
         <SelectV2
           k="exclSealScope"
           options={[
-            { value: "spot", label: "Spot seal — the active points" },
-            { value: "whole_home", label: commercial ? "Whole home" : "Whole home — every point, 1-year re-entry guarantee included" },
+            { value: "spot", label: "Spot seal: the active points" },
+            { value: "whole_home", label: commercial ? "Whole home" : "Whole home: every point, 1-year re-entry guarantee included" },
           ]}
         />
       </Field>
@@ -1825,7 +1825,7 @@ function ExclusionSealScope({ estimate, blockedReason = "", commercial = false, 
           ) : (
             <div className="text-14 text-zinc-600" data-testid="exclusion-guarantee-note">
               1-year re-entry guarantee included
-              {guarantee?.renewal ? ` — renews at $${guarantee.renewal} a year.` : " — the renewal price shows once the estimate is generated."}
+              {guarantee?.renewal ? `, renews at $${guarantee.renewal} a year.` : ". The renewal price shows once the estimate is generated."}
               {exclusionPricingV2 ? " $75 rodent inspection credited same day." : ""}
             </div>
           )}
@@ -2092,7 +2092,7 @@ function WaveGuardSetupWaiverControl({ checked, reason, applicable, onToggle, on
       <SwitchRow label="Waive $99 WaveGuard setup fee" checked={checked} onChange={onToggle} />
       {checked && !applicable && (
         <div className="text-14 text-ink-secondary pl-6">
-          The $99 WaveGuard setup fee does not apply to this service mix — no waiver is sent.
+          The $99 WaveGuard setup fee does not apply to this service mix. No waiver is sent.
         </div>
       )}
       {checked && applicable && (
@@ -2504,7 +2504,7 @@ function PreSlabWarrantyField({ form, estimate, preSlabLargeRulesAvailable }) {
 function PreSlabLargeAdvisory({ form }) {
   if (form.preslabJobType === "footers" || !(parsePositiveNumber(form.preslabSqft) > 5000)) return null;
   return (
-    <div className="mb-2 rounded-xs border-hairline border-amber-300 bg-amber-50 px-2.5 py-2 text-14 text-amber-800 leading-snug">
+    <div className="mb-2 text-14 text-alert-fg leading-snug">
       Large slab (&gt;5,000 sq ft): verify footings, penetrations, pour count, final exterior perimeter, and commercial warranty terms before sending.
     </div>
   );
@@ -3181,7 +3181,7 @@ function EstimateToolViewV2({
       3: { name: "3-service bundle", discount: 0.15 },
     };
     const tier = commercialDetected
-      ? { name: "Commercial — flat pricing (non-member)", discount: 0 }
+      ? { name: "Commercial: flat pricing (non-member)", discount: 0 }
       : recurringCount >= 4
         ? { name: "4-service bundle", discount: 0.2 }
         : tierMap[recurringCount] || tierMap[0];
@@ -3393,8 +3393,8 @@ function EstimateToolViewV2({
       // An association aggregate's missing input is the story count, as in
       // the Generate guard (codex r1 P2).
       guessedHomeSize && d.engineProfile?.footprintUnknown === true
-        ? "Its saved price was a guess at the home's footprint — enter the number of stories."
-        : guessedHomeSize ? "Its saved price was a guess at a 2,000 sq ft house — enter home sq ft." : null,
+        ? "Its saved price was a guess at the home's footprint. Enter the number of stories."
+        : guessedHomeSize ? "Its saved price was a guess at a 2,000 sq ft house. Enter home sq ft." : null,
     ].filter(Boolean);
     if (notice.length > 0) notice.push("Generate the estimate again before saving or sending.");
     return { restored, seeded, stale: notice.length > 0, notice: notice.join(" ") };
@@ -5258,7 +5258,7 @@ function EstimateToolViewV2({
         const flags = ep.fieldVerifyFlags?.length || 0;
         setSatelliteStatus({
           type: "ok",
-          msg: `AI Analysis complete — Confidence: ${conf} (${ep.aiConfidence}%)${flags > 0 ? ` · ${flags} field(s) flagged` : ""}\nPest pressure: ${ep.overallPestPressure} · Water: ${ep.nearWater} · Turf: ${formatSqFt(ep.estimatedTurfSf)}`,
+          msg: `AI Analysis complete. Confidence: ${conf} (${ep.aiConfidence}%)${flags > 0 ? ` · ${flags} field(s) flagged` : ""}\nPest pressure: ${ep.overallPestPressure} · Water: ${ep.nearWater} · Turf: ${formatSqFt(ep.estimatedTurfSf)}`,
         });
       } else {
         setSatelliteStatus({
@@ -5376,7 +5376,7 @@ function EstimateToolViewV2({
       // null for a NONE type — so without this the estimate regenerated at
       // full price with no error and the discount vanished. Fail loudly.
       if (manualDiscountType === "NONE" && manualDiscountValue > 0) {
-        await tell("Pick a discount type (Percent % or Dollar $) — a discount amount with no type is not applied.");
+        await tell("Pick a discount type (Percent % or Dollar $). A discount amount with no type is not applied.");
         return null;
       }
       if (manualDiscountType !== "NONE" && (form.manualDiscountPreset || manualDiscountValue > 0) && manualDiscountValue <= 0) {
@@ -5522,7 +5522,7 @@ function EstimateToolViewV2({
       const standaloneRoachFeeOverrideRelevant =
         roachSale(form) === "ROACH" && form.roachType === "REGULAR" && !standaloneRoachDuplicate;
       if (roachFeeOverrideRelevant && roachFeeOverrideRaw && !roachFeeOverride) {
-        await tell("Roach one-time fee override must be a positive dollar amount — leave it blank to use the engine price.");
+        await tell("Roach one-time fee override must be a positive dollar amount. Leave it blank to use the engine price.");
         return null;
       }
       if (
@@ -5530,7 +5530,7 @@ function EstimateToolViewV2({
         standaloneRoachFeeOverrideRaw &&
         !standaloneRoachFeeOverride
       ) {
-        await tell("Standalone roach fee override must be a positive dollar amount — leave it blank to use the engine price.");
+        await tell("Standalone roach fee override must be a positive dollar amount. Leave it blank to use the engine price.");
         return null;
       }
       // Per-line price overrides / upward-only price raises.
@@ -5923,7 +5923,7 @@ function EstimateToolViewV2({
         setTermiteRentalAvailable(false);
         setForm((f) => ({ ...f, termiteOwnership: "own" }));
         setEstimate(null);
-        await tell("The server did not price this quote as a station rental (the rental option is off or not priceable for this configuration). The form has been reset to purchased stations — generate again to see the purchase quote.");
+        await tell("The server did not price this quote as a station rental (the rental option is off or not priceable for this configuration). The form has been reset to purchased stations. Generate again to see the purchase quote.");
         return null;
       }
 
@@ -5941,7 +5941,7 @@ function EstimateToolViewV2({
           boracareAtticDifficulty: "standard",
         }));
         setEstimate(null);
-        await tell("Bora-Care attic v2 pricing is currently off on the server. The form has been reset to standard Bora-Care — generate again to see the standard quote.");
+        await tell("Bora-Care attic v2 pricing is currently off on the server. The form has been reset to standard Bora-Care. Generate again to see the standard quote.");
         return null;
       }
       setBoraCareAtticV2Available(serverBoraCareV2Live);
@@ -6215,7 +6215,7 @@ function EstimateToolViewV2({
         // save reports the standing block, so the warning and the
         // confirmation control appear now, not after a failed send (codex
         // #4667 r32 P2).
-        setAddressUnverified({ source: 'county_roll', reason: 'County records could not confirm this house number. Correct the address on the estimate (or confirm it) before sending — the customer link stays off until then.' });
+        setAddressUnverified({ source: 'county_roll', reason: 'County records could not confirm this house number. Correct the address on the estimate (or confirm it) before sending. The customer link stays off until then.' });
         setConfirmAddress(false);
       }
       // The address this save persisted, so the roof read stays linked to this estimate through non-address edits.
@@ -6657,7 +6657,7 @@ function EstimateToolViewV2({
                 <div className="flex items-center gap-3 py-2">
                   <div className="flex-1 min-w-0">
                     <div className="text-14 text-zinc-900 truncate">
-                      {form.address || "New property — enter address"}
+                      {form.address || "New property, enter address"}
                     </div>
                     <div className="text-14 text-ink-secondary">
                       current draft, not saved yet
@@ -6668,9 +6668,7 @@ function EstimateToolViewV2({
               )}
             </div>
             <div className="text-14 text-ink-secondary mt-2">
-              The 10% Multi-Home Discount applies to every qualifying property
-              in a multi-home group (owner ruling 2026-08-06) — it is
-              pre-selected on each new draft here.
+              The 10% Multi-Home Discount is already on for each new draft here.
             </div>
           </Card>
         )}
@@ -6721,8 +6719,7 @@ function EstimateToolViewV2({
             </div>
             {!savedId && !editMode?.id && (
               <div className="text-14 text-ink-secondary mt-2">
-                Save the current estimate first — then each of these can be
-                quoted as the next property in the group.
+                Save the current estimate first. Then quote each of these as the next property.
               </div>
             )}
           </Card>
@@ -6870,7 +6867,7 @@ function EstimateToolViewV2({
                   {addressUnverified.nearestNumbers?.length ? ` Nearest on the roll: ${addressUnverified.nearestNumbers.join(", ")}.` : ""}
                   {" "}The customer link stays off until the address is corrected or confirmed.
                   <OfficeOnly hide={!isWalkupScope}><p className="mt-2 mb-0">Ask the office to confirm this address before sending.</p></OfficeOnly>
-                  <OfficeOnly hide={isWalkupScope}><SwitchRow label="I confirmed this address with the customer — save to clear the block" checked={confirmAddress} onChange={setConfirmAddress} /></OfficeOnly>
+                  <OfficeOnly hide={isWalkupScope}><SwitchRow label="I confirmed this address with the customer. Save to clear the block" checked={confirmAddress} onChange={setConfirmAddress} /></OfficeOnly>
                 </div>
               )}
               {form.leadServiceInterest && (
@@ -7026,7 +7023,7 @@ function EstimateToolViewV2({
                       {typeof flag === "string"
                         ? flag.replace(/_/g, " ")
                         : (flag.field || flag.name || "").replace(/_/g, " ")}
-                      {flag.reason ? ` — ${flag.reason}` : ""}
+                      {flag.reason ? `: ${flag.reason}` : ""}
                     </div>
                   ))}
 
@@ -7157,7 +7154,7 @@ function EstimateToolViewV2({
                         onClick={() => setAddressMatches([])}
                         className="bg-transparent border-0 p-0 cursor-pointer text-14 text-zinc-900 underline underline-offset-2 shrink-0 self-start sm:self-auto"
                       >
-                        Not this person — keep what I typed
+                        Not this person, keep what I typed
                       </button>
                     </div>
                   </div>
@@ -7301,16 +7298,16 @@ function EstimateToolViewV2({
                   k="propertyType"
                   options={[
                     { value: "Single Family", label: "Single Family ($0)" },
-                    { value: "Townhome", label: "Townhome — End Unit (-$8)" },
+                    { value: "Townhome", label: "Townhome, End Unit (-$8)" },
                     {
                       value: "Townhome Interior",
-                      label: "Townhome — Interior Unit (-$12)",
+                      label: "Townhome, Interior Unit (-$12)",
                     },
                     { value: "Duplex", label: "Duplex (-$10)" },
-                    { value: "Condo", label: "Condo — Ground Floor (-$18)" },
+                    { value: "Condo", label: "Condo, Ground Floor (-$18)" },
                     {
                       value: "Condo Upper",
-                      label: "Condo — Upper Floor (-$22)",
+                      label: "Condo, Upper Floor (-$22)",
                     },
                     { value: "Commercial", label: "Commercial" },
                   ]}
@@ -7335,7 +7332,7 @@ function EstimateToolViewV2({
                   <SelectV2
                     k="commercialRiskType"
                     options={[
-                      { value: "", label: "— Select business type —" },
+                      { value: "", label: "Select business type" },
                       { value: "office_low", label: "Office / low-traffic" },
                       { value: "retail_standard", label: "Retail / standard" },
                       { value: "hoa_common_area", label: "HOA / common area" },
@@ -7395,7 +7392,7 @@ function EstimateToolViewV2({
                       { value: "low", label: "Low / sparse (0.75×)" },
                       { value: "normal", label: "Normal (1.0×)" },
                       { value: "high", label: "High / dense (1.5×)" },
-                      { value: "very_high", label: "Very high — manual quote" },
+                      { value: "very_high", label: "Very high: manual quote" },
                     ]}
                   />
                 </Field>
@@ -7409,7 +7406,7 @@ function EstimateToolViewV2({
                       { value: "low", label: "Low (0.85×)" },
                       { value: "normal", label: "Normal (1.0×)" },
                       { value: "high", label: "High (1.35×)" },
-                      { value: "severe", label: "Severe — manual quote" },
+                      { value: "severe", label: "Severe: manual quote" },
                     ]}
                   />
                 </Field>
@@ -7425,11 +7422,10 @@ function EstimateToolViewV2({
                 <Field label="Home Sq Ft" id="estimate-homeSqFt" className="mb-4" help={commercialSuiteSizeNote(enrichedProfile)}>
                   <InputV2 k="homeSqFt" type="number" placeholder="2000" />
                 </Field>{" "}
+                {/* admin-ui-keep: warning */}
                 <Field label="Stories" id="estimate-stories" className="mb-4" help={enrichedProfile?.storiesSource === "default" && (
                     <div className="mt-1 text-14 text-alert-fg">
-                      Verify stories — no data source confirmed a floor count.
-                      Defaulted to 1; a 2-story home priced here would
-                      under-charge.
+                      Verify stories. No data source confirmed a floor count. Defaulted to 1; a 2-story home priced here would under-charge.
                     </div>
                   )}>
                   <InputV2 k="stories" type="number" min="1" max="4" />
@@ -7439,11 +7435,7 @@ function EstimateToolViewV2({
                 <InputV2 k="lotSqFt" type="number" placeholder="8000" />
               </Field>
               <div className="mb-4">
-                <Field label="Units on parcel" id="estimate-unitCount" help={<>
-                  Whole-parcel total. Corrects a wrong lookup count (e.g. a
-                  single condo unit read as the whole building) when saved as
-                  verified.
-                </>}>
+                <Field label="Units on the whole parcel" id="estimate-unitCount">
                   <InputV2 k="unitCount" type="number" min="1" max="2000" placeholder="1" />
                 </Field>
                 <OfficeOnly hide={isWalkupScope}>{unitCountSavable && (
@@ -7456,9 +7448,9 @@ function EstimateToolViewV2({
                     {unitSaveState === "saving"
                       ? "Saving verified count…"
                       : unitSaveState === "saved"
-                        ? "Verified count saved — future lookups will use it"
+                        ? "Verified count saved. Future lookups will use it"
                         : unitSaveState === "error"
-                          ? "Save failed — tap to retry"
+                          ? "Save failed. Tap to retry"
                           : "Save unit count as field-verified"}
                   </button>
                 )}</OfficeOnly>
@@ -7477,6 +7469,7 @@ function EstimateToolViewV2({
                         />
                       </Field>
                     )}{" "}
+                    {/* admin-ui-keep: money */}
                     <Field label="Palms on property" id="estimate-palmCount" help="Count a clump or multi-trunk palm as one." className="mb-4">
                       <InputV2 k="palmCount" type="number" placeholder="None" />
                     </Field>{" "}
@@ -7622,10 +7615,10 @@ function EstimateToolViewV2({
                   <SelectV2
                     k="isAfterHours"
                     options={[
-                      { value: "NO", label: "No — business hours" },
+                      { value: "NO", label: "No, business hours" },
                       {
                         value: "YES",
-                        label: "Yes — evenings/weekends/holidays",
+                        label: "Yes, evenings/weekends/holidays",
                       },
                     ]}
                   />
@@ -7634,8 +7627,8 @@ function EstimateToolViewV2({
                   <SelectV2
                     k="isRecurringCustomer"
                     options={[
-                      { value: "NO", label: "No — new customer" },
-                      { value: "YES", label: "Yes — 15% off one-time" },
+                      { value: "NO", label: "No, new customer" },
+                      { value: "YES", label: "Yes, 15% off one-time" },
                     ]}
                   />
                 </Field>{" "}
@@ -7652,7 +7645,7 @@ function EstimateToolViewV2({
               <FormSwitch k="svcLawn" label="Lawn Care" />
               {form.svcLawn && commercialDetected && (
                 <div className="ml-7 mb-2 p-3 bg-zinc-50 rounded-xs border-hairline border-zinc-200 text-14 text-zinc-600">
-                  Commercial turf treatment is auto-priced (estimated — confirmed on site). Residential lawn pricing is suppressed.
+                  Commercial turf treatment is auto-priced. Confirm on site.
                 </div>
               )}
               {form.svcLawn && !commercialDetected && (
@@ -7684,9 +7677,9 @@ function EstimateToolViewV2({
                       <SelectV2
                         k="lawnFreq"
                         options={[
-                          ...(lawnStandardSold ? [{ value: "6", label: "6 — Bi-monthly" }] : []),
-                          { value: "9", label: "9 — Every 6 weeks" },
-                          { value: "12", label: "12 — Monthly" },
+                          ...(lawnStandardSold ? [{ value: "6", label: "6, bi-monthly" }] : []),
+                          { value: "9", label: "9, every 6 weeks" },
+                          { value: "12", label: "12, monthly" },
                         ]}
                       />
                     </Field>
@@ -7708,18 +7701,18 @@ function EstimateToolViewV2({
                       />
                       {form.bermudaSuppression && !bermudaSuppressionAvailable && (
                         <div className="ml-7 mb-1 text-14 text-zinc-600">
-                          This add-on is currently disabled (GATE_BERMUDA_SUPPRESSION) — turn it off
+                          This add-on is currently disabled (GATE_BERMUDA_SUPPRESSION). Turn it off
                           to reprice, send, or accept this estimate without it.
                         </div>
                       )}
                       {form.bermudaSuppression && (
                         <div className="ml-7 mb-1 p-3 bg-zinc-50 rounded-xs border-hairline border-zinc-200 text-14 text-zinc-600">
-                          Recognition + Fusilade II tank mix under the FL 2(ee) — max 2 applications
+                          Recognition + Fusilade II tank mix under the FL 2(ee): max 2 applications
                           per growing season, spring only. Verify before quoting: cultivar
                           (ProVista/Captiva excluded; Seville do-not-treat; CitraBlue or unknown
                           cultivar needs a test area first), lawn is not already mostly bermuda
                           (recommend renovation instead), turf unstressed. Torpedograss is
-                          suppression-only — never sell as removal. Pricing is plan-spread by
+                          suppression-only. Never sell as removal. Pricing is plan-spread by
                           design (owner ruling): the adder raises every application, annualizing
                           a program that includes up to 2 suppression treatments each spring
                           plus the follow-up inspection.
@@ -7813,7 +7806,7 @@ function EstimateToolViewV2({
               <FormSwitch k="svcPest" label="Pest Control" />
               {form.svcPest && commercialDetected && (
                 <div className="ml-7 mb-2 p-3 bg-zinc-50 rounded-xs border-hairline border-zinc-200 text-14 text-zinc-600">
-                  Commercial pest is auto-priced (estimated — confirmed on site). Residential pest pricing is suppressed.
+                  Commercial pest is auto-priced. Confirm on site.
                 </div>
               )}
               {form.svcPest && !commercialDetected && (
@@ -8127,6 +8120,7 @@ function EstimateToolViewV2({
                         <Field
                           label="Nozzles"
                           id="estimate-mistingNozzles"
+                          // admin-ui-keep: money
                           help={`Whole number, ${mistingAvailability.limits.minNozzles}-${mistingAvailability.limits.maxNozzles}. Blank uses the included count.`}
                           className="mb-4"
                         >
@@ -8136,7 +8130,6 @@ function EstimateToolViewV2({
                         <Field
                           label="Risers"
                           id="estimate-mistingRisers"
-                          help={`Whole number, 0-${mistingAvailability.limits.maxRisers}. Blank is none.`}
                           className="mb-4"
                         >
                           <InputV2 k="mistingRisers" type="number" inputMode="numeric" min="0" step="1" />
@@ -8144,6 +8137,7 @@ function EstimateToolViewV2({
                         <Field
                           label="Refills per year"
                           id="estimate-mistingRefillsPerYear"
+                          // admin-ui-keep: money
                           help={`Whole number, up to ${mistingAvailability.limits.maxRefillsPerYear}. Billed per refill application, not in the monthly plan.`}
                           className="mb-4"
                         >
@@ -8276,7 +8270,7 @@ function EstimateToolViewV2({
                       </div>
                       {/* Scope-split is commercial-only — the residential termite
                           pricer ignores termiteScope, so hide it there to avoid a
-                          "Bond — manual quote" label that still auto-prices. */}
+                          "Bond: manual quote" label that still auto-prices. */}
                       {isCommercialEstimateInput(form) && (
                         <Field label="Scope (liability)" id="estimate-termiteScope" className="mb-4">
                           <SelectV2
@@ -8285,9 +8279,9 @@ function EstimateToolViewV2({
                               { value: "inspection_only", label: "Inspection only" },
                               { value: "monitoring_only", label: "Monitoring only" },
                               { value: "bait_monitoring_no_warranty", label: "Bait monitoring (no warranty)" },
-                              { value: "bond_manual", label: "Bond — manual quote" },
-                              { value: "warranty_manual", label: "Warranty — manual quote" },
-                              { value: "initial_install_manual", label: "Initial install — manual quote" },
+                              { value: "bond_manual", label: "Bond: manual quote" },
+                              { value: "warranty_manual", label: "Warranty: manual quote" },
+                              { value: "initial_install_manual", label: "Initial install: manual quote" },
                             ]}
                           />
                         </Field>
@@ -8554,9 +8548,9 @@ function EstimateToolViewV2({
                     <SelectV2
                       k="foamRecurringFreq"
                       options={[
-                        { value: "quarterly", label: "Quarterly (every 3 mo) — 10% off" },
-                        { value: "bimonthly", label: "Bimonthly (every 2 mo) — 15% off" },
-                        { value: "monthly", label: "Monthly — 20% off" },
+                        { value: "quarterly", label: "Quarterly (every 3 mo), 10% off" },
+                        { value: "bimonthly", label: "Bimonthly (every 2 mo), 15% off" },
+                        { value: "monthly", label: "Monthly, 20% off" },
                       ]}
                     />
                   </Field>{" "}
@@ -8572,7 +8566,7 @@ function EstimateToolViewV2({
                     />
                   </Field>{" "}
                   <div className="text-14 text-zinc-500 leading-snug mt-2">
-                    Per-visit rate is discounted off the one-time price by cadence. Standalone — does not count toward WaveGuard tier.
+                    Per-visit rate is discounted off the one-time price by cadence. Does not count toward WaveGuard tier.
                   </div>
                 </div>
               )}
@@ -8774,8 +8768,7 @@ function EstimateToolViewV2({
                       // the field that does apply instead of showing an inert
                       // input (codex P2 r2 #3223).
                       <div className="text-14 text-ink-secondary mt-2">
-                        Covered by the recurring pest roach knockdown — this
-                        standalone line is skipped. Use the One-Time Fee
+                        Covered by the recurring pest roach knockdown. This standalone line is skipped. Use the One-Time Fee
                         Override under Pest Control's Roach Activity instead.
                       </div>
                     ) : (
@@ -8802,10 +8795,10 @@ function EstimateToolViewV2({
               {form.svcWasp && <div className="ml-7 mb-4 grid grid-cols-1 sm:grid-cols-2 gap-x-3">
                 <Field label="Species" id="estimate-stingSpecies" className="mb-4">
                   <SelectV2 k="stingSpecies" options={[
-                  { value: "PAPER_WASP", label: "Paper wasps" }, { value: "YJ_AERIAL", label: "Yellow jackets — aerial" },
-                  { value: "YJ_GROUND", label: "Yellow jackets — ground" }, { value: "MUD_DAUBER", label: "Mud daubers" },
+                  { value: "PAPER_WASP", label: "Paper wasps" }, { value: "YJ_AERIAL", label: "Yellow jackets, aerial" },
+                  { value: "YJ_GROUND", label: "Yellow jackets, ground" }, { value: "MUD_DAUBER", label: "Mud daubers" },
                   // Off the list since 2026-12-27: only an estimate already on one shows it.
-                  ...[{ value: "HONEYBEE_NEW", label: "Honeybees — new colony" }, { value: "HONEYBEE_EST", label: "Honeybees — established" }].filter((option) => option.value === form.stingSpecies),
+                  ...[{ value: "HONEYBEE_NEW", label: "Honeybees, new colony" }, { value: "HONEYBEE_EST", label: "Honeybees, established" }].filter((option) => option.value === form.stingSpecies),
                   { value: "CARPENTER", label: "Carpenter bees" }, { value: "BALDFACED", label: "Baldfaced hornets" },
                   { value: "AFRICANIZED", label: "Africanized bees" },
                 ]} />
@@ -9072,39 +9065,39 @@ function EstimateToolViewV2({
                   </div>
                   <p className="text-14 text-zinc-400 font-medium">Bird Boxes</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <Field label="Standard — $150" id="estimate-exclStandardBirdBox" className="mb-4">
+                    <Field label="Standard: $150" id="estimate-exclStandardBirdBox" className="mb-4">
                       <InputV2 k="exclStandardBirdBox" type="number" min="0" />
                     </Field>
-                    <Field label="Tile/High — $210" id="estimate-exclTileHighBirdBox" className="mb-4">
+                    <Field label="Tile/High: $210" id="estimate-exclTileHighBirdBox" className="mb-4">
                       <InputV2 k="exclTileHighBirdBox" type="number" min="0" />
                     </Field>
-                    <Field label="Custom — $250+" id="estimate-exclCustomBirdBox" className="mb-4">
+                    <Field label="Custom: $250+" id="estimate-exclCustomBirdBox" className="mb-4">
                       <InputV2 k="exclCustomBirdBox" type="number" min="0" />
                     </Field>
                   </div>
                   <p className="text-14 text-zinc-400 font-medium">Linear Mesh (LF)</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="Soft material — $14/LF" id="estimate-exclMeshSoftLF" className="mb-4">
+                    <Field label="Soft material: $14/LF" id="estimate-exclMeshSoftLF" className="mb-4">
                       <InputV2 k="exclMeshSoftLF" type="number" min="0" />
                     </Field>
-                    <Field label="Hard material — $22/LF" id="estimate-exclMeshConcreteLF" className="mb-4">
+                    <Field label="Hard material: $22/LF" id="estimate-exclMeshConcreteLF" className="mb-4">
                       <InputV2 k="exclMeshConcreteLF" type="number" min="0" />
                     </Field>
                   </div>
-                  <OfficeOnly hide={isWalkupScope}><Field label="Waive Inspection ($75)?" id="estimate-exclWaive" className="mb-4"><SelectV2 k="exclWaive" options={[{ value: "NO", label: "No — charge $75 (credits toward treatment)" }, { value: "YES", label: "Yes — booking work" }]} /></Field></OfficeOnly>
+                  <OfficeOnly hide={isWalkupScope}><Field label="Waive Inspection ($75)?" id="estimate-exclWaive" className="mb-4"><SelectV2 k="exclWaive" options={[{ value: "NO", label: "No, charge $75 (credits toward treatment)" }, { value: "YES", label: "Yes, booking work" }]} /></Field></OfficeOnly>
                 </div>
               )}
               <FormSwitch k="svcRodentGuarantee" label="Rodent Guarantee Service" />
               {form.svcRodentGuarantee && (
                 <div className="ml-7 mb-2 p-3 bg-zinc-50 rounded-xs border-hairline border-zinc-200">
                   <p className="text-14 text-zinc-400 font-medium mb-2">
-                    Guarantee Eligibility — all three required
+                    Guarantee Eligibility: all three required
                   </p>
                   <FormSwitch k="rgTrappingCompleted" label="Trapping completed" />
                   <FormSwitch k="rgExclusionCompleted" label="Exclusion completed" />
                   <FormSwitch k="rgNoActivityAfterFinalCheck" label="No activity after final trap check" />
                   <div className="text-14 text-zinc-600 mt-2">
-                    $199–$299/yr by property tier. 12-month re-entry warranty, renewable annually — free re-service during the term. All three must be on or the guarantee will not be added.
+                    $199–$299/yr by property tier. 12-month re-entry warranty, renewable annually. Free re-service during the term. All three must be on or the guarantee will not be added.
                   </div>
                 </div>
               )}
@@ -9146,7 +9139,7 @@ function EstimateToolViewV2({
                   )}
                   <OfficeOnly hide={isWalkupScope}><SwitchRow
                       label="Bill by invoice"
-                      detail="Skip onboarding / payment up front — create an invoice due immediately when the customer accepts."
+                      detail="Skip onboarding / payment up front. Creates an invoice due immediately when the customer accepts."
                       checked={form.billByInvoice}
                       onChange={(on) => set("billByInvoice", on)}
                     /></OfficeOnly>{" "}
@@ -9188,12 +9181,12 @@ function EstimateToolViewV2({
 
                 >
                   {" "}
-                  <option value="">— None —</option>
+                  <option value="">None</option>
                   {discountPresets.map((d) => {
                     const amt = discountPresetAmountLabel(d);
                     return (
                       <option key={d.id} value={d.discount_key}>
-                        {d.name} — {amt}
+                        {d.name}, {amt}
                       </option>
                     );
                   })}
@@ -9311,7 +9304,7 @@ function EstimateToolViewV2({
                   loading={saving}
                   disabled={generateBusy || saving || !!scopeQuestion}
                   onClick={() => doSave()}
-                  title={scopeQuestion || "Update the existing estimate — the customer's link shows the new quote without a resend"}
+                  title={scopeQuestion || "Update the existing estimate. The customer's link shows the new quote without a resend"}
                 >
                   Save
                 </Button>
@@ -9393,7 +9386,7 @@ function EstimateToolViewV2({
                 <div className="text-14 text-ink-secondary mb-4">
                   {!livePreview.anySelected
                     ? "Select at least one service to see pricing"
-                    : `${livePreview.totalRecurringCount} recurring/manual + ${livePreview.onetimeCount} one-time selected — click Generate Estimate`}
+                    : `${livePreview.totalRecurringCount} recurring/manual + ${livePreview.onetimeCount} one-time selected. Click Generate Estimate`}
                 </div>
                 {enrichedProfile && (
                   <div className="text-left px-4 py-3 bg-zinc-50 rounded-sm border-hairline border-zinc-200 mt-3 text-14 text-ink-secondary leading-relaxed">
@@ -9570,9 +9563,7 @@ function EstimateToolViewV2({
                                     : f.field || f.name || JSON.stringify(f),
                                 ),
                               )
-                              .join(", ")}{" "}
-                            — estimated from satellite data, tech should confirm
-                            on-site.
+                              .join(", ")}. Estimated from satellite data, tech should confirm on-site.
                           </div>
                         )}
                       </>
@@ -9588,8 +9579,8 @@ function EstimateToolViewV2({
                           {E.property?.type ||
                             E.property?.propertyType ||
                             "Residential"}
-                        </strong>
-                        — {(E.property?.homeSqFt || 0).toLocaleString()} sf /{" "}
+                        </strong>{" "}
+                        {(E.property?.homeSqFt || 0).toLocaleString()} sf /{" "}
                         {(E.property?.lotSqFt || 0).toLocaleString()} sf lot /{" "}
                         {E.property?.stories || 1} story
                         <br />
@@ -10207,8 +10198,8 @@ function EstimateToolViewV2({
                               {item.priceOverridden && (
                                 <div className="text-14 text-ink-secondary mt-1">
                                   {item.service === "pest_initial_roach"
-                                    ? `Fee manually overridden — engine bracket price is ${fmtInt(item.bracketPrice)}.`
-                                    : `Price manually overridden — engine price is ${fmtInt(item.enginePrice ?? item.engineTotal)}.${item.priceOverrideReason ? ` Reason: ${item.priceOverrideReason}` : ""}`}
+                                    ? `Fee manually overridden. Engine bracket price is ${fmtInt(item.bracketPrice)}.`
+                                    : `Price manually overridden. Engine price is ${fmtInt(item.enginePrice ?? item.engineTotal)}.${item.priceOverrideReason ? ` Reason: ${item.priceOverrideReason}` : ""}`}
                                 </div>
                               )}
                             </div>
@@ -10233,7 +10224,7 @@ function EstimateToolViewV2({
                                 {s.name}
                               </div>{" "}
                               <div className="text-18 font-medium text-zinc-900 u-nums">
-                                {s.quoteRequired ? "Quote Required" : s.onProg ? "$0 — Included" : fmtInt(s.price)}
+                                {s.quoteRequired ? "Quote Required" : s.onProg ? "$0, Included" : fmtInt(s.price)}
                               </div>{" "}
                               {serviceDetailText(s) && (
                                 <div className="text-14 text-ink-secondary mt-1">
@@ -10242,7 +10233,7 @@ function EstimateToolViewV2({
                               )}{" "}
                               {s.priceOverridden && (
                                 <div className="text-14 text-ink-secondary mt-1">
-                                  Price manually overridden — engine price is {fmtInt(s.enginePrice ?? s.engineTotal)}.
+                                  Price manually overridden. Engine price is {fmtInt(s.enginePrice ?? s.engineTotal)}.
                                   {s.priceOverrideReason ? ` Reason: ${s.priceOverrideReason}` : ""}
                                 </div>
                               )}
@@ -10337,7 +10328,7 @@ function EstimateToolViewV2({
                             </div>{" "}
                             <div className="text-14 text-ink-secondary mt-0.5">
                               {E.recurring.serviceCount} recurring service
-                              {E.recurring.serviceCount > 1 ? "s" : ""} —{" "}
+                              {E.recurring.serviceCount > 1 ? "s" : ""},{" "}
                               {Math.round(E.recurring.discount * 100)}% bundle
                               discount
                             </div>
@@ -10594,7 +10585,7 @@ function EstimateToolViewV2({
                               </div>
                               {E.firstVisitDiscount.capped && (
                                 <div className="text-14 text-warn-fg mt-0.5">
-                                  Capped at first-bill total ({fmt(E.firstVisitDiscount.amount)}) — excess does not carry to visits 2+.
+                                  Capped at first-bill total ({fmt(E.firstVisitDiscount.amount)}). Excess does not carry to visits 2+.
                                 </div>
                               )}
                             </div>
