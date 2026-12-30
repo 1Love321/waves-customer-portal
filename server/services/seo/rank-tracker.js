@@ -572,36 +572,38 @@ class RankTracker {
     const keywords = await query;
     logger.info(`Rank tracker: checking ${keywords.length} keywords`);
 
-    let tracked = 0;
-    // A search that came back blank goes to the end of the line once.
-    const queue = [...keywords];
-    let retries = 0;
-
-    for (let i = 0; i < queue.length; i += 1) {
-      const kw = queue[i];
-      try {
-        const result = await this.checkKeyword(kw, today);
-        if (result?.skipped === 'payment_required') {
-          logger.warn('Rank tracker: stopping run — DataForSEO returned 402 Payment Required');
-          break;
-        }
-        if (result?.skipped === 'no_result' && i < keywords.length && retries < MAX_BLANK_RETRIES) {
-          queue.push(kw);
-          retries += 1;
-        }
-        if (result?.skipped || result?.wrote === false) continue;
-        tracked++;
-      } catch (err) {
-        logger.error(`Rank check failed for "${kw.keyword}": ${err.message}`);
-      }
-    }
+    const first = await this.checkPass(keywords, today);
+    // A search that came back blank is asked once more, after the rest.
+    const again = await this.checkPass(first.stopped ? [] : first.blank.slice(0, MAX_BLANK_RETRIES), today);
+    const tracked = first.tracked + again.tracked;
 
     // Always reconcile today's daily rank-drop alert from persisted snapshots
     // when keywords were processed (including all-reused retries after an alert failure).
     const alerts = keywords.length > 0 ? await refreshDailyRankDropAlert(today) : [];
 
-    logger.info(`Rank tracker: ${tracked} checked, ${retries} asked twice, ${alerts.length} alerts`);
+    logger.info(`Rank tracker: ${tracked} checked, ${first.blank.length} blank at first, ${alerts.length} alerts`);
     return { tracked, alerts };
+  }
+
+  // One pass over the keywords: how many stored a result, which came back blank, and whether credit ran out.
+  async checkPass(keywords, date) {
+    const pass = { tracked: 0, blank: [], stopped: false };
+    for (const kw of keywords) {
+      try {
+        const result = await this.checkKeyword(kw, date);
+        if (result?.skipped === 'payment_required') {
+          logger.warn('Rank tracker: stopping run — DataForSEO returned 402 Payment Required');
+          pass.stopped = true;
+          break;
+        }
+        if (result?.skipped === 'no_result') pass.blank.push(kw);
+        if (result?.skipped || result?.wrote === false) continue;
+        pass.tracked++;
+      } catch (err) {
+        logger.error(`Rank check failed for "${kw.keyword}": ${err.message}`);
+      }
+    }
+    return pass;
   }
 
   async checkKeyword(kw, date) {
