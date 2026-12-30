@@ -398,6 +398,7 @@ test('a rerun after midnight still belongs to the day before; only Monday\'s run
   expect(share('2027-02-02T09:50:00Z')).toEqual(share('2027-02-01T10:45:00Z')); // 4:50am Tuesday, Monday's rerun
   expect(share('2027-02-02T10:45:00Z')).not.toEqual(share('2027-02-01T10:45:00Z'));
   expect(share('2027-03-14T09:45:00Z')).not.toEqual(share('2027-03-13T10:45:00Z')); // the clocks go forward at 2am that day
+  expect(share('2027-02-02T10:44:00Z')).toEqual(share('2027-02-01T10:45:00Z')); // a rerun that waited until 5:44am
   const note = (iso) => scheduledRun(new Date(iso)).monday;
   expect(['2027-01-04T10:45:00Z', '2027-01-05T09:50:00Z', '2027-07-05T09:45:00Z'].map(note)).toEqual([true, true, true]);
   expect(['2027-01-04T09:50:00Z', '2027-01-05T10:45:00Z', '2027-01-06T10:45:00Z'].map(note)).toEqual([false, false, false]);

@@ -2926,7 +2926,7 @@ function initScheduledJobs() {
   // Every day (owner 2026-12-28; Mondays before). The job keeps its name: job_health rows are read by it.
   // 5:45am ET: a scan takes about 30 minutes and the hourly release (release-live.yml, minute 21) restarts the server
   // between about :26 and :45. The 6:00am run and its :20 rerun were both cut off on 2026-12-30.
-  // Moving it to another hour: RUN_HOUR in weekly-scan.js too.
+  // Moving it to another time: RUN_MINUTE in weekly-scan.js too.
   // =========================================================================
   // The lock body, shared by the daily tick and the catch-up rerun below. A scan a
   // deploy interrupted, or that mostly hit fetch failures, throws here so job_health
