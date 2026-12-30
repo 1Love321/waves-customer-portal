@@ -195,7 +195,7 @@ function planOf({ rows, record }, { products, removed }) {
   }
   return {
     added,
-    edited: products.filter((p) => p.id).map((p) => ({ row: byId.get(p.id), input: mergedInput(savedLine(byId.get(p.id), record.structured_notes), p), measured: Number(p.areaValue) > 0 })),
+    edited: products.filter((p) => p.id).map((p) => ({ row: byId.get(p.id), input: mergedInput(savedLine(byId.get(p.id), record.structured_notes), p), measured: Number(p.areaValue) > 0 && Number(p.areaValue) !== Number(byId.get(p.id).area_value) })),
     removed: removed.map((id) => byId.get(id)),
   };
 }
@@ -207,6 +207,8 @@ const SMALLEST = 0.0005;
 function requireAmounts(line, inputs) {
   const empty = inputs.find((p) => (Number(p.totalAmount) > 0 ? !p.amountUnit || Number(p.totalAmount) < SMALLEST : line === 'lawn'));
   if (empty) throw new LateProductsError(400, 'amount_required', 'Enter an amount for each product.', { productId: empty.productId });
+  // As the column keeps it, so stock, nutrients and the record count one amount.
+  for (const p of inputs) if (Number(p.totalAmount) > 0) p.totalAmount = Number(Number(p.totalAmount).toFixed(3));
 }
 
 // ── Stock ───────────────────────────────────────────────────────────────────
@@ -223,7 +225,7 @@ async function standingMovements(trx, row) {
     .whereRaw(notUndoneSql('m')).orderBy('m.created_at').select('m.*');
   const own = row.id ? await usage().where({ 'm.service_product_id': row.id }) : [];
   if (own.length || row.area_addon_key) return own;
-  return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (!row.id && metadata.source === AUTOMATIC));
+  return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (row.total_amount == null && metadata.source === AUTOMATIC));
 }
 
 const RECOUNTED = { stockUnchanged: 'unit_changed_since' };
@@ -330,7 +332,8 @@ const holding = (ctx, stockHold) => (stockHold ? { ...ctx, svc: { ...ctx.svc, st
 
 // A pest recap that dropped a product left the stock it took standing: that is undone first, so adding it back takes it once.
 async function addLine(trx, visit, ctx, input) {
-  const { ids: undone, stockHold } = await undoStock(trx, visit, { service_record_id: visit.record.id, product_id: input.productId });
+  // With no amount said, what was already taken for it stands.
+  const { ids: undone, stockHold } = input.totalAmount > 0 ? await undoStock(trx, visit, { service_record_id: visit.record.id, product_id: input.productId }) : { ids: [] };
   const appliedAt = finishedTime(visit, ctx.applicationDate);
   const { serviceProduct, deduction } = await completion().recordProductLine(trx, holding(ctx, stockHold), input, { applied_at: appliedAt });
   const ledgerBefore = await require('./compliance').syncComplianceRecord(serviceProduct, { trx });

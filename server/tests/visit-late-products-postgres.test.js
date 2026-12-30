@@ -326,6 +326,19 @@ postgres('products saved on a finished visit', () => {
     expect(await visitProductCost(f)).toBeCloseTo(8, 2);
   });
 
+  test('added with no amount, what the closeout took by itself stands; an amount counts as the record keeps it', async () => {
+    f = await seed();
+    await finish(f, []);
+    const { id } = await record(f);
+    await mockPg('product_inventory_movements').insert({ product_id: f.productIds.late, service_record_id: id, scheduled_service_id: f.serviceId, movement_type: 'usage',
+      quantity: 2, unit: 'fl_oz', cost_used: 2, stock_before: 100, stock_after: 98, metadata: { source: 'completion_consumable' } });
+    await mockPg('products_catalog').where({ id: f.productIds.late }).update({ inventory_on_hand: 98 });
+    const { products: [late] } = await save(f, { products: [{ ...line(f, 'late', null), amountUnit: null }] });
+    expect(await stock(f, 'late')).toBe(98);
+    await save(f, { products: [{ id: late.id, productId: late.productId, totalAmount: 1.23456, amountUnit: 'fl_oz' }] });
+    expect([await stock(f, 'late'), (await readLateProducts(f.serviceId)).products[0].totalAmount]).toEqual([98.765, 1.235]);
+  });
+
   test('a removed line whose history lost its link is still retracted', async () => {
     f = await seed();
     await finish(f, [line(f, 'first', 3)]);
