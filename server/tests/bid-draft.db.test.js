@@ -10,6 +10,7 @@ jest.mock('../models/db', () => {
 });
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 jest.mock('../services/email/gmail-client', () => ({ getAttachment: jest.fn(async () => Buffer.from('%PDF-')) }));
+jest.mock('../services/bid-desk/sam-files', () => ({ downloadFile: jest.fn(async (id) => Buffer.from(`sam ${id}`)) }));
 jest.mock('../services/bid-desk/draft-reader', () => ({ ...jest.requireActual('../services/bid-desk/draft-reader'), readDocuments: jest.fn() }));
 jest.mock('../middleware/admin-auth', () => ({ adminAuthenticate: (req, _res, next) => { req.technicianId = 'actor-1'; next(); }, requireAdmin: (_req, _res, next) => next() }));
 
@@ -19,6 +20,7 @@ const { randomUUID } = require('crypto');
 const { readDocuments, DraftReadError } = require('../services/bid-desk/draft-reader');
 const migration = require('../models/migrations/20261230020000_bid_drafts');
 const approvalMigration = require('../models/migrations/20261230060000_bid_draft_approval');
+const filesMigration = require('../models/migrations/20261230093000_bid_source_files');
 
 const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }], rules: [], requirements: [
   { id: 'price:per-visit', kind: 'price', kit_key: null, label: 'Per visit', detail: '', count: 1, limits: [], draft: '', document: 1, page: 2 },
@@ -234,6 +236,38 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
     expect((await call('GET', '')).draft.files.map((file) => file.name)).toEqual(['rfq.pdf', 'rfq.pdf']);
   });
 
+  test('the email, Word and Excel files and the files SAM.gov lists are all read; what cannot be opened is named', async () => {
+    const { email_id: emailId } = await mockPg('email_attachments').where({ id: attachmentId }).first();
+    const received = new Date('2026-12-21T15:00:00Z');
+    await mockPg('emails').where({ id: emailId }).update({ body_text: 'Please quote monthly pest control for the 185 homes at Sample Pines.', received_at: received });
+    const attach = (filename) => mockPg('email_attachments').insert({ email_id: emailId, filename, mime_type: 'application/octet-stream', size_bytes: 10, gmail_attachment_id: filename });
+    for (const name of ['sites.xlsx', 'plans.zip', 'logo.png']) await attach(name);
+    const samId = randomUUID();
+    await mockPg('bid_opportunities').where({ id: bidId }).update({ source_files: JSON.stringify([{ id: samId, name: 'PWS.docx' }, { id: randomUUID(), name: 'old.doc' }]) });
+    const { draft } = await call('GET', '');
+    expect(draft.files.map((file) => file.name).sort()).toEqual(['Email, Dec 21.txt', 'PWS.docx', 'rfq.pdf', 'sites.xlsx']);
+    expect(draft.unreadable).toEqual(['plans.zip', 'old.doc']);
+    await call('POST', '', { attachment_ids: draft.files.map((file) => file.id) });
+    await until('ready');
+    const [files] = readDocuments.mock.calls[0];
+    expect(files.find((file) => file.name.startsWith('Email')).data.toString()).toContain('185 homes');
+    expect(files.find((file) => file.name === 'PWS.docx').data.toString()).toBe(`sam ${samId}`);
+  });
+
+  test('an added file is checked by what it is, not only its name', async () => {
+    const add = async (name, bytes) => {
+      const form = new FormData();
+      form.append('files', new Blob([bytes]), name);
+      const res = await fetch(`${base}/${bidId}/draft`, { method: 'POST', body: form });
+      return [res.status, (await res.json()).error];
+    };
+    const refused = [400, 'Add PDF, Word (.docx), Excel (.xlsx) or text files only.'];
+    expect(await add('scope.docx', 'MZ program')).toEqual(refused);
+    expect(await add('old.doc', 'words')).toEqual(refused);
+    expect((await add('scope.docx', 'PK'))[0]).toBe(202);
+    await until('ready');
+  });
+
   test('a file that is not on this bid is refused', async () => {
     expect((await call('POST', '', { attachment_ids: [randomUUID()] })).status).toBe(409);
     expect((await call('POST', '', {})).status).toBe(400);
@@ -248,5 +282,9 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
     expect(await mockPg.schema.hasColumn('bid_drafts', 'approved_packet')).toBe(true);
     await approvalMigration.down(mockPg); await approvalMigration.down(mockPg);
     expect(await mockPg.schema.hasColumn('bid_drafts', 'approved_packet')).toBe(false);
+    await filesMigration.down(mockPg); await filesMigration.down(mockPg);
+    expect(await mockPg.schema.hasColumn('bid_opportunities', 'source_files')).toBe(false);
+    await filesMigration.up(mockPg); await filesMigration.up(mockPg);
+    expect(await mockPg.schema.hasColumn('bid_opportunities', 'source_files')).toBe(true);
   });
 });
