@@ -21,10 +21,11 @@ const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
 const STATE = { draft: 'draft', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
 const toCents = (amount) => Math.round(Number(amount || 0) * 100);
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
-// A scheduled bill with no send time, or out of tries, is parked for a person: nothing will send it.
+// A scheduled bill with no send time, or out of tries, is parked for a person. It may have gone out already (a send that broke off), so
+// the card does not say either way.
 function statusWord(invoice) {
   if (invoice.status !== 'scheduled') return STATE[invoice.status] || invoice.status;
-  return invoice.scheduled_send_at && Number(invoice.scheduled_send_attempts || 0) < 5 ? 'set to send' : 'on hold, not sent';
+  return invoice.scheduled_send_at && Number(invoice.scheduled_send_attempts || 0) < 5 ? 'set to send' : 'on hold';
 }
 function stateOf(invoice) {
   const paid = toCents(invoice.amount_paid);
@@ -88,7 +89,10 @@ async function recordsOfPayer(conn, payerId) {
   const phone = String(payer.ap_phone || '').replace(/\D/g, '').slice(-10);
   return conn('customers').whereNull('deleted_at').where((same) => {
     same.whereRaw('false');
-    if (email) same.orWhereRaw('LOWER(TRIM(email)) = ?', [email]);
+    if (email) {
+      same.orWhereRaw('LOWER(TRIM(email)) = ?', [email])
+        .orWhereIn('id', conn('notification_prefs').whereRaw('LOWER(TRIM(billing_email)) = ?', [email]).select('customer_id'));
+    }
     if (phone.length === 10) same.orWhereRaw("RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = ?", [phone]);
     for (const name of names) {
       same.orWhereRaw("LOWER(TRIM(CONCAT_WS(' ', first_name, last_name))) = ?", [name]).orWhereRaw('LOWER(TRIM(company_name)) = ?', [name]);
@@ -119,6 +123,7 @@ async function findEarlierBills(conn, { customer, payerId = null, scheduledServi
   const addresses = [customer, ...properties, visit].filter(Boolean).map((place) => ({ line1: place.address_line1, zip: place.zip }));
   const [neighbors, payerRecords] = [await recordsAtAddress(conn, addresses), await recordsOfPayer(conn, payerId)];
   const customerIds = [...new Set([customerId, ...neighbors.map((r) => r.id), ...payerRecords.map((r) => r.id)].map(String))];
+  const places = addresses.map(({ line1, zip }) => ({ house: streetMark(line1)?.house, zip: normalizeZip(zip) })).filter((place) => place.house && place.zip);
   const since = startOfETDay(addETDays(new Date(), -WINDOW_DAYS));
   // The linked visit's own address, stamped or from its saved property: a payer's bill can be for a home that is not that
   // customer record's main address.
@@ -126,7 +131,15 @@ async function findEarlierBills(conn, { customer, payerId = null, scheduledServi
     .leftJoin('service_records as record', 'record.id', 'invoices.service_record_id')
     .joinRaw('LEFT JOIN scheduled_services AS visit ON visit.id = COALESCE(invoices.scheduled_service_id, record.scheduled_service_id)')
     .leftJoin('customer_properties as property', 'property.id', 'visit.property_id')
-    .where((bill) => { bill.whereIn('invoices.customer_id', customerIds); if (payerId) bill.orWhere({ 'invoices.payer_id': payerId }); })
+    .where((bill) => {
+      bill.whereIn('invoices.customer_id', customerIds);
+      if (payerId) bill.orWhere({ 'invoices.payer_id': payerId });
+      // A visit at one of these addresses, whoever's account it is on; tieOf then compares the whole street.
+      for (const { house, zip } of places) {
+        bill.orWhere((at) => at.where('visit.service_address_line1', 'ilike', `${house} %`).where('visit.service_address_zip', 'like', `${zip}%`))
+          .orWhere((at) => at.where('property.address_line1', 'ilike', `${house} %`).where('property.zip', 'like', `${zip}%`));
+      }
+    })
     .whereNotIn('invoices.status', NO_LONGER_OWED).where('invoices.created_at', '>=', since).orderBy('invoices.created_at', 'desc').orderBy('invoices.id')
     .select('visit.service_address_line1 as visit_line1', 'property.address_line1 as property_line1', ...['id', 'customer_id', 'invoice_number', 'status', 'total',
       'amount_paid', 'credit_applied', 'scheduled_send_at', 'scheduled_send_attempts', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id'].map((column) => `invoices.${column}`));

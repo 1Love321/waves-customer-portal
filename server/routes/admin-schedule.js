@@ -19485,6 +19485,8 @@ async function assertApprovedRepriceState(trx, id, approved) {
       statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY', reason: 'REPRICE_APPROVAL_DRIFT',
     });
   }
+  // The caller's own check of what else its card showed (add-visit-service-tools.js), under the same locks. It throws to refuse.
+  if (approved.recheck) await approved.recheck(trx);
 }
 
 // POST /api/admin/schedule/:id/update-details/preview — structural round on
@@ -32140,5 +32142,16 @@ module.exports.bookingCreatesWaveGuardCoverage = bookingCreatesWaveGuardCoverage
 // Same handler as PUT /:id/update-details — see updateVisitDetails above.
 module.exports.updateVisitDetails = updateVisitDetails;
 module.exports.assertApprovedRepriceState = assertApprovedRepriceState;
+module.exports.bookingLineIsServerPriced = bookingLineIsServerPriced;
+// The money that save would store for a body, without saving: the edit screen's own preview handler, as registered above.
+module.exports.previewVisitDetails = function previewVisitDetails({ id, body }) {
+  const { route } = router.stack.find((layer) => layer.route?.path === '/:id/update-details/preview' && layer.route.methods.post);
+  return new Promise((resolve, reject) => {
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(json) { resolve({ status: this.statusCode, json }); return this; } };
+    // A refusal the screen shows (a 4xx) is an answer here; anything else is a failure.
+    const refused = (err) => (err?.statusCode < 500 ? resolve({ status: err.statusCode, json: { error: err.message, code: err.code } }) : reject(err));
+    primePercentDiscountExclusions().catch(() => {}).then(() => route.stack.at(-1).handle({ params: { id }, body, techRole: 'admin' }, res, refused)).catch(reject);
+  });
+};
 module.exports.lockStopIfPriceOrReprice = lockStopIfPriceOrReprice;
 module.exports.formatUnfinishedPriorVisitRow = formatUnfinishedPriorVisitRow;
