@@ -13,6 +13,9 @@ const { SPECIALTY } = require('./pricing-engine/constants');
 const { EQUIPMENT_STEPS } = require('../config/equipment-steps');
 
 const PRODUCTS = [{ name: 'Taurus SC', epa: '53883-279' }, { name: 'Termidor SC', epa: '7969-210' }];
+// Fluid ounces for a finished gallon: the card's 0.06% mix, and the labels' stronger 0.125%.
+const MIX_OZ = 0.8;
+const HIGH_OZ = 1.6;
 const PICTURES = {
   tank: '110 gallon spray tank', pump: 'Udor Kappa 18 12 hp', gun: 'LESCO MAG1 original spray gun', backpack: 'FlowZone Typhoon 2.5', gloves: 'flocked nitrile gloves',
   glasses: 'safety goggles', tape: 'Stanley PowerLock 25 ft tape measure', sticker: 'termite protection notice sticker', spade: 'Kobalt trenching spade',
@@ -27,10 +30,14 @@ const onlyOne = (values) => {
   return known.length === 1 ? known[0] : null;
 };
 
-// The product as sold, with its strength when that is the label's stronger mix.
-function soldProduct({ productKey, applicationRate }) {
+// The product as sold. At a strength that is not the card's 0.06%, the name says so. The strength is the ounces over the gallons the line
+// was priced with, because typed ounces keep the rate "standard".
+function soldProduct({ productKey, applicationRate, productOz, finishedGallons }) {
   const name = SPECIALTY.trenching.products[productKey]?.catalogProductName;
-  return name && (applicationRate === 'high' ? `${name} at 0.125%` : name);
+  const priced = Math.round((Number(productOz) / Number(finishedGallons)) * 100) / 100;
+  const oz = Number.isFinite(priced) && priced > 0 ? priced : MIX_OZ;
+  if (!name || (oz === MIX_OZ && applicationRate !== 'high')) return { name };
+  return { name, other: `${name} at ${applicationRate === 'high' || oz === HIGH_OZ ? '0.125%' : `${oz} fl oz a gallon`}` };
 }
 
 // What an estimate sold. Null: no trenching on it. An authored proposal is what the customer agreed to, so the priced line behind it gives
@@ -39,12 +46,15 @@ function trenchingJobFromEstimate(estimate) {
   const data = parsedEstimateData(estimate?.estimate_data);
   const rows = storedTrenchingRows(data, { pricingAuthority: estimate?.pricing_authority });
   if (!rows.length) return null;
-  const feet = rows.map(trenchingRowFeet);
+  // Soil and concrete are compared together: 120 and 0 on one line, 0 and 40 on another, is no one job.
+  const feet = rows.map(trenchingRowFeet).filter(({ soil, concrete }) => soil + concrete > 0);
+  const oneSize = new Set(feet.map(({ soil, concrete }) => `${Math.round(soil)}/${Math.round(concrete)}`)).size === 1;
+  const products = rows.map(soldProduct);
   return {
-    soilFeet: onlyOne(feet.map(({ soil }) => Math.round(soil))),
-    concreteFeet: onlyOne(feet.map(({ concrete }) => Math.round(concrete))),
+    soilFeet: oneSize ? Math.round(feet[0].soil) : null,
+    concreteFeet: oneSize ? Math.round(feet[0].concrete) : null,
     depthFt: onlyOne(rows.map((row) => Number(row.trenchDepthFt))),
-    productName: proposalIsAuthoritative(data) ? null : onlyOne(rows.map(soldProduct)),
+    productName: proposalIsAuthoritative(data) ? null : products.find(({ other }) => other)?.other || onlyOne(products.map(({ name }) => name)),
   };
 }
 

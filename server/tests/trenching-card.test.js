@@ -55,6 +55,23 @@ test('a product or strength the card has no directions for shows no other one in
   expect(await visit(sold(line({ applicationRate: 'high' })))).toMatchObject({ products: [], notReady: 'Taurus SC at 0.125%' });
 });
 
+test('a strength typed on the quote counts, whatever the rate says', async () => {
+  const quote = (more) => {
+    const priced = generateEstimate({ homeSqFt: 2000, lotSqFt: 8000, stories: 1, services: { trenching: { perimeterLF: 200, concreteLF: 50, productKey: 'taurus_sc', trenchDepthFt: 1, applicationRate: 'standard', ...more } } });
+    return visit({ result: mapV1ToLegacyShape(priced), engineResult: priced });
+  };
+  expect(await quote({ customProductOzPerFinishedGallon: 1.6 })).toMatchObject({ products: [], notReady: 'Taurus SC at 0.125%' });
+  expect(await quote({ customProductOzPerFinishedGallon: 1.2 })).toMatchObject({ products: [], notReady: 'Taurus SC at 1.2 fl oz a gallon' });
+  expect(names(await quote({}))).toEqual(['Taurus SC']);
+  // One of two lines is enough.
+  expect(await visit(sold(line(), line({ productKey: 'termidor_sc', applicationRate: 'high' })))).toMatchObject({ products: [], notReady: 'Termidor SC at 0.125%' });
+});
+
+test('a line of only soil and a line of only concrete never become one job', async () => {
+  expect(await visit(sold(line({ concreteLF: 0 }), line({ dirtLF: 0 })))).toMatchObject({ soilFeet: null, concreteFeet: null });
+  expect(await visit(sold(line({ concreteLF: 0 })))).toMatchObject({ soilFeet: 120, concreteFeet: 0 });
+});
+
 test('an authored proposal gives the sizes and leaves the product to the technician', async () => {
   const card = await visit({ ...sold(line()), proposal: { enabled: true } });
   expect(card.soilFeet).toBe(120);
