@@ -5431,6 +5431,40 @@
       }
     ]
   },
+  "lawn_jobs": {
+    "name": "Lawn Jobs With No Product",
+    "one_time": true,
+    "notes": [
+      "Lawn plugging and the lawn soil test: steps only, no product goes down."
+    ],
+    "safety_rules": [
+      "Ask where sprinkler lines, lights and dog fence wire run before you cut or probe."
+    ],
+    "visits": [
+      {
+        "visit": 1,
+        "month": "Any",
+        "visit_type": "Lawn Plugging",
+        "stepsOnly": true,
+        "primary": "Lawn Plugging\nMatch the area, the spacing and the grass to the quote\nRake out dead grass and weeds, and flag the sprinkler heads\nMark the spacing on the quote, center to center\nCut each hole 3 in deep with the sod plugger\nSet each plug level with the soil and press it in with your foot\nFill the gaps with the soil you cut out\nWater each area as you finish it",
+        "secondary": "Call the office before you plant if you see yellow streaks between the veins, live chinch bugs or grubs, or deep shade\nTell the customer: water every day for 2 weeks, mow around the plugs for 3 to 4 weeks, and no weed preventer for 8 weeks\nPhotograph the same spots before and after",
+        "material_cost": "0.00",
+        "labor_cost": "standard",
+        "notes": "The plugs have no die-off guarantee."
+      },
+      {
+        "visit": 2,
+        "month": "Any",
+        "visit_type": "Lawn Soil Test",
+        "stepsOnly": true,
+        "primary": "Lawn Soil Test\nWalk the whole lawn. Never mix healthy and problem grass\nTake 10 to 15 cores from the top 4 in, all over the lawn\nPull off the grass and roots, and mix the soil in a clean plastic bucket\nFill the bag: 1 pint, about 2 cups\nWrite the name, address, date, part of the lawn and grass type on the bag\nPhotograph the bag with its label showing",
+        "secondary": "Do not sample right after fertilizer or lime: call the office to move the visit\nBring the bag back to the office. The office mails it to the UF/IFAS lab with form SL136\nWet soil: tell the office, as it has to air dry before it is mailed",
+        "material_cost": "0.00",
+        "labor_cost": "inspection",
+        "notes": "The customer gets the lab results and our notes."
+      }
+    ]
+  },
   "mosquito_misting": {
     "name": "Mosquito Misting System Protocol",
     "one_time": false,
