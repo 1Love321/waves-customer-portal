@@ -77,6 +77,9 @@ it("lists the email with the files, names what it cannot open, and cites a Word 
   expect(screen.getByRole("button", { name: "Remove Email, Dec 21" })).toBeInTheDocument();
   expect(screen.getByText("Draft cannot open plans.zip. Add it as a PDF.")).toBeInTheDocument();
   cleanup();
+  show({ status: "none", files: [], unreadable: ["plans.zip", "old.doc"] });
+  expect(screen.getByText("Draft cannot open plans.zip, old.doc. Add them as PDFs.")).toBeInTheDocument();
+  cleanup();
   show(ready({ documents: [{ name: "PWS.docx", pages: 4, words: true, attachment_ids: ["a1"] }], missing: [{ id: "price:visit", name: "Price per visit", fact: "", step: "price", document: 1, page: null }] }));
   expect(screen.getByText("PWS.docx")).toBeInTheDocument();
 });

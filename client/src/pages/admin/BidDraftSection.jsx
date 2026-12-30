@@ -234,7 +234,7 @@ function DraftFiles({ files, reading, busy, unsaved, onDraft }) {
         </ul>
       )}
       {files.due && count > 0 && files.lost.length > 0 && <p className="mb-3 text-ui-body text-warn-fg">Add {files.lost.map((doc) => doc.name).join(", ")} again, or the new draft leaves it out.</p>}
-      {files.due && files.unreadable.length > 0 && <p className="mb-3 break-words text-ui-body text-warn-fg">Draft cannot open {files.unreadable.join(", ")}. Add it as a PDF.</p>}
+      {files.due && files.unreadable.length > 0 && <p className="mb-3 break-words text-ui-body text-warn-fg">Draft cannot open {files.unreadable.join(", ")}. Add {files.unreadable.length > 1 ? "them as PDFs" : "it as a PDF"}.</p>}
     </>
   );
 }
