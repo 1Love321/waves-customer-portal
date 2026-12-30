@@ -169,11 +169,15 @@ async function tellLimitReached() {
  * kept, for the page to open and for his next words to follow. */
 async function askTechnicianBar(holder, body, wallet, ask) {
   if (!await Spend.openWallet(wallet, null)) return null; // wallet.refused says why
-  const answered = await ask();
+  const answered = await ask().catch((err) => { // no money for the next round: the cards made before it still wait
+    if (!err.notSent) throw err;
+    return { status: 200, body: { response: Wallet.whyStopped(err), spokenLimit: true, pendingActions: wallet.cards.map((id) => ({ id })) } };
+  });
   if (answered.status >= 400) return answered;
   const taskId = await require('./intelligence-bar/tasks').keep({ actorId: holder.tech.id, sessionId: holder.passId, requestKey: body.request_key,
     request: { prompt: body.prompt, context: 'tech', dictation_used: true }, response: answered.body })
     .catch((err) => logger.warn(`[glasses-commands] answer not kept (${err.code || err.name || 'error'})`)); // he still hears it
+  wallet.taskId = taskId; // where the phone finds the cards made before the money ran out
   return { ...answered, body: { ...answered.body, taskId } };
 }
 
@@ -233,7 +237,7 @@ async function run(holder, { id, words, visitId, photoAt, lateFrom, place }) {
   const earlier = { at: lateFrom, visitId };
   let answered = { status: 500, body: {} };
   let talk = {};
-  const wallet = { lane: FULL_LANE, keepUsd: KEPT_FOR_SHORT_PATH_USD };
+  const wallet = { lane: FULL_LANE, keepUsd: KEPT_FOR_SHORT_PATH_USD, cards: [] };
   try {
     talk = await conversation(holder.passId, row.seq, lateFrom);
     answered = await askBar(holder, { prompt: words, context: 'schedule', session_id: holder.passId, request_key: id,

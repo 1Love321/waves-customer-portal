@@ -33,6 +33,13 @@ function takeNo() {
   return saidNo;
 }
 
+// What the phone says when a run stopped before its next round: at the limit of the month, or on our own error or a call that is only for the phone.
+const LIMIT_REACHED = 'This one needs your phone: long answers from the glasses reached their limit for this month. Ask it here.';
+const whyStopped = (err) => (err.code === 'SPOKEN_LIMIT' ? LIMIT_REACHED : 'This one was not finished from the glasses. Ask it here.');
+
+/** A card made while a spoken command runs: it still waits when the money runs out (glasses-commands.js). */
+const noteCard = (id) => { current()?.cards?.push(id); };
+
 /** What a web search reads is billed too, and nobody knows it before: such a call is for the phone. */
 const searchesWeb = (request) => Boolean(request.tools?.some((tool) => /^web_/.test(tool.type || '')));
 
@@ -49,4 +56,4 @@ function beforeCall(route, payload) {
   wallet.left -= cost; // a wallet that ended before it opened has no `left`, and pays for nothing
 }
 
-module.exports = { PAID_AHEAD_USD, within, current, beforeCall, searchesWeb, unpaid, takeNo };
+module.exports = { PAID_AHEAD_USD, within, current, beforeCall, searchesWeb, unpaid, takeNo, LIMIT_REACHED, whyStopped, noteCard };

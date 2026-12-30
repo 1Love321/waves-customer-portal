@@ -689,6 +689,18 @@ suite('commands from the glasses', () => {
       expect((await say('And now', {}, techPass)).body).toEqual({ say: 'That one needs your phone.', ends: 'phone' });
       expect(mockModel).not.toHaveBeenCalled();
     }, 30000);
+
+    test('a card made before the money ran out still waits on their phone', async () => {
+      mockModel.mockImplementationOnce(async () => {
+        await db('voice_command_log').insert({ lane: 'another_glasses_lane', model: 'x', month: addDays(0).slice(0, 7), reserved_usd: 22.9, spent_usd: 22.9 });
+        return uses('message_office', { message: 'The hose is torn' });
+      });
+      expect((await say('Tell the office the hose is torn', {}, techPass)).body).toEqual({ say: 'That one needs your phone.', ends: 'phone' });
+      expect(longCalls()).toHaveLength(1);
+      const { last, task } = await openLast();
+      expect(last).toMatchObject({ outcome: 'limit' });
+      expect(task.body).toMatchObject({ response: expect.stringMatching(/reached their limit/), pendingActions: [{ tool: 'message_office' }] });
+    }, 30000);
   });
 
   describe('the money of a long answer', () => {
