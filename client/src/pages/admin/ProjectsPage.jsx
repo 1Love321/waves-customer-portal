@@ -1782,7 +1782,7 @@ export function ProjectDetail({
       const routingLines = [
         routing.recipient
           ? `Email to: ${routing.recipient}`
-          : "⚠ No customer email on file — the report email can't deliver.",
+          : "No customer email on file. The report email can't deliver.",
         routing.report_copies?.length
           ? `Report-only copy, no invoice: ${routing.report_copies.join(", ")}`
           : null,
@@ -2770,8 +2770,8 @@ function sendWithInvoiceNotice(d) {
   }
   if (d.channels?.email?.uncertain) {
     return d.sent === false
-      ? `Invoice ${number}: email delivery outcome is unknown — check that the customer got it before resending or closing. ${summary}`.trim()
-      : `Report + invoice ${number} delivered. Email delivery outcome is unknown — check that the customer got it before closing. ${summary}`.trim();
+      ? `Invoice ${number}: email delivery outcome is unknown. Check that the customer got it before resending or closing. ${summary}`.trim()
+      : `Report + invoice ${number} delivered. Email delivery outcome is unknown. Check that the customer got it before closing. ${summary}`.trim();
   }
   return d.report_held
     ? `Invoice ${number} sent. The report is held and goes out by itself once the invoice is paid. ${summary}`.trim()
