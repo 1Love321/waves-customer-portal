@@ -294,7 +294,7 @@ async function withTodaysPrice(db, rows, now = new Date()) {
     const catalog = await require('../purchase-receipts/product-matcher').loadMatchCatalog(db);
     const read = await require('./find-prices').siteOneReader(catalog, { conn: db, now });
     return rows.map((row) => {
-      const { price } = read({ ...row, vendor_name: 'SiteOne', price: row.siteone_price, price_read_at: row.last_checked_at || 0 });
+      const { price } = read({ ...row, vendor_name: 'SiteOne', price: row.siteone_price, price_read_at: row.price_read_at || 0 });
       return { ...row, siteone_price: price };
     });
   } catch (err) {
@@ -310,6 +310,7 @@ async function selectScanProducts(db, { limit = DEFAULT_LIMIT, day, siteoneId, v
   try {
     const baselineRows = await db('products_catalog as pc')
       .join('vendor_pricing as so', 'so.product_id', 'pc.id')
+      .leftJoin('price_snapshots', 'price_snapshots.id', 'so.latest_snapshot_id')
       .where('so.vendor_id', siteoneId)
       .andWhere('so.price', '>', 0)
       .andWhere('so.is_active', true)
@@ -319,7 +320,8 @@ async function selectScanProducts(db, { limit = DEFAULT_LIMIT, day, siteoneId, v
         'pc.id', 'pc.name', 'pc.epa_reg_number', 'pc.formulation',
         'pc.container_size', 'pc.unit_size_oz',
         'so.price as siteone_price', 'so.quantity as siteone_quantity', 'so.unit as siteone_unit',
-        'so.product_id', 'so.quantity', 'so.vendor_sku', 'so.vendor_product_url', 'so.availability_status', 'so.last_checked_at',
+        'so.product_id', 'so.quantity', 'so.vendor_sku', 'so.vendor_product_url', 'so.availability_status',
+        db.raw(`${require('./invoice-check').readAtSql('so')} as price_read_at`),
       )
       .orderBy('so.last_checked_at', 'desc'); // most-recent SiteOne row wins the per-product dedup
 

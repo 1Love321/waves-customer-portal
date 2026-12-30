@@ -118,8 +118,9 @@ async function loadSiteOneLines(conn, { now = new Date(), since = yearBefore(now
 
 // When a row's price was read. Its snapshot says so while it still holds the row's price; last_checked_at also moves on a
 // stock check, and stays put when only the price was changed.
-const READ_AT_SQL = `COALESCE(CASE WHEN price_snapshots.price = vendor_pricing.price THEN price_snapshots.captured_at END,
-  vendor_pricing.last_checked_at)`;
+const readAtSql = (row) => `COALESCE(CASE WHEN price_snapshots.price = ${row}.price THEN price_snapshots.captured_at END,
+  ${row}.last_checked_at)`;
+const READ_AT_SQL = readAtSql('vendor_pricing');
 const amountOf = (row) => Number(row.price_amount ?? row.price);
 const itemOf = (row) => `${row.vendor_id}|${row.vendor_sku}`;
 
@@ -477,5 +478,5 @@ async function invoiceSpendByProduct(conn = dbModule, { now = new Date() } = {})
 
 module.exports = {
   runInvoiceCheck, loadItems, itemKey, sizesIn, ouncesIn, isOneContainer, invoiceSpendByProduct, loadSiteOneLines, listingKey,
-  PRICE_MAX_AGE_DAYS, loadPrices, loadGenerics, loadListingKeys, productOf, pricesOf, whatToDo, isGenericProduct, namesBrand, beforeTax, // find-prices.js reads prices by the same rules
+  PRICE_MAX_AGE_DAYS, readAtSql, loadPrices, loadGenerics, loadListingKeys, productOf, pricesOf, whatToDo, isGenericProduct, namesBrand, beforeTax, // find-prices.js reads prices by the same rules
 };

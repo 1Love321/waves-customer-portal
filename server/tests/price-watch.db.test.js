@@ -244,6 +244,15 @@ describeDb('SiteOne price watch through PostgreSQL', () => {
       expect(await broken()).toEqual([['ZX-1', 60, 66, false]]);
     });
 
+    test('a later read that found no price, or none for months, does not say the quote is held', async () => {
+      await quote([line(1, 'NEW-1', 'Never Bought Granules 50 lb. Bag', 30)]);
+      await read({ 'NEW-1': found('Never Bought Granules 50 lb. Bag', 36) }, new Date('2026-11-10T15:00:00Z'));
+      await read({ 'NEW-1': { status: 'ambiguous' } });
+      expect(await broken()).toEqual([['NEW-1', 30, 36, false]]);
+      await read({ 'NEW-1': found('Never Bought Granules 50 lb. Bag', 30) }, new Date('2026-12-27T15:00:00Z'));
+      expect(await broken()).toEqual([]);
+    });
+
     test('an invoice from before the quote says nothing', async () => {
       await quote([line(1, 'ZX-1', ZORVEX, 55)], '2026-12-15');
       expect(await broken()).toEqual([]);
@@ -257,6 +266,22 @@ describeDb('SiteOne price watch through PostgreSQL', () => {
     test('is what an ask starts from and what our invoices are held against', async () => {
       expect([await asked(), (await best()).price]).toEqual([[60], 60]);
       await read({ 'ZX-1': found(ZORVEX, 48) });
+      expect([await asked(), (await best()).price]).toEqual([[48], 48]);
+    });
+
+    test('a price typed in after the read stands, though its stock was checked earlier', async () => {
+      await read({ 'ZX-1': found(ZORVEX, 48) }, new Date('2026-12-27T15:00:00Z'));
+      const row = await knex('vendor_pricing').where({ vendor_sku: 'ZX-1' }).first();
+      const [snapshot] = await knex('price_snapshots').insert({
+        product_id: row.product_id, vendor_id: siteone, price: 60, captured_at: now, source_type: 'manual',
+      }).returning('id');
+      await knex('vendor_pricing').where({ id: row.id }).update({ latest_snapshot_id: snapshot.id });
+      try {
+        expect([await asked(), (await best()).price]).toEqual([[60], 60]);
+      } finally {
+        await knex('vendor_pricing').where({ id: row.id }).update({ latest_snapshot_id: null });
+        await knex('price_snapshots').where({ id: snapshot.id }).del();
+      }
       expect([await asked(), (await best()).price]).toEqual([[48], 48]);
     });
 

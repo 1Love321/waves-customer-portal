@@ -27,6 +27,15 @@ describeDb('quoted prices not held: one standing bell', () => {
     expect(row.detail).toBe('Zorvex A: quoted $50.00, ended December 2. SiteOne shows $60.00 on December 23\nZorvex B: quoted $50.00, ended December 2. Billed $55.00 on December 23');
   });
 
+  test('a listing name an alert may not carry never keeps the bell from ringing', async () => {
+    await tell(item('A', 60, { name: 'Zorvex Granules 50 lb. Bag' }));
+    expect((await rows().first()).body).toBe('Zorvex Granules 50 lb Bag is $60.00, quoted $50.00.');
+    await tell(item('A', 60, { name: 'Zorvex [QGCY] Granules' }));
+    const row = await rows().first();
+    expect(row.body).toBe('The biggest rise is $60.00, quoted $50.00.');
+    expect(row.detail).toMatch(/^Zorvex \[QGCY\] Granules: /);
+  });
+
   test('stays quiet while nothing changes, and rings again for a new item or a higher price', async () => {
     await tell(item('A', 60));
     const read = () => rows().update({ read_at: now });

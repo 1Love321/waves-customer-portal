@@ -6,7 +6,7 @@ const dbModule = require('../../models/db');
 const logger = require('../logger');
 const { runPriceWatch } = require('./price-watch');
 const { raiseAdminAlertWithReopen, closeAdminAlertKeys } = require('../admin-alert-episodes');
-const { composeAdminAlert, cutAtWord, MAX_WHY_CHARS } = require('../admin-alert-compose');
+const { composeAdminAlert, breaksAlertRules, cutAtWord, MAX_WHY_CHARS } = require('../admin-alert-compose');
 const { formatETDate } = require('../../utils/datetime-et');
 
 const DEDUPE_KEY = 'siteone-quotes-not-honored';
@@ -20,12 +20,17 @@ function lineOf({ name, quote, price, on, billed }) {
   return `${name}: quoted ${money(quote.price)}${until}. ${billed ? 'Billed' : 'SiteOne shows'} ${money(price)} on ${dayOf(on)}`;
 }
 
+// A listing's own name can hold what an alert may not ("50 lb. Bag" reads as two sentences). The detail has it whole.
+function whyOf({ name, price, quote }) {
+  const prices = ` is ${money(price)}, quoted ${money(quote.price)}.`;
+  const short = cutAtWord(name.replace(/\.(?=\s|$)/g, ''), MAX_WHY_CHARS - prices.length);
+  return breaksAlertRules(short) ? `The biggest rise${prices}` : `${short}${prices}`;
+}
+
 function compose(items) {
-  const [first] = items;
-  const prices = ` is ${money(first.price)}, quoted ${money(first.quote.price)}.`;
   return composeAdminAlert({
     area: 'Inventory', action: `check ${items.length} SiteOne ${items.length === 1 ? 'price' : 'prices'} above the quote`,
-    why: `${cutAtWord(first.name, MAX_WHY_CHARS - prices.length)}${prices}`,
+    why: whyOf(items[0]),
     severity: 'needs-you', who: 'person', link: '/admin/price-match', subject: { type: 'check', id: DEDUPE_KEY }, doneWhen: DONE_WHEN,
   });
 }
