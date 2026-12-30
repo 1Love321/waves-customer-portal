@@ -19485,6 +19485,8 @@ async function assertApprovedRepriceState(trx, id, approved) {
       statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY', reason: 'REPRICE_APPROVAL_DRIFT',
     });
   }
+  // The caller's own check of what else its card showed (add-visit-service-tools.js), under the same locks. It throws to refuse.
+  if (approved.recheck) await approved.recheck(trx);
 }
 
 // POST /api/admin/schedule/:id/update-details/preview — structural round on

@@ -162,6 +162,7 @@ postgres('earlier bills for the same job', () => {
     expect(await pin()).not.toEqual(partPaid);
     const parked = await pin();
     expect(parked[0]).toContain('on hold');
+    expect(parked[0]).not.toContain('not sent');
     await trx('invoices').where({ id }).update({ scheduled_send_at: new Date(Date.now() + 86400000) });
     expect((await pin())[0]).toContain('set to send');
     await trx('invoices').where({ id }).update({ scheduled_send_attempts: 5 });

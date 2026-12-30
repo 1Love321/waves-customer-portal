@@ -12,7 +12,8 @@
  *
  *   unconfirmed -> a PREVIEW with the old and new total; nothing is written. `_version` pins all the card judged.
  *   confirmed   -> re-plans and refuses with preview_changed on any difference, saves once (the save compares the visit's
- *                  row version, add-on count, billing type and total again under its own locks), then reads the visit back.
+ *                  row version, every line on it, who it bills, billing type and total again under its own locks), then
+ *                  reads the visit back.
  *
  * The new line is one-time, so a plan's later visits never copy it: only the visit on the card changes.
  */
@@ -22,6 +23,7 @@ const logger = require('../logger');
 const { UUID_RE } = require('./task-context');
 const { dateOnly } = require('../visit-groups');
 const { resolveBillingLane } = require('../billing-lane');
+const { isAlwaysFreeServiceType } = require('../no-cost-visit-types');
 const { isAreaAddOnCatalogKey } = require('../pricing-engine/constants');
 const { ibAddVisitServiceLive } = require('../../config/feature-gates');
 const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('./earlier-bills');
@@ -99,12 +101,15 @@ function priceOf(service, givenCents) {
   return { cents: givenCents ?? catalogCents, given: givenCents != null, catalogCents };
 }
 
+// Postgres' own row version, as the Schedule save compares it: any write to the row changes it.
+const rowVersion = (conn) => conn.raw("(xmin::text || ':' || ctid::text) as row_version");
+
 async function loadVisit(id) {
-  const row = await db('scheduled_services').where({ id }).first('scheduled_services.*', db.raw("(xmin::text || ':' || ctid::text) as row_version"));
+  const row = await db('scheduled_services').where({ id }).first('scheduled_services.*', rowVersion(db));
   if (!row) return null;
   const [customer, addons] = await Promise.all([
     db('customers').where({ id: row.customer_id }).whereNull('deleted_at').first(),
-    db('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('created_at').orderBy('id'),
+    db('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('created_at').orderBy('id').select('scheduled_service_addons.*', rowVersion(db)),
   ]);
   return customer ? { row, customer, addons } : null;
 }
@@ -115,7 +120,7 @@ function visitRefusal(row) {
   if (status === 'completed') return refuse('That visit is finished. Draft an invoice for the extra service instead (create_invoice). Nothing was changed.', 'visit_finished');
   if (!LIVE_STATUSES.has(status)) return refuse(`That visit is ${status.replace(/_/g, ' ') || 'not open'}, so nothing can be added to it. Book a new visit from the Schedule screen. Nothing was changed.`, 'visit_not_open');
   if (!LIVE_TRACK_STATES.has(row.track_state || 'scheduled')) return refuse(`The visit tracker shows ${String(row.track_state).replace(/_/g, ' ')}, so nothing can be added to it. Check the visit on Dispatch. Nothing was changed.`, 'visit_not_open');
-  if (row.is_callback) return onSchedule('That is a free re-service visit.', 'visit_free');
+  if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
   if (!(Number(row.estimated_price) > 0)) return onSchedule('That visit has no price of its own, so there is no old total to add to.', 'visit_unpriced');
   return null;
 }
@@ -134,13 +139,13 @@ async function moneyRefusal(row, newTotal) {
 }
 
 // Who this visit bills, and the billing types whose visits carry no price of their own.
-async function readBilling(customer, row) {
+async function readBilling(customer, row, conn = db) {
   const lane = resolveBillingLane(customer).mode;
   if (lane === 'monthly_membership') return onSchedule(`${personName(customer)} is billed by monthly membership, so the dues cover the plan visits.`, 'membership_lane');
   const { refreshableTermsForCustomer } = require('../annual-prepay-renewals');
-  if ((await refreshableTermsForCustomer(customer.id, db)).length) return onSchedule(`${personName(customer)} has an annual prepay plan.`, 'annual_prepay_customer');
+  if ((await refreshableTermsForCustomer(customer.id, conn)).length) return onSchedule(`${personName(customer)} has an annual prepay plan.`, 'annual_prepay_customer');
   const Payer = require('../payer');
-  const payer = await Payer.resolveForInvoice({ database: db, customerId: customer.id, customer, scheduledServiceId: row.id, throwOnError: true });
+  const payer = await Payer.resolveForInvoice({ database: conn, customerId: customer.id, customer, scheduledServiceId: row.id, throwOnError: true });
   if (!payer.payerId) return { lane, payer: null };
   const name = text(payer.snapshot?.display_name) || text(payer.snapshot?.company_name) || 'a payer with no name on file';
   if (Payer.isNetPaymentTerm(payer.paymentTerms)) return onSchedule(`${name} pays this customer's bills on ${payer.paymentTerms.replace('net', 'NET ')} terms, which can join a payer statement.`, 'payer_on_statement');
@@ -167,18 +172,25 @@ function bodyFor({ row, addons }, service, cents) {
   };
 }
 
-// The total the edit screen shows for this body. Refused unless the new line, and only the new line, moves it.
+// The total the edit screen shows for this body. Refused unless the new line, less the visit's own discount on it, is all
+// that moves it, and every line already there keeps its price and discount.
+// A stored total that never matched its lines rises by some other amount, so it is refused here too.
 async function totalFor(visit, body, cents) {
   const reply = await require('../../routes/admin-schedule').previewVisitDetails({ id: visit.row.id, body });
   if (reply.status !== 200) return refuse(`The Schedule screen refuses this: ${reply.json?.error || 'no reason given'} Nothing was changed.`, reply.json?.code || 'schedule_refused');
-  const { total, addons = [], legacyGrossUnknown } = reply.json;
-  const kept = visit.addons.every((a) => toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price));
+  const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
+  const { row } = visit;
+  const kept = visit.addons.every((a) => toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
+    && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
-  const newCents = toCents(total);
-  const rise = newCents - toCents(visit.row.estimated_price);
-  const sound = kept && !legacyGrossUnknown && !added?.submittedAddonId && toCents(added?.price) === cents && rise > 0 && rise <= cents;
-  if (!sound) return onSchedule('Adding this service would also change another price on the visit.', 'other_prices_move');
-  return { newCents, rise };
+  const rise = toCents(total) - toCents(row.estimated_price);
+  const moreDiscount = (toCents(appointmentDiscountDollars) || 0) - (toCents(row.discount_dollars) || 0);
+  const sound = [
+    kept, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
+    !added?.submittedAddonId, toCents(added?.price) === cents, moreDiscount >= 0, rise > 0, rise === cents - moreDiscount,
+  ].every(Boolean);
+  if (!sound) return onSchedule('Adding this service would also change another price or discount on the visit.', 'other_prices_move');
+  return { newCents: toCents(total), rise, lineName: added.serviceName };
 }
 
 function alreadyOn({ row, addons }, service) {
@@ -218,6 +230,8 @@ async function buildPlan(input) {
   return pricedPlan({ visit, service, price, billing });
 }
 
+const lineVersions = (addons) => addons.map((a) => `${a.id}=${a.row_version}`).sort().join();
+
 async function pricedPlan({ visit, service, price, billing }) {
   const { row, customer, addons } = visit;
   const body = bodyFor(visit, service, price.cents);
@@ -233,7 +247,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     customer_id: String(customer.id),
     customer_name: personName(customer),
     visit: { date: dateOnly(row.scheduled_date), start: row.window_start ? String(row.window_start).slice(0, 5) : null, address: visitAddress(row, customer), services: [row.service_type, ...addons.map((a) => a.service_name)].map(text).filter(Boolean) },
-    added_service: service.name,
+    added_service: total.lineName, // the name the save stores, which a misting refill makes from its solution
     added_price: dollars(price.cents),
     price_source: price.given ? 'operator' : 'catalog',
     catalog_price: price.catalogCents == null ? null : dollars(price.catalogCents),
@@ -247,8 +261,8 @@ async function pricedPlan({ visit, service, price, billing }) {
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
   };
-  const saved = { body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
-  const pins = { preview, saved, addons, payer: billing.payer, bills: earlierBillsPin(bills) };
+  const saved = { serviceId: String(service.id), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
+  const pins = { preview, saved, addons, bills: earlierBillsPin(bills) };
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
 
@@ -277,18 +291,33 @@ const changedSince = (why = 'The visit, its price or its bills changed after the
 // What the save left on the visit: the new total and exactly one line of the added service.
 async function readBack(plan) {
   const visit = await loadVisit(plan.appointment_id);
-  const added = (visit?.addons || []).filter((a) => a.service_name === plan.added_service);
-  return { saved: added.length === 1 && dollars(toCents(visit.row.estimated_price)) === plan.new_total, untouched: added.length === 0 };
+  const added = (visit?.addons || []).filter((a) => String(a.service_id) === plan._save.serviceId);
+  const [line] = added;
+  return { saved: added.length === 1 && toCents(line.estimated_price) === plan._save.cents && line.recurring_pattern === 'one_time' && dollars(toCents(visit.row.estimated_price)) === plan.new_total, untouched: added.length === 0 };
 }
 
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
+
+// Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, and who the
+// visit bills on what terms, are still what the card showed. A line edited in place changes neither the visit nor the count.
+async function recheckApproved(trx, { id, approved }) {
+  const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
+  const lines = await trx('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('id').forUpdate().select('id', rowVersion(trx));
+  if (lineVersions(lines) !== approved.lines) throw drifted();
+  const row = await trx('scheduled_services').where({ id }).first();
+  const customer = await trx('customers').where({ id: approved.customerId }).first();
+  const payerIds = [...new Set([row.payer_id, customer.payer_id].filter(Boolean).map(String))].sort();
+  if (payerIds.length) await trx('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
+  const billing = await readBilling(customer, row, trx);
+  if (billing.error || JSON.stringify(billing.payer) !== JSON.stringify(approved.payer)) throw drifted();
+}
 
 // The Schedule screen's save, once. A refusal is an answer; any other failure can come after its commit, so the visit is read back.
 async function save(plan, actionContext) {
   try {
     const { status, json } = await require('../../routes/admin-schedule').updateVisitDetails({
       id: plan.appointment_id, body: plan._save.body, actor: { technicianId: actionContext.technicianId || null },
-      approvedVisitVersion: plan._save.rowVersion, approvedRepriceState: plan._save.approved,
+      approvedVisitVersion: plan._save.rowVersion, approvedRepriceState: { ...plan._save.approved, recheck: (trx) => recheckApproved(trx, { id: plan.appointment_id, approved: plan._save }) },
     });
     return status >= 400 && status < 500 ? { refusal: refusedBySave(json?.error, json?.code) } : { answered: true };
   } catch (err) {

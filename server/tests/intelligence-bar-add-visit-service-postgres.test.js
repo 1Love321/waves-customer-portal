@@ -91,8 +91,21 @@ postgres('add_visit_service on real Postgres', () => {
     expect(after.lines).toEqual(expect.arrayContaining([[fixed.name, 40, 'quarterly'], [nest.name, 100, 'one_time']]));
   });
 
+  test('a visit whose stored prices do not add up, or whose old discount would be lost, is refused', async () => {
+    const line = (v, over) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: fixed.id, service_name: fixed.name, base_price: 50, estimated_price: 50, ...over });
+    // $120 stored over a $100 line and no discount: adding $95 would save $195, not $215.
+    expect(await run(await booked({ primary_line_price: 100 }))).toMatchObject({ code: 'other_prices_move' });
+    // A discounted line from before full prices were stored: posting it back would drop its discount.
+    const old = await booked({ estimated_price: 160 });
+    await line(old, { base_price: null, estimated_price: 40, discount_type: 'fixed_amount', discount_amount: 10, discount_dollars: 10 });
+    expect(await run(old)).toMatchObject({ code: 'other_prices_move' });
+    const sound = await booked({ estimated_price: 170 });
+    await line(sound);
+    expect(await run(sound)).toMatchObject({ preview: true, new_total: '$265.00' });
+  });
+
   test('a finished, cancelled, free or unpriced visit is refused', async () => {
-    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
+    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ service_type: 'Pest Follow-Up' }, 'visit_free'], [{ service_type: 'Estimate' }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
     for (const [over, code] of cases) expect(await run(await booked(over))).toMatchObject({ code });
   });
 
@@ -144,14 +157,21 @@ postgres('add_visit_service on real Postgres', () => {
 
   test('a change between the last check and the save is refused under the save’s own locks', async () => {
     const real = schedule.updateVisitDetails;
+    const [payer] = await db('payers').insert({ display_name: 'Example Realty', payment_terms: 'due_on_receipt' }).returning('*');
+    payers.push(payer.id);
     const races = [
+      (v) => db('customers').where({ id: v.customerId }).update({ payer_id: payer.id }),
       (v) => db('scheduled_services').where({ id: v.id }).update({ estimated_price: 130, primary_line_price: 130 }),
       (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'Other line', estimated_price: null }),
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
+      // Edited in place: the visit's own row and the number of lines stay the same.
+      (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
     ];
     for (const race of races) {
-      const v = await booked();
+      const v = await booked({ estimated_price: 140 });
+      await db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'First line', base_price: 20, estimated_price: 20 });
       const card = await run(v);
+      expect(card).toMatchObject({ preview: true, new_total: '$235.00' });
       jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await race(v); return real(args); });
       expect(await run(v, {}, card)).toMatchObject({ code: 'preview_changed' });
       expect((await stored(v)).lines.map(([name]) => name)).not.toContain(nest.name);
@@ -176,8 +196,11 @@ postgres('add_visit_service on real Postgres', () => {
       return [await run(v, {}, card), await stored(v)];
     };
     expect(await broken(real)).toEqual([expect.objectContaining({ success: true }), expect.objectContaining({ total: 215 })]);
+    // The save may store its own name for the line (a misting refill does): the service, price and one-time mark decide.
+    const [renamed] = await broken(async (args, v) => { await real(args); await db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Stored name' }); });
+    expect(renamed).toMatchObject({ success: true });
     expect(await broken(() => {})).toEqual([expect.objectContaining({ code: 'save_failed' }), PLAIN]);
-    const [half] = await broken((_args, v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: nest.name, estimated_price: 1 }));
+    const [half] = await broken((_args, v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: nest.id, service_name: nest.name, estimated_price: 1 }));
     expect(half).toMatchObject({ outcome_unknown: true });
   });
 
