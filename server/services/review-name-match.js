@@ -7,16 +7,19 @@
  * (name_match_*): link / link_confirm / pause / household / queue / reject for an unlinked review,
  * and 'disputed' for a linked review whose customer's first known contact came after it.
  *
- * Nothing here links a review, marks a customer or sends anything. The Reviews match queue lists the
- * decisions that name a customer for one tap (the existing manual match does the link), and a later
- * send-time guard (review-click-guard.js) reads them. A customer a person ruled out for a review
- * (name_match_dismissed_customer_ids) is never suggested for that review again.
+ * The same or a slightly different name with one clear customer is then linked (owner 2026-12-30:
+ * "those need to be linked"), as the same unconfirmed link a review-link tap makes: no technician
+ * bonus and no thank-you until a person confirms it in the Reviews match queue, where a wrong one is
+ * re-matched. Every other decision that names a customer waits in that queue for one tap, and the
+ * send-time guard (review-click-guard.js) reads it. Nothing here sends anything. A customer a person
+ * ruled out for a review (name_match_dismissed_customer_ids) is never suggested for it again.
  *
  * Writes the decisions that changed. Runs after the hourly review sync.
  */
 
 const db = require('../models/db');
 const logger = require('./logger');
+const { runExclusive } = require('../utils/cron-lock');
 const {
   recordName, firstKnownContactAt, dateVerdict, scoreCandidate, decideReviewLink,
 } = require('./review-link-evidence');
@@ -24,6 +27,10 @@ const { loadEvidenceCandidates } = require('./review-link-candidates');
 
 // Results that name the customer the review most likely belongs to.
 const NAMES_A_CUSTOMER = new Set(['link', 'link_confirm', 'pause', 'household']);
+// What links without a person: these results, on a full name that is equal, a nickname or a near miss.
+// An initial, a first name alone or a shared surname never does.
+const AUTO_LINK_RESULTS = new Set(['link', 'link_confirm', 'pause']);
+const AUTO_LINK_REASONS = new Set(['exact', 'variant', 'near']);
 const NO_DECISION = Object.freeze({ result: null, customerId: null, reason: null });
 
 const idOf = (value) => (value === null || value === undefined ? null : String(value));
@@ -96,6 +103,58 @@ async function computeDecisions(conn) {
   return decisions;
 }
 
+// Links one review to the customer its decision names, if both still stand. link_source 'click_auto'
+// is the unconfirmed automatic link: payouts, reply grounding, the match queue, re-matching and a
+// review removed from Google already treat it as unproven.
+async function linkDecision(trx, { review, next }, now) {
+  const customer = await trx('customers').where({ id: next.customerId, active: true }).whereNull('deleted_at')
+    .forUpdate().first('id', 'has_left_google_review');
+  if (!customer) return false;
+  const linkedHere = await trx('google_reviews')
+    .where({ customer_id: customer.id, location_id: review.location_id }).whereNull('missing_since').first('id');
+  if (linkedHere) return false;
+  const alreadyMarked = customer.has_left_google_review === true;
+  const linked = await trx('google_reviews')
+    .where({ id: review.id, name_match_result: next.result, name_match_customer_id: customer.id })
+    .whereNull('customer_id').whereNull('missing_since')
+    .update({
+      customer_id: customer.id,
+      link_source: 'click_auto',
+      // The undo clears the customer's mark only when this stamp says the link made it. A mark that
+      // was already there is not this link's to clear.
+      auto_linked_at: alreadyMarked ? null : now,
+      updated_at: now,
+    });
+  if (!linked) return false;
+  if (!alreadyMarked) {
+    await trx('customers').where({ id: customer.id }).update({ has_left_google_review: true, review_marked_at: now });
+  }
+  await trx('activity_log').insert({
+    customer_id: customer.id,
+    action: 'review_auto_marked',
+    description: `Google review from "${review.reviewer_name}" linked by name. Review asks stop; confirm or re-match it in Reviews.`,
+  });
+  return true;
+}
+
+// Each link takes the location lock the sync and the manual match hold. A busy lock or an error
+// leaves the review in the queue, and the next hourly pass tries it again.
+async function autoLinkDecisions(conn, decisions, now) {
+  const ready = decisions.filter(({ review, next }) => !review.customer_id
+    && AUTO_LINK_RESULTS.has(next.result) && AUTO_LINK_REASONS.has(next.reason));
+  let linked = 0;
+  for (const decision of ready) {
+    try {
+      const outcome = await runExclusive(`gbp-review-sync:${decision.review.location_id}`,
+        () => conn.transaction((trx) => linkDecision(trx, decision, now)), { recordHealth: false });
+      if (outcome === true) linked += 1;
+    } catch (err) {
+      logger.warn(`[review-name-match] auto-link failed for review ${decision.review.id}: ${err.message}`);
+    }
+  }
+  return linked;
+}
+
 async function runReviewNameMatch({ conn = db, now = new Date() } = {}) {
   const decisions = await computeDecisions(conn);
   const counts = {};
@@ -118,7 +177,9 @@ async function runReviewNameMatch({ conn = db, now = new Date() } = {}) {
       name_match_at: now,
     });
   }
-  return { reviews: decisions.length, counts, changed: changes.length, written };
+  const linked = await autoLinkDecisions(conn, decisions, now);
+  if (linked) logger.info(`[review-name-match] linked ${linked} reviews by name`);
+  return { reviews: decisions.length, counts, changed: changes.length, written, linked };
 }
 
 const DISMISSABLE = new Set([...NAMES_A_CUSTOMER, 'disputed']);
