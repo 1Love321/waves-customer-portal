@@ -976,12 +976,11 @@ function derivedAmount(row, lawnSqft) {
   // the record would disagree with the box. A spot-rule row's dry dose also
   // keeps three (0.028 oz per 1,000 sq ft on 100 sq ft is 0.003 oz, and
   // service_products.total_amount holds three); every other row is as before.
-  const inBase = rate * (area / 1000);
-  const shown = row.unitPicked
-    ? { amount: convertAmount(inBase, unit, row.amountUnit, row.dimension), unit: row.amountUnit }
-    : { amount: inBase, unit };
+  // Worked out from an entry, it is in the unit the product is used in, to three decimals: the same as its gallons give (lawnGallonsPatch).
+  const to = (row.unitPicked ? row : row.tankEntry && inUsageUnit(row))?.amountUnit || unit;
+  const shown = { amount: convertAmount(rate * (area / 1000), unit, to, row.dimension), unit: to };
   if (shown.amount == null) return null;
-  const places = THREE_DECIMAL_UNITS.has(shown.unit) || (row.spotRule && !SPOON_UNITS.has(shown.unit)) ? 1000 : 100;
+  const places = THREE_DECIMAL_UNITS.has(shown.unit) || ((row.spotRule || row.tankEntry) && !SPOON_UNITS.has(shown.unit)) ? 1000 : 100;
   const amount = Math.round(shown.amount * places) / places;
   if (!(amount > 0)) return null;
   return {

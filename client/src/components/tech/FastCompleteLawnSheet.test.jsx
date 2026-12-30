@@ -1018,6 +1018,18 @@ describe('products', () => {
     expect(completeCalls()[0].body.products[0]).toMatchObject({ productId: P_GRANULE, totalAmount: 25, areaValue: 5000, sprayEntry: { entered: 'mix', typed: ['amount'] } });
   });
 
+  test('a small dry dose is the same whichever number it was entered by', async () => {
+    const dry = { ...CATALOG[0], name: 'Dry Fungicide WG', category: 'fungicide', formulation: 'WG', default_rate_per_1000: 0.028, default_unit: 'oz', use_site_rates: [{ serviceLines: ['lawn'], carrierGalPer1000: 2 }] };
+    await openSheet({ request: makeRequest({ ctx: ONE_TIME() }), props: { catalog: [dry] } });
+    await addProductByName('Dry Fungicide WG');
+    fireEvent.change(sqftTreated('Dry Fungicide WG'), { target: { value: '250' } });
+    const byFeet = cardAmount('Dry Fungicide WG');
+    fireEvent.click(within(screen.getByRole('group', { name: /^Gallons sprayed/ })).getByRole('button', { name: '½' }));
+    expect(cardAmount('Dry Fungicide WG')).toBe(byFeet);
+    fireEvent.change(sqftTreated('Dry Fungicide WG'), { target: { value: '125' } });
+    expect(cardAmount('Dry Fungicide WG')).not.toBe('How much?');
+  });
+
   test('Different rate on and off again with nothing entered keeps the plan\'s own pounds, not the catalog\'s', async () => {
     await openSheet({ request: makeRequest({ ctx: plannedOne('granular_broadcast', { productId: P_GRANULE, name: 'Green Granules', amount: 20, amountUnit: 'lb' }) }), props: { catalog: RATED } });
     const was = cardAmount('Green Granules');

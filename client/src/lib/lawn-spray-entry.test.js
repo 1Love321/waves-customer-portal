@@ -105,6 +105,18 @@ describe('working out the other two', () => {
     expect(stampEntries(both, [both[1]])[0].ownMix).toBe(true);
   });
 
+  test('a different mix keeps its gallons when the product they were entered on leaves, whatever was entered after them', () => {
+    const A = row('A', 'herbicide', { ownMix: true, entered: 'amount', enteredSeq: 2, sprayedGallons: 4, totalAmount: '3', amountEntered: true });
+    const B = row('B', 'herbicide', { ownMix: true, entered: 'amount', enteredSeq: 3, totalAmount: '2', amountEntered: true });
+    expect(stampEntries([A, B], [B])[0]).toMatchObject({ sprayedGallons: 4, totalAmount: '2' });
+  });
+
+  test('an amount typed for a product stands when it is spread instead of sprayed; gallons do not', () => {
+    const spread = (extra) => { const was = row('A', 'fertilizer', { enteredSeq: 1, ...extra }); return stampEntries([was], [{ ...was, method: 'granular_broadcast' }])[0]; };
+    expect(spread({ entered: 'amount', totalAmount: '12', amountEntered: true })).toMatchObject({ entered: 'amount', totalAmount: '12' });
+    expect(spread({ entered: 'gallons', sprayedGallons: 4 })).toMatchObject({ entered: '', sprayedGallons: '' });
+  });
+
   test('an older draft with an amount and a size entered apart keeps both', () => {
     const old = row('A', 'herbicide', { ...water, totalAmount: '8', amountEntered: true, treatedSqft: '1500' });
     expect(one(fromDraft(old))).toMatchObject({ totalAmount: '8', treatedSqft: '1500', tankEntry: 'mix' });
