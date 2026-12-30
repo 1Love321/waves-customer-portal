@@ -120,6 +120,18 @@ describe('an amount a note gave', () => {
   });
 });
 
+test('another strength replaces the one last saved, and an amount a note gave stands through it', () => {
+  const start = [spray('A', 10, { levels: [10, 20], mixedAt: { amount: 10 } }), spray('B', 1)];
+  const typedB = apply(start, amountPatches(start, start[1], METHOD, '1.5'));
+  const stronger = apply(typedB, strengthPatches(typedB, typedB[0], 1, METHOD));
+  expect(stronger[0].mixedAt).toBeNull();
+  expect(read(apply(stronger, tankGallonsPatches(stronger, stronger[0], each(stronger[0]), { sprayedGallons: 2, gallonsOther: false })))).toEqual([[40, 2, 2], [2, 2, 2]]);
+
+  const said = afterSaid(start, start.map((row) => (row.productId === 'A' ? { ...row, mixedAt: null, saidOnLine: true, totalAmount: '25', amountFilled: '25|fl_oz' } : row)));
+  expect(read(said)).toEqual([[25, 2.5, undefined], [2.5, 2.5, undefined]]);
+  expect(read(apply(said, strengthPatches(said, said[0], 1, METHOD)))).toEqual([[25, 1.25, undefined], [1.25, 1.25, undefined]]);
+});
+
 test('a stronger Taurus mix of its own records how strong it was', () => {
   const taurus = spray('Taurus SC', 0.4, { sharedTank: false, ownMix: true, totalAmount: '0.8', amountTyped: true, sprayedGallons: 1 });
   expect(shownStrength(taurus, 'perimeter_spray')).toEqual({ rate: '0.8', rateUnit: 'fl_oz/gal' });

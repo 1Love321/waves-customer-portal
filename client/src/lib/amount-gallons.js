@@ -97,8 +97,9 @@ export function strengthPatches(rows, row, level, method) {
   // With no amount typed in it any more, the tank keeps the gallons it was worked out to.
   const patches = levelPatches(rows.map((item) => (item.workedGallons ? { ...item, sprayedGallons: item.workedGallons } : item)), row, level);
   const next = rows.map((item) => ({ ...item, ...patches[item.productId] }));
-  const lead = inTank(next, next.find((item) => item.productId === row.productId)).find((item) => item.amountTyped);
-  if (lead) return { ...patches, ...matesPatches(next, lead, method) };
+  const lead = inTank(next, next.find((item) => item.productId === row.productId)).find(isEnteredAmount);
+  const mates = lead ? matesPatches(next, lead, method) : {};
+  if (lead) return Object.fromEntries(Object.keys({ ...patches, ...mates }).map((id) => [id, { ...patches[id], ...mates[id] }]));
   return Object.fromEntries(Object.entries(patches).map(([id, patch]) => [id, { ...patch, workedGallons: rows.find((item) => item.productId === id).workedGallons || null }]));
 }
 
@@ -154,7 +155,7 @@ export function ownMixPatches(rows, row, method) {
 export function gallonsRecord(row, each) {
   const entered = gallonsOf(row);
   const sprayed = entered ? { sprayedGallons: entered } : {};
-  if (row.ownMix) return { ...sprayed, sprayEntry: { entered: 'mix', typed: [row.amountTyped && 'amount', entered && 'gallons'].filter(Boolean) } };
+  if (row.ownMix) return { ...sprayed, sprayEntry: { entered: 'mix', typed: [isEnteredAmount(row) && 'amount', entered && 'gallons'].filter(Boolean) } };
   const worked = workedGallons(row, each);
   return worked ? { sprayEntry: { entered: 'amount', typed: row.workedGallons ? [] : ['amount'], gallons: Math.round(worked * 1000) / 1000 } } : sprayed;
 }

@@ -145,9 +145,9 @@ const SMALL_CHOICES = [[0.0625, '1/16'], [0.125, '⅛'], ...GALLON_CHOICES];
 /** The gallons a spray offers, smaller ones first where it, or anything in its tank, is mixed in the 1-gallon sprayer; undefined for the usual ones. */
 export const gallonChoicesOf = (rows, row) => row.gallonChoices || ([row, ...tankMates(rows, row)].some(({ name }) => SMALL_SPRAY.test(name)) ? SMALL_CHOICES : undefined);
 
-// Another strength for a spray: its gallons stay and its amount follows, unless the technician typed the amount.
+// Another strength for a spray: its gallons stay and its amount follows, unless the technician typed the amount, or a note gave it.
 function strengthPatch(row, amount) {
-  if (row.amountTyped) return { mixRate: String(amount) };
+  if (isEnteredAmount(row)) return { mixRate: String(amount) };
   return gallonsPatch(row, { amount, unit: eachGallon(row, row.methodInput).unit }, {});
 }
 
