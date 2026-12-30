@@ -7,8 +7,9 @@
  *
  * Contract: docs/admin-notifications.md. Category `estimate` with an explicit `bell: true` (the tag the consumer-notice and
  * converter bells use), area Estimates, severity needs-you, who person, subject the estimate, link the admin estimate
- * record. dedupeKey `tech-estimate-office-first:<estimate id>` WITHOUT dedupeOpenOnly: a closed row still holds the key,
- * so the estimate can never ring a second time (no RERING entry is owed; that registry is for open-only dedupe).
+ * record. dedupeKey `tech-estimate-office-first:<estimate id>` WITHOUT dedupeOpenOnly: a closed row still holds the key, so an
+ * estimate that never went out rings once (no RERING entry is owed; that registry is for open-only dedupe). One the customer
+ * already has adds `:<sent time>`, so it can ring once more after each send.
  *
  * Done-when `estimate_sent_or_closed`: the relevance sweep (admin-alert-relevance.js, class tech_estimate_office_first)
  * closes the row once the estimate is sent, accepted, declined, expired or archived, or gone (a queued, in-flight or failed
@@ -104,12 +105,26 @@ const ringOfficeFirst = ({ estimate, detailed, technician }) => raise({ estimate
 // Step 4: a text the technician's send could not deliver (or whose outcome is unknown) is the office's to send. Same bell and
 // key as above: a quote he may send himself holds no office-first bell, so the key is free, and the sweep (class
 // tech_estimate_office_first) keeps the row open until the estimate is sent or closed.
-const ringSendFailed = ({ estimate, technician }) => raise({
-  estimate,
-  technician,
-  why: 'The text did not go from the phone, so check the estimate and send it.',
-  detail: 'A technician tried to text this estimate from the phone and it did not go, or the app cannot tell if it went. Check the send history on the estimate before you send it.',
-});
+// `channels` is what the sender answered for each one, when the technician could choose text, email or both.
+const outcomeOf = (channel) => (channel.ok ? 'went' : channel.uncertain ? 'may have gone' : 'did not go');
+function ringSendFailed({ estimate, technician, channels = null }) {
+  const tried = Object.entries({ text: channels?.sms, email: channels?.email }).filter(([, channel]) => channel);
+  if (!tried.length) {
+    return raise({
+      estimate,
+      technician,
+      why: 'The text did not go from the phone, so check the estimate and send it.',
+      detail: 'A technician tried to text this estimate from the phone and it did not go, or the app cannot tell if it went. Check the send history on the estimate before you send it.',
+    });
+  }
+  const unsure = tried.some(([, channel]) => channel.uncertain);
+  return raise({
+    estimate,
+    technician,
+    why: unsure ? 'The app cannot tell if the estimate went, so check its send history first.' : 'The estimate did not go from the phone, so check it and send it.',
+    detail: `A technician sent this estimate from the phone. ${tried.map(([name, channel]) => `The ${name} ${outcomeOf(channel)}.`).join(' ')} Check the send history on the estimate before you send it again.`,
+  });
+}
 
 const ringRaiseCoverageReview = ({ estimate, technician }) => raise({
   estimate,

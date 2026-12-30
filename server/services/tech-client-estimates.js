@@ -154,7 +154,7 @@ function officeSetPrice(data, fromList) {
   return Boolean(findActiveOperatorPriceAdjustment({ estimateData: kept }))
     || (!fromList && Number(inputs.manualDiscountValue) > 0)
     || (!fromList && storedManualDiscountCandidates(data).some((discount) => Number(discount?.value ?? discount?.amount) > 0))
-    || Boolean(inputs.tierExtensionPick?.unticked?.length);
+    || Boolean(inputs.tierExtensionPick);
 }
 
 // Older notes can be office text the technician is not shown, so their save leaves such a note as it was, still hidden.
@@ -165,10 +165,13 @@ function keptOfficeNote(scope, written = '') {
   return kept;
 }
 
-// The saved inputs, request and result a technician's page gets: no reason the office wrote for itself, at any depth.
+// What our work costs and earns, and reasons the office wrote for itself. The public page's filter keeps some of these.
+const OFFICE_KEY = /internalReason$|margin$|^margin|costs?$|^costFloor(?!Applied)|^labor|^material|^burden|^overhead/i;
+
+// What a technician's page gets of a priced result, a request or the saved inputs, at any depth.
 function forTechnician(value) {
   if (!isObj(value) && !Array.isArray(value)) return value;
-  return JSON.parse(JSON.stringify(value, (key, item) => (/internalReason$/i.test(key) ? undefined : item)));
+  return JSON.parse(JSON.stringify(value, (key, item) => (OFFICE_KEY.test(key) ? undefined : item)));
 }
 const inputsForTechnician = (inputs) => forTechnician(inputs && officeNote(inputs) ? { ...inputs, notes: '' } : inputs);
 
@@ -275,9 +278,14 @@ function sendAnswer({ status, json }) {
 // A tap on Send. The same sender, claim and send record as the office's, with the technician's entry point.
 async function sendClientEstimate({ database = db, scopeId, technician, isAdmin = false, channel, attemptKey, body = {}, sendEstimate = null }) {
   if (!['sms', 'email', 'both'].includes(channel)) throw refuse(400, 'Channel must be sms, email, or both.', 'INVALID_CHANNEL');
+  const { estimateMatchesConsentedRecipients } = require('./tech-walkup-estimates');
   const scope = await loadClientScope({ database, scopeId, technicianId: technician.id, isAdmin });
   const { expectedEditVersion } = body;
   await assertClientSendable({ scope, technician, isAdmin, expectedEditVersion, attemptKey });
+  // The office can change the phone or email while the page is open. It goes only to the one on the screen.
+  if (!estimateMatchesConsentedRecipients(scope.estimate, channel, body.shownPhone, body.shownEmail)) {
+    throw refuse(409, 'The phone or email on this estimate changed. Open it again before sending.', STALE);
+  }
   if (scope.walkup_intake_id) {
     return require('./tech-walkup-estimates').sendWalkupEstimate({ database, intakeId: scope.walkup_intake_id, technician, isAdmin, channel, body, sendEstimate, onRoute: true });
   }
@@ -295,7 +303,7 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
   });
   const answer = sendAnswer(reply);
   if ((!answer.sent || answer.uncertain) && !answer.replayed) {
-    await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate: scope.estimate, technician }), scope.estimate_id);
+    await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate: scope.estimate, technician, channels: answer.channels }), scope.estimate_id);
   }
   return answer;
 }

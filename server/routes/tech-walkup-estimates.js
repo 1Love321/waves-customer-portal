@@ -196,7 +196,7 @@ router.post('/intakes/:intakeId/calculate-estimate', async (req, res, next) => {
       const origJson = res.json.bind(res);
       res.json = (payload) => {
         const { stripInternalMarginFieldsDeep } = require('./estimate-public');
-        return origJson(stripInternalMarginFieldsDeep(payload));
+        return origJson(require('../services/tech-client-estimates').forTechnician(stripInternalMarginFieldsDeep(payload)));
       };
     }
     return invokeEstimatorHandler('/calculate-estimate', req, res, next);

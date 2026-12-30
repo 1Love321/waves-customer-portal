@@ -1379,6 +1379,7 @@ module.exports = {
   isCustomerCorroboratedByContact,
   pickCorroboratedWalkupCustomer,
   resolveIntakeCustomerBinding,
+  estimateMatchesConsentedRecipients,
   verifyWalkupDeliveryUnderClaim,
   throwWalkupClaimAbort,
   walkupEstimateSmsOverrides,

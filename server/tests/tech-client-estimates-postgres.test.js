@@ -94,7 +94,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   async function send(scopeId, extra = {}) {
     return require('../services/tech-walkup-estimates').sendWalkupEstimate({
       intakeId: scopeId, technician: mockStaff, isAdmin: false, channel: 'sms',
-      body: { idempotencyKey: randomUUID(), ...extra }, sendEstimate: delivered,
+      body: { idempotencyKey: randomUUID(), shownPhone: '(941) 555-0142', shownEmail: 'route@example.invalid', ...extra }, sendEstimate: delivered,
     });
   }
 
@@ -205,7 +205,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const est = await officeEstimate((await client(mockStaff)).customerId);
     delivered.mockResolvedValueOnce({ sent: false, channels: { sms: { ok: false, error: 'blocked' } } });
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: false });
-    expect(mockBell.ringSendFailed).toHaveBeenCalledTimes(1);
+    expect(mockBell.ringSendFailed).toHaveBeenCalledWith(expect.objectContaining({ channels: { sms: { ok: false, error: 'blocked' } } }));
   });
 
   test.each([
@@ -371,6 +371,43 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     delete data.manualSendAttempts[0].result;
     await trx('estimates').where({ id: est.id }).update({ status: 'draft', estimate_data: JSON.stringify(data) });
     await expect(send(`estimate-${est.id}`, { expectedEditVersion, idempotencyKey: key })).rejects.toMatchObject({ status: 409, code: 'SEND_OUTCOME_UNCERTAIN' });
+  });
+
+  test('goes only to the phone on the screen', async () => {
+    const { customerId, visit } = await client(mockStaff);
+    await trx('customers').where({ id: customerId }).update({ phone: '+19415550199' });
+    const { id } = (await call(`/intakes/visit-${visit.id}/estimates`, 'POST', { estimateData: quote() })).body;
+    const expectedEditVersion = await versionOf(id);
+    await expect(send(`visit-${visit.id}`, { expectedEditVersion })).rejects.toMatchObject({ code: 'ESTIMATE_REVIEW_STALE' });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(await send(`visit-${visit.id}`, { expectedEditVersion, shownPhone: '+19415550199' })).toMatchObject({ sent: true });
+  });
+
+  test('the services staff picked for a member discount are the office\'s price', async () => {
+    const data = quote();
+    data.inputs.tierExtensionPick = { ticked: ['pest_control'], unticked: [] };
+    const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
+    expect((await call(`/intakes/estimate-${est.id}`)).body.readOnly.reason).toMatch(/office set this price/);
+  });
+
+  test('no cost or margin reaches a technician, in a new price or a saved one', async () => {
+    const { visit } = await client(mockStaff);
+    const scope = `/intakes/visit-${visit.id}`;
+    const data = quote(2000, ['PEST', 'LAWN', 'MOSQUITO', 'TREE_SHRUB', 'TERMITE_BAIT']);
+    Object.assign(data.engineRequest.profile, { estimatedTurfSf: 4000, estimatedBedAreaSf: 900 });
+    const priced = await call(`${scope}/calculate-estimate`, 'POST', data.engineRequest);
+    const { id } = (await call(`${scope}/estimates`, 'POST', { estimateData: data })).body;
+    const source = await call(`${scope}/estimates/${id}/edit-source`);
+    expect([priced.status, source.body.editable]).toEqual([200, true]);
+    const found = [];
+    const look = (value) => Object.entries(value || {}).forEach(([key, item]) => {
+      if (/cost|margin|labor|burden|overhead|wage|profit/i.test(key) && typeof item === 'number') found.push(key);
+      if (item && typeof item === 'object') look(item);
+    });
+    look(priced.body);
+    look(source.body);
+    expect(found).toEqual([]);
+    expect(source.body.result.results.lawnMeta).toBeTruthy();
   });
 
   test('an accepted estimate can be looked at, not edited or sent', async () => {

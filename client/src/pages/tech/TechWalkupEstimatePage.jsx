@@ -25,7 +25,7 @@ async function fetchWalkupEditVersion(intakeId, estimateId) {
   return typeof data?.editVersion === 'string' ? data.editVersion : null;
 }
 
-async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey }) {
+async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempotencyKey, shownPhone, shownEmail }) {
   const token = getAdminAuthToken();
   const res = await fetch(`${API_BASE}/tech/walkup-estimates/intakes/${encodeURIComponent(intakeId)}/send`, {
     method: 'POST',
@@ -34,6 +34,8 @@ async function postWalkupSend(intakeId, { channel, expectedEditVersion, idempote
       channel,
       idempotencyKey,
       ...(expectedEditVersion ? { expectedEditVersion } : {}),
+      shownPhone,
+      shownEmail,
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -184,7 +186,7 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
     const key = attemptKeysRef.current[channel] || newSendAttemptKey();
     attemptKeysRef.current[channel] = key;
     try {
-      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key });
+      const data = await postWalkupSend(intake.intakeId, { channel, expectedEditVersion: activeEditVersion, idempotencyKey: key, shownPhone: intake.phone, shownEmail: intake.email });
       if (!data?.uncertain) delete attemptKeysRef.current[channel];
       const summary = summarizeWalkupSendOutcome(data);
       onSent?.(data);
