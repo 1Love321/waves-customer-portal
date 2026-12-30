@@ -37,6 +37,14 @@ describe('what is written off on equipment', () => {
     expect(figures({ ...van, business_use_confirmed: false }, '2026-12-31')).toEqual([0, 40000]);
   });
 
+  test('an archived item that was not sold keeps its figures and does not change the others, as in the report', () => {
+    const archived = { ...van, name: 'Example archived van', purchase_cost: '80000.00', placed_in_service_date: '2026-11-10', active: false };
+    const rows = withWrittenOff([archived, van], '2026-12-31');
+    expect(rows.map((row) => [row.name, Number(row.accumulated_depreciation)])).toEqual([['Example archived van', 0], ['Example van', 8000]]);
+    const sold = { ...archived, disposed: true, disposal_date: '2027-03-01' };
+    expect(withWrittenOff([sold, van], '2026-12-31')[1].accumulated_depreciation).toBe(0); // still counts toward the mid-quarter check
+  });
+
   test('the totals leave out what is no longer active', async () => {
     const conn = () => Promise.resolve([sprayer, { ...sprayer, name: 'Example sold sprayer', active: false }]);
     expect(await activeEquipment(conn)).toMatchObject({ totalCost: 1800, writtenOff: 1800, bookValue: 0, fullyWrittenOff: 1 });

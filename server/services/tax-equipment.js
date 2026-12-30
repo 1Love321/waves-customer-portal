@@ -111,9 +111,14 @@ async function updateTaxEquipment(conn, id, update, purchaseDate) {
 
 // The register with what is written off by a day, from the profit and loss report's own depreciation. The saved
 // columns hold only what was typed or elected, so a van on a yearly schedule read $0. A larger saved amount stays.
-// Pass every item, sold ones too: the report's mid-quarter check looks at the whole year.
+// Pass every item, sold ones too: the report's mid-quarter check looks at the whole year. An archived item that was
+// not sold is in no report, so it keeps its saved figures and stays out of that check.
+const inReport = (asset) => asset.active || asset.disposed || asset.disposal_date;
 function withWrittenOff(assets, through = etDateString()) {
-  return annotateMidQuarter(assets).map((asset) => {
+  const reported = annotateMidQuarter(assets.filter(inReport)).values();
+  return assets.map((row) => {
+    if (!inReport(row)) return row;
+    const asset = reported.next().value;
     const cost = parseFloat(asset.purchase_cost || 0);
     const start = asset.placed_in_service_date || asset.purchase_date;
     const saved = parseFloat(asset.accumulated_depreciation || 0);
