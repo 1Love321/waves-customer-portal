@@ -292,8 +292,8 @@ function entryChanges(entry, body) {
 
 // The task's last-done and next-due points, counted again from the newest entry left on it.
 // `day` is the latest day the changed entry stood on: a task done after that is not its doing.
-// With no entry left, the task is due from that day.
-async function recountSchedule(trx, scheduleId, day) {
+// With no entry left, the task is due from that day. `cleared` says which readings the office just took off an entry.
+async function recountSchedule(trx, scheduleId, day, cleared = {}) {
   const schedule = await trx('maintenance_schedules').where({ id: scheduleId }).forUpdate().first();
   if (!schedule || (schedule.last_performed_at && etCalendarDayOf(schedule.last_performed_at) > day)) return;
   const equipment = await trx('equipment').where({ id: schedule.equipment_id }).first();
@@ -304,7 +304,7 @@ async function recountSchedule(trx, scheduleId, day) {
     const counted = schedule.last_performed_at && new Date(schedule.last_performed_at).getTime() === new Date(newest.performed_at).getTime() ? schedule : {};
     Object.assign(updates, { next_due_at: schedule.next_due_at, last_performed_at: newest.performed_at, last_performed_by: newest.performed_by },
       nextDueAfter(schedule, etCalendarDayOf(newest.performed_at), equipment, {
-        miles: newest.miles_at_service || counted.last_performed_miles, hours: newest.hours_at_service || counted.last_performed_hours,
+        miles: newest.miles_at_service || (!cleared.miles && counted.last_performed_miles), hours: newest.hours_at_service || (!cleared.hours && counted.last_performed_hours),
       }));
   }
   updates.is_overdue = dueStateOf({ ...equipment, ...schedule, ...updates }).isOverdue;
@@ -320,11 +320,22 @@ async function recountSchedule(trx, scheduleId, day) {
 async function saveEntryDowntime(trx, entry, hours) {
   const own = () => trx('equipment_downtime_log').where({ maintenance_record_id: entry.id }).whereRaw('started_at = ended_at');
   if (!(hours > 0)) return own().del();
-  if (await own().update({ duration_hours: hours, reason: entry.task_name, updated_at: trx.fn.now() })) return undefined;
+  if (await own().update({ duration_hours: hours, reason: entry.task_name, started_at: entry.performed_at, ended_at: entry.performed_at, updated_at: trx.fn.now() })) return undefined;
   return trx('equipment_downtime_log').insert({
     id: uuidv4(), equipment_id: entry.equipment_id, maintenance_record_id: entry.id, reason: entry.task_name,
     started_at: entry.performed_at, ended_at: entry.performed_at, duration_hours: hours,
   });
+}
+
+// A corrected reading moves the item's own: outright when this entry had set it, else only up.
+async function correctReadings(trx, before, saved) {
+  const equipment = await trx('equipment').where({ id: saved.equipment_id }).forUpdate().first('current_miles', 'current_hours');
+  const updates = {};
+  for (const [column, reading] of [['current_miles', 'miles_at_service'], ['current_hours', 'hours_at_service']]) {
+    const [now, was, is] = [equipment[column], before[reading], saved[reading]].map((value) => Number(value) || 0);
+    if (is && is !== was && (now === was || is > now)) updates[column] = is;
+  }
+  if (Object.keys(updates).length) await trx('equipment').where({ id: saved.equipment_id }).update({ ...updates, updated_at: trx.fn.now() });
 }
 
 const auditEntry = (trx, action, entry, actorId, metadata) => recordAuditEvent({
@@ -340,12 +351,16 @@ async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
     const changes = entryChanges(entry, body);
     if (changes.schedule_id && !(await trx('maintenance_schedules').where({ id: changes.schedule_id, equipment_id: equipmentId }).first('id'))) refuse('That schedule belongs to another item');
     const [saved] = await trx('maintenance_records').where({ id: entryId }).update({ ...changes, updated_at: trx.fn.now() }).returning('*');
-    if (Number(saved.downtime_hours) !== Number(entry.downtime_hours)) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
-    const moved = ['schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service'].some((key) => String(saved[key]) !== String(entry[key]));
-    const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
-    if (moved) for (const id of new Set([entry.schedule_id, saved.schedule_id].filter(Boolean))) await recountSchedule(trx, id, day);
-    const before = Object.fromEntries(Object.keys(changes).map((key) => [key, entry[key]]));
-    await auditEntry(trx, 'service_entry_edited', entry, actorId, { before, after: changes });
+    const changed = (...keys) => keys.some((key) => String(saved[key]) !== String(entry[key]));
+    await correctReadings(trx, entry, saved);
+    if (changed('downtime_hours', 'performed_at', 'task_name')) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
+    if (changed('schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service')) {
+      const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
+      const cleared = { miles: entry.miles_at_service && !saved.miles_at_service, hours: entry.hours_at_service && !saved.hours_at_service };
+      for (const id of new Set([entry.schedule_id, saved.schedule_id].filter(Boolean))) await recountSchedule(trx, id, day, cleared);
+    }
+    const valuesOf = (row) => Object.fromEntries(Object.keys(changes).map((key) => [key, row[key]]));
+    await auditEntry(trx, 'service_entry_edited', entry, actorId, { before: valuesOf(entry), after: valuesOf(saved) });
     return saved;
   });
 }

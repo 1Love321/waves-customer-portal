@@ -100,6 +100,38 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect(await hours()).toEqual([['By hand', 1]]);
   });
 
+  test('a past entry moved to today saves, and its hours out of use move with it', async () => {
+    const one = await setup();
+    const entry = await log(one, { performedAt: daysAgo(40), milesAtService: 32000, downtimeHours: 2 });
+    const saved = await edit(one, entry, { performedAt: daysAgo(0) });
+    const [row] = await db('equipment_downtime_log').where({ maintenance_record_id: entry.id });
+    expect([etDateString(saved.performed_at), etDateString(row.started_at), row.started_at]).toEqual([daysAgo(0), daysAgo(0), row.ended_at]);
+    expect((await audits(entry))[0].metadata.after.performed_at).toBe(saved.performed_at.toISOString());
+  });
+
+  test('a reading the office clears stops counting; one never typed keeps the count from its day', async () => {
+    const one = await setup();
+    const typed = await log(one, { performedAt: daysAgo(10), milesAtService: 32000 });
+    await edit(one, typed, { milesAtService: null });
+    expect((await due(one))[0]).toBeNull();
+    const two = await setup();
+    const untyped = await log(two, {});
+    await edit(two, untyped, { milesAtService: null, hoursAtService: 5 });
+    expect((await due(two))[0]).toBe(40500);
+  });
+
+  test('corrected miles move the truck: up always, down only when this entry had set them', async () => {
+    const one = await setup();
+    const miles = async () => (await db('equipment').where({ id: one.truck.id }).first('current_miles')).current_miles;
+    const entry = await log(one, { milesAtService: 32000 });
+    const seen = [await miles()];
+    for (const milesAtService of [33900, 339000, 33560]) { await edit(one, entry, { milesAtService }); seen.push(await miles()); }
+    expect(seen).toEqual([33000, 33900, 339000, 33560]);
+    const old = await log(one, { performedAt: daysAgo(90), milesAtService: 30000 });
+    await edit(one, old, { milesAtService: 29000 });
+    expect(await miles()).toBe(33560);
+  });
+
   test('refuses an empty task, a future day, another item\'s task and an entry of another item, changing nothing', async () => {
     const one = await setup();
     const other = await setup();
