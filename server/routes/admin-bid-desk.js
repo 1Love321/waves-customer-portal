@@ -13,7 +13,7 @@ const { parseETDateTime, validCalendarDate, etParts, etWallClockOccurrences } = 
 const { closeDoneAlerts } = require('../services/bid-desk/close-alerts');
 const { errorTag } = require('../services/bid-kit-log');
 const multer = require('multer');
-const { loadDraft, startDraft, saveAnswer, draftPacket, approvePacket } = require('../services/bid-desk/draft');
+const { loadDraft, startDraft, startSavedQuote, saveAnswer, draftPacket, approvePacket } = require('../services/bid-desk/draft');
 const { PacketError } = require('../services/bid-desk/packet');
 const { MAX_BYTES } = require('../services/bid-desk/draft-reader');
 const { bidDraftLive } = require('../config/feature-gates');
@@ -367,6 +367,7 @@ async function saveBidUpdate(trx, bidId, value, { precheck = null } = {}) {
     .modify((q) => { if (fenced) q.whereRaw("date_trunc('milliseconds', updated_at) = ?::timestamptz", [value.expected_updated_at]); })
     .update({ ...patch, updated_at: trx.raw('clock_timestamp()') });
   if (!written) return { status: 409, body: { error: dateFenced ? DATE_CHANGED : BID_CHANGED } };
+  if (patch.status === 'bid' && bid.status !== 'bid') await startSavedQuote(trx, bid.id);
   const updated = await trx('bid_opportunities').where({ id: bid.id }).first(columnsFor());
   try {
     await trx.raw('SAVEPOINT bid_desk_close_alerts');

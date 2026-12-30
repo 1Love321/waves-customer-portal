@@ -16,6 +16,8 @@ const MAX_PAGES = 120; // about $2 for one read at the flagship's price (owner 2
 const MAX_BYTES = 20 * 1024 * 1024;
 const READ_BUDGET_MS = 9 * 60 * 1000;
 const FIRST_MODEL_MS = 5.5 * 60 * 1000;
+const MAX_OUTPUT_TOKENS = 16000;
+const NOT_BOOKED = 'This bid was not read by itself. Tap Draft to read it.';
 
 const KINDS = ['fact', 'document', 'reference', 'price', 'narrative', 'signature', 'tax_id', 'other'];
 const RULE_KINDS = ['due', 'site_visit', 'questions', 'contact', 'turn_in', 'winner', 'contract', 'bond', 'other'];
@@ -193,21 +195,29 @@ function rejectReply({ json }) {
   return json.requirements.length + json.rules.length ? null : 'nothing_found';
 }
 
-/** files: [{ name, data: Buffer, attachment_id? }] in reading order. Returns what the row's `result` holds, or throws DraftReadError. */
-async function readDocuments(files) {
+/**
+ * files: [{ name, data: Buffer, attachment_id? }] in reading order. Returns what the row's `result` holds, or throws DraftReadError.
+ * `meter` (auto-read.js) books each call's cost before it is sent and may refuse it; a read a person taps has none.
+ */
+async function readDocuments(files, meter = null) {
   const documents = await countPages(distinct(files));
-  const answer = await dispatchWithFallback(MODELS.TEXT_POLICIES.highStakes, {
+  const policy = MODELS.TEXT_POLICIES.highStakes;
+  const pages = documents.reduce((sum, file) => sum + file.pages, 0);
+  const reserve = meter && ((route) => meter.reserve(route, pages));
+  if (reserve && !(await reserve(policy.primary))) throw new DraftReadError(NOT_BOOKED);
+  const answer = await dispatchWithFallback(policy, {
     laneId: 'bid_draft_read',
     system: SYSTEM,
     text: `The files, in order:\n${documents.map((file, index) => `${index + 1}. ${file.name} (${file.pages} pages)`).join('\n')}`,
     documents: documents.map((file) => ({ filename: file.name, data: file.data.toString('base64') })),
     jsonMode: true,
     jsonSchema: SCHEMA,
-    maxTokens: 16000,
+    maxTokens: MAX_OUTPUT_TOKENS,
     timeoutMs: READ_BUDGET_MS,
-  }, { validate: rejectReply, primaryTimeoutMs: FIRST_MODEL_MS, reserveFallbackBudget: true });
+  }, { validate: rejectReply, primaryTimeoutMs: FIRST_MODEL_MS, reserveFallbackBudget: true, ...(reserve ? { beforeFallback: reserve } : {}) });
+  if (meter) await meter.settle(answer);
   if (!answer.ok) throw new DraftReadError('The files could not be read. Try again.');
   return normalize(answer.json, documents);
 }
 
-module.exports = { readDocuments, countPages, normalize, DraftReadError, MAX_BYTES, READ_BUDGET_MS };
+module.exports = { readDocuments, countPages, normalize, DraftReadError, MAX_BYTES, MAX_OUTPUT_TOKENS, READ_BUDGET_MS };

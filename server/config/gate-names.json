@@ -83,6 +83,7 @@
   "GATE_BERMUDA_SUPPRESSION": ["Bermudagrass suppression option", "Offers Bermudagrass suppression on lawn estimates."],
   "GATE_BEST_TIMES_ROAD_TIMES": ["Suggested times use real drive times", "Uses paid Google traffic drive times for the suggested visit times staff see."],
   "GATE_BEST_TIME_HINTS": ["Suggested times when scheduling", "Shows staff suggested visit times with the least driving, without blocking any choice."],
+  "GATE_BID_AUTO_READ": ["Read new bids automatically", "AI reads each new bid that fits our work once, with a monthly spending limit."],
   "GATE_BILLING_EMAIL_DETAILS": ["More detail on billing emails", "Adds service, address and payment details to billing and estimate follow-up emails to customers."],
   "GATE_BILLING_MONTHLY_CATCHUP": ["Catch up missed monthly billing", "Charges customers' cards later for monthly dues that a failed morning billing run missed."],
   "GATE_BILLING_NOTIFICATION_CHANNELS": ["Customer choice of billing alerts", "Lets customers choose email, text or app for billing messages."],

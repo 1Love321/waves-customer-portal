@@ -3541,6 +3541,11 @@ function initScheduledJobs() {
     } catch (err) {
       logger.error(`[bid-desk] tick failed: ${err.message}`);
     }
+    // Then the portal reads one new bid by itself (GATE_BID_AUTO_READ, dark; paid AI under a monthly limit, once per bid).
+    // Its own lock, so a long read never holds the next intake. It sends nothing.
+    if (!gateEnvValue('GATE_BID_AUTO_READ')) return;
+    await runExclusive('bid-auto-read', () => require('./bid-desk/auto-read').runBidAutoRead())
+      .catch((err) => logger.error(`[bid-auto-read] run failed: ${require('./bid-kit-log').errorTag(err)}`));
   }, { timezone: 'America/New_York' });
 
   // DAILY 7:25 AM ET — Bid Desk SAM.gov reader (needs SAM_GOV_API_KEY):
