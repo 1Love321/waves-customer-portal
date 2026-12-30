@@ -121,13 +121,14 @@ async function recordRequest(svc, message) {
 }
 
 // When the customer or the office last gave each of these visits a new day or start (never the overnight planner, never a
-// new technician alone), by visit id. The alert closer (admin-alert-schedule-relevance.js) reads it to settle this file's
+// new technician alone, nor a rain-out's placeholder day while the customer picks), by visit id. The alert closer (admin-alert-schedule-relevance.js) reads it to settle this file's
 // two alerts. A day typed straight into the appointment's edit form writes no log row: that alert waits for a contact.
 async function lastMovedByPerson(conn, visitIds) {
   const { PERSON_MOVERS } = require('./schedule-visit-proof');
   const { placementSql } = require('./auto-dispatch/eligibility');
+  const { PICK_LOG_MARKER } = require('./rain-out');
   const rows = await conn('reschedule_log').whereIn('scheduled_service_id', visitIds)
-    .whereIn('initiated_by', PERSON_MOVERS).whereNotNull('new_date').whereRaw(placementSql())
+    .whereRaw('notes IS DISTINCT FROM ?', [PICK_LOG_MARKER]).whereIn('initiated_by', PERSON_MOVERS).whereNotNull('new_date').whereRaw(placementSql())
     .groupBy('scheduled_service_id').select('scheduled_service_id').max('created_at as moved_at');
   return new Map(rows.map((row) => [String(row.scheduled_service_id), row.moved_at]));
 }

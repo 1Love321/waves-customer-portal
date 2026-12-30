@@ -359,10 +359,12 @@ maybeDescribe('alert relevance re-arm (live Postgres)', () => {
     const skipped = await pageBell('reschedule-request', (await visit('skipped')).id);
     const bells = [skipped, await pageBell('reschedule-request', cancelled.id), await pageBell('reschedule-left', moved.id), await pageBell('reschedule-request', waiting.id)];
     const before = etDateString(new Date(now.getTime() + 2 * DAY));
-    const move = (id, initiated_by, original_date = before) => db('reschedule_log').insert({ scheduled_service_id: id, customer_id: mover.id, original_date, new_date: day, initiated_by, created_at: at(10) });
+    const move = (id, initiated_by, original_date = before, notes = null) => db('reschedule_log').insert({ scheduled_service_id: id, customer_id: mover.id, original_date, new_date: day, initiated_by, notes, created_at: at(10) });
     // The overnight planner's move answers nobody, and a new technician on the same slot is no move.
     await move(waiting.id, 'auto_dispatch');
     await move(waiting.id, 'admin', day);
+    // Nor is a rain-out's placeholder day while the customer picks one.
+    await move(waiting.id, 'admin', before, 'customer_pick');
     try {
       expect(await sweep(...bells)).toEqual([null, null, null, null]);
       await db('scheduled_services').where({ id: cancelled.id }).update({ status: 'cancelled' });
@@ -379,6 +381,9 @@ maybeDescribe('alert relevance re-arm (live Postgres)', () => {
     expect(await sweep(old, today)).toEqual([null, null]);
     await insert('scheduled_services', { customer_id: accepter.id, source_estimate_id: estimate.id, scheduled_date: day, service_type: 'General Pest Control', status: 'confirmed', created_at: at(46) });
     expect(await sweep(old, today)).toEqual(['Nothing is left to schedule', null]);
+    // The customer leaving does not cut the day short: an overnight accept still gets its 8 AM banner.
+    await db('customers').where({ id: accepter.id }).update({ active: false, pipeline_stage: 'churned' });
+    expect(await sweep(today)).toEqual([null]);
   });
 
   test('an estimator call bell with no call customer and no lead of its own follows the lead the call is stamped with (metadata lead_id or relay_lead_id) or that carries the call\'s sid; a deleted one leaves it open', async () => {

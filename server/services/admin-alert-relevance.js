@@ -2089,7 +2089,7 @@ const NONE = Object.freeze({ reason: null });
 // open after they leave: a message or call to answer, a complaint, money, a payment consent, a visit's own problem, and
 // a clarifying text waiting for approval (its draft can move to a newer request while the bell keeps the old lead).
 const CUSTOMER_LEFT = 'The customer left';
-const MOOT_ONCE_LEFT = new Set(['accepted_estimate_visit_booked', 'accepted_estimate_notice', 'reschedule_page', 'new_lead', 'quote_wizard_new_lead', 'duplicate_quote_wizard_lead',
+const MOOT_ONCE_LEFT = new Set(['accepted_estimate_visit_booked', 'reschedule_page', 'new_lead', 'quote_wizard_new_lead', 'duplicate_quote_wizard_lead',
   'tech_estimate_office_first', 'portal_chat_add_service', 'portal_add_service_request',
   'termite_draft_stale', 'termite_hot_unfollowed', 'estimate_email_accepted', 'portal_unfinished_booking', 'lead_repeat_form',
   'customer_quote_form', CALL_QUOTE_CLASS]);
