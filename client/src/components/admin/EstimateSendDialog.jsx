@@ -133,8 +133,11 @@ function chosenChannel(picked, preview, allowedChannels) {
   return Object.keys(CHANNEL_LABELS).find((key) => !isChannelDisabled(key, preview, allowedChannels)) || "";
 }
 
-function isPreDispatchRejection(status, data) {
+function isPreDispatchRejection(status, data, isRetry) {
   if (data?.channels) return false;
+  // A retry stays locked: the first try may have gone out. The PDF failure is the exception, because the server
+  // answers from the attempt's own record first and makes the PDF only when that attempt never started.
+  if (isRetry) return data?.code === "ESTIMATE_PDF_FAILED";
   if (status === 400 || status === 422) return true;
   if (status === 403 && (data?.code === "PRODUCT_DOCS_DISABLED" || data?.code === "SERVICE_GUIDE_DISABLED")) return true;
   return status === 409 && data?.code !== "SEND_OUTCOME_UNCERTAIN";
@@ -152,7 +155,7 @@ function classifySendResponse(response, parsed, isRetry) {
   if (response.ok && !parsed.ok) {
     return { kind: "throw", error: "The server returned an unreadable send receipt." };
   }
-  if (!response.ok && !isRetry && parsed.ok && isPreDispatchRejection(response.status, data)) {
+  if (!response.ok && parsed.ok && isPreDispatchRejection(response.status, data, isRetry)) {
     return {
       kind: "unlock",
       error: data.error || "Send could not be started. Review the details and try again.",
@@ -280,7 +283,7 @@ function OnsiteTreatTodayToggle({ preview, scheduledAt, locked, checked, onChang
 function PhotoAssessmentToggle({ offer, locked, checked, onChange }) {
   if (!offer) return null;
   return (
-    <SwitchRow label="Send with the photo assessment" detail={offer.label} disabled={locked} checked={checked} onChange={onChange}>
+    <SwitchRow label="Show the photo assessment on the estimate page" detail={offer.label} disabled={locked} checked={checked} onChange={onChange}>
       <a className="inline-flex items-center min-h-11 text-14 text-ink-primary underline u-focus-ring" href={`/admin/lawn-assessments?open=${offer.type}:${offer.id}`} target="_blank" rel="noopener noreferrer">Review assessment</a>
     </SwitchRow>
   );

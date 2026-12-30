@@ -340,6 +340,40 @@ describe('saved estimate send confirmation',()=>{
  });
 
 
+ it('goes without the PDF after a lost response when the retry says the PDF could not be made',async()=>{
+  const answers=[()=>Promise.reject(new Error('Connection lost')),()=>json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422),()=>json({sent:true,channels:{email:{ok:true,real:true}}})];
+  const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?answers.shift()():json({...preview,canAttachPdf:true}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Email');
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  fireEvent.click(await screen.findByRole('button',{name:'Retry'}));
+  await screen.findByText('Could not make the estimate PDF. Nothing was sent.');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await waitFor(()=>expect(answers).toHaveLength(0));
+  const [first,again,last]=fetcher.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>JSON.parse(o.body));
+  expect(again).toEqual(first);
+  expect(first.attachPdf).toBe(true);
+  expect(last).not.toHaveProperty('attachPdf');
+  expect(last.idempotencyKey).not.toBe(first.idempotencyKey);
+ });
+
+ it('stays on the same attempt when a retry is refused for any other reason',async()=>{
+  const answers=[()=>Promise.reject(new Error('Connection lost')),()=>json({code:'ESTIMATE_REVIEW_STALE',error:'Changed'},409),()=>json({sent:true,channels:{email:{ok:true,real:true}}})];
+  const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?answers.shift()():json({...preview,canAttachPdf:true}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Email');
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  fireEvent.click(await screen.findByRole('button',{name:'Retry'}));
+  await screen.findByText(/Changed/);
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await waitFor(()=>expect(answers).toHaveLength(0));
+  const bodies=fetcher.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>o.body);
+  expect(new Set(bodies).size).toBe(1);
+ });
+
  it('after a PDF failure keeps the channel, the assessment choice and the warning staff reviewed',async()=>{
   let posts=0;
   const offer={type:'lawn',id:'a1',label:'Lawn assessment'};
@@ -351,7 +385,7 @@ describe('saved estimate send confirmation',()=>{
   });
   vi.stubGlobal('fetch',fetcher);
   render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
-  fireEvent.click(await screen.findByRole('switch',{name:/Send with the photo assessment/}));
+  fireEvent.click(await screen.findByRole('switch',{name:/Show the photo assessment on the estimate page/}));
   fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
   await screen.findByText('Could not make the estimate PDF. Nothing was sent.');
   await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
@@ -840,7 +874,7 @@ describe('saved estimate send confirmation',()=>{
  });
  describe('the photo assessment box',()=>{
   const offer={type:'lawn',id:'11111111-2222-4333-8444-555555555555',label:'Lawn assessment, Dec 21, 2026: chinch bug activity'};
-  const BOX=/Send with the photo assessment/;
+  const BOX=/Show the photo assessment on the estimate page/;
   const posted=(fetcher)=>fetcher.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>JSON.parse(o.body));
   const open=async(fetcher)=>{
    vi.stubGlobal('fetch',fetcher);
