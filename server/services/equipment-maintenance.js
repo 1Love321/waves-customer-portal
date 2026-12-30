@@ -175,7 +175,7 @@ async function recordMaintenance({
     const totalCost = parseFloat(partsCost || 0) + parseFloat(laborCost || 0) + parseFloat(vendorCost || 0);
 
     const recordId = uuidv4();
-    const record = {
+    const [inserted] = await db('maintenance_records').insert({
       id: recordId,
       equipment_id: equipmentId,
       schedule_id: scheduleId || null,
@@ -204,9 +204,7 @@ async function recordMaintenance({
       warranty_claim_status: warrantyClaim ? 'submitted' : null,
       created_at: db.fn.now(),
       updated_at: db.fn.now(),
-    };
-
-    const [inserted] = await db('maintenance_records').insert(record).returning('*');
+    }).returning('*');
     await keepReadings(recordId, equipmentId);
 
     // Update equipment condition
