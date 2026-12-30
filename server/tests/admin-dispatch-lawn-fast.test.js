@@ -191,6 +191,9 @@ describe('GET lawn-fast/context', () => {
     expect(await asked({})).toBeUndefined();
     expect(readLateProducts).not.toHaveBeenCalled();
     expect(await asked({ finished: '1' })).toBe(true);
+    // The quick completion's own gate does not hold them back.
+    delete process.env.GATE_LAWN_FAST_COMPLETE;
+    expect(await asked({ finished: '1' })).toBe(true);
     readLateProducts.mockResolvedValue({ eligible: false });
     expect(await asked({ finished: '1' })).toBeUndefined();
   });

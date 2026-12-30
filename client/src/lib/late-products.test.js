@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { changesToSend, inCardOrder, mayHaveProducts, recordedAmount } from './late-products';
+import { changesToSend, inCardOrder, mayHaveProducts, recordedAmount, recordedUnit } from './late-products';
 
 const saved = (productId, extra = {}) => ({ id: `line-${productId}`, productId, name: productId, targets: [], ...extra });
 const sent = (productId, extra = {}) => ({ productId, applicationMethod: 'spot_treatment', totalAmount: 2, amountUnit: 'fl_oz', rate: 0.4, rateUnit: 'fl_oz/gal', ...extra });
@@ -21,9 +21,9 @@ describe('what a save sends', () => {
     expect(changesToSend([saved('a')], [sent('a')], [sent('b')])).toEqual({ products: [sent('b')], removed: ['line-a'] });
   });
 
-  test('another way of putting it down: taken off and recorded again, for the same pests', () => {
+  test('another way of putting it down: taken off and recorded again, for the same pests in the same place', () => {
     const next = sent('a', { applicationMethod: 'perimeter_spray', targets: [] });
-    expect(changesToSend([saved('a', { targets: ['Ants'] })], [sent('a')], [next])).toEqual({ products: [{ ...next, targets: ['Ants'] }], removed: ['line-a'] });
+    expect(changesToSend([saved('a', { targets: ['Ants'], applicationArea: 'Eaves', zoneIds: ['z1'] })], [sent('a')], [next])).toEqual({ products: [{ ...next, targets: ['Ants'], applicationArea: 'Eaves', zoneIds: ['z1'] }], removed: ['line-a'] });
   });
 
   test("an add-on's own line is never named", () => {
@@ -36,6 +36,12 @@ test('the card says only what was recorded: gallons worked out from an amount ar
   expect(recordedAmount({ name: 'Taurus SC', totalAmount: 0.3, amountUnit: 'fl_oz', sprayEntry: { entered: 'amount', gallons: 0.75 } })).toBe('0.3 fl oz');
   expect(recordedAmount({ name: 'Celsius WG', totalAmount: 2.41, amountUnit: 'g' })).toBe('0.085 oz');
   expect(recordedAmount({ name: 'Taurus SC', totalAmount: null })).toBe('');
+});
+
+test('an old "oz" on a liquid is a fluid ounce; on a dry product it stays a weight', () => {
+  expect(recordedUnit('oz', 'liquid')).toEqual({ dimension: 'liquid', amountUnit: 'fl_oz' });
+  expect(recordedUnit('oz', 'weight')).toEqual({ dimension: 'weight', amountUnit: 'oz' });
+  expect(recordedUnit(null, 'liquid')).toEqual({});
 });
 
 test('lines saved together keep one order', () => {

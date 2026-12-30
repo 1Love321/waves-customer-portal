@@ -6,8 +6,8 @@ import React, { useMemo, useState } from 'react';
 import useIsMobile from '../../hooks/useIsMobile';
 import { fieldName } from '../../lib/field-names';
 import { houseMixKey } from '../../lib/fast-complete-dosage';
-import { UNIT_CHOICES, hasAmount } from '../../lib/fast-complete-products';
-import { editableLines } from '../../lib/late-products';
+import { hasAmount } from '../../lib/fast-complete-products';
+import { editableLines, recordedUnit } from '../../lib/late-products';
 import { mixFor, sprayersFor } from '../../lib/spray-gallons';
 import { dosageCtxFor } from './FastCompleteProductSizing';
 import { useProductPicker } from './FastCompleteParts';
@@ -18,10 +18,6 @@ const METHOD = reportSprayMethod(null);
 const text = (value) => (value == null ? '' : String(value));
 const sameId = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 
-// A recorded unit is one of its measure's own.
-const measureOf = (unit, own) => (UNIT_CHOICES[own]?.some(({ value }) => value === unit) ? own
-  : Object.keys(UNIT_CHOICES).find((name) => UNIT_CHOICES[name].some(({ value }) => value === unit)) || own);
-
 // A recorded line as the sheet's row: its own amount and gallons, nothing planned.
 function rowOf(line, ctx, serviceType) {
   const product = ctx.products.find(({ id }) => sameId(id, line.productId)) || { id: line.productId, name: line.name, category: line.category };
@@ -30,7 +26,7 @@ function rowOf(line, ctx, serviceType) {
   const perGallon = line.rate > 0 && /\/gal$/.test(line.rateUnit || '');
   return {
     ...base, active: true, waiting: false, plannedGallons: null, tapGallons: !!houseMixKey(line.name),
-    ...(line.amountUnit && { amountUnit: line.amountUnit, dimension: measureOf(line.amountUnit, base.dimension) }),
+    ...recordedUnit(line.amountUnit, base.dimension),
     totalAmount: text(line.totalAmount), sprayedGallons: text(line.sprayedGallons), gallonsOther: false,
     amountTyped: line.totalAmount != null && !line.sprayedGallons, methodInput: line.applicationMethod || null,
     ...(line.rate > 0 && { rateInput: String(line.rate), rateMethod: null, rateUnitOverride: line.rateUnit }),

@@ -2,7 +2,7 @@
 //
 // The products of a visit already finished (owner 2026-12-30): what the card shows, and what a save sends. The sheet's rows are the
 // Complete service sheet's own; a save names only what changed on a saved line, so nothing recorded is rewritten by opening the sheet.
-import { rowAmount } from './fast-complete-products';
+import { measureUnit, recordedDimension, rowAmount } from './fast-complete-products';
 import { PEST_DEFAULT_MIX } from './pest-default-mix';
 import { gallonsText } from './pest-tanks';
 
@@ -24,6 +24,13 @@ export const mayHaveProducts = ({ status, serviceType, scheduledDate }) => statu
 export function recordedAmount(line) {
   const gallons = Number(line.sprayedGallons) || 0;
   return [gallons > 0 && gallonsText(gallons), Number(line.totalAmount) > 0 && rowAmount(line)].filter(Boolean).join(' · ');
+}
+
+/** A recorded unit as the sheet's row has it: a plain "oz" is the product's own ounce, fluid for a liquid. */
+export function recordedUnit(unit, own) {
+  if (!unit) return {};
+  const dimension = recordedDimension(unit, own) || own;
+  return { dimension, amountUnit: measureUnit(unit, dimension) || unit };
 }
 
 // The usual pest products as the sheet lists them, then the rest.
@@ -68,7 +75,9 @@ export function changesToSend(lines, opened, now) {
   const kept = editableLines(lines).filter(({ id }) => !removed.includes(id));
   const added = now.filter((product) => !at(kept, product)).map((product) => {
     const line = at(lines.filter(({ id }) => removed.includes(id)), product);
-    return line && !product.targets?.length ? { ...product, targets: line.targets } : product;
+    if (!line) return product;
+    // Where it went down and for what stay as recorded.
+    return { ...product, targets: product.targets?.length ? product.targets : line.targets, applicationArea: line.applicationArea ?? null, zoneIds: line.zoneIds || [] };
   });
   return { products: [...products.filter(Boolean), ...added], removed };
 }

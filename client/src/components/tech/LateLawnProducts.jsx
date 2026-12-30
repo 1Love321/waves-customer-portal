@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 import useIsMobile from '../../hooks/useIsMobile';
 import { fieldName } from '../../lib/field-names';
 import { hasAmount } from '../../lib/fast-complete-products';
-import { editableLines } from '../../lib/late-products';
+import { editableLines, recordedUnit } from '../../lib/late-products';
 import { knownLawnArea, lawnEstimated } from '../../lib/lawn-completion';
 import { visitLawnSqft } from '../../lib/lawn-sheet-rows';
 import { isGallonSpot } from '../../lib/lawn-weed-gallons';
@@ -26,7 +26,7 @@ function rowOf(line, ctx, catalog) {
   const amount = line.totalAmount != null && { amountPicked: true, amountEntered: true, entered: 'amount', enteredSeq: 1 };
   return {
     ...base, method: line.applicationMethod || base.method, methodPicked: true,
-    totalAmount: text(line.totalAmount), ...(line.amountUnit && { amountUnit: line.amountUnit }), fromPlan: false, rateChanged: true, ...amount,
+    totalAmount: text(line.totalAmount), ...recordedUnit(line.amountUnit, base.dimension), fromPlan: false, rateChanged: true, ...amount,
     sprayedGallons: text(line.sprayedGallons ?? entry?.gallons), gallonsOther: false,
     ...(entry?.entered === 'mix' && { ownMix: true, treatedSqft: entry.typed?.includes('sqft') ? text(line.areaValue) : '' }),
   };
