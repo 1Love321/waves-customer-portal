@@ -1,5 +1,5 @@
 // admin-ui-standard: v1
-import { CallChoice, CardChoice, CollectPrepayment, PropertySwitch, TextConfirmation } from './AppointmentChoices';
+import { BoosterMonthSwitches, CallChoice, CardChoice, CollectPrepayment, PropertySwitch, TextConfirmation } from './AppointmentChoices';
 import MoreMatches from '../admin/MoreMatches';
 import useCustomerSuggestions from '../../hooks/useCustomerSuggestions';
 import { byName } from '../../lib/by-name';
@@ -70,7 +70,6 @@ import { AppointmentSearchInput } from './AppointmentSearchInput';
 import { formatETDate, formatETTime } from '../../lib/timezone';
 import InPersonCardSheet from './InPersonCardSheet';
 import AutoDispatchLockSwitch from './AutoDispatchLockSwitch';
-import { SwitchRow } from '../ui/FormParts';
 import { askedTimeCreateFields } from './dayOnlyPromise';
 import { openEstimateLinkNotice } from './openEstimateLink';
 import { useLinkedEstimate } from './useLinkedEstimate';
@@ -6999,11 +6998,7 @@ export default function CreateAppointmentModal({ defaultDate, defaultWindowStart
                       </button>
                       {open && (
                         <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: D.card, border: `1px solid ${D.border}`, borderRadius: 8, zIndex: 18, maxHeight: 260, overflow: 'auto', marginTop: 4, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
-                          <div style={{ padding: '0 12px' }}>
-                            {MONTH_CHIPS.map((m) => (
-                              <SwitchRow key={m.value} label={m.label} name={`Booster month ${m.value}`} checked={selected.includes(m.value)} disabled={partialCommitLocked} onChange={() => toggleBoosterMonth(idx, m.value)} />
-                            ))}
-                          </div>
+                          <BoosterMonthSwitches months={MONTH_CHIPS} selected={selected} disabled={partialCommitLocked} onToggle={(month) => toggleBoosterMonth(idx, month)} />
                           <button
                             type="button"
                             onClick={() => setBoosterOpenKey(null)}
