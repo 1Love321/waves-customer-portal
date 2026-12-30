@@ -44,11 +44,10 @@ function forStaffRole(req, body) {
 // Each promise row says whether THIS login is kept from clearing it (promise-owner-only.js).
 const clearable = (req, body) => (body.commitments
   ? { ...body, commitments: body.commitments.map((c) => ({ ...c, owner_only: Boolean(c.owner_only) && !ibFullAccess(req) })) } : body);
-// Estimates belong to the office, so a technician login gets no quote (promise-quotes.js).
-const withQuotes = async (req, body) => (body.commitments && req.techRole === 'admin'
-  ? { ...body, commitments: await require('../services/promise-quotes').withPromiseQuotes(db, body.commitments) } : body);
+// The open list only: estimates belong to the office, so a technician login gets no quote (promise-quotes.js).
+const withQuotes = async (req, rows) => (req.techRole === 'admin' ? require('../services/promise-quotes').withPromiseQuotes(db, rows) : rows);
 async function promisesForLogin(req, asRead) {
-  const body = clearable(req, await withQuotes(req, asRead));
+  const body = clearable(req, asRead);
   if (!readsAllMessages(req)) return forStaffRole(req, body);
   const row = (c) => (c?.email_id ? redactTechnicianCallWords(c) : c);
   if (body.commitment) return { ...body, commitment: row(body.commitment) };
@@ -595,7 +594,7 @@ router.get('/commitments/open', readCommitmentSearch, async (req, res, next) => 
     // 200-row page passing as the whole worklist (Codex #3725 r17 P2).
     const pageLimit = Math.max(1, Math.min(200, Number(limit) || 100));
     const pageOffset = Number(offset) || 0;
-    const opts = { party: party || null, kind: kind || null, customerId: customerId || null, leadId: leadId || null, limit: pageLimit + 1, offset: pageOffset, includeHints: hints !== '0', withBooked: true, prepare: true, customerScope: ownCustomerScope(req), search: req.commitmentSearch };
+    const opts = { party, kind, customerId, leadId, limit: pageLimit + 1, offset: pageOffset, includeHints: hints !== '0', withBooked: true, prepare: true, customerScope: ownCustomerScope(req), search: req.commitmentSearch };
     const { isEnabled } = require('../config/feature-gates');
     const enabled = isEnabled('callCommitments');
     let rows = await listOpenCommitments(db, opts);
@@ -637,7 +636,7 @@ router.get('/commitments/open', readCommitmentSearch, async (req, res, next) => 
     const hasMore = rows.length > pageLimit;
     const cards = require('../services/callback-cards');
     res.json(await promisesForLogin(req, {
-      commitments: await cards.decorateCallbackRows(db, hasMore ? rows.slice(0, pageLimit) : rows),
+      commitments: await withQuotes(req, await cards.decorateCallbackRows(db, rows.slice(0, pageLimit))),
       has_more: hasMore,
       next_offset: hasMore ? pageOffset + pageLimit : null,
       overdue_implicit_days: OVERDUE_IMPLICIT_DAYS,
