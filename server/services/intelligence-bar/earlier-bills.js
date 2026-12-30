@@ -12,11 +12,13 @@
  * It only warns. A read that fails throws, so the card is refused rather than shown without the check.
  */
 const { canonicalizeStreetWords, normalizeZip } = require('../customer-property-address-keys');
-const { addETDays, etDateString, etCalendarDayOf } = require('../../utils/datetime-et');
+const { addETDays, startOfETDay, etCalendarDayOf } = require('../../utils/datetime-et');
 
 const WINDOW_DAYS = 60;
 const MAX_SHOWN = 5;
 const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
+// A bill that was only sent, opened or went overdue since the card is not a change, so the card says one word for those.
+const STATE = { draft: 'draft', scheduled: 'draft', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
 const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
 
 const words = (value) => ` ${canonicalizeStreetWords(String(value || '').replace(/[^a-z0-9]+/gi, ' ')).trim()} `;
@@ -76,7 +78,7 @@ function tieOf(invoice, { customerId, payerRecordIds, marks }) {
 
 /**
  * @param customer the customers row (id, address_line1, zip); their saved properties are read here
- * @returns [{ id, number, status, cents, date, tie }], newest first
+ * @returns [{ id, number, state, cents, date, tie }], newest first
  */
 async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceIds = [] }) {
   const customerId = customer.id;
@@ -84,7 +86,7 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
   const addresses = [customer, ...properties].map((place) => ({ line1: place.address_line1, zip: place.zip }));
   const [neighbors, payerRecords] = [await recordsAtAddress(conn, addresses), await recordsOfPayer(conn, payerId)];
   const customerIds = [...new Set([customerId, ...neighbors.map((r) => r.id), ...payerRecords.map((r) => r.id)].map(String))];
-  const since = etDateString(addETDays(new Date(), -WINDOW_DAYS));
+  const since = startOfETDay(addETDays(new Date(), -WINDOW_DAYS));
   const invoices = await conn('invoices')
     .where((bill) => { bill.whereIn('customer_id', customerIds); if (payerId) bill.orWhere({ payer_id: payerId }); })
     .whereNotIn('status', NO_LONGER_OWED).where('created_at', '>=', since).orderBy('created_at', 'desc').orderBy('id')
@@ -95,7 +97,7 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
   };
   const except = new Set(exceptInvoiceIds.map(String));
   return invoices.filter((row) => !except.has(String(row.id))).map((row) => ({
-    id: String(row.id), number: row.invoice_number || 'an invoice with no number', status: row.status,
+    id: String(row.id), number: row.invoice_number || 'an invoice with no number', state: STATE[row.status] || row.status,
     cents: Math.round(Number(row.total || 0) * 100), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
   })).filter((bill) => bill.tie);
 }
@@ -103,13 +105,13 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
 // The card's lines: one per bill, at most five, then how many more there are.
 function earlierBillLines(bills) {
   const shown = bills.slice(0, MAX_SHOWN).map((bill) => ({
-    kind: 'billing', text: `Check it is not billed twice: ${bill.number} ($${(bill.cents / 100).toFixed(2)}, ${bill.status}, made ${bill.date}) ${bill.tie}.`,
+    kind: 'billing', text: `Check it is not billed twice: ${bill.number} ($${(bill.cents / 100).toFixed(2)}, ${bill.state}, made ${bill.date}) ${bill.tie}.`,
   }));
   const more = bills.length - shown.length;
   return more > 0 ? [...shown, { kind: 'billing', text: `Check it is not billed twice: ${more} more bill${more === 1 ? '' : 's'} from the last ${WINDOW_DAYS} days also match${more === 1 ? 'es' : ''}.` }] : shown;
 }
 
-// What a card pins: which bills it named and for how much. A bill that was only sent or viewed since is not a change.
-const earlierBillsPin = (bills) => bills.map((bill) => `${bill.id}:${bill.cents}`).sort();
+// What a card pins: which bills it named, for how much, and whether they are paid.
+const earlierBillsPin = (bills) => bills.map((bill) => `${bill.id}:${bill.cents}:${bill.state}`).sort();
 
 module.exports = { findEarlierBills, earlierBillLines, earlierBillsPin };

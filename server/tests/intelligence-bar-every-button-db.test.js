@@ -120,6 +120,7 @@ suite('every write button works from card to saved row (scripted model)', () => 
       expect(h.providers.gmail).not.toHaveBeenCalled();
       expect(mockStripe.writes()).toEqual([]);
 
+      if (c.meanwhile) await c.meanwhile(h, s);
       if (c.model) mockModel.mockImplementation(async () => c.model(s));
       const confirmed = await h.confirm(actor, turn.card);
       if (!confirmed.body?.success) throw new Error(`Confirm refused: ${confirmed.status} ${JSON.stringify(confirmed.body).slice(0, 700)}`);

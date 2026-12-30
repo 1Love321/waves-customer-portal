@@ -493,16 +493,23 @@ describe('a draft bill to the payer who pays on receipt', () => {
   });
 
   test('a bill that may already cover the job is named on the card, and one that appears later refuses the confirm', async () => {
-    const bill = { id: 'bill-9', number: 'WPC-2099-0009', status: 'sent', cents: 12600, date: '2099-01-02', tie: 'is on the payer’s own customer record and is linked to no visit' };
+    const bill = { id: 'bill-9', number: 'WPC-2099-0009', state: 'unpaid', cents: 12600, date: '2099-01-02', tie: 'is on the payer’s own customer record and is linked to no visit' };
     const clear = await preview();
     mockEarlierBills.mockResolvedValue([bill]);
     const warned = await preview();
-    expect(text(warned)).toMatch(/Check it is not billed twice: WPC-2099-0009 \(\$126\.00, sent, made 2099-01-02\) is on the payer’s own customer record and is linked to no visit\./);
+    expect(text(warned)).toMatch(/Check it is not billed twice: WPC-2099-0009 \(\$126\.00, unpaid, made 2099-01-02\) is on the payer’s own customer record and is linked to no visit\./);
     expect(mockEarlierBills).toHaveBeenLastCalledWith(db, { customer: expect.objectContaining({ id: CUST }), payerId: 'payer-1', exceptInvoiceIds: [] });
     expect(await confirm(clear)).toMatchObject({ code: 'preview_changed' });
     expect(Invoices.createInvoiceFromBar).not.toHaveBeenCalled();
-    // The named bill being opened by its reader is not a change.
-    mockEarlierBills.mockResolvedValue([{ ...bill, status: 'viewed' }]);
+    // The same read runs again inside the create transaction, on its connection.
+    await expect(tools.recheckApprovedScope(db, clear._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED', message: expect.stringMatching(/earlier bills for this job changed/) });
+    await expect(tools.recheckApprovedScope(db, warned._approved)).resolves.toBeUndefined();
+    mockEarlierBills.mockResolvedValue([{ ...bill, state: 'paid' }]);
+    await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
+    mockEarlierBills.mockResolvedValue([bill]);
+    state.payers[0].requires_po = true;
+    await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
+    state.payers[0].requires_po = false;
     expect(await confirm(warned)).toMatchObject({ success: true, billed_to: 'Sample Property Group' });
     mockEarlierBills.mockRejectedValue(new Error('db down'));
     expect((await preview()).preview).toBeUndefined();

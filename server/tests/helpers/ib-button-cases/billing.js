@@ -66,6 +66,7 @@ module.exports = {
       await cast.db('customers').where({ id: s.customer.id }).update({ payer_id: s.payer.id });
       const id = uuid();
       await cast.db('invoices').insert({ id, customer_id: s.manager.customer.id, invoice_number: `TST-${id.slice(0, 8)}`, token: id.replace(/-/g, ''), status: 'sent', subtotal: 95, total: 95, title: 'Mosquito treatment', notes: 'Work at 4120 Example Heron Dr' });
+      s.byHand = id;
       cast.onRetire(async (db, failed) => {
         await removeBillingRows(db, [s.customer.id, s.manager.customer.id], failed);
         await db('customers').where({ id: s.customer.id }).update({ payer_id: null });
@@ -74,7 +75,9 @@ module.exports = {
       return s;
     },
     input: (s) => ({ customer_id: s.customer.id, title: 'Mosquito treatment', line_items: [{ description: 'Mosquito treatment', quantity: 1, unit_price: 95 }] }),
-    card: [/billed to Example Property Group: \$95\.00/, /billed twice: TST-\w+ \(\$95\.00, sent, made [\d-]+\) is on the payer’s own customer record and names this address/],
+    card: [/billed to Example Property Group: \$95\.00/, /billed twice: TST-\w+ \(\$95\.00, unpaid, made [\d-]+\) is on the payer’s own customer record and names this address/],
+    // The manager opens that older bill while the card waits: not a change to what the card said.
+    meanwhile: (h, s) => h.db('invoices').where({ id: s.byHand }).update({ status: 'viewed', viewed_at: new Date() }),
     read: async (h, s) => (await h.db('invoices').where({ customer_id: s.customer.id })).map((r) => ({ status: r.status, total: Number(r.total), to: r.payer_id === s.payer.id, statement: r.payer_statement_id, due: ymd(r.due_date) })),
     expect: () => [{ status: 'draft', total: 95, to: true, statement: null, due: plusDaysET(0) }],
   }),

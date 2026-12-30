@@ -272,6 +272,7 @@ async function loadVisit(customerId, serviceRecordId) {
 
 // Everything of the payer the draft will carry or be priced by: a change in any of it is drift.
 const payerPin = (payer) => (payer ? digest([String(payer.payerId), payer.paymentTerms, payer.taxExempt, payer.poNumber, payer.snapshot]) : null);
+const payerPins = (card) => (card ? { payer: card.pin, payer_needs_po: card.needsPo, earlier_bills: earlierBillsPin(card.bills) } : {});
 const payerName = (payer) => {
   const { display_name: name, company_name: company } = payer.snapshot || {};
   return [name || company, name && company && name !== company ? `(${company})` : ''].filter(Boolean).join(' ');
@@ -301,10 +302,10 @@ async function readBillTo(customer, visit, mode, conn = db) {
 }
 
 // What the card says of the payer, and the bills that may already cover this job. Null when the customer pays.
-async function payerCard(payer, customer, visit) {
+async function payerCard(payer, customer, visitInvoiceIds, conn = db) {
   if (!payer) return null;
-  const row = await db('payers').where({ id: payer.payerId }).first('requires_po');
-  const bills = await findEarlierBills(db, { customer, payerId: payer.payerId, exceptInvoiceIds: (visit?.invoices || []).map((i) => i.id) });
+  const row = await conn('payers').where({ id: payer.payerId }).first('requires_po');
+  const bills = await findEarlierBills(conn, { customer, payerId: payer.payerId, exceptInvoiceIds: visitInvoiceIds });
   return { name: payerName(payer), email: payer.snapshot?.ap_email || null, po: payer.poNumber || null, needsPo: row?.requires_po === true && !payer.poNumber, taxExempt: payer.taxExempt, bills, pin: payerPin(payer) };
 }
 
@@ -360,7 +361,7 @@ function versionOf({ customer, name, mode, body, visit, totals, payer, dueDate }
     tax_rate: totals.tax_rate === undefined || totals.tax_rate === null ? null : Number(totals.tax_rate),
     tax: cents(totals.tax_amount),
     total: cents(totals.total),
-    ...(payer ? { payer: payer.pin, payer_due: dueDate, payer_needs_po: payer.needsPo, earlier_bills: earlierBillsPin(payer.bills) } : {}),
+    ...(payer ? { ...payerPins(payer), payer_due: dueDate } : {}),
   };
 }
 
@@ -393,7 +394,7 @@ function approvedOf({ read, customer, name, visit, totals, payer, payerId, dueDa
     scheduledServiceId: visit ? visit.scheduled_service_id : null,
     recordPin: visit ? visit.pin : null,
     visitInvoices: visit ? visit.invoices.map(invoicePin) : [],
-    ...(payer ? { payerId, payerPin: payer.pin, payerDueDate: dueDate } : {}),
+    ...(payer ? { payerId, payerPins: payerPins(payer), payerDueDate: dueDate } : {}),
   };
 }
 
@@ -463,7 +464,7 @@ async function buildPlan(input) {
   if (visitRefusal) return visitRefusal;
   const billTo = await readBillTo(customer, visit, read.mode);
   if (billTo.refusal) return billTo.refusal;
-  const payer = await payerCard(billTo.payer, customer, visit);
+  const payer = await payerCard(billTo.payer, customer, (visit?.invoices || []).map((i) => i.id));
   const priced = await priceOf(read, customer, visit);
   if (priced.error) return priced;
   const dueDate = dueDateOf(read, payer);
@@ -522,7 +523,10 @@ async function recheckApprovedBillTo(conn, approved, customer, lockedVisit) {
   if (payerIds.length) await conn('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
   const { refusal: refused, payer } = await readBillTo(customer, { scheduled_service_id: approved.scheduledServiceId || null }, approved.mode, conn);
   if (refused) throw scopeChanged(`${refused.error.replace(/ Create it from the Invoices page\.$/, '')} (it changed after the card was shown)`);
-  if (payerPin(payer) !== (approved.payerPin || null)) throw scopeChanged('Who pays this bill, or their billing details, changed after the card was shown');
+  const card = await payerCard(payer, customer, approved.visitInvoices.map((pin) => pin.split(':')[0]), conn);
+  if (JSON.stringify(payerPins(card)) !== JSON.stringify(approved.payerPins || {})) {
+    throw scopeChanged('Who pays this bill, their billing details, or the earlier bills for this job changed after the card was shown');
+  }
 }
 
 // The row the handler just created, before it commits: billed to the payer the card named (or to nobody else when it named

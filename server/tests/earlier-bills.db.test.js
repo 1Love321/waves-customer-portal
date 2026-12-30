@@ -80,8 +80,15 @@ postgres('earlier bills for the same job', () => {
   test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {
     await bill(home, { status: 'void' });
     await bill(home, { status: 'refunded' });
-    await bill(home, { created_at: new Date(Date.now() - 61 * 86400000) });
+    // The window opens at Eastern midnight 60 days back, whatever the database's own timezone is.
+    const { startOfETDay, addETDays } = require('../utils/datetime-et');
+    const opens = startOfETDay(addETDays(new Date(), -60));
+    await trx.raw("SET LOCAL TIME ZONE 'UTC'");
+    await bill(home, { created_at: new Date(opens.getTime() - 1000) });
     expect(await found()).toEqual([]);
+    const first = await bill(home, { created_at: opens });
+    expect((await found()).map((b) => b.id)).toEqual([first]);
+    await trx('invoices').where({ id: first }).del();
     for (let i = 0; i < 7; i += 1) await bill(home, { status: i ? 'draft' : 'paid' });
     const bills = await findEarlierBills(trx, { customer: home, payerId: null });
     const lines = earlierBillLines(bills).map((l) => l.text);
