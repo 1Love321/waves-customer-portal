@@ -15,6 +15,7 @@ const db = require('../models/db');
 const { fullName } = require('./admin-alert-names');
 const { missedAgents } = require('./morning-ops-agent-audit');
 const { savedLines } = require('./agent-lines');
+const { whereNotSandboxCall, VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE } = require('./voice-agent/relay-protocol');
 const { etDateString } = require('../utils/datetime-et');
 
 const SHOWS_MS = 14 * 86400 * 1000;
@@ -35,14 +36,14 @@ async function mixedUpCallers(conn, since) {
   const { rows } = await conn.raw(`
     SELECT DISTINCT ON (c.id) c.id AS customer_id, c.first_name, c.last_name, c.address_line1, cl.id AS call_id, cl.created_at AS at
     FROM call_log cl JOIN customers c ON c.id = cl.customer_id
-    WHERE cl.created_at >= ? AND cl.direction = 'inbound' AND c.deleted_at IS NULL AND c.created_at >= cl.created_at - interval '30 days'
+    WHERE cl.created_at >= ? AND cl.direction = 'inbound' AND coalesce(cl.source, '') <> ALL(?) AND c.deleted_at IS NULL AND c.created_at >= cl.created_at - interval '30 days'
       AND ${last10('c.phone')} = ${last10('cl.from_phone')} AND ${last10('c.phone')} <> ''
       AND ${houseNumber('c.address_line1')} = ${houseNumber(`(${x}->'property'->'service_address'->>'street_line_1')`)}
       AND (${x}->'caller'->>'relationship_to_property' = ANY(?)
         OR (coalesce(${x}->'caller'->>'relationship_to_property', 'unknown') = 'unknown'
           AND ${last10(`${x}->'secondary_contact'->>'phone_e164'`)} NOT IN ('', ${last10('c.phone')})
           AND NOT coalesce(${x}->'secondary_contact'->>'role', 'unknown') = ANY(?)))
-    ORDER BY c.id, cl.created_at DESC LIMIT ${MAX_ROWS}`, [since, OUTSIDERS, HOUSEHOLD]);
+    ORDER BY c.id, cl.created_at DESC LIMIT ${MAX_ROWS}`, [since, [VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE], OUTSIDERS, HOUSEHOLD]);
   return rows.map((row) => ({
     key: `caller:${row.customer_id}`, kind: 'mixed_up_caller', title: 'Saved the caller\'s phone number on someone else\'s home',
     fact: `${nameOf(row)}, ${row.address_line1}`, customer_id: row.customer_id, at: row.at, refs: { customer_id: row.customer_id, call_id: row.call_id },
@@ -95,7 +96,7 @@ const CALL_MISTAKES = {
 
 /** The nightly second read of calls, where two models agreed that the first got it wrong (call-incidents.js). */
 async function callMistakes(conn, since) {
-  const rows = await conn('ai_incidents as i').joinRaw('JOIN call_log cl ON cl.id::text = i.incident_key').leftJoin('customers as c', 'c.id', 'cl.customer_id')
+  const rows = await whereNotSandboxCall(conn('ai_incidents as i').joinRaw('JOIN call_log cl ON cl.id::text = i.incident_key'), 'cl.source').leftJoin('customers as c', 'c.id', 'cl.customer_id')
     .where({ 'i.area': 'calls', 'i.disposition': 'confirmed_mistake' }).where('i.adjudicated_at', '>=', since).whereIn('i.failure_mode', Object.keys(CALL_MISTAKES))
     .orderBy('i.adjudicated_at', 'desc').limit(MAX_ROWS)
     .select('i.id', 'i.failure_mode', 'cl.id as call_id', 'cl.created_at as at', 'c.id as customer_id', 'c.first_name', 'c.last_name');

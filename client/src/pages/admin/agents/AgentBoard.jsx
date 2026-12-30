@@ -41,7 +41,7 @@ function BoardRow({ item, answers, onAnswered }) {
       </span>
       <span className="flex shrink-0 gap-2">
         {answers.map(([answer, label]) => (
-          <Button key={answer} variant={pair ? "secondary" : undefined} className="flex-1 sm:flex-none" loading={busy === answer} disabled={Boolean(busy)} aria-label={`${label}: ${item.title}, ${item.fact || ""}`} onClick={() => say(answer)}>{label}</Button>
+          <Button key={answer} variant={pair ? "row" : undefined} className="flex-1 sm:flex-none" loading={busy === answer} disabled={Boolean(busy)} aria-label={`${label}: ${item.title}, ${item.fact || ""}`} onClick={() => say(answer)}>{label}</Button>
         ))}
       </span>
     </li>

@@ -6,9 +6,9 @@ jest.mock('../services/agent-lines', () => ({ savedLines: jest.fn(async () => []
 const { missedAgents } = require('../services/morning-ops-agent-audit');
 const { savedLines } = require('../services/agent-lines');
 
-const suite = process.env.DATABASE_URL ? describe : describe.skip;
+const SKIP = !process.env.DATABASE_URL;
 
-suite('the board in Agents', () => {
+(SKIP ? describe.skip : describe)('the board in Agents', () => {
   const db = require('../models/db');
   const Board = require('../services/agent-board');
   const owner = randomUUID();
@@ -45,6 +45,11 @@ suite('the board in Agents', () => {
     const other = { phone_e164: '+15550700050', role: 'other' };
     await call(await person(), { caller: { relationship_to_property: 'unknown' }, secondary_contact: other });
     expect(await mine('mixed_up_caller')).toHaveLength(1);
+  });
+
+  test('does not ask about a test call', async () => {
+    await call(await person(), { caller: { relationship_to_property: 'other' } }, { source: 'voice_relay_sandbox' });
+    expect(await mine('mixed_up_caller')).toEqual([]);
   });
 
   test.each([
