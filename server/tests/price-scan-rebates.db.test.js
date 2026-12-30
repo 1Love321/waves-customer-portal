@@ -60,15 +60,23 @@ d('the Rebates list', () => {
     expect(paid).toEqual([expect.objectContaining({ name: 'Zorvex Rewards', amount: 64.5, paidOn: '2026-12-30' })]);
     expect(await rebates.removePaid(paid[0].id, { conn: trx })).toBe(true);
     expect((await list()).paid).toEqual([]);
+    expect(await one()).toMatchObject({ group: 'owed', owed: 64.5, claimed: true, claimBy: '2027-02-15' }); // owed again, as it was
+    await decide({ action: 'paid', amount: 60, on: '2026-12-30' });
+    await decide({ action: 'owed', amount: 12 });
+    const [{ id }] = (await list()).paid;
+    await expect(rebates.removePaid(id, { conn: trx })).rejects.toMatchObject({ status: 400 });
+    expect(await one()).toMatchObject({ owed: 12 });
   }));
 
-  test('one redemption saved twice is one payment, and a second redemption is another', () => seeded({ kind: 'points', status: 'joined', yearly: false, opens_on: null, closes_on: null }, async ({ list, decide }) => {
+  test('one redemption saved twice is one payment, and a second redemption is another', () => seeded({ kind: 'points', status: 'joined', yearly: false, opens_on: null, closes_on: null }, async ({ trx, list, decide }) => {
     const save = { action: 'paid', amount: 25, on: '2026-12-30', requestId: '11111111-1111-4111-8111-111111111111' };
     await decide(save);
     await decide(save);
     expect((await list()).paid).toHaveLength(1);
     await decide({ ...save, requestId: '22222222-2222-4222-8222-222222222222' });
     expect((await list()).paid).toHaveLength(2);
+    expect(await rebates.removePaid(save.requestId, { conn: trx })).toBe(true);
+    expect((await list()).paid).toHaveLength(1);
     await expect(decide({ ...save, requestId: undefined })).rejects.toMatchObject({ status: 400 });
   }));
 
@@ -129,6 +137,15 @@ d('the Rebates list', () => {
     expect(found).toEqual([expect.objectContaining({ name: 'Zorvex fall rebate', closesOn: '2027-01-20', products: ['Zorvexone SC'], group: 'now' })]);
   }));
 
+  test('an older email never replaces the dates a newer page gave', () => seeded({ url: 'https://zorvex.example', words: JSON.stringify(['zorvex rewards']) }, async ({ trx, one }) => {
+    await email(trx, { subject: 'Zorvex Rewards rebate', body_text: 'Offer ends January 20, 2027.' });
+    await refresh(trx, html('<p>October 1, 2026 - January 31, 2027</p>'));
+    expect(await one()).toMatchObject({ closesOn: '2027-01-31' });
+    await email(trx, { subject: 'Zorvex Rewards rebate', body_text: 'Offer ends February 5, 2027.', received_at: new Date('2026-12-31T15:00:00Z') });
+    await refresh(trx, html(''), new Date('2026-12-31T22:00:00Z'));
+    expect(await one()).toMatchObject({ closesOn: '2027-02-05' });
+  }));
+
   test('a later email with the same subject moves the deadline and keeps the choice', () => seeded({}, async ({ trx, list }) => {
     await trx('products_catalog').insert({ name: 'Zorvexone SC', category: 'Insecticide', active: true });
     await email(trx, {});
@@ -136,8 +153,8 @@ d('the Rebates list', () => {
     await trx('rebate_programs').where({ source: 'email' }).update({ status: 'joined', status_until: '2027-01-20' });
     await email(trx, { received_at: new Date('2026-12-30T15:00:00Z'), body_text: 'Zorvexone SC: extended. Offer ends February 10, 2027.' });
     await refresh(trx, html(''));
-    await email(trx, { received_at: new Date('2026-12-30T16:00:00Z'), body_text: 'Zorvexone SC: do not miss it.' });
-    await refresh(trx, html(''));
+    await email(trx, { received_at: new Date('2026-12-31T16:00:00Z'), body_text: 'Zorvexone SC: do not miss it.' });
+    await refresh(trx, html(''), new Date('2026-12-31T22:00:00Z'));
     expect((await list()).programs.find(({ name }) => name === 'Zorvex fall rebate')).toMatchObject({ closesOn: '2027-02-10', status: 'joined', expected: false });
   }));
 

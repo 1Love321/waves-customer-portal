@@ -106,7 +106,8 @@ const ACTIONS = {
   },
   async paid({ trx, row, body, by, today }) {
     const values = { status: 'paid', amount: dollars(body.amount), paid_on: day(body.on, { required: true, max: today }), entered_by: by, updated_at: trx.fn.now() };
-    if (await openMoney(trx, row).update(values)) return;
+    const before = trx.raw("jsonb_build_object('status', status, 'amount', amount)");
+    if (await openMoney(trx, row).update({ ...values, owed_before: before })) return;
     // Points are redeemed without being owed first. Anything else with nothing owed was already marked by an earlier tap.
     if (row.kind !== 'points') throw bad('This one is already marked paid.');
     if (!UUID_RE.test(body.requestId)) throw bad('Reload the page and try again.');
@@ -126,9 +127,17 @@ async function decide(id, body, { conn = dbModule, by = null, now = new Date() }
   });
 }
 
-/** Takes back a payment entered by mistake. False when there is no such payment. */
+/** Takes back a payment entered by mistake: what was owed before it is owed again. False when there is no such payment. */
 async function removePaid(id, { conn = dbModule } = {}) {
-  return (await conn(MONEY).where({ id, status: 'paid' }).del()) > 0;
+  return conn.transaction(async (trx) => {
+    const paid = await trx(MONEY).where({ id, status: 'paid' }).forUpdate().first();
+    if (!paid) return false;
+    if (!paid.owed_before) return (await trx(MONEY).where({ id }).del()) > 0;
+    await trx(PROGRAMS).where({ id: paid.program_id }).forUpdate().first('id'); // as decide() does, so no new balance slips in
+    if (await openMoney(trx, { id: paid.program_id }).first('id')) throw bad('This program has a newer amount owed. Mark that one paid first.');
+    await trx(MONEY).where({ id }).update({ ...paid.owed_before, paid_on: null, owed_before: null, updated_at: trx.fn.now() });
+    return true;
+  });
 }
 
 /** What `price` comes to after a percent rebate we have joined and that is open today, or null. */

@@ -171,12 +171,12 @@ export default function RebatesPage() {
   useVisiblePageRefresh(load, { intervalMs: 300000, enabled: !busy && !asking });
 
   // The answer to a save is the new list. A save that fails keeps the box open with what was typed.
-  const save = async (id, path, options) => {
+  const save = async (id, send) => {
     setBusy(true);
     setFailed(null);
     reads.current += 1;
     try {
-      setData(await adminFetch(`/admin/rebates/${path}`, options));
+      setData(await send());
       setAsking(null);
     } catch (err) {
       setFailed({ id, message: err.message || "That did not save. Reload the page to see what it shows now." });
@@ -184,12 +184,12 @@ export default function RebatesPage() {
       setBusy(false);
     }
   };
-  const decide = (program, action, extra = {}) => save(program.id, program.id, { method: "POST", body: JSON.stringify({ action, ...extra }) });
+  const decide = (program, action, extra = {}) => save(program.id, () => adminFetch(`/admin/rebates/${program.id}`, { method: "POST", body: JSON.stringify({ action, ...extra }) }));
   const choose = (program, action) => {
     setFailed(null);
     return QUESTIONS[action] ? setAsking({ program, action, today: data.today, requestId: crypto.randomUUID() }) : decide(program, action);
   };
-  const act = { busy, failed, choose, today: data?.today, undo: (id) => save(id, `paid/${id}`, { method: "DELETE" }) };
+  const act = { busy, failed, choose, today: data?.today, undo: (id) => save(id, () => adminFetch(`/admin/rebates/paid/${id}`, { method: "DELETE" })) };
   const inGroup = (group) => (data?.programs || []).filter((program) => program.group === group);
 
   return (

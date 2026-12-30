@@ -43,11 +43,15 @@ function fits({ start, end }, row, today) {
   return daysApart(start, known.opensOn) <= DRIFT_DAYS && daysApart(end, known.closesOn) <= DRIFT_DAYS;
 }
 
+// Said after the dates we hold? An older email or list never replaces what a newer source said.
+const isNewer = (on, row) => Boolean(on) && (!row.window_on || on > dateOnlyString(row.window_on));
+
 // The same window with better dates keeps the owner's choice. A choice made for a window that is over does not carry over.
-async function saveWindow(conn, row, { start, end, expected = false }, today) {
+// `on` is the day the source said it.
+async function saveWindow(conn, row, { start, end, on, expected = false }, today) {
   const until = dateOnlyString(row.status_until);
   const choice = until && until < today ? { status: 'new', status_until: null } : { status_until: until && end };
-  await conn(PROGRAMS).where({ id: row.id }).update({ opens_on: start, closes_on: end, expected, confirmed: !expected, updated_at: conn.fn.now(), ...choice });
+  await conn(PROGRAMS).where({ id: row.id }).update({ opens_on: start, closes_on: end, window_on: on, expected, confirmed: !expected, updated_at: conn.fn.now(), ...choice });
 }
 
 const pageText = (html) => html.slice(0, PAGE_CHARS).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
@@ -67,7 +71,7 @@ async function checkPage(conn, row, { today, now, fetchImpl }) {
     const { parseDateRange } = require('../procurement/siteone-programs-check');
     const found = (await readPage(row.url, fetchImpl)).split('\n').map(parseDateRange).filter((range) => range && fits(range, row, today));
     const different = new Map(found.map((range) => [`${range.start} ${range.end}`, range]));
-    if (different.size === 1) await saveWindow(conn, row, found[0], today);
+    if (different.size === 1) await saveWindow(conn, row, { ...found[0], on: today }, today);
   } catch (err) {
     read = false;
     logger.warn(`[rebates] ${row.slug}: page not read: ${err.message}`);
@@ -91,11 +95,12 @@ async function checkPages({ conn, now, today, fetchImpl }) {
 /** SiteOne's stored list: newer dates for a program we watch. */
 async function readSiteOne({ conn, today }) {
   const [latest] = await require('../procurement/siteone-programs-check').loadProgramHistory(conn, { months: 1 });
+  const on = latest?.takenAt ? etDateString(new Date(latest.takenAt)) : null;
   const rows = await conn(PROGRAMS).select('*');
   let updated = 0;
   for (const { name, start, end } of latest?.programs || []) {
     const row = programNamed(name, rows);
-    if (row && fits({ start, end }, row, today)) { await saveWindow(conn, row, { start, end }, today); updated += 1; }
+    if (row && isNewer(on, row) && fits({ start, end }, row, today)) { await saveWindow(conn, row, { start, end, on }, today); updated += 1; }
   }
   return updated;
 }
@@ -104,15 +109,15 @@ async function readSiteOne({ conn, today }) {
 // A later email with the same subject moves its dates; one that gives no end never replaces an end date still to come.
 async function addFromEmail(conn, deal, today) {
   const slug = `email:${crypto.createHash('sha256').update(words(`${deal.store} ${deal.subject}`)).digest('hex').slice(0, 32)}`;
-  const window = { start: deal.receivedOn, end: deal.endsOn || addDateOnlyDays(deal.receivedOn, 30), expected: !deal.endsOn };
+  const window = { start: deal.receivedOn, on: deal.receivedOn, end: deal.endsOn || addDateOnlyDays(deal.receivedOn, 30), expected: !deal.endsOn };
   const known = await conn(PROGRAMS).where({ slug }).first();
   if (known) {
     const keeps = window.expected && known.confirmed && dateOnlyString(known.closes_on) >= today;
-    if (deal.receivedOn > dateOnlyString(known.opens_on) && !keeps) await saveWindow(conn, known, window, today);
+    if (isNewer(window.on, known) && !keeps) await saveWindow(conn, known, window, today);
     return 0;
   }
   await conn(PROGRAMS).insert({
-    slug, name: deal.subject.slice(0, 200), benefit: `Email from ${deal.store}`.slice(0, 300), opens_on: window.start, closes_on: window.end,
+    slug, name: deal.subject.slice(0, 200), benefit: `Email from ${deal.store}`.slice(0, 300), opens_on: window.start, closes_on: window.end, window_on: window.on,
     yearly: false, expected: window.expected, confirmed: !window.expected, source: 'email', products: JSON.stringify(deal.products),
   });
   return 1;
@@ -129,7 +134,8 @@ async function readMail({ conn, now, today }) {
     const row = programNamed(text, rows);
     const start = row && currentWindow(row, today).opensOn;
     if (row) {
-      if (deal.endsOn && fits({ start, end: deal.endsOn }, row, today)) await saveWindow(conn, row, { start, end: deal.endsOn }, today);
+      const window = { start, end: deal.endsOn, on: deal.receivedOn };
+      if (isNewer(window.on, row) && fits(window, row, today)) await saveWindow(conn, row, window, today);
       continue;
     }
     const products = matchProducts(text, catalog, { catalog });
