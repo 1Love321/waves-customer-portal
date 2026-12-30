@@ -40,7 +40,7 @@ import {
   Textarea,
   Input, SearchInput,
   Field,
-  Checkbox,
+  SwitchRow,
   UiSurface,
   ActionFeedback,
   buttonStyles,
@@ -391,13 +391,12 @@ function StageSmsSection({ preview, sendingEnabled, smsChecked, onSmsCheckedChan
   const smsAvailable = Boolean(preview?.channels?.sms?.available);
   return (
     <>
-      <Checkbox
-        id="stage-notify-sms"
+      <SwitchRow
         label={channelLabel("sms", preview.channels?.sms)}
         checked={smsChecked}
         disabled={!sendingEnabled || !smsAvailable || moveWithoutNotifying}
-        onChange={(e) => onSmsCheckedChange(e.target.checked)}
-      />
+        onChange={onSmsCheckedChange}
+      >
       {smsChecked && !moveWithoutNotifying && (
         <div>
           <Field label="Text message">
@@ -414,6 +413,7 @@ function StageSmsSection({ preview, sendingEnabled, smsChecked, onSmsCheckedChan
           </div>
         </div>
       )}
+      </SwitchRow>
     </>
   );
 }
@@ -422,13 +422,12 @@ function StageEmailSection({ preview, sendingEnabled, emailChecked, onEmailCheck
   const emailAvailable = Boolean(preview?.channels?.email?.available);
   return (
     <>
-      <Checkbox
-        id="stage-notify-email"
+      <SwitchRow
         label={channelLabel("email", preview.channels?.email)}
         checked={emailChecked}
         disabled={!sendingEnabled || !emailAvailable || moveWithoutNotifying}
-        onChange={(e) => onEmailCheckedChange(e.target.checked)}
-      />
+        onChange={onEmailCheckedChange}
+      >
       {emailChecked && !moveWithoutNotifying && (
         <div className="flex flex-col gap-2">
           <Field label="Subject">
@@ -451,6 +450,7 @@ function StageEmailSection({ preview, sendingEnabled, emailChecked, onEmailCheck
           </Field>
         </div>
       )}
+      </SwitchRow>
     </>
   );
 }
@@ -517,12 +517,11 @@ function StageChangeForm({
             onEmailBodyChange={onEmailBodyChange}
             moveWithoutNotifying={moveWithoutNotifying}
           />
-          <Checkbox
-            id="stage-move-without-notifying"
+          <SwitchRow
             label="Move without notifying"
             checked={moveWithoutNotifying}
             disabled={!sendingEnabled}
-            onChange={(e) => onMoveWithoutNotifyingChange(e.target.checked)}
+            onChange={onMoveWithoutNotifyingChange}
           />
         </div>
       )}
