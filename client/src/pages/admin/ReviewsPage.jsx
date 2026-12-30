@@ -923,7 +923,7 @@ function ReviewCard({ review, onReplySubmit, onDismiss, onAutoReplyAction }) {
       <ConfirmActionDialog
         open={confirmDismissOpen}
         title="Dismiss this review?"
-        confirmLabel="Dismiss Review"
+        confirmLabel="Dismiss"
         busy={dismissBusy}
         busyLabel="Dismissing..."
         onCancel={() => setConfirmDismissOpen(false)}
@@ -1857,7 +1857,7 @@ function ReviewIncentivesPanel() {
       <ConfirmActionDialog
         open={confirmPayOpen}
         title="Mark pending payouts as paid?"
-        confirmLabel="Confirm Mark Paid"
+        confirmLabel="Mark paid"
         busy={markingPaid}
         busyLabel="Updating..."
         disabled={pendingIds.length === 0}
