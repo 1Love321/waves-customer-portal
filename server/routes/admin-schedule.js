@@ -25413,14 +25413,7 @@ router.post('/optimize', requireAdmin, async (req, res, next) => {
         }
       });
     }
-    // A manual reorder writes route_order directly, never through the
-    // batched dispatch/rebooker paths — without this the day's card stays
-    // stale after an operator fixes the route (codex #4295 r2 P2).
-    try {
-      await require('../services/scheduling/quality-after-change').refreshScheduleQualityAfterChange({ dates: [dateStr] });
-    } catch (e) {
-      logger.error(`[schedule/optimize] route quality refresh failed: ${e.message}`);
-    }
+    await require('../services/scheduling/after-optimize').afterOptimize({ date: dateStr, technicianId });
 
     // When every tech-day passed the guards unchanged, the response stays
     // byte-identical to before (Google's own reported numbers). Only when a
@@ -25615,12 +25608,7 @@ router.post('/optimize-route', requireAdmin, async (req, res, next) => {
         }
       });
     }
-    // Same after-commit refresh as /optimize above (codex #4295 r2 P2).
-    try {
-      await require('../services/scheduling/quality-after-change').refreshScheduleQualityAfterChange({ dates: [dateStr] });
-    } catch (e) {
-      logger.error(`[schedule/optimize-route] route quality refresh failed: ${e.message}`);
-    }
+    await require('../services/scheduling/after-optimize').afterOptimize({ date: dateStr, technicianId });
 
     // See /optimize above: an unrepaired order keeps Google's own reported
     // numbers byte-identical; a window-fit repair reports the SAME-MODEL

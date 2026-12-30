@@ -73,15 +73,17 @@ async function countTruck(trx, { product, input, truck, options }) {
   if (waiting) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
   const others = rest.map((other) => other.raw);
-  // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too.
+  // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too: until then this count
+  // settles nothing (`truckChange`), so a visit done before it still comes off the total (inventory-count-guard.js).
+  const untold = others.includes(null);
   // What a driver who left had is still on a truck: found on this one, or in the total until the others are counted (the form's preview says the same).
   const found = Math.max(0, input.setTotal - (trucks.find((one) => one.technicianId === truck.technicianId).raw || 0));
   const onNoTruck = rest.some((other) => other.assumed) ? Math.max(0, leftBehind - found) : 0;
-  const total = others.includes(null) ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal + onNoTruck);
+  const total = untold ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal + onNoTruck);
   // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
-  const otherTrucksCountedAt = others.includes(null) ? {} : Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
+  const otherTrucksCountedAt = untold ? {} : Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
   const saved = await operations.adjustStock(product.id, { ...input, setTotal: Math.max(0, round4(total)) }, {
-    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString() },
+    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString(), ...(untold && { truckChange: true }) },
   });
   await truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: saved.product, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
   return saved;

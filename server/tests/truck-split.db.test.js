@@ -252,6 +252,17 @@ postgres('stock split between two trucks', () => {
     await expect(adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 })).rejects.toMatchObject({ code: 'restock_needs_truck' });
   });
 
+  test("a count that cannot reach the total yet does not stop an earlier visit's use coming off it", async () => {
+    await start();
+    await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '5 milliseconds'") });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await total()).toBe(148); // Alex's amount cannot be told
+    await visit(sam, 10, { arrived: new Date(Date.now() - 3600000) });
+    expect(await total()).toBe(138);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 40 });
+    expect([await amounts(), await total()]).toEqual([[40, 100, 0, 0], 140]);
+  });
+
   test('Ask Waves cannot set one number for the whole company, and the first count of a new product is not lost', async () => {
     await start();
     const count = { movementType: 'correction', setTotal: 20, unit: 'fl_oz' };
