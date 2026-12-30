@@ -401,8 +401,19 @@ postgres('products saved on a finished visit', () => {
     await mockPg('products_catalog').where({ id: productId }).update({ inventory_unit: 'each', inventory_on_hand: 12 });
     await save(f, { products: [{ id, productId, totalAmount: 5 }] });
     expect(await stock(f, 'first')).toBe(12);
-    expect((await moves(f, 'first')).map((row) => row.movement_type)).toEqual(['usage']);
     expect((await readLateProducts(f.serviceId)).products[0].totalAmount).toBe(5);
+    // The old amount's cost goes with it; the shelf, counted again since, does not move.
+    const standing = async () => (await moves(f, 'first')).filter((row, _index, all) => row.movement_type === 'usage' && !all.some((undo) => undo.metadata?.undoOfMovementId === row.id));
+    expect(await standing()).toEqual([]);
+    await save(f, { products: [{ id, productId, totalAmount: 6, amountUnit: 'each' }] });
+    expect((await standing()).map((row) => num(row.quantity))).toEqual([6]);
+    const shelf = await stock(f, 'first');
+    await mockPg('products_catalog').where({ id: productId }).update({ inventory_unit: 'fl_oz', inventory_on_hand: 50 });
+    await save(f, { products: [{ id, productId, totalAmount: 4, amountUnit: 'fl_oz' }] });
+    expect([shelf, await stock(f, 'first')]).toEqual([6, 50]);
+    expect((await standing()).map((row) => num(row.quantity))).toEqual([4]);
+    await save(f, { removed: [id] });
+    expect(await standing()).toEqual([]);
   });
 
   test('a late product went down when the visit ended, when that is known; put back, it is not where it was before', async () => {
@@ -439,6 +450,14 @@ postgres('products saved on a finished visit', () => {
     const [saved] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: strobe.id, product_name: strobe.name, total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
     await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [saved] }));
     expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: strobe.id, protocol_product_id: headway.id, service_product_id: saved.id })]);
+    // The substitute comes off and the planned product goes on: it answers for itself.
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [saved.id] }));
+    const [own] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: headway.product_id, product_name: 'Headway', total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [own] }));
+    const [planned, ...rest] = await actuals();
+    expect(rest).toEqual([]);
+    expect(planned).toMatchObject({ status: 'applied', product_id: headway.product_id, service_product_id: own.id });
+    expect(planned.metadata.substitution).toBeUndefined();
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
 
@@ -563,6 +582,21 @@ postgres('products saved on a finished visit', () => {
     }
   });
 
+  test("a year's nitrogen leaves out what went down the year after", async () => {
+    const { calculateNutrientLedger } = require('../services/waveguard-plan-engine');
+    f = await seed({ line: 'lawn', products: { bag: { category: 'fertilizer', inventory_unit: 'lb', cost_unit: 'lb', analysis_n: 20 } } });
+    await finish(f, []);
+    const { id } = await record(f);
+    const bag = await mockPg('products_catalog').where({ id: f.productIds.bag }).first();
+    await mockPg('service_products').insert({ service_record_id: id, product_id: bag.id, product_name: bag.name, total_amount: 25, amount_unit: 'lb' });
+    const used = async (day) => {
+      await mockPg('service_records').where({ id }).update({ service_date: day });
+      return (await calculateNutrientLedger(mockPg, f.customerId, [bag], 5000, new Date('2026-12-20T17:00:00Z'))).nApplied;
+    };
+    expect(await used('2026-12-19')).toBeGreaterThan(0);
+    expect(await used('2027-01-05')).toBe(0);
+  });
+
   test('the first product of a visit is recorded at the address the visit was finished at, not where the customer lives now', async () => {
     f = await seed();
     await finish(f, []);
@@ -594,6 +628,8 @@ postgres('products saved on a finished visit', () => {
     expect(await nutrients()).toEqual([kept]);
     await save(f, { products: [{ id: saved.id, productId: saved.productId, totalAmount: 5 }] });
     expect((await nutrients()).map((row) => num(row.n_applied_per_1000))).toEqual([0.2]);
+    await save(f, { products: [{ id: saved.id, productId: saved.productId, areaValue: null, areaUnit: null }] });
+    expect(await nutrients()).toHaveLength(1);
     await save(f, { removed: [saved.id] });
     expect(await nutrients()).toEqual([]);
   });

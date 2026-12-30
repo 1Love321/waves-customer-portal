@@ -1,5 +1,5 @@
 const { provenFindingRows } = require('./finding-provenance');
-const { withoutLateLines } = require('../lawn-weed-mix');
+const { lateLinesOut } = require('../lawn-weed-mix');
 const crypto = require('crypto');
 const db = require('../../models/db');
 const { METHOD_LABELS } = require('./treatment-map');
@@ -70,7 +70,7 @@ async function loadAiSummaryRows(recordId, knex = db, structuredNotes = null) {
     knex('service_products')
       .where({ service_record_id: recordId })
       .select('id', 'product_name', 'application_method', 'application_area', 'targets', 'product_id', 'area_addon_key')
-      .then((rows) => withoutLateLines(rows, structuredNotes))
+      .then(lateLinesOut(knex, { id: recordId, structured_notes: structuredNotes }))
       .catch(() => []),
   ]);
   return { findings, applications };

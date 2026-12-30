@@ -220,22 +220,23 @@ async function standingMovements(trx, row) {
   return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (!row.id && metadata.source === AUTOMATIC));
 }
 
-// Puts back exactly what the line's movements took, and marks them undone. Returns their ids; null, with nothing changed, when the
-// product is counted in another kind of unit now: what they took stands.
+// Puts back exactly what the line's movements took, and marks them undone, so their cost goes too. A product counted in another kind of
+// unit now was counted again since: its shelf is left alone, for the line's new movement too (`stockHold`).
 async function undoStock(trx, { svc, record, actor }, row) {
   const movements = await standingMovements(trx, row);
-  if (!movements.length) return [];
+  if (!movements.length) return { ids: [] };
   const { stockHoldFor } = require('./inventory-count-guard');
   const { clearStockShortfallAlert } = require('./inventory-operations');
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
   const hold = await stockHoldFor(trx, product.id, { scheduledService: svc, serviceRecord: record });
   let stock = numberOrNull(product.inventory_on_hand);
-  const backs = movements.map((movement) => {
+  const each = movements.map((movement) => {
     const took = Number(movement.stock_before) - Number(movement.stock_after);
     return hold || stock == null || !took ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz });
   });
-  if (backs.includes(null)) return null;
+  const stockHold = each.includes(null) ? { stockUnchanged: 'unit_changed_since' } : null;
+  const backs = stockHold ? each.map(() => 0) : each;
   for (const [index, movement] of movements.entries()) {
     const back = backs[index];
     const before = stock;
@@ -244,14 +245,14 @@ async function undoStock(trx, { svc, record, actor }, row) {
       product_id: product.id, service_record_id: record.id, service_product_id: row.id || null, scheduled_service_id: svc.id,
       customer_id: svc.customer_id, technician_id: movement.technician_id, movement_type: 'correction',
       quantity: back, unit: product.inventory_unit || movement.unit, stock_before: before, stock_after: stock,
-      metadata: { source: 'late_products', undoOfMovementId: movement.id, reason: 'Product line corrected', enteredBy: actor.id, ...(hold || {}) },
+      metadata: { source: 'late_products', undoOfMovementId: movement.id, reason: 'Product line corrected', enteredBy: actor.id, ...(hold || stockHold || {}) },
     });
   }
   if (stock !== numberOrNull(product.inventory_on_hand)) {
     await trx('products_catalog').where({ id: product.id }).update({ inventory_on_hand: stock, updated_at: new Date() });
     await clearStockShortfallAlert(trx, product.id, stock, product.inventory_unit, { stockBefore: Number(product.inventory_on_hand), product });
   }
-  return movements.map((movement) => movement.id);
+  return { ids: movements.map((movement) => movement.id), stockHold };
 }
 
 // A line's nutrient rows. The table has no retraction, so a corrected line's row is replaced; the audit row keeps the old one.
@@ -305,11 +306,13 @@ function finishedTime({ svc, record }, day) {
   return ended ? new Date(ended) : parseETDateTime(`${day}T12:00`);
 }
 
+const holding = (ctx, stockHold) => (stockHold ? { ...ctx, svc: { ...ctx.svc, stockHold } } : ctx);
+
 // A pest recap that dropped a product left the stock it took standing: that is undone first, so adding it back takes it once.
 async function addLine(trx, visit, ctx, input) {
-  const undone = await undoStock(trx, visit, { service_record_id: visit.record.id, product_id: input.productId });
+  const { ids: undone, stockHold } = await undoStock(trx, visit, { service_record_id: visit.record.id, product_id: input.productId });
   const appliedAt = finishedTime(visit, ctx.applicationDate);
-  const { serviceProduct, deduction } = await completion().recordProductLine(trx, ctx, input, { applied_at: appliedAt });
+  const { serviceProduct, deduction } = await completion().recordProductLine(trx, holding(ctx, stockHold), input, { applied_at: appliedAt });
   const ledgerBefore = await require('./compliance').syncComplianceRecord(serviceProduct, { trx });
   return { saved: serviceProduct, deduction, input, undone, audit: { change: 'added', ledgerBefore } };
 }
@@ -320,7 +323,7 @@ function sameDayFacts(ctx, product, input, counted, areaChanged) {
   const [n, p, k] = String(counted.analysis).split('-');
   const lawn = { id: counted.turf_profile_id, municipality: counted.municipality, county: counted.county, lawn_sqft: counted.lawn_sqft };
   return {
-    ctx: { ...ctx, turfProfileFor: (line) => (areaChanged ? { ...lawn, lawn_sqft: ctx.turfProfileFor(line).lawn_sqft } : lawn) },
+    ctx: { ...ctx, turfProfileFor: (line) => (areaChanged ? { ...lawn, lawn_sqft: ctx.turfProfileFor(line)?.lawn_sqft || lawn.lawn_sqft } : lawn) },
     product: { ...product, name: counted.product_name, analysis_n: n, analysis_p: p, analysis_k: k, slow_release_n_pct: counted.slow_release_n_pct },
     input: { ...input, blackoutStatus: counted.blackout_status },
   };
@@ -333,19 +336,19 @@ async function editLine(trx, visit, ctx, { row, input, wasOver, measured }) {
   const after = savedLine({ ...row, ...changes }, notesFor(input));
   const moveStock = before.totalAmount !== after.totalAmount || before.amountUnit !== after.amountUnit || wasOver !== line.overCeiling;
   if (!moveStock && JSON.stringify(before) === JSON.stringify(after)) return null;
-  const undone = moveStock ? await undoStock(trx, visit, row) : [];
+  const { ids: undone, stockHold } = moveStock ? await undoStock(trx, visit, row) : { ids: [] };
   const recount = moveStock || changedKeys(before, after, [...BASIS, 'rate', 'rateUnit']).length > 0;
   const nutrientsBefore = recount ? await takeNutrients(trx, row) : [];
   const [saved] = await trx('service_products').where({ id: row.id }).update({ ...changes, updated_at: new Date() }).returning('*');
   const facts = sameDayFacts(ctx, line.product, input, nutrientsBefore[0], changedKeys(before, after, ['areaValue', 'areaUnit']).length > 0);
   const deduction = recount
-    ? await completion().applyProductLine(trx, facts.ctx, facts.input, { ...line, product: facts.product, serviceProduct: saved, moveStock: moveStock && !!undone }) : null;
+    ? await completion().applyProductLine(trx, holding(facts.ctx, stockHold), facts.input, { ...line, product: facts.product, serviceProduct: saved, moveStock }) : null;
   const ledgerBefore = await require('./compliance').syncComplianceRecord(saved, { trx, was: row });
   return { saved, deduction, input, undone, measured, edited: true, audit: { change: 'edited', before, ledgerBefore, nutrientsBefore } };
 }
 
 async function removeLine(trx, visit, row) {
-  const undone = row.product_id ? await undoStock(trx, visit, row) : [];
+  const { ids: undone } = row.product_id ? await undoStock(trx, visit, row) : { ids: [] };
   const nutrientsBefore = row.product_id ? await takeNutrients(trx, row) : [];
   const ledgerBefore = await require('./compliance').retractComplianceRecord(row, { trx, reason: REMOVED });
   return { removedRow: row, undone, audit: { change: 'removed', before: savedLine(row, visit.record.structured_notes), ledgerBefore, nutrientsBefore } };

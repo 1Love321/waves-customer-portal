@@ -1,5 +1,5 @@
 const db = require('../../models/db');
-const { withoutLateLines } = require('../lawn-weed-mix');
+const { lateLinesOut } = require('../lawn-weed-mix');
 const logger = require('../logger');
 const { buildWavesAiSummaryContext, loadAiSummaryRows } = require('./ai-summary');
 const { buildPremiumExperienceContext, loadPremiumRows } = require('./premium-experience');
@@ -410,7 +410,7 @@ async function withCatchUpIfApplied(summary, { record, knex, catchUp }) {
   const ids = rows.map((product) => product.productId).filter(Boolean);
   const applied = record?.id && ids.length
     ? await knex('service_products').where({ service_record_id: record.id }).whereIn('product_id', ids).select('product_id', 'area_addon_key')
-      .then((rows) => withoutLateLines(rows, record.structured_notes)).catch(() => [])
+      .then(lateLinesOut(knex, record)).catch(() => [])
     : [];
   const appliedIds = new Set(applied.map((row) => String(row.product_id)));
   return {
@@ -437,7 +437,7 @@ async function withoutUnappliedSwapRows(summary, { record, knex }) {
     const ids = [...new Set(swapRows.map((entry) => entry.product.productId).filter(Boolean))];
     const rows = ids.length
       ? await knex('service_products').where({ service_record_id: record.id }).whereIn('product_id', ids).select('product_id', 'area_addon_key')
-      .then((rows) => withoutLateLines(rows, record.structured_notes)).catch(() => [])
+      .then(lateLinesOut(knex, record)).catch(() => [])
       : [];
     for (const row of rows) applied.add(String(row.product_id));
   }
@@ -454,7 +454,7 @@ async function withoutUnappliedPotassium(summary, { record, knex }) {
   if (!bag) return summary;
   const row = record?.id && bag.productId
     ? await knex('service_products').where({ service_record_id: record.id }).whereIn('product_id', [bag.productId]).select('product_id', 'area_addon_key')
-      .then((rows) => withoutLateLines(rows, record.structured_notes)[0]).catch(() => null)
+      .then(lateLinesOut(knex, record)).then((rows) => rows[0]).catch(() => null)
     : null;
   if (row) return summary;
   return { ...summary, window: { ...summary.window, productionMode: null }, products: summary.products.filter((product) => product !== bag) };

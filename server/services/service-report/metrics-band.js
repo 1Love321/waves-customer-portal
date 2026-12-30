@@ -1,5 +1,5 @@
 const db = require('../../models/db');
-const { withoutLateLines } = require('../lawn-weed-mix');
+const { lateLinesOut } = require('../lawn-weed-mix');
 const { minutesFromElapsed } = require('../../utils/duration-minutes');
 
 function computeOnSiteMin(record = {}) {
@@ -21,9 +21,9 @@ function computeOnSiteMin(record = {}) {
 }
 
 async function computeLinearFt(serviceRecordId, knex = db, structuredNotes = null) {
-  const rows = withoutLateLines(await knex('service_products')
+  const rows = await knex('service_products')
     .where({ service_record_id: serviceRecordId, area_unit: 'linear_ft' })
-    .select('product_id', 'area_addon_key', 'area_value'), structuredNotes);
+    .select('product_id', 'area_addon_key', 'area_value').then(lateLinesOut(knex, { id: serviceRecordId, structured_notes: structuredNotes }));
   const total = rows.reduce((sum, row) => sum + Number(row.area_value || 0), 0);
   return total > 0 ? Math.round(total) : null;
 }

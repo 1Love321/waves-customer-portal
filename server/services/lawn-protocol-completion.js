@@ -724,13 +724,14 @@ async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedI
     const existing = await rows().where({ service_product_id: serviceProduct.id }).first()
       || await rows().where({ status: 'skipped' }).whereNull('service_product_id').where((q) => (protocolProduct
         ? q.where({ product_id: serviceProduct.product_id }).orWhere({ protocol_product_id: protocolProduct.id }) : q.where({ product_id: serviceProduct.product_id }))).first();
-    const substituted = !!substitution || existing?.product_id === serviceProduct.product_id && !!parseJson(existing.metadata, {}).substitution;
     if (!existing) { await trx('lawn_protocol_product_actuals').insert(actual); continue; }
     // Which protocol product it answers for stays; how it went down is read again from the line.
-    const { areaEstimated: _estimated, areaUnknown: _unknown, reasonSupplied: _reason, ...kept } = parseJson(existing.metadata, {});
-    const { planRate: _plan, substitution: replaces, ...line } = parseJson(actual.metadata, {});
+    const { areaEstimated: _estimated, areaUnknown: _unknown, reasonSupplied: _reason, substitution: before, ...kept } = parseJson(existing.metadata, {});
+    const { planRate: _plan, substitution: now, ...line } = parseJson(actual.metadata, {});
+    // What another product stood in for is not this one's.
+    const replaces = now || (existing.product_id === serviceProduct.product_id && before);
     await trx('lawn_protocol_product_actuals').where({ id: existing.id }).update({
-      ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: substituted ? 'substituted_applied' : 'applied', skip_reason: null, product_id: actual.product_id, product_name: actual.product_name } : {}),
+      ...(existing.status === 'skipped' ? { service_product_id: serviceProduct.id, status: replaces ? 'substituted_applied' : 'applied', skip_reason: null, product_id: actual.product_id, product_name: actual.product_name } : {}),
       actual_rate_per_1000: actual.actual_rate_per_1000,
       actual_rate_unit: actual.actual_rate_unit,
       actual_amount: actual.actual_amount,

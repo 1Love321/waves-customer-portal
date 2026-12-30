@@ -132,6 +132,8 @@ function usedBeforeCount({ scheduledService, serviceRecord } = {}, count) {
 // The one call the usage writers make. Returns the metadata to stamp on a
 // stock-unchanged usage movement, or null for a normal deduction.
 async function stockHoldFor(conn, productId, visit) {
+  // A correction to a finished visit that already found its product counted since (visit-late-products.js undoStock).
+  if (visit?.scheduledService?.stockHold) return visit.scheduledService.stockHold;
   const count = await latestCount(conn, productId);
   if (!count) return null;
   // `visit` may be a function, so a writer holding only ids reads the visit's times after a count is known.
