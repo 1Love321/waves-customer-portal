@@ -426,16 +426,17 @@ async function getStoredGroundSizes(conn, addressHashes) {
 // whatever is current, and the guard makes replays no-ops. Deliberately
 // does NOT touch data_saved_at/expires_at: this is additive evidence, not
 // fresh data, so override-invalidation and expiry stay anchored to the
-// original lookup. (jsonb ? / || operators verified read-only against prod
-// 2026-06-12.)
+// original lookup. The `?` operator is written `\\?` here: knex reads a bare
+// `?` as a binding slot, and `\?` in a JS string IS a bare `?`. The real
+// database is asked in property-lookup-evidence-saves.db.test.js.
 // Whitelisted evidence keys -> precomposed key-absence guards. Literal key
 // strings keep the raw fragment exactly the prod-verified shape; the
 // whitelist means no caller-supplied text ever reaches SQL.
 const EVIDENCE_BACKFILL_KEYS = {
-  _floodZone: "NOT (property_record \? '_floodZone')",
-  _waterGis: "NOT (property_record \? '_waterGis')",
-  _poolPermits: "NOT (property_record \? '_poolPermits')",
-  _addressAudit: "NOT (property_record \? '_addressAudit')",
+  _floodZone: "NOT (property_record \\? '_floodZone')",
+  _waterGis: "NOT (property_record \\? '_waterGis')",
+  _poolPermits: "NOT (property_record \\? '_poolPermits')",
+  _addressAudit: "NOT (property_record \\? '_addressAudit')",
   // A suite stamp REPLACES an absent or aged-out one — freshness is
   // enforced by the reader (commercialSuiteSizeStampIsFresh), and the
   // newest sourced resolution is always the one to keep.

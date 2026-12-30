@@ -11,6 +11,7 @@ import { resolveApiAssetUrl } from '../utils/apiAssetUrl';
 import usePortalRead, { PortalReadProvider, READ_TIMEOUT_MS, usePortalRefresh } from '../hooks/usePortalRead';
 import { homeIdentityKey, readHomeReads } from '../lib/homeSnapshot';
 import ProgressSliderCard from '../components/lawn/ProgressSliderCard';
+import { GoldSwitch } from '../components/portal/GoldSwitch';
 import PropertySelectionRevalidator from '../components/portal/PropertySelectionRevalidator';
 import { OfflineCard, PortalRefreshArea, SavedPortalRead } from '../components/portal/PortalRefresh';
 import { formatAddress } from '../utils/format-address';
@@ -4054,44 +4055,6 @@ const CHANNEL_OPTIONS = [
 const PROPERTY_OWNED_PREF_KEYS = ['appointmentConfirmation', 'serviceReminder72h', 'serviceReminder24h', 'techEnRoute', 'techArrived'];
 const APP_CHANNEL_KEYS = ['appointmentConfirmationChannel', 'serviceReminder72hChannel', 'serviceReminder24hChannel', 'enRouteChannel', 'techArrivedChannel', 'serviceCompleteChannel', 'paymentConfirmationChannel', 'invoiceChannel', 'paymentIssueChannel', 'requestChannel'];
 const APP_OPTION = { value: 'push', label: 'App' };
-
-// Gold on/off switch — the ONE toggle idiom for customer notification rows
-// (owner 2026-08-28: keep the gold on/off look; 2026-09-06: switches, never
-// pill buttons). 44x44 hit target around the 44x24 track. `locked` renders
-// the always-on state without a handler.
-function GoldSwitch({ on, onChange, label, disabled = false, locked = false }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled || locked}
-      onClick={locked ? undefined : onChange}
-      style={{
-        width: 44, height: 44, border: 'none', padding: 0,
-        background: 'transparent',
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        cursor: locked ? 'default' : disabled ? 'wait' : 'pointer',
-        opacity: locked ? 0.85 : disabled ? 0.6 : 1,
-        flexShrink: 0,
-      }}
-    >
-      <span aria-hidden="true" style={{
-        width: 44, height: 24, borderRadius: 12, flexShrink: 0,
-        // Gold = on, pale gold = off (owner 2026-08-28)
-        background: on ? B.yellow : `${B.yellow}55`,
-        position: 'relative', display: 'inline-block', transition: 'background 0.3s',
-      }}>
-        <span style={{
-          position: 'absolute', top: 2, width: 20, height: 20,
-          borderRadius: '50%', background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,0.2)',
-          left: on ? 22 : 2, transition: 'left 0.3s',
-        }} />
-      </span>
-    </button>
-  );
-}
 
 function NotificationLabelDisclosure({ label, description }) {
   const [open, setOpen] = useState(false);
