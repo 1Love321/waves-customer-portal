@@ -76,7 +76,9 @@ function isPlainStreet(street) {
   while (words.length > 1 && DIRECTION.test(words[words.length - 1])) words.pop();
   const plain = words.map((word) => word.toLowerCase().replace(/\.$/, ''));
   return plain.length >= 2 && plain.length <= 5 && plain.every((word) => /^[a-z]+(['-][a-z]+)*$/.test(word))
-    && TYPES.has(plain[plain.length - 1]) && !plain.slice(1, -1).some((word) => FULL_TYPES.has(word)); // nothing after "Sample Lane"
+    && TYPES.has(plain[plain.length - 1])
+    && !plain.slice(1, -1).some((word) => FULL_TYPES.has(word)) // nothing after "Sample Lane"
+    && !plain.slice(1, -2).some((word) => TYPES.has(word)); // "Palm Cove Cir" is a street, "Palm Cove key on walk" is not
 }
 
 // Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
@@ -194,16 +196,18 @@ async function claimKey(notice) {
   const words = wordsOf(notice);
   const { scheduled_date: day, window_start: start } = notice.visit;
   const same = await db(`${TABLE} as n`).join('scheduled_services as v', 'v.id', 'n.scheduled_service_id').where('n.notice_key', 'like', `${words}:%`)
-    .select('n.notice_key', db.raw("(v.status <> 'cancelled' AND v.scheduled_date = ?::date AND v.window_start IS NOT DISTINCT FROM ?::time) as stands", [dateOnlyString(day), start]));
+    .select('n.notice_key', db.raw('(v.status = ANY(?) AND v.scheduled_date = ?::date AND v.window_start IS NOT DISTINCT FROM ?::time) as stands', [OPEN_STATUSES, dateOnlyString(day), start]));
   const key = same.find(({ stands }) => stands)?.notice_key || `${words}:${same.length}`;
   await db(TABLE).where({ scheduled_service_id: notice.visit.id, channel: notice.channel }).update({ notice_key: key });
   return key;
 }
 
-// The last step before a provider: the notice stands, and a time it says may still be said.
-async function stillStands({ visit, channel, facts }, conn) {
+// The last step before a provider: the notice stands, a time it says may still be said, and the visit did not move meanwhile.
+async function stillStands({ visit, channel, facts }, conn = db) {
   const now = await loadNotice(visit.id, channel, conn);
-  return now !== null && (!facts.arrival || now.facts.arrival === facts.arrival);
+  if (!now || (facts.arrival && now.facts.arrival !== facts.arrival)) return false;
+  const latest = await excludeHeld(conn('scheduled_services').where({ id: visit.id }).whereIn('status', OPEN_STATUSES)).first('scheduled_date', 'window_start');
+  return Boolean(latest) && dateOnlyString(latest.scheduled_date) === dateOnlyString(visit.scheduled_date) && latest.window_start === visit.window_start;
 }
 
 async function sendEmail(notice, key) {
@@ -302,12 +306,13 @@ async function loadNotTold() {
     .whereRaw(`NOT EXISTS (SELECT 1 FROM ${TABLE} n WHERE n.scheduled_service_id = v.id AND n.due_at >= now() - interval '2 minutes')`)
     .whereRaw(`NOT EXISTS (SELECT 1 FROM ${TABLE} s JOIN ${TABLE} own ON own.scheduled_service_id = v.id
       WHERE s.sent_at IS NOT NULL AND (s.scheduled_service_id = v.id OR s.notice_key = own.notice_key))`)
-    .select('v.id', 'v.customer_id', db.raw("to_char(v.scheduled_date, 'YYYY-MM-DD') as day"),
-      db.raw(`(SELECT min(n.payer_id) FROM ${TABLE} n WHERE n.scheduled_service_id = v.id) as payer_id`));
+    .select('v.*', db.raw("to_char(v.scheduled_date, 'YYYY-MM-DD') as day"),
+      db.raw(`(SELECT min(n.payer_id) FROM ${TABLE} n WHERE n.scheduled_service_id = v.id) as told_payer_id`));
   const rows = [];
   for (const visit of visits) {
     const payer = await payerOf(db, visit);
-    if (payer && String(payer.id) === String(visit.payer_id)) rows.push({ ...visit, display_name: payer.display_name });
+    const customer = await db('customers').where({ id: visit.customer_id }).first();
+    if (payer && String(payer.id) === String(visit.told_payer_id) && billsPayer(visit, customer)) rows.push({ ...visit, display_name: payer.display_name });
   }
   return rows.map((row) => ({
     id: String(row.id),

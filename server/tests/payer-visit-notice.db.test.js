@@ -134,7 +134,7 @@ postgres('telling the payer about a booked visit', () => {
   });
 
   test('a code or a stray unit in the address or service name: nothing is said, and the office is told to look', async () => {
-    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34', '1200 Sample Lane - key under mat', '1200 Sample Lane - gate: BLUE', '1200 Sample Lane key on walk', '1200 Sample Lane spare key', '1200 Sample St key on walk', '1200 Sample St gate code Ridge', '1200 Gate code Ridge']) {
+    for (const line of ['1200 Sample Lane Apt 4 Gate code 4411', '1200 Sample Lane Unit B rear', 'side gate 4411', '1200 Sample Lane 4411', '1200 Sample Lane 2B', '1200 Sample Lane 2', '1200 Sample Lane gate 12-34', '1200 Sample Lane - key under mat', '1200 Sample Lane - gate: BLUE', '1200 Sample Lane key on walk', '1200 Sample Lane spare key', '1200 Sample St key on walk', '1200 Sample St gate code Ridge', '1200 Gate code Ridge', '1200 Sample Cove key on walk']) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
@@ -143,7 +143,7 @@ postgres('telling the payer about a booked visit', () => {
       expect((await book({ serviceType })).body.warnings.join(' ')).toContain('check the address and service name');
     }
     expect(await notices()).toHaveLength(0);
-    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E', '1200 US Hwy 301 N', "8 St. Armand's Cir", '1200 N Court St'].entries()) {
+    for (const [i, line] of ['1200 Garden Gate Dr', '4501 Space Coast Blvd', '1200 State Road 70 E', '1200 41st St E', '1200 US Hwy 301 N', "8 St. Armand's Cir", '1200 N Court St', '1200 Palm Cove Cir'].entries()) {
       await db('customers').where({ id: customerId }).update({ address_line1: line });
       await book({ windowStart: `${10 + i}:00` });
       expect(mockText.mock.calls[i][1]).toContain(` at ${line}. `);
@@ -176,6 +176,24 @@ postgres('telling the payer about a booked visit', () => {
     expect(staleStoredCopyReason([].concat(row.categories))).toMatch(/who pays for it/);
   });
 
+  test('moved while the last check itself is reading: neither goes out', async () => {
+    const promise = require('../services/time-promise');
+    const real = promise.loadTimeDisplay;
+    let checking = false;
+    mockPreparing = async () => { checking = true; };
+    const moving = jest.spyOn(promise, 'loadTimeDisplay').mockImplementation(async (...args) => {
+      if (checking) await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-14' });
+      return real(...args);
+    });
+    await book({ notifyPayerBy: ['email'] });
+    await db('scheduled_services').where({ customer_id: customerId }).update({ status: 'cancelled' });
+    checking = false;
+    await book({ notifyPayerBy: ['text'] });
+    moving.mockRestore();
+    expect(mockEmail).not.toHaveBeenCalled();
+    expect(mockText).not.toHaveBeenCalled();
+  });
+
   test('a change made after the booking and before the notice starts stops it too', async () => {
     tried.mockRestore();
     const service = require('../services/payer-visit-notice');
@@ -187,6 +205,11 @@ postgres('telling the payer about a booked visit', () => {
     await book();
     expect(mockEmail).not.toHaveBeenCalled();
     expect(mockText).not.toHaveBeenCalled();
+    expect(await bells()).toHaveLength(1);
+    const free = (to) => db('scheduled_services').where({ customer_id: customerId }).update(to);
+    await free({ estimated_price: 0, is_callback: true });
+    expect(await bells()).toEqual([]);
+    await free({ estimated_price: 89, is_callback: false });
     expect(await bells()).toHaveLength(1);
     await db('payers').where({ id: payer.id }).update({ active: false });
     expect(await bells()).toEqual([]); // they no longer pay, so nobody is told to call them
@@ -306,6 +329,9 @@ postgres('telling the payer about a booked visit', () => {
     await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-20' });
     await book();
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
+    await db('scheduled_services').where({ customer_id: customerId, scheduled_date: DATE }).update({ status: 'skipped' });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([3, 3]);
   });
 
   test('a visit canceled and booked again is told again', async () => {
