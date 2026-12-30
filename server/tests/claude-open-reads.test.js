@@ -80,10 +80,15 @@ describe('screens read to the end by hand (scripts/claude-read-by-hand.json)', (
   });
 });
 
-test('a raw UPDATE and an advisory lock read as writes; a try-lock that changes nothing does not', () => {
-  const { SQL_WRITE_RE } = require('../../scripts/build-ib-admin-read-catalog');
-  for (const sql of ['UPDATE newsletter_subscribers SET x = 1', 'select pg_advisory_xact_lock(1)', 'update public.leads set a = 1']) expect(sql).toMatch(SQL_WRITE_RE);
-  for (const sql of ['SELECT pg_try_advisory_xact_lock(1)', 'select updated_at from leads', 'select last_update from leads']) expect(sql).not.toMatch(SQL_WRITE_RE);
+test('a raw UPDATE reads as a write and a waiting lock keeps a screen shut; a try-lock does neither', () => {
+  const { SQL_WRITE_RE, SQL_LOCK_RE } = require('../../scripts/build-ib-admin-read-catalog');
+  for (const sql of ['UPDATE newsletter_subscribers SET x = 1', 'update public.leads set a = 1']) expect(sql).toMatch(SQL_WRITE_RE);
+  expect('select pg_advisory_xact_lock(1)').toMatch(SQL_LOCK_RE);
+  expect(isPlainRead({ signals: ['write:advisory_lock'], unresolved: [] })).toBe(false);
+  for (const sql of ['SELECT pg_try_advisory_xact_lock(1)', 'select updated_at from leads', 'select last_update from leads']) {
+    expect(sql).not.toMatch(SQL_WRITE_RE);
+    expect(sql).not.toMatch(SQL_LOCK_RE);
+  }
 });
 
 test('sign-in, credential and file paths are never listed', () => {
