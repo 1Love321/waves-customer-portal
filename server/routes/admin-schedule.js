@@ -32117,10 +32117,10 @@ async function lockApprovedVisit(trx, id, approved) {
 }
 
 // The Intelligence Bar's mark_en_route: the Schedule page's own status handler, as registered above, for an office login.
-module.exports.markEnRouteFromBar = function markEnRouteFromBar({ visitId, actor, approved }) {
+module.exports.markEnRouteFromBar = function markEnRouteFromBar({ visitId, actor, approved, approvedSiblingIds }) {
   const { route } = router.stack.find((layer) => layer.route?.path === '/:id/status' && layer.route.methods.put);
   const req = { params: { id: visitId }, body: { status: 'en_route' }, techRole: 'admin', technicianId: actor,
-    ibApprovedVisit: approved, ibTrackerFence: { expectTechnicianId: approved.technician_id } };
+    ibApprovedVisit: approved, ibTrackerFence: { expectTechnicianId: approved.technician_id, onlySiblingIds: approvedSiblingIds } };
   return new Promise((resolve, reject) => {
     const res = {
       statusCode: 200,

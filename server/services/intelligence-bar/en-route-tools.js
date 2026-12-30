@@ -168,9 +168,11 @@ function cardAloud(preview) {
     'Press twice to confirm.'].filter(Boolean).join(' ');
 }
 
+const movingIds = (plan) => plan._version.stop.filter(([, moves]) => moves).map(([id]) => id);
+
 // The visits the card said would move along but that did not.
 async function leftBehind(plan) {
-  const ids = plan._version.stop.filter(([, moves]) => moves).map(([id]) => id);
+  const ids = movingIds(plan);
   if (!ids.length) return [];
   const rows = await db('scheduled_services').whereIn('id', ids).orderBy('id').select('id', 'service_type', 'status');
   return rows.filter((row) => row.status !== 'en_route').map((row) => row.service_type);
@@ -212,7 +214,7 @@ async function commit(input, actionContext) {
   }
   let messageOutcome = null;
   try {
-    const result = await require('../../routes/admin-schedule').markEnRouteFromBar({ visitId: plan.appointment_id, actor: actionContext.technicianId || null, approved: approvedVisit(plan._version) });
+    const result = await require('../../routes/admin-schedule').markEnRouteFromBar({ visitId: plan.appointment_id, actor: actionContext.technicianId || null, approved: approvedVisit(plan._version), approvedSiblingIds: movingIds(plan) });
     if (result.status !== 200) return { failed: true, code: 'not_marked', error: `Nothing was changed: ${result.json?.error || 'the visit could not be marked En route'}` };
     messageOutcome = result.messageOutcome;
   } catch (err) {

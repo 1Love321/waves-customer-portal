@@ -547,16 +547,26 @@ postgres('one text for a run of homes', () => {
         expect(toldOnTheWay()).not.toContain(BOB);
       });
 
-      test('when the on-the-way text fails the other job waits for its own En route, which texts once; arrival marks both', async () => {
-        const rows = await pair();
+      // 8:00 and 1:00; and 8:00 and 9:00, which a technician's tap also takes as one driveway.
+      test.each([['13:00'], ['09:00']])('when the on-the-way text fails the job at %s waits for its own En route, which texts once; arrival marks both', async (start) => {
+        const c = await perVisit(['own_home']);
+        const rows = [await job(c, 0, '08:00'), await job(c, 0, start)];
+        await choose(rows, true);
+        const tap = (row) => TrackTransitions.markEnRoute(row.id, { actorType: 'tech', actorId: tech, syncSameDriveway: true });
         sendCustomerMessage.mockImplementationOnce(async () => ({ sent: false, blocked: false, code: 'PROVIDER_FAILURE' }));
-        await enRoute(rows[0]);
+        await tap(rows[0]); await tap(rows[0]);
         expect(await states(rows)).toEqual(['en_route', 'scheduled']);
-        await enRoute(rows[1]); await enRoute(rows[0]);
+        await tap(rows[1]); await tap(rows[0]);
         expect(await states(rows)).toEqual(['en_route', 'en_route']);
         expect(sentFor()).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
         await onSite(rows[0]);
         expect([await states(rows), sentFor('tech_arrived')]).toEqual([['on_property', 'on_property'], [rows[0].id]]);
+      });
+
+      test('a confirmation card moves only the linked jobs it listed', async () => {
+        const rows = await pair();
+        await TrackTransitions.markEnRoute(rows[0].id, { actorType: 'admin', actorId: tech, onlySiblingIds: [] });
+        expect(await states(rows)).toEqual(['en_route', 'scheduled']);
       });
 
       test('a customer who turned the text off: nobody named on a call is told either', async () => {
@@ -582,6 +592,8 @@ postgres('one text for a run of homes', () => {
           await relink(true);
           expect(await ask(rows[0], alone)).toMatchObject({ code: 'preview_changed' });
           expect(await states(rows)).toEqual(['scheduled', 'scheduled']);
+          expect(await ask(rows[0], await ask(rows[0]))).toMatchObject({ success: true });
+          expect(await states(rows)).toEqual(['en_route', 'en_route']);
         });
       });
 

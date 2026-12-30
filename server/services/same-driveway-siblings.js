@@ -116,15 +116,16 @@ async function loadSameHomeRows(conn, primaryRow, { excludeHeld = false } = {}) 
 
 // The open jobs that go with `primaryRow`: those linked with it and, unless `linkedOnly` (any signal but a technician's own
 // tap), those in its driveway bucket. `linkedIds` are the linked ones. A failed read of the links leaves the bucket alone.
-// `textFailed`: the first job's on-the-way text did not go out, so a linked job stays as it is and its own En route texts.
+// `textFailed`: the first job's on-the-way text did not go out, so its linked jobs are left out: their own En route texts.
 async function openSiblings(conn, primaryRow, statuses, { linkedOnly = false, textFailed = false } = {}) {
   const rows = await loadSameHomeRows(conn, primaryRow, { excludeHeld: true });
   const near = linkedOnly ? [] : bucketSiblingsOf(primaryRow, rows, statuses);
   const open = rows.filter((row) => String(row.id) !== String(primaryRow.id) && statuses.includes(row.status));
-  if (!open.length || textFailed) return { siblings: near, linkedIds: [] };
+  if (!open.length) return { siblings: near, linkedIds: [] };
   try {
     const linkedIds = await require('./linked-day-arrival').linkedIdsToWatch(conn, primaryRow.technician_id, primaryRow.id);
-    return { siblings: open.filter((row) => near.includes(row) || linkedIds.includes(row.id)), linkedIds };
+    const goes = (row) => (linkedIds.includes(row.id) ? !textFailed : near.includes(row));
+    return { siblings: open.filter(goes), linkedIds };
   } catch (err) {
     logger.warn(`[same-driveway] linked jobs unreadable for ${primaryRow.id}: ${err.message}`);
     return { siblings: near, linkedIds: [] };
@@ -160,8 +161,9 @@ function buildSiblingTransitionOpts(primaryRow, sib, kind, { actorType = 'tech',
 
 const OPEN_STATUSES_BY_KIND = { en_route: EN_ROUTE_OPEN_STATUSES, on_site: ON_SITE_OPEN_STATUSES };
 
+// `onlyIds`: the jobs a confirmation card listed; no other one moves.
 async function syncSameDrivewaySiblings(primaryRow, kind, {
-  actorType = 'tech', actorId = null, db = defaultDb, transition = null, linkedOnly, textFailed,
+  actorType = 'tech', actorId = null, db = defaultDb, transition = null, linkedOnly, textFailed, onlyIds,
 } = {}) {
   const statuses = OPEN_STATUSES_BY_KIND[kind];
   if (!primaryRow || primaryRow.visit_id || !statuses) return { siblingIds: [] };
@@ -172,7 +174,7 @@ async function syncSameDrivewaySiblings(primaryRow, kind, {
     logger.warn(`[same-driveway] candidate lookup failed for ${primaryRow.id}: ${err.message}`);
     return { siblingIds: [] };
   }
-  const eligible = found.siblings.filter((sib) => !awaitingOfficeReview(sib) && !visitHold.rowIsHeld(sib));
+  const eligible = found.siblings.filter((sib) => !awaitingOfficeReview(sib) && !visitHold.rowIsHeld(sib) && (!onlyIds || onlyIds.includes(sib.id)));
   if (!eligible.length) return { siblingIds: [] };
 
   const transitions = transition || require('./track-transitions');

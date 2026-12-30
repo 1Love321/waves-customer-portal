@@ -449,7 +449,7 @@ async function markEnRoute(serviceId, opts = {}) {
     await applyStopFanOutOrDrivewaySync(result, {
       row: result._row, kind: 'en_route', actorType: opts.actorType || 'tech', actorId: opts.actorId || null,
       smsOutcome, notificationOwner: result.visitNotificationOwner === true, claimToken: result.visitClaimToken || null,
-      timestamp: result.enRouteAt, syncSameDriveway: opts.syncSameDriveway,
+      timestamp: result.enRouteAt, syncSameDriveway: opts.syncSameDriveway, onlySiblingIds: opts.onlySiblingIds,
     });
     await maybeDispatchGroupedSiblingEnRoute(result, opts, smsOutcome);
   }
@@ -457,7 +457,7 @@ async function markEnRoute(serviceId, opts = {}) {
   return result;
 }
 
-async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, actorId, smsOutcome, notificationOwner, claimToken, syncSameDriveway }) {
+async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, actorId, smsOutcome, notificationOwner, claimToken, syncSameDriveway, onlySiblingIds }) {
   const fan = await applyVisitFanOut({ row, kind, actorType, actorId, smsOutcome, notificationOwner, claimToken });
   if (fan) {
     result.visitFanOut = fan;
@@ -465,8 +465,10 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
     return;
   }
   if (!row || row.visit_id) return;
+  // Not sent now, nor stamped as sent before (another tap after a failed text).
+  const textFailed = kind === 'en_route' && (smsOutcome === 'retry' || (smsOutcome === 'already_handled' && !row.track_sms_sent_at));
   const { siblingIds, linkedIds } = await syncSameDrivewaySiblings(row, kind, {
-    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed: kind === 'en_route' && smsOutcome === 'retry',
+    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed, onlyIds: onlySiblingIds,
   });
   if (!siblingIds.length) return;
   result.sameDrivewaySiblingsMoved = siblingIds.length;
