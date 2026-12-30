@@ -48,6 +48,28 @@ it("shows drilling only on a job with concrete, and digging only on one with soi
   expect(section("Concrete").getByText("Drill through the concrete")).toBeInTheDocument();
 });
 
+it("says when the law wants a call to 811", () => {
+  show();
+  tab("Check");
+  const call = section("Call 811, 2 full business days ahead");
+  expect(call.getByText("Digging or rodding deeper than 18 in")).toBeInTheDocument();
+  expect(call.getByText("Drilling concrete")).toBeInTheDocument();
+  cleanup();
+  show({ concreteFeet: null });
+  tab("Check");
+  expect(screen.queryByText("Drilling concrete")).toBeNull();
+  expect(screen.queryByText(/Steel cables/)).toBeNull();
+});
+
+it("treats inside where termites are, and logs the gallons on each wall", () => {
+  show();
+  tab("Treat");
+  expect(section("Inside").getByText(/Termites inside\? Treat that spot, at least 2 ft out/)).toBeInTheDocument();
+  tab("Finish");
+  expect(section("Log").getByText("Gallons on each wall")).toBeInTheDocument();
+  expect(section("Next visit").getByText("In 30 days")).toBeInTheDocument();
+});
+
 it("shows both parts when no estimate says the feet", () => {
   show({ soilFeet: null, concreteFeet: null, depthFt: null });
   tab("Treat");

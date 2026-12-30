@@ -16,6 +16,7 @@ const PRODUCTS = [{ name: 'Taurus SC', epa: '53883-279' }, { name: 'Termidor SC'
 const PICTURES = {
   tank: '110 gallon spray tank', pump: 'Udor Kappa 18 12 hp', gun: 'LESCO MAG1 original spray gun', backpack: 'FlowZone Typhoon 2.5', gloves: 'flocked nitrile gloves',
   glasses: 'safety goggles', tape: 'Stanley PowerLock 25 ft tape measure', sticker: 'termite protection notice sticker', spade: 'Kobalt trenching spade',
+  flags: 'Zozen orange marking flags', ears: 'eye-and-ear-protection',
 };
 
 const isTrenching = ({ programKey, visitNumber }) => programKey === 'termite' && String(visitNumber) === '3';
