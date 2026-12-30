@@ -238,7 +238,7 @@ function EditCell({ value, unit, disabled, locked, onSave }) {
     if (edited) onSave(type === "number" ? toStored(typed, unit) : typed);
   };
   if (draft !== null) return <span className="inline-flex flex-col items-end"><span className="inline-flex items-center gap-1"><Input autoFocus aria-invalid={Boolean(problem)} aria-describedby={problem ? problemId : undefined} type={type} value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={finish} onKeyDown={(event) => { if (event.key === "Enter") finish(); if (event.key === "Escape") setDraft(null); }} className="w-20 text-right u-nums" />{percent && <span aria-hidden>%</span>}</span>{problem && <span id={problemId} role="alert" className="text-14 text-alert-fg">{problem}</span>}</span>;
-  return <button type="button" disabled={disabled} aria-busy={locked} onClick={open} className="min-h-11 min-w-11 rounded-sm px-2 text-right text-ui-body text-zinc-900 u-focus-ring u-nums enabled:hover:bg-zinc-100 disabled:cursor-default aria-busy:opacity-50" title={canEditPricing() ? "Click to edit" : "Read-only — pricing edits are admin-only"}>{type === "number" ? valueText(value, unit) : value}</button>;
+  return <button type="button" disabled={disabled} aria-busy={locked} onClick={open} className="min-h-11 min-w-11 rounded-sm px-2 text-right text-ui-body text-zinc-900 u-focus-ring u-nums enabled:hover:bg-zinc-100 disabled:cursor-default aria-busy:opacity-50" title={canEditPricing() ? "Click to edit" : "Read-only. Pricing edits are admin-only"}>{type === "number" ? valueText(value, unit) : value}</button>;
 }
 
 // One stored value: a switch for yes or no, a box for a number or a word, a dash

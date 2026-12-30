@@ -92,7 +92,7 @@ function parseCcEmails(raw, primaryEmail) {
   const list = [...seen];
   if (list.length > CC_MAX_COUNT) return { error: `You can CC up to ${CC_MAX_COUNT} email addresses.` };
   const primary = String(primaryEmail || "").trim().toLowerCase();
-  if (primary && list.includes(primary)) return { error: "Remove the customer's email from CC — they are already the main recipient." };
+  if (primary && list.includes(primary)) return { error: "Remove the customer's email from CC. They are already the main recipient." };
   return { list };
 }
 
