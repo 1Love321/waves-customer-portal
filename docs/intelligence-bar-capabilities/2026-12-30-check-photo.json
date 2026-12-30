@@ -4,7 +4,7 @@
     "module": "shared admin",
     "ui": {
       "file": "client/src/lib/checkPayment.js",
-      "line": 28,
+      "line": 26,
       "handler": "undoableCheck"
     },
     "operation": {
@@ -26,37 +26,11 @@
     }
   },
   {
-    "id": "4c8be2154e484e1809ac6e2d",
-    "module": "shared admin",
-    "ui": {
-      "file": "client/src/lib/checkPayment.js",
-      "line": 18,
-      "handler": "readCheck"
-    },
-    "operation": {
-      "method": "GET",
-      "endpoint": "/admin/invoices/:param/check-photo",
-      "resolution": "literal_or_template"
-    },
-    "status": "reviewed_unmapped",
-    "reviewedFingerprint": "6oADQ5NQ7liNWrBldea0E9gm5mhWr27T_KB89MIjb48",
-    "tools": [],
-    "evidence": [
-      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
-      "client/src/components/schedule/MobileTenderSheets.test.jsx",
-      "server/tests/check-photo.db.test.js"
-    ],
-    "exception": {
-      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
-      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
-    }
-  },
-  {
     "id": "9006f7679e9db601ef9281c7",
     "module": "shared admin",
     "ui": {
       "file": "client/src/lib/checkPayment.js",
-      "line": 7,
+      "line": 5,
       "handler": "checkPhotoOffered"
     },
     "operation": {
@@ -78,20 +52,20 @@
     }
   },
   {
-    "id": "a8b33a46b11e748e2f0c230f",
+    "id": "a3e211e3800adc13c12e14c9",
     "module": "shared admin",
     "ui": {
       "file": "client/src/lib/checkPayment.js",
-      "line": 29,
-      "handler": "undoCheck"
+      "line": 16,
+      "handler": "readCheck"
     },
     "operation": {
-      "method": "GET",
-      "endpoint": "/admin/invoices/:param/undo-payment",
+      "method": "POST",
+      "endpoint": "/admin/invoices/:param/check-photo",
       "resolution": "literal_or_template"
     },
     "status": "reviewed_unmapped",
-    "reviewedFingerprint": "R__mkqlKAdRSFZpLeDyrP46bHlOA6bUH_aKxxixVriM",
+    "reviewedFingerprint": "hXRPnMHOHqi5V_buS8oomQsjIU-13W4l5lrmI8l76Mg",
     "tools": [],
     "evidence": [
       "client/src/components/schedule/MobileCheckPhoto.test.jsx",
@@ -104,20 +78,46 @@
     }
   },
   {
-    "id": "ab57863ade00923a42d7731d",
+    "id": "d3a5bae95f1429a67ef3d199",
     "module": "shared admin",
     "ui": {
       "file": "client/src/lib/checkPayment.js",
-      "line": 11,
+      "line": 27,
+      "handler": "undoCheck"
+    },
+    "operation": {
+      "method": "POST",
+      "endpoint": "/admin/invoices/:param/undo-payment",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "d_ISwmmOGrGx9VOeX30T2SnVoDNVv0xcLLVN_qsF8_8",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  },
+  {
+    "id": "e142274e80e37619715a71b4",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 9,
       "handler": "recordCheck"
     },
     "operation": {
-      "method": "GET",
+      "method": "POST",
       "endpoint": "/admin/invoices/:param/record-payment",
       "resolution": "literal_or_template"
     },
     "status": "reviewed_unmapped",
-    "reviewedFingerprint": "6I_mMPEuN5i6pKFZdhXz6YBLZBaF8_0sWZ0UGTlflaA",
+    "reviewedFingerprint": "Gi8KSA_5MQOkn28dzPjiR8Kpwnc2lvo4qzxHa3k8huA",
     "tools": [],
     "evidence": [
       "client/src/components/schedule/MobileCheckPhoto.test.jsx",
