@@ -48,6 +48,9 @@ describeDb('overlap flags', () => {
     await seen('roaches', 'b', 12);
     expect(await cannibalization.detect()).toEqual({ flagged: 1, resolved: 1 });
     expect(await flags()).toEqual([[SITE, 'ants', 'open'], [SITE, 'roaches', 'resolved']]);
+    expect(await trx('seo_cannibalization_flags').where({ query: 'ants' }).first()).toMatchObject({
+      impressions_split: { 'https://example.test/a/': 50, 'https://example.test/b/': 50 }, winner_clicks: 1, total_waste_impressions: 50,
+    });
   });
 
   test('a site with no search numbers for a week keeps its flags', async () => {
