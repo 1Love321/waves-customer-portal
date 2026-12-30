@@ -20,6 +20,12 @@ describe('finishTimeOf', () => {
     expect(finishTimeOf([visit('09:00'), visit('16:00', drive(10))], at('08:00'))).toBe('5:00 PM');
   });
 
+  it('does not wait for the hour of a job linked with the one before it', () => {
+    expect(finishTimeOf([
+      visit('10:00', { id: 'a', displayOrder: 0 }), visit('14:00', { displayOrder: 1, linkedBeside: 'a' }), visit('11:00', { displayOrder: 2, ...drive(10) }),
+    ], at('10:00'))).toBe('1:10 PM');
+  });
+
   it('ends with the last technician, not the sum of everyone', () => {
     expect(finishTimeOf([visit('14:00'), visit('14:00', { technicianId: 'b', estimatedDuration: 90 })], at('15:00'))).toBe('4:30 PM');
   });

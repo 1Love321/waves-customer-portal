@@ -299,6 +299,18 @@ describe('same-driveway-siblings (PR 1A)', () => {
       const otherHome = { ...v1, id: '22222222-2222-4222-8222-222222222222', property_id: 'prop-2' };
       expect(await resolveSameDrivewayCostShare(dbReturning([otherHome]), v1)).toBeNull();
     });
+
+    it('counts shared time once for linked jobs booked hours apart, and leaves a real second trip whole', async () => {
+      const at = (clock) => `2026-12-04T${clock}:00.000Z`;
+      const job = (id, windowStart, arrivedAt, endedAt) => ({
+        ...base, id, window_start: windowStart, status: 'completed', arrived_at: arrivedAt, actual_start_time: arrivedAt, actual_end_time: endedAt,
+      });
+      const first = job('a', '08:00:00', at('13:00'), at('13:30'));
+      const second = job('b', '13:00:00', at('13:00'), at('14:15'));
+      expect(await resolveSameDrivewayCostShare(dbReturning([second]), first)).toMatchObject({ ownsDriveCost: true });
+      expect(await resolveSameDrivewayCostShare(dbReturning([first]), second)).toMatchObject({ ownsDriveCost: false, allocatedLaborMinutes: 45 });
+      expect(await resolveSameDrivewayCostShare(dbReturning([first]), job('b', '13:00:00', at('18:00'), at('19:00')))).toBeNull();
+    });
   });
 
   describe('POST /api/tech/services/:id/not-done-alert', () => {

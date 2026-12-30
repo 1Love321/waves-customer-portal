@@ -40,6 +40,7 @@ const { sendCustomerMessage } = require('../services/messaging/send-customer-mes
 const { gates } = require('../config/feature-gates');
 const GATES = ['GATE_FIRST_STOP_RUN_TEXT', 'GATE_ONE_TEXT_PER_CUSTOMER_DAY', 'GATE_APP_PROPERTY_SCOPE', 'GATE_APP_PROPERTY_TEXTS'];
 const LINKED = 'GATE_LINKED_JOBS_ONE_INVOICE';
+const HOLD = 'GATE_VISIT_HOLD';
 const TODAY = etDateString();
 
 postgres('one text for a run of homes', () => {
@@ -50,7 +51,7 @@ postgres('one text for a run of homes', () => {
   const savedEnv = {};
 
   beforeAll(async () => {
-    [...GATES, LINKED].forEach((g) => { savedEnv[g] = process.env[g]; });
+    [...GATES, LINKED, HOLD].forEach((g) => { savedEnv[g] = process.env[g]; });
     mockPg = knex({ client: 'pg', connection, pool: { min: 0, max: 6 } });
     TrackTransitions = require('../services/track-transitions');
     trackRunHomes = require('../routes/track-public')._test.runHomes;
@@ -60,6 +61,7 @@ postgres('one text for a run of homes', () => {
     jest.clearAllMocks();
     GATES.forEach((g) => { process.env[g] = 'true'; });
     delete process.env[LINKED];
+    process.env[HOLD] = 'true';
     gates.techArrivedSms = true;
     sendCustomerMessage.mockImplementation(async () => {
       const sid = `SM${randomUUID().replace(/-/g, '')}`;
@@ -72,7 +74,7 @@ postgres('one text for a run of homes', () => {
   afterEach(() => { gates.techArrivedSms = false; });
 
   afterAll(async () => {
-    [...GATES, LINKED].forEach((g) => { if (savedEnv[g] === undefined) delete process.env[g]; else process.env[g] = savedEnv[g]; });
+    [...GATES, LINKED, HOLD].forEach((g) => { if (savedEnv[g] === undefined) delete process.env[g]; else process.env[g] = savedEnv[g]; });
     if (!mockPg) return;
     await mockPg('audit_log').whereIn('resource_id', made.rows).del();
     await mockPg('audit_log').where({ action: 'track.one_text_per_day.bounced' })
@@ -467,6 +469,88 @@ postgres('one text for a run of homes', () => {
       expect(await truck(at(1), rows[0])).toMatchObject({ ok: false, reason: 'engine_off_outside_radius' });
       expect(await states(rows)).toEqual(['en_route', 'scheduled', 'scheduled']);
       expect(sent('tech_arrived')).toEqual([]);
+    });
+
+    // Owner 2026-12-30: "Yes, one arrival should mark both. There should only be one text message for en route, on site".
+    describe('two at one home', () => {
+      const { setTechJobStatus } = require('../services/tech-status');
+      const read = (row) => mockPg('scheduled_services').where({ id: row.id }).first();
+      // 8:00 and 1:00 at one home, linked by hand, with another customer's stop between.
+      const pair = async (more = {}) => {
+        const c = await perVisit(['own_home', 'family_home']);
+        const rows = [await job(c, 0, '08:00'), await job(c, 0, '13:00', more)];
+        await visit(await makeCustomer(['own_home']), 0, '10:00');
+        await choose(rows, true);
+        return Object.assign(rows, { customer: c });
+      };
+
+      test('one En route tap and one GPS arrival mark both, with one text each', async () => {
+        const rows = await pair();
+        await enRoute(rows[0]);
+        expect(await states(rows)).toEqual(['en_route', 'en_route']);
+        expect(setTechJobStatus).toHaveBeenLastCalledWith({ tech_id: tech, status: 'en_route', current_job_id: rows[0].id });
+        expect(await truck(at(0), rows[0])).toMatchObject({ ok: true, serviceId: rows[0].id });
+        const [a, b] = await Promise.all(rows.map(read));
+        expect([a.track_state, b.track_state, a.status, b.status]).toEqual(['on_property', 'on_property', 'on_site', 'on_site']);
+        expect(Math.abs(a.arrived_at - b.arrived_at)).toBeLessThan(60000);
+        for (const row of [...rows, ...rows]) await onSite(row); // the timer, and taps again
+        expect(sentFor()).toEqual([rows[0].id]);
+        expect(sentFor('tech_arrived')).toEqual([rows[0].id]);
+        expect(sent('tech_arrived')[0].body).toMatch(/is here for your 2 services\.$/);
+      });
+
+      test('the office button, from either job, marks both', async () => {
+        const rows = await pair();
+        await TrackTransitions.markEnRoute(rows[1].id, { actorType: 'admin', actorId: tech });
+        expect(await states(rows)).toEqual(['en_route', 'en_route']);
+        await TrackTransitions.markOnProperty(rows[1].id, { actorType: 'admin', actorId: tech });
+        expect(await states(rows)).toEqual(['on_property', 'on_property']);
+        expect([sentFor(), sentFor('tech_arrived')]).toEqual([[rows[1].id], [rows[1].id]]);
+      });
+
+      test('an arrived text that failed is sent once by the next tap on the other job, and not again', async () => {
+        const rows = await pair();
+        sendCustomerMessage.mockImplementationOnce(async () => ({ sent: false, blocked: false, code: 'PROVIDER_FAILURE' }));
+        await onSite(rows[0]);
+        expect(await states(rows)).toEqual(['on_property', 'on_property']);
+        await onSite(rows[1]); await onSite(rows[0]); await onSite(rows[1]);
+        expect(sentFor('tech_arrived')).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
+      });
+
+      test('driving past marks neither', async () => {
+        const rows = await pair();
+        await enRoute(rows[0]);
+        await TrackTransitions.markOnProperty(rows[0].id, { suppressArrivalSms: true });
+        expect(await states(rows)).toEqual(['on_property', 'en_route']);
+        expect(sent('tech_arrived')).toEqual([]);
+      });
+
+      test.each([
+        ['at another home', async (row, rows) => ({ property_id: rows.customer.props[1] })],
+        ['of another technician', async () => ({ technician_id: await makeTech() })],
+        ['with no saved home', async () => ({ property_id: null })],
+        ['already completed', async () => ({ status: 'completed', track_state: 'complete' })],
+        ['cancelled', async () => ({ status: 'cancelled', track_state: 'cancelled' })],
+        ['skipped', async () => ({ status: 'skipped' })],
+        ['a no-show', async () => ({ status: 'no_show' })],
+        ['on hold', async () => ({ held_at: new Date() })],
+        ['the office has not reviewed', async () => ({ source_action: 'voice_agent', customer_confirmed: false })],
+      ])('a linked job %s is left alone', async (_, change) => {
+        const rows = await pair();
+        await mockPg('scheduled_services').where({ id: rows[1].id }).update(await change(rows[1], rows));
+        const before = await read(rows[1]);
+        await enRoute(rows[0]); await onSite(rows[0]);
+        const after = await read(rows[1]);
+        expect(['status', 'track_state', 'en_route_at', 'arrived_at'].map((k) => after[k])).toEqual(['status', 'track_state', 'en_route_at', 'arrived_at'].map((k) => before[k]));
+        expect((await read(rows[0])).track_state).toBe('on_property');
+      });
+
+      test('a job the office unlinked is left alone', async () => {
+        const rows = await pair();
+        await mockPg('linked_day_choices').where({ scheduled_service_id: rows[1].id }).update({ linked: false });
+        await enRoute(rows[0]); await onSite(rows[0]);
+        expect(await states(rows)).toEqual(['on_property', 'scheduled']);
+      });
     });
   });
 

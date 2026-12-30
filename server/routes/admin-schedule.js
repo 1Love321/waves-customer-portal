@@ -1895,7 +1895,6 @@ async function attachLinkedJobs(rows) {
 async function attachScheduleFeedExtras(req, rows) {
   await attachOfficeToldFields(req, rows);
   await attachPrepaidYearEnds(rows);
-  await attachLinkedJobs(rows);
   await require('../services/onsite-contact').attachOnSiteContactsForRequest(db, rows, req);
 }
 
@@ -8065,6 +8064,7 @@ router.get('/', async (req, res, next) => {
     // response field built from it) keeps its DB-query order; only the new
     // `displayOrder` field is added, in place, on the SAME objects `enriched`
     // holds.
+    await attachLinkedJobs(enriched); // first: linked jobs at one home sit together
     Object.values(byTech).forEach((tech) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(tech.services));
 
     // Pre-fetch reminder/block/start-point inputs BEFORE the final auth recheck
@@ -8597,11 +8597,6 @@ router.get('/week', async (req, res, next) => {
         };
       }));
 
-      // Same display-only tie-proximity order as the day feed, per tech per
-      // day, so week mode and day mode agree. Coordinates come from the raw
-      // rows; only `displayOrder` is added to the payload.
-      require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(servicePayloads, services);
-
       days.push({
         date: dateStr,
         dayOfWeek,
@@ -8611,6 +8606,11 @@ router.get('/week', async (req, res, next) => {
         zones,
       });
     }
+
+    // Same display-only order as the day feed, per tech per day, so week mode and day mode agree. Coordinates come from the
+    // raw rows.
+    await attachLinkedJobs(days.flatMap((day) => day.services));
+    for (const day of days) require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices);
 
     // Attach the office-point rain chance to each day (number|null). The NWS
     // outlook covers ~7 days; dates past its horizon simply stay null.

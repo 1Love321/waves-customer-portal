@@ -464,11 +464,19 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
     if (fan.ok === false) { result.ok = false; result.reason = 'visit_fanout_incomplete'; }
     return;
   }
-  if (syncSameDriveway === true && row && !row.visit_id) {
+  if (row && !row.visit_id) {
     const sibSync = await syncSameDrivewaySiblings(row, kind, {
-      actorType, actorId, transition: { markEnRoute, markOnProperty },
+      actorType, actorId, transition: { markEnRoute, markOnProperty }, driveway: syncSameDriveway === true,
     });
     if (sibSync.siblingIds.length > 0) result.sameDrivewaySiblingsMoved = sibSync.siblingIds.length;
+    // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.
+    if (sibSync.siblingIds.length > 0 && kind === 'en_route') {
+      try {
+        await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
+      } catch (err) {
+        logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
+      }
+    }
   }
 }
 

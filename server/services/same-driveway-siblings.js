@@ -5,6 +5,9 @@
  * visit_id IS NULL, and window_start within 120m. Sync delegates to canonical
  * track-transitions writers with SMS suppressed so stale-attempt repair, holds,
  * CAS fences, and job_status_history stay single-source-of-truth.
+ *
+ * Jobs LINKED in the Same-day jobs box (linked-day-jobs.js) at that one property follow each other at any hour and from
+ * every signal: GPS, a time clock start, an office or technician tap (owner 2026-12-30, "one arrival should mark both").
  */
 const defaultDb = require('../models/db');
 const logger = require('./logger');
@@ -85,8 +88,7 @@ function partitionSameDrivewayStops(rows) {
 
 function drivewayLookupKey(row) {
   const day = dateOnlyStr(row?.scheduled_date);
-  if (!day || !row?.customer_id || !row?.property_id || !row?.technician_id) return null;
-  if (row.visit_id || parseWindowMinutes(row.window_start) == null) return null;
+  if (!day || row.visit_id || !row.customer_id || !row.property_id || !row.technician_id) return null;
   return { customer_id: row.customer_id, property_id: row.property_id, technician_id: row.technician_id, scheduled_date: day };
 }
 
@@ -102,13 +104,30 @@ function bucketSiblingsOf(primaryRow, rows, statuses) {
   return bucket.filter((row) => String(row.id) !== primaryId && wanted.has(row.status));
 }
 
-async function loadSameDrivewayCandidates(conn, primaryRow, statuses, { excludeHeld = false } = {}) {
+// Every ungrouped job of this customer at this property with this technician that day, whatever its hour.
+async function loadSameHomeRows(conn, primaryRow, { excludeHeld = false } = {}) {
   const key = drivewayLookupKey(primaryRow);
   if (!key) return [];
   const q = conn('scheduled_services').where(key).whereNull('visit_id');
   if (typeof q.whereNotIn === 'function') q.whereNotIn('status', NON_STOP_STATUSES);
   if (excludeHeld) visitHold.excludeHeld(q, 'scheduled_services');
-  return bucketSiblingsOf(primaryRow, await q.select('*'), statuses);
+  return (await q.select('*')).filter((row) => !row.visit_id && shareRequiredIdentity(primaryRow, row));
+}
+
+// The open jobs that go with `primaryRow`: those in its driveway bucket (`driveway`, a technician's own tap), and those
+// linked with it. A failed read of the links leaves the bucket alone.
+async function openSiblings(conn, primaryRow, statuses, driveway) {
+  const rows = await loadSameHomeRows(conn, primaryRow, { excludeHeld: true });
+  const near = driveway ? bucketSiblingsOf(primaryRow, rows, statuses) : [];
+  const rest = rows.filter((row) => String(row.id) !== String(primaryRow.id) && statuses.includes(row.status) && !near.includes(row));
+  if (!rest.length) return near;
+  try {
+    const linked = await require('./linked-day-arrival').linkedIdsToWatch(conn, primaryRow.technician_id, primaryRow.id);
+    return [...near, ...rest.filter((row) => linked.includes(row.id))];
+  } catch (err) {
+    logger.warn(`[same-driveway] linked jobs unreadable for ${primaryRow.id}: ${err.message}`);
+    return near;
+  }
 }
 
 function expectScheduledDateOf(row) {
@@ -134,13 +153,13 @@ function buildSiblingTransitionOpts(primaryRow, sib, kind, { actorType = 'tech',
 const OPEN_STATUSES_BY_KIND = { en_route: EN_ROUTE_OPEN_STATUSES, on_site: ON_SITE_OPEN_STATUSES };
 
 async function syncSameDrivewaySiblings(primaryRow, kind, {
-  actorType = 'tech', actorId = null, db = defaultDb, transition = null,
+  actorType = 'tech', actorId = null, db = defaultDb, transition = null, driveway = true,
 } = {}) {
   const statuses = OPEN_STATUSES_BY_KIND[kind];
   if (!primaryRow || primaryRow.visit_id || !statuses) return { siblingIds: [] };
   let candidates;
   try {
-    candidates = await loadSameDrivewayCandidates(db, primaryRow, statuses, { excludeHeld: true });
+    candidates = await openSiblings(db, primaryRow, statuses, driveway);
   } catch (err) {
     logger.warn(`[same-driveway] candidate lookup failed for ${primaryRow.id}: ${err.message}`);
     return { siblingIds: [] };
@@ -217,7 +236,8 @@ async function resolveSameDrivewayCostShare(conn, svc) {
 
   let siblings;
   try {
-    siblings = await loadSameDrivewayCandidates(conn, svc, ['completed']);
+    // Judged by the arrivals below, not the booked hours: linked jobs hours apart still share one arrival.
+    siblings = (await loadSameHomeRows(conn, svc)).filter((row) => row.status === 'completed' && String(row.id) !== String(svc.id));
   } catch {
     return null;
   }
