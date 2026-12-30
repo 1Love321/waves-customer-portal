@@ -98,6 +98,11 @@ test('a product back in a planned mosquito tank takes the plan, not the amount o
   expect(back).toMatchObject({ active: true, ownMix: false, totalAmount: '2', amountTyped: false, sprayedGallons: '' });
 });
 
+test('a spoken amount stands when a different mix is switched off', () => {
+  const rows = [spray('A', 0.5, { sharedTank: false, ownMix: true, saidOnLine: true, plannedGallons: 4, totalAmount: '1', amountFilled: '1|fl_oz' })];
+  expect(read(apply(rows, ownMixPatches(rows, rows[0], METHOD)))).toEqual([[1, 2, undefined]]);
+});
+
 test('an added spray keeps its amount as typed in a different mix', () => {
   const row = spray('A', 1, { sharedTank: false, tapGallons: false, amountByHand: true, totalAmount: '3' });
   expect(ownMixPatches([row], row, METHOD).A).toMatchObject({ ownMix: true, amountTyped: true });
@@ -159,6 +164,7 @@ test('a product with no strength on file, in a tank with others, keeps its own a
   const typed = apply(rows, amountPatches(rows, rows[0], METHOD, '1'));
   expect(typed.map((row) => row.totalAmount)).toEqual(['1', '3']);
   expect(gallonsRecord(typed[1], each(typed[1]))).toEqual({});
+  expect(apply(typed, amountPatches(typed, typed[0], METHOD, '')).map((row) => row.totalAmount)).toEqual(['', '3']);
 });
 
 test('an amount typed after a spoken one is the one another strength goes by', () => {

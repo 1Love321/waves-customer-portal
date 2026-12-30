@@ -73,7 +73,7 @@ import useModalFocus from '../../hooks/useModalFocus';
 import usePriorTrapsSet, { needsTrapCountOutRoster } from '../../hooks/usePriorTrapsSet';
 import useLockBodyScroll from '../../hooks/useLockBodyScroll';
 import { shownFeetByStop } from '../../lib/pest-tanks';
-import { atMixedRate, mixFor, pestBandNote, sprayersFor } from '../../lib/spray-gallons';
+import { atMixedRate, mixFor, perGallonOf, pestBandNote, sprayersFor } from '../../lib/spray-gallons';
 import { isPestDefaultMixVisit, pestDefaultMixSelections } from '../../lib/pest-default-mix';
 import { HOUSE_FL_OZ_PER_GAL, applyTaurusYearlyLimit, isFlOzPerGal, isHouseTaurusAmount, isTaurusProduct, productEpaRegNumber, taurusYearlyNote, taurusYearlyOf } from '../../lib/taurus-yearly-limit';
 import { methodsForProduct } from '@application-method';
@@ -3077,8 +3077,8 @@ function ProductsSection({
             const tank = pestTankOf(rows, row);
             return tank ? <TankGallons tank={tank} rows={rows} locked={locked} onScale={scaleRows} /> : amountRowFor(row);
           }}
-          // A tank line shows only its gallons, and an added product only its amount: the exact amount and rate are here.
-          more={(row) => (pestTankOf(rows, row) || (row.added && rowRate(row, method).rateUnit) ? amountRowFor(row) : null)}
+          // A tank line shows only its gallons, and an added product only its amount: the exact amount and rate are here. An added spray has its own switch.
+          more={(row) => (pestTankOf(rows, row) || (row.added && !perGallonOf(row, rowMethod(row, method)) && rowRate(row, method).rateUnit) ? amountRowFor(row) : null)}
         />
       )}
       {taurusNote && <p className="tech-brief-warning" role="status">{taurusNote}</p>}

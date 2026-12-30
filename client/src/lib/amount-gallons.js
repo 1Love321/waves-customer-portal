@@ -55,7 +55,7 @@ function matesPatches(rows, row, method, first = false) {
   const mates = inTank(rows, row, first).filter((item) => item.productId !== row.productId);
   if (!gallons) return forEach(mates.filter((item) => first || item.workedGallons), (item) => ({ ...(item.workedGallons && { workedGallons: null, totalAmount: '' }), ...(first && ON) }));
   const patches = gallonsPatches(rows, row, each, { sprayedGallons: gallons, gallonsOther: false });
-  return forEach(mates.filter((item) => patches[item.productId]), (item) => ({ ...patches[item.productId], sprayedGallons: '', workedGallons: gallons, amountPicked: false, ...(first && ON) }));
+  return forEach(mates.filter((item) => patches[item.productId]), (item) => ({ ...patches[item.productId], sprayedGallons: '', workedGallons: 'totalAmount' in patches[item.productId] ? gallons : null, amountPicked: false, ...(first && ON) }));
 }
 
 // A house mix line, or one opened blank: its strength is read as fluid ounces (eachGallon), so no other line is marked so.
@@ -145,7 +145,7 @@ export function ownMixPatches(rows, row, method) {
   const each = eachGallon(lead, method);
   const withAll = (patches) => forEach(tank, (item) => ({ ...off[item.productId], ...patches[item.productId] }));
   if (gallonsOf(lead)) return withAll(gallonsPatches(next, lead, each, { sprayedGallons: lead.sprayedGallons, gallonsOther: !!lead.gallonsOther }));
-  const said = inTank(next, lead).filter((item) => item.amountTyped).sort((a, b) => !!b.typedLast - !!a.typedLast)[0];
+  const said = inTank(next, lead).filter(isEnteredAmount).sort((a, b) => !!b.typedLast - !!a.typedLast)[0];
   if (said) return withAll(amountPatches(next, said, method, said.totalAmount));
   const { workedGallons: worked } = tank.find((item) => item.workedGallons) || {};
   if (worked) {
