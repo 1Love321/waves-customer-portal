@@ -327,4 +327,4 @@ async function tellOwner(trx, { before, estimate, technician, changes }) {
   });
 }
 
-module.exports = { REASON_ON_FILE, controls, termsOf, savedReasons, settleTerms, withTerms, memberPick, previewRequest, changesBetween, recordPriceChanges };
+module.exports = { REASON_ON_FILE, controls, termsOf, savedReasons, formFields, settleTerms, withTerms, memberPick, previewRequest, changesBetween, recordPriceChanges };

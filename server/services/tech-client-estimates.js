@@ -160,7 +160,8 @@ function forTechnician(value, { savedReasons = null } = {}) {
   return JSON.parse(JSON.stringify(value, (key, item) => {
     if (COST_KEY.test(key)) return undefined;
     if (REASON_KEY.test(key)) return shown(item);
-    if (key !== 'linePriceOverrides' || !isObj(item)) return item;
+    if (key !== 'linePriceOverrides' || !item) return item;
+    if (Array.isArray(item)) return item.map(shownRaise);
     return Object.fromEntries(Object.entries(item).map(([service, entry]) => [service, shownRaise(entry)]));
   }));
 }
@@ -181,12 +182,16 @@ function resultForTechnician(result, options) {
 function editSourceForTechnician(estimate, inputs, result) {
   const Terms = require('./tech-price-terms');
   const data = dataOf(estimate);
-  const { raises, waiver, firstVisit } = Terms.termsOf(data);
+  const terms = Terms.termsOf(data);
+  const { waiver, firstVisit } = terms;
+  // An older estimate or an AI draft can hold a price change its form fields do not name.
+  const fields = Terms.formFields(terms);
   return {
-    inputs: inputsForTechnician(inputs),
+    inputs: inputsForTechnician(inputs && { ...inputs, ...fields }),
+    draftPriceFields: inputs ? null : inputsForTechnician(fields),
     result: inputs && result ? resultForTechnician(result) : null,
     priceRaiseAvailable: Terms.controls().raises,
-    draftPriceRaises: Object.keys(raises).length ? forTechnician({ linePriceOverrides: raises }).linePriceOverrides : null,
+    draftPriceRaises: null,
     operatorFirstVisitDiscount: firstVisit && { amount: firstVisit.amount, label: firstVisit.label, internalReason: Terms.REASON_ON_FILE },
     operatorSetupFeeWaiver: waiver && { waived: true, internalReason: Terms.REASON_ON_FILE },
     moveEstimate: data.move ? { moveId: null, moveOutDate: null, moveInDate: null } : null,
@@ -207,11 +212,13 @@ function assertClientEditable(scope, expectedEditVersion) {
 
 // The last step of a technician's save, in its own transaction: still their customer now that it is priced, and the owner
 // told of every price they changed.
-async function finishTechnicianSave(trx, scope, { priceTerms, saved: { estimate, reused }, technician, removalReason, dryRun }) {
+async function finishTechnicianSave(trx, scope, { priceTerms, saved: { estimate, reused }, technician, body = {}, dryRun }) {
   // The office's save, a walk-up quote, or a draft answered from an earlier tap, which told the owner then.
   if (!priceTerms || reused === true) return;
   await routeCustomer(trx, { technicianId: technician.id }, scope.customer_id);
-  await require('./tech-price-terms').recordPriceChanges(trx, { before: scope.estimate, estimate, technician, removalReason, dryRun });
+  await require('./tech-price-terms').recordPriceChanges(trx, { before: scope.estimate, estimate, technician, removalReason: body.priceChangeReason, dryRun });
+  // A sent or scheduled estimate has no Send left to check a flagged price at: the save is what the customer sees.
+  if (scope.estimate && isLive(scope.estimate)) assertChecked([estimate], body, ' The customer already has this estimate, so a save changes what they see.');
 }
 
 // Every home a send of this estimate goes out with: the customer's one link shows them all. The technician sees each one
@@ -311,13 +318,16 @@ async function assertClientSendable({ database, scope, technician, isAdmin, body
   const homes = await groupHomes(database, estimate, { technicianId: technician.id });
   // The send checks these again under its lock.
   if (homes && JSON.stringify(groupVersions(homes)) !== JSON.stringify(body.groupVersions)) throw refuse(409, 'This goes out with more than one home. Open it again before sending.', STALE);
-  await assertNotParked(homes || [estimate], technician);
-  assertChecked(homes || [estimate], body);
+  const going = homes || [estimate];
+  await assertNotParked(going, technician);
+  const unsent = going.filter((home) => !home.sent_at);
+  assertPalmsCounted(unsent, estimate);
+  assertChecked(unsent, body);
 }
 
 // The office's screens name their own next step. A technician checks the same thing on the estimate itself.
-const AI_DRAFT_CHECK = 'This price came from a call or the website. Check it before you send it.';
-const UNSURE_CHECK = 'We are not sure of a size or a price on this estimate. Check them before you send it.';
+const AI_DRAFT_CHECK = 'This price came from a call or the website. Check it first.';
+const UNSURE_CHECK = 'We are not sure of a size or a price on this estimate. Check them first.';
 function checksOf(estimate) {
   const data = dataOf(estimate);
   const { uncheckedBaitLength, BAIT_CHECK } = require('./termite-bait-length-source');
@@ -328,11 +338,18 @@ function checksOf(estimate) {
 }
 const reviewMessage = (error, estimate) => checksOf(estimate).join(' ') || error;
 
-// Before a first send the technician says they checked a price that is flagged, on any home that goes out with it.
-function assertChecked(homes, body) {
+// The technician says they checked a flagged price before a customer sees it, on any home that goes out with it.
+function assertChecked(homes, body, why = '') {
   if (body.acknowledgeEngineReview === true) return;
-  const checks = new Set(homes.filter((home) => !home.sent_at).flatMap(checksOf));
-  if (checks.size) throw refuse(409, [...checks].join(' '), 'ENGINE_REVIEW_REQUIRED');
+  const checks = new Set(homes.flatMap(checksOf));
+  if (checks.size) throw refuse(409, [...checks].join(' ') + why, 'ENGINE_REVIEW_REQUIRED');
+}
+
+// The count typed at Send is for the estimate on the screen. Another home's palms are counted on its own estimate.
+function assertPalmsCounted(homes, estimate) {
+  const { satellitePalmCountToConfirm } = require('./estimator-engine/lookup-palm-review');
+  const home = homes.find((one) => one.id !== estimate.id && satellitePalmCountToConfirm(dataOf(one)) !== null);
+  if (home) throw refuse(409, `The palms at ${home.address} were counted from the air. Open that home's estimate, type the real count, save it, then send.`, 'GROUP_HOME_PALMS');
 }
 
 function sendAnswer({ status, json }, estimate) {

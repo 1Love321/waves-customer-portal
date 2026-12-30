@@ -834,7 +834,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
     requireLivePricing: true,
     ...savePermissions(isAdmin, priceTerms),
   });
-  await clientEstimates.finishTechnicianSave(trx, intake, { priceTerms, saved, technician, removalReason: body?.priceChangeReason, dryRun });
+  await clientEstimates.finishTechnicianSave(trx, intake, { priceTerms, saved, technician, body, dryRun });
   if (!dryRun && intakeEarnsCreatorCredit(intake) && saved.estimate?.id) {
     await creditCreator(trx, saved.estimate, { technicianId: intake.technician_id, now });
   }
@@ -1261,11 +1261,20 @@ function isPreDispatchRejection(reply) {
   return !reply.json?.channels;
 }
 
+function stopEmailAnswer(json) {
+  const { sent, channels } = asObjOrNull(json) || {};
+  return { fallbackEmailed: sent === true || channels?.email?.ok === true, emailChannels: channels || {} };
+}
+
 // The email goes instead of the text only while the estimate still says what the technician reviewed. The text try left its
 // own marks on the row, so the offer is compared, and the send then holds the row to this exact version.
 async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions }) {
   const { estimateOfferVersion } = require('./estimate-offer-version');
   const current = await database('estimates').where({ id: reserved.intake.estimate_id }).first();
+  const key = `${attemptKey}:stop-email`;
+  // A second tap after a lost answer: the email this send already tried says how it went.
+  const earlier = (parseStoredEstimateJson(current?.estimate_data).manualSendAttempts || []).find((attempt) => attempt.key === key);
+  if (earlier) return stopEmailAnswer(earlier.result || { channels: { email: { ok: false, uncertain: true } } });
   if (!current || estimateOfferVersion(current) !== estimateOfferVersion(reserved.estimate)) return { fallbackEmailed: false, emailChannels: {} };
   const expectedEditVersion = require('./admin-estimate-persistence').estimateEditVersion(current);
   const fb = await executeEstimateSend({
@@ -1273,11 +1282,10 @@ async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, datab
     estimateId: reserved.intake.estimate_id,
     technicianId: technician.id,
     sendFn: sendEstimate || null,
-    body: buildOfficeHandlerSendBody('email', `${attemptKey}:stop-email`, { ...body, expectedEditVersion }),
+    body: buildOfficeHandlerSendBody('email', key, { ...body, expectedEditVersion }),
     extraSendOptions,
   });
-  const emailed = Boolean(fb.status < 300 && (fb.json?.channels?.email?.ok || fb.json?.sent));
-  return { fallbackEmailed: emailed, emailChannels: fb.json?.channels || {} };
+  return stopEmailAnswer(fb.json);
 }
 
 function sendFailureReasonFromChannels(channels) {

@@ -463,6 +463,42 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(delivered.mock.calls[0][2]).toMatchObject({ homesReviewed: true, reviewedGroupVersions: group.versions });
   });
 
+  test("another home's palms are counted on its own estimate, and the technician is told which", async () => {
+    const palms = { lineItems: [{ service: 'tree_shrub', palmCountFromLookup: true, palmCount: 6 }] };
+    const { est } = await twoHomes(null, { estimate_data: JSON.stringify({ ...quote(), engineResult: palms }) });
+    const { group } = (await call(`/intakes/estimate-${est.id}`)).body;
+    const refused = await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id), groupVersions: group.versions, confirmedPalmCount: 6 }).catch((err) => err);
+    expect(refused).toMatchObject({ status: 409, code: 'GROUP_HOME_PALMS' });
+    expect(refused.message).toMatch(/99 Other Street/);
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  test('a flagged price on an estimate the customer has is saved only once the technician says they checked it', async () => {
+    const fields = { status: 'viewed', sent_at: new Date(), expires_at: new Date(Date.now() + 5 * 86400000) };
+    const est = await officeEstimate((await client(mockStaff)).customerId, fields);
+    const lawn = quote(2000, ['PEST', 'LAWN']);
+    lawn.inputs.svcLawn = true;
+    const before = await stored(est.id);
+    for (const extra of [{ dryRun: true }, {}]) {
+      const refused = await save(est, lawn, extra);
+      expect(refused).toMatchObject({ status: 409, body: { code: 'ENGINE_REVIEW_REQUIRED' } });
+      expect(refused.body.error).toMatch(/already has this estimate/);
+    }
+    expect((await stored(est.id)).estimate_data).toEqual(before.estimate_data);
+    expect((await save(est, lawn, { acknowledgeEngineReview: true })).status).toBe(200);
+    const draft = await officeEstimate((await client(mockStaff)).customerId);
+    expect((await save(draft, lawn)).status).toBe(200);
+  });
+
+  test("a grouped estimate previews with only its own home's services, as its save prices it", async () => {
+    const { est } = await twoHomes();
+    const evidence = jest.spyOn(require('../services/waveguard-existing-services'), 'resolveCustomerQualifyingEvidence');
+    const grouped = () => evidence.mock.calls.map(([, asked]) => asked.groupedEstimate);
+    expect((await call(`/intakes/estimate-${est.id}/calculate-estimate`, 'POST', quote().engineRequest)).status).toBe(200);
+    expect(grouped()).toEqual([true]);
+    evidence.mockRestore();
+  });
+
   test("the office's own group sender lets a flagged home go only on that check", async () => {
     const { est, other } = await twoHomes(null, yellow());
     // This suite's own connection reads times to the millisecond, and the sender's claim compares them.
@@ -684,6 +720,18 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(await priceAt(180)).toBeCloseTo(15, 2);
   });
 
+  test.each([['with its form', quote().inputs], ['with no form', undefined]])('an estimate %s reopens with the discount and raise it holds, and never says why', async (_label, inputs) => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    const data = { ...typed(10, 'owes us a favor'), inputs };
+    data.engineRequest.options.linePriceOverrides = [{ service: 'pest_control', raiseAmount: 7, reason: 'difficult customer' }];
+    await trx('estimates').where({ id: est.id }).update({ estimate_data: JSON.stringify(data) });
+    const { body } = await call(`/intakes/estimate-${est.id}/estimates/${est.id}/edit-source`);
+    expect(inputs ? body.inputs : body.draftPriceFields).toMatchObject({
+      manualDiscountPreset: '__custom__', manualDiscountType: 'PERCENT', manualDiscountValue: '10', linePriceOverrides: { pest_control: { raiseAmount: 7 } },
+    });
+    expect(JSON.stringify(body)).not.toMatch(/favor|difficult/);
+  });
+
   const withCallback = () => quote(2000, ['PEST', 'OT_PEST']);
   const setStored = async (est, change) => {
     const { estimate_data: data } = await stored(est.id);
@@ -714,7 +762,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const full = await oneTime(est);
     await setStored(est, (data) => { data.engineRequest.options.linePriceOverrides = { one_time_pest: held }; });
     const opened = await call(`/intakes/estimate-${est.id}/estimates/${est.id}/edit-source`);
-    expect(opened.body.draftPriceRaises).toMatchObject({ one_time_pest: { price: held } });
+    expect(opened.body.inputs.linePriceOverrides).toMatchObject({ one_time_pest: { price: held } });
     const echo = withCallback();
     echo.engineRequest.options.linePriceOverrides = { one_time_pest: { price: String(held), reason: 'Already on this estimate' } };
     expect((await save(est, echo)).status).toBe(200);

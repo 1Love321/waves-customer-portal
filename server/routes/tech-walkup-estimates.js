@@ -152,10 +152,10 @@ router.post('/intakes/:intakeId/turf-preview', async (req, res, next) => {
   }
 });
 
-// A client's saved estimate previews as its save will price it: on its own row, and on the move it was made for.
+// A client's saved estimate previews as its save will price it: on its own row, in its group, and on the move it was made for.
 function savedEstimateLinks(estimate) {
   if (!estimate) return {};
-  return { reviseEstimateId: estimate.id, ...(clientEstimates.dataOf(estimate).move ? { moveEstimateId: estimate.id } : {}) };
+  return { reviseEstimateId: estimate.id, estimateGroupId: estimate.estimate_group_id || undefined, ...(clientEstimates.dataOf(estimate).move ? { moveEstimateId: estimate.id } : {}) };
 }
 
 // The technician's own route decides what they may change here, so the office's handler only prices it.

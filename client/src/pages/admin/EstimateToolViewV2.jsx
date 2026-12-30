@@ -941,14 +941,19 @@ async function saveOrReplaceLeadEstimate(send, ask) {
   return (await ask(question, { confirmLabel: "Replace" })) ? send({ replaceEstimateId: estimateId }) : null;
 }
 
-// Taking a price change off an estimate has no box of its own, so the server asks a technician why (409). The save keeps the answer.
-async function withPriceChangeReason(payload, send, ask) {
+// What the server asks a technician before a save (409): why a price change came off, which has no box of its own, and that
+// they checked a flagged price the customer will see. The save keeps the answers.
+const SAVE_QUESTIONS = {
+  PRICE_CHANGE_REASON_REQUIRED: ["priceChangeReason", { input: "Reason", confirmLabel: "Save" }],
+  ENGINE_REVIEW_REQUIRED: ["acknowledgeEngineReview", { confirmLabel: "I checked it" }],
+};
+async function withSaveAnswers(payload, send, ask) {
   const response = await send();
-  if (response.status !== 409) return response;
-  const data = await response.clone().json().catch(() => null);
-  if (data?.code !== "PRICE_CHANGE_REASON_REQUIRED") return response;
-  payload.priceChangeReason = await ask(data.error, { input: "Reason", confirmLabel: "Save" });
-  return payload.priceChangeReason ? send() : response;
+  const data = response.ok ? null : await response.clone().json().catch(() => null);
+  const [field, options] = SAVE_QUESTIONS[data?.code] || [];
+  if (!field || payload[field]) return response;
+  payload[field] = await ask(data.error, options);
+  return payload[field] ? withSaveAnswers(payload, send, ask) : response;
 }
 
 async function summarizeEstimateResponseFailure(response, fallbackLabel) {
@@ -2241,7 +2246,7 @@ function hydratedDraftServicePrefillFields(d) {
   }
   if (d.serviceInterest) out.leadServiceInterest = d.serviceInterest;
   if (d.draftPriceRaises) out.linePriceOverrides = d.draftPriceRaises;
-  return out;
+  return Object.assign(out, d.draftPriceFields);
 }
 
 function hydratedTermitePlanFields(d) {
@@ -6173,7 +6178,7 @@ function EstimateToolViewV2({
       // A create lands as a draft and the send flow gates on the banner, so
       // it needs no preflight.
       if (isEditRevision) {
-        const pf = await withPriceChangeReason(payload, () => transport.fetch(`/api/admin/estimates/${editMode.id}`, {
+        const pf = await withSaveAnswers(payload, () => transport.fetch(`/api/admin/estimates/${editMode.id}`, {
           method: "PUT",
           headers: authHeaders,
           body: JSON.stringify({ ...payload, dryRun: true }),
