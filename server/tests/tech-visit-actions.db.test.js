@@ -132,8 +132,10 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     app['/status'] = [200, { success: true, notificationSent: false, notificationUncertain: true }];
     expect(await run('cancel_my_visit', tap)).toMatchObject({ success: true, warning: expect.stringContaining('may have gone out') });
     asked = [];
-    await trx('scheduled_services').where({ id: mine.id }).update({ status: 'on_site' });
-    expect(await run('cancel_my_visit', tap)).toMatchObject({ code: 'preview_changed' });
+    for (const moved of [{ window_start: '15:00' }, { window_start: '10:00', status: 'on_site' }]) { // later the same day; then already there
+      await trx('scheduled_services').where({ id: mine.id }).update(moved);
+      expect(await run('cancel_my_visit', tap)).toMatchObject({ code: 'preview_changed' });
+    }
     expect(asked).toEqual([]);
   });
 

@@ -117,6 +117,9 @@ async function takenAlong(visit, skip) {
   ];
 }
 
+/** The visit as the card shows it (customer, service, day, start time) and its status, in one line to compare. */
+const asShown = (visit) => [visit.status, ...Object.values(visitFacts(visit))].join(' | ');
+
 async function previewCancel(input, who, signIn) {
   const visit = await ownOpenVisit(who, input.service_id);
   if (!visit) return NOT_OPEN;
@@ -131,8 +134,8 @@ async function previewCancel(input, who, signIn) {
   return {
     preview: true, tool: 'cancel_my_visit', skip, ...visitFacts(visit), fee, also, visit_note: input.note, notifies_customer: texts,
     next_visit: skip ? answer.skip.nextVisitDate : null,
-    // What the card approves: this visit, on this day, as it stood, with this fee and what goes with it.
-    _version: { serviceId: visit.id, status: visit.status, date: dateOnlyString(visit.scheduled_date), fee, also },
+    // What the card approves: this visit, at this time, as it stood, with this fee and what goes with it.
+    _version: { serviceId: visit.id, shown: asShown(visit), fee, also },
     note: 'PREVIEW ONLY: the visit is still on the schedule.',
   };
 }
@@ -152,7 +155,7 @@ async function cancelVisit(input, who, signIn) {
   if (input.confirmed !== true) return previewCancel(input, who, signIn);
   const approved = input._verified_visit;
   const visit = approved?.serviceId && await ownOpenVisit(who, approved.serviceId);
-  if (!visit || visit.status !== approved.status || dateOnlyString(visit.scheduled_date) !== approved.date) return OUTDATED;
+  if (!visit || asShown(visit) !== approved.shown) return OUTDATED;
   const skip = input.action === 'skip';
   const changed = await moreThanShown(visit, approved, input, signIn);
   if (changed) return changed;
