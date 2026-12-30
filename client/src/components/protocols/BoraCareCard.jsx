@@ -84,7 +84,7 @@ function Bring({ card, place, mix, layer }) {
       <Item name="Long sleeves, long pants, socks and shoes" />
     </RowCard>
     <RowCard title="Site">
-      <Item url={pictures.light} name="Headlamp or work light" />
+      <Item url={pictures.light} name="Milwaukee light" />
       {place === "Attic" && <Item url={pictures.ladder} name="Ladder" />}
       {!framing && <Item name="Plastic sheeting" />}
       <Item url={pictures.probe} name="Probe or screwdriver" />

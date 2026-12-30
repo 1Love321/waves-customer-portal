@@ -17,8 +17,7 @@ const Bring = ({ gear }) => <>
   <RowCard title="Inspect">
     <Piece of={gear.flashlight} />
     <Piece of={gear.headlamp} note="Attic, crawlspace" />
-    <Piece of={gear.probe} />
-    <Piece of={gear.moisture_meter} />
+    <Piece of={gear.screwdriver} note="To probe" />
     <Piece of={gear.ladder} note="Attic" />
     <Piece of={gear.gloves} />
   </RowCard>
@@ -69,7 +68,13 @@ const Finish = ({ gear }) => <>
     <Piece of={gear.wdo_notice} note="By the attic or crawlspace opening, or on the electrical panel" />
     <OpenRow name="It must show" note="Company name, address and today’s date" />
   </RowCard>
-  <SheetRows title="Report" lines={["What, where, and which box", "Each blocked area and why", "Signs of old treatment", "Where the notice is", "Read it, then sign"]} />
+  <RowCard title="Report">
+    <OpenRow name="1. Property" note="Filled in. Check the address, the buildings and who gets it" />
+    <OpenRow name="2. Findings" note="No signs, or what you saw, where, and which box" />
+    <OpenRow name="3. Blocked areas" note="Attic, inside, outside, crawlspace, other: the place and why" />
+    <OpenRow name="4. Notice and old treatment" note="Starts at Electrical Panel and No. Change it if that is wrong" />
+    <OpenRow name="5. Comments" note="Then read it all and sign" />
+  </RowCard>
   <Names title="Do not write" names={["Any guarantee or warranty", "Your own disclaimer"]} />
   <SheetRows title="Tell the customer" lines={["It covers what we could see and reach", "It is not a structural inspection", "Treatment is a separate estimate"]} />
 </>;

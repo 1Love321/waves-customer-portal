@@ -12,7 +12,7 @@ test('a WDO inspection has its steps, and every piece of equipment has its pictu
   for (const visitNumber of [1, '1']) {
     const card = await attach('termite', visitNumber);
     expect(card.parts).toEqual(['Bring', 'Check', 'Inspect', 'Identify', 'Finish']);
-    expect(Object.keys(card.gear)).toEqual(expect.arrayContaining(['flashlight', 'headlamp', 'probe', 'moisture_meter', 'ladder', 'gloves', 'wdo_notice']));
+    expect(Object.keys(card.gear)).toEqual(['flashlight', 'screwdriver', 'headlamp', 'ladder', 'gloves', 'wdo_notice']);
     expect(Object.values(card.gear).filter(({ photo }) => !photo)).toEqual([]);
   }
 });
