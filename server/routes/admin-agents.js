@@ -13,6 +13,7 @@ const { etDateString, parseETDateTime } = require('../utils/datetime-et');
 const { validDateOnly } = require('../utils/date-only');
 const AgentChecks = require('../services/agent-checks');
 const AgentBoard = require('../services/agent-board');
+const AiSubscriptions = require('../services/ai-subscriptions');
 const ApprovalsBell = require('../services/intelligence-bar/approvals-bell');
 const { applyListSearch } = require('../services/list-search-sql');
 
@@ -83,6 +84,24 @@ router.post('/board/answer', ownerOnly, async (req, res, next) => {
     if (!(await AgentBoard.answer(req.technicianId, req.body))) return res.status(404).json({ error: 'That one is not open anymore.' });
     return res.json({ saved: true });
   } catch (err) {
+    return next(err);
+  }
+});
+
+// The owner's AI subscriptions and API cost (services/ai-subscriptions.js). His login only.
+router.get('/subscriptions', ownerOnly, async (_req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await AiSubscriptions.list());
+  } catch (err) {
+    return next(err);
+  }
+});
+router.put('/subscriptions/:id', ownerOnly, async (req, res, next) => {
+  try {
+    return res.json(await AiSubscriptions.label(req.params.id, req.body));
+  } catch (err) {
+    if (err.status === 400 || err.status === 404) return res.status(err.status).json({ error: err.message });
     return next(err);
   }
 });
