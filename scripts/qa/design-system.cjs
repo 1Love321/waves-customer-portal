@@ -356,8 +356,8 @@ async function main() {
     const columnsButton = tableControls.getByRole("button", { name: "Columns", exact: true });
     await columnsButton.click();
     const columnDialog = page.getByRole("dialog", { name: "Example directory columns", exact: true });
-    await columnDialog.getByRole("checkbox", { name: "Property", exact: true }).uncheck();
-    assert.equal(await columnDialog.getByRole("checkbox", { name: "Customer", exact: true }).isDisabled(), true);
+    await columnDialog.getByRole("switch", { name: "Property", exact: true }).uncheck();
+    assert.equal(await columnDialog.getByRole("switch", { name: "Customer", exact: true }).isDisabled(), true);
     await page.keyboard.press("Escape");
     await columnDialog.waitFor({ state: "hidden" });
     assert.equal(await columnsButton.evaluate((node) => node === document.activeElement), true);

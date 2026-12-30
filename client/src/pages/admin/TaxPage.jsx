@@ -8,7 +8,8 @@ import {
   Field,
   Input,
   Select,
-  Checkbox,
+  Switch,
+  SwitchRow,
   Badge,
   Card,
   UiSurface,
@@ -2041,10 +2042,10 @@ export function MileageTab() {
         </Field>
         {/* out of the table header: the header row is hidden on a phone */}
         {entries.length > 0 && !list.error && (
-          <Checkbox
+          <SwitchRow
             label="Select all"
             checked={selected.size === entries.length}
-            onChange={(ev) => setSelected(ev.target.checked ? new Set(entries.map((e) => e.id)) : new Set())}
+            onChange={(on) => setSelected(on ? new Set(entries.map((e) => e.id)) : new Set())}
             disabled={!!pendingAction || !list.fresh}
           />
         )}
@@ -2249,22 +2250,19 @@ export function MileageTab() {
                   }}
                 >
                   <TD className="max-[1100px]:col-start-2 max-[1100px]:row-start-1">
-                    <label className="ui-choice-label flex items-center">
-                      <Checkbox
-                        type="checkbox"
-                        checked={selected.has(e.id)}
-                        onChange={(ev) =>
-                          setSelected((prev) => {
-                            const next = new Set(prev);
-                            if (ev.target.checked) next.add(e.id);
-                            else next.delete(e.id);
-                            return next;
-                          })
-                        }
-                        aria-label="Select trip"
-                        disabled={!!pendingAction}
-                      />
-                    </label>
+                    <Switch
+                      checked={selected.has(e.id)}
+                      onChange={(on) =>
+                        setSelected((prev) => {
+                          const next = new Set(prev);
+                          if (on) next.add(e.id);
+                          else next.delete(e.id);
+                          return next;
+                        })
+                      }
+                      aria-label="Select trip"
+                      disabled={!!pendingAction}
+                    />
                   </TD>
                   <TD data-label="Date" className="max-[1100px]:col-start-1 max-[1100px]:row-start-1 max-[1100px]:self-center">{fmtD(e.tripDate || e.trip_date)}</TD>
                   <TD data-label="From" className="break-words max-[1100px]:col-span-2 min-[1101px]:max-w-[150px]" style={{ color: "var(--text-secondary)" }}>
@@ -2769,9 +2767,9 @@ function PlaidAccountsForm({ item, existingLabels, busy, onSave, onCancel }) {
             return (
               <TR key={a.id}>
                 <TD>
-                  <Checkbox
+                  <Switch
                     checked={a.enabled}
-                    onChange={(e) => patch(a.id, { enabled: e.target.checked })}
+                    onChange={(enabled) => patch(a.id, { enabled })}
                     disabled={busy}
                     aria-label={`Import ${a.name}`}
                   />
@@ -3731,36 +3729,17 @@ export function BankImportTab() {
                   marginBottom: 4,
                 }}
               >
-                Skipped as re-uploads. Check ONLY the rows that were genuinely
+                Skipped as re-uploads. Turn on ONLY the rows that were genuinely
                 separate purchases, then import:
               </div>
               {(dupUpload.duplicateRows || []).map((d) => (
-                <label
+                <SwitchRow
                   key={d.row_hash}
-                  style={{
-                    display: "block",
-                    cursor: "pointer",
-                    padding: "1px 0",
-                  }}
-                  className="ui-choice-label"
-                >
-                  <Checkbox
-                    type="checkbox"
-                    checked={!!dupPicks[d.row_hash]}
-                    onChange={(e) =>
-                      setDupPicks((p) => ({
-                        ...p,
-                        [d.row_hash]: e.target.checked,
-                      }))
-                    }
-                    style={{
-                      marginRight: 6,
-                    }}
-                    disabled={!!busy}
-                  />
-                  {d.txn_date} · {String(d.description).slice(0, 40)} · $
-                  {d.amount} ({d.direction})
-                </label>
+                  label={`${d.txn_date} · ${String(d.description).slice(0, 40)} · $${d.amount} (${d.direction})`}
+                  checked={dupPicks[d.row_hash]}
+                  onChange={(on) => setDupPicks((p) => ({ ...p, [d.row_hash]: on }))}
+                  disabled={!!busy}
+                />
               ))}
               {(dupUpload.duplicatesTotal || 0) >
                 (dupUpload.duplicateRows || []).length && (
