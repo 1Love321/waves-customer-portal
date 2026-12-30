@@ -6930,8 +6930,7 @@ only add the site-collected options `mergeKeyedRequestOptions` allows
 a bermuda or zoysia lawn plan prices from the St. Augustine rows of the market
 table, and the one-time lawn treatment and the lawn pest knockdown price at
 1.8 x the St. Augustine 6-visit anchor for every grass, +20% for insect or
-fungus work; the posted track still picks the program, the bahia review and
-the grass the line reports; a draft stored before that keeps its own grass
+fungus work; the posted track still picks the grass the line reports; a draft stored before that keeps its own grass
 rows and the old one-time multiple, estimate stamp `legacyLawnOneLane` (kept
 on the wizard's stored draft, not in the response); since 2026-12-30, new
 quotes only, a bahia lawn plan prices from the St. Augustine rows too: a draft
@@ -6992,23 +6991,10 @@ recurring program joined this contract then, so a direct-API caller that
 posts an unconfirmed `lotSqFt` with `mosquito` now receives a manual
 quote where it previously received a price)).
 
-Bahia lawn under `GATE_LAWN_V13` (owner 2026-10-06; the v13 program has no
-bahia track, because the Celsius label says do not use it on bahiagrass and
-Blindside is not labeled for bahia): a recurring `lawn` request whose grass
-type is bahia (`grassType` / track `bahia`, `D`) is no longer priced as a
-plan. The engine line carries the manual-review reason
-`lawn_v13_bahia_no_program` (`requiresManualReview` + the enforced
-`requiresCustomQuote`; `priceLawnCare`), and `/calculate` answers `202
-{ quote_required: true, service, reason: 'lawn_v13_bahia_no_program',
-service_interest, message }` with `message` "Your grass type needs a quick look
-from our team before we finalize lawn pricing — we'll send your exact price
-shortly." (the same copy as `unknown_grass_type_priced_st_augustine`; both
-reasons are in `RESIDENTIAL_VERIFICATION_REASONS`, so the lead is a residential
-verification, not a commercial one). The lead is captured with zero totals and
-no self-book handoff. One-time lawn requests are unchanged (not the recurring
-program), and with the gate off a new bahia lawn prices from the St. Augustine
-rows like every lawn (since 2026-12-30). Already sent estimates are not
-affected: a stored estimate replayed as sold keeps its price.
+Bahia lawn (owner 2026-12-30, "It's all the same"): a recurring `lawn` request
+whose grass type is bahia (`grassType` / track `bahia`, `D`) is priced and
+answered like any other lawn, with no review of its own. An estimate priced
+earlier keeps its price.
 
 Keyed quote-on-request (a catalog `serviceKey`/`service_key` whose row is
 `public_quote_selectable=true` but carries NO `PUBLIC_QUOTE_REQUESTS` entry,
