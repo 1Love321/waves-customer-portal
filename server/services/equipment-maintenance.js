@@ -159,9 +159,10 @@ async function keepReadings(recordId, equipmentId) {
   await recordAuditEvent({ actor_type: 'system', action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: recordId, metadata });
 }
 
-// The item's one schedule with this very name. Work logged under it counts for it, though nobody
-// picked it (owner 2026-12-30). Two of one name could be either, so neither.
-async function scheduleNamed(equipmentId, taskName) {
+// The schedule an entry counts for: the one picked, or the item's one schedule with the task's very
+// name (owner 2026-12-30). Null is a person's "None" and stands. Two of one name could be either, so neither.
+async function scheduleFor(equipmentId, picked, taskName) {
+  if (picked !== undefined) return picked;
   const ids = await db('maintenance_schedules').where({ equipment_id: equipmentId, is_active: true })
     .whereRaw('LOWER(TRIM(task_name)) = LOWER(TRIM(?))', [String(taskName || '')]).limit(2).pluck('id');
   return ids.length === 1 ? ids[0] : null;
@@ -181,9 +182,7 @@ async function recordMaintenance({
   try {
     const { day, at } = serviceDay(performedAt);
     const totalCost = parseFloat(partsCost || 0) + parseFloat(laborCost || 0) + parseFloat(vendorCost || 0);
-    // Null is a person's "None" on the form, and stands.
-    const scheduleId = pickedSchedule === undefined ? await scheduleNamed(equipmentId, taskName) : pickedSchedule;
-
+    const scheduleId = await scheduleFor(equipmentId, pickedSchedule, taskName);
     const recordId = uuidv4();
     const [inserted] = await db('maintenance_records').insert({
       id: recordId,
