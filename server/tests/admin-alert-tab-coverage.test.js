@@ -19,7 +19,7 @@ const ACCEPTED_PAGE_TABS = {
   agents: new Set(['needs-you', 'checking', 'overview', 'activity', 'dispatch', 'drafts', 'shadow', 'models']),
   banking: new Set(['payouts', 'cashflow', 'reconciliation', 'exports', 'forecast']),
   'billing-recovery': new Set(['visits', 'drafts', 'unpaid', 'at-risk']),
-  bids: new Set(['desk', 'kit', 'builders', 'restaurants', 'mail']),
+  bids: new Set(['desk', 'kit', 'sites', 'contracts', 'builders', 'restaurants', 'mail']),
   blog: new Set(['posts', 'calendar', 'audit', 'autopilot', 'published', 'drafts', 'queued', 'ideas']),
   communications: new Set(['need', 'sms', 'calls', 'voicemail', 'email', 'owed', 'triage', 'portal', 'templates', 'email_templates', 'call_routing', 'events']),
   compliance: new Set(['dashboard', 'log', 'limits', 'licenses', 'credentials', 'field-ai']),
