@@ -338,7 +338,7 @@ function SendActionFooter({ feedbackRef, sendError, sendFeedback, canSubmit, sen
         <div role="status" className="flex items-start gap-2 rounded-sm border-hairline border-zinc-200 bg-zinc-50 p-3 text-ui-body text-zinc-900">
           <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-zinc-900" />
           <div>
-            <div className="font-medium text-alert-fg">{sendFeedback.text}</div>
+            <div className="font-medium">{sendFeedback.text}</div>
             <div className="text-ink-secondary">
               Sent to {sendFeedback.customerName}. Track status anytime in Requests.
             </div>

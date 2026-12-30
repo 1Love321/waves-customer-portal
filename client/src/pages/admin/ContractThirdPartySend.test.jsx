@@ -184,6 +184,7 @@ describe("Contracts third-party email-only send flow", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send email" }));
     expect(await screen.findByText("Sent by email.")).toBeInTheDocument();
+    expect(screen.getByText("Sent by email.")).not.toHaveClass("text-alert-fg");
 
     expect(creates).toHaveLength(1);
     expect(creates[0]).toMatchObject({
