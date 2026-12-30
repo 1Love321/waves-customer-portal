@@ -335,9 +335,9 @@ async function saveEntryDowntime(trx, entry, hours) {
 
 // The item's reading once an entry's own went from `was` to `is` (0: cleared, or the entry deleted). `later` is the most
 // a later entry says, `prior` what stood before this one (null: logged before that was kept). Only an entry that had set
-// the reading takes it down, and miles never drop below either.
+// the reading takes it down, and miles never drop below either. Hours can start again at zero, so a later entry's stand.
 function readingAfter({ now, was, is, later, prior, miles }) {
-  if (now !== was) return Math.max(now, is);
+  if (now !== was) return miles || !later ? Math.max(now, is) : now;
   if (!is && prior === null) return now;
   return miles ? Math.max(is, later, prior) : is || later || prior;
 }
@@ -346,22 +346,20 @@ const keptReadings = async (trx, entryId) => (await trx('audit_log')
   .where({ action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: entryId }).first('metadata'))?.metadata;
 
 // What stood before an entry, with nothing taken from a reading since corrected or deleted: that one gives way to
-// what its own entry says now, or to what stood before it.
-async function standingBefore(trx, entry, column, reading) {
+// what its own entry says now and what stood before it. `seen` are the entries already followed.
+async function standingBefore(trx, entry, column, reading, seen = []) {
   const kept = await keptReadings(trx, entry.id);
   if (!kept) return null;
-  let value = Number(kept[column]) || 0;
-  const seen = [entry.id];
-  while (value) {
-    const change = await trx('audit_log').where({ resource_type: 'maintenance_records' }).whereIn('action', ['service_entry_edited', 'service_entry_deleted'])
-      .whereNotIn('resource_id', seen).whereRaw("metadata->>'equipment_id' = ?", [entry.equipment_id])
-      .whereRaw("(metadata->'before'->>?)::numeric = ?", [reading, value]).orderBy('created_at', 'desc').first('resource_id');
-    if (!change) return value;
-    seen.push(change.resource_id);
-    const source = await trx('maintenance_records').where({ id: change.resource_id }).first(reading);
-    value = Number(source?.[reading] || (await keptReadings(trx, change.resource_id))?.[column]) || 0;
-  }
-  return value;
+  const value = Number(kept[column]) || 0;
+  const followed = [...seen, entry.id];
+  const change = value && await trx('audit_log').where({ resource_type: 'maintenance_records' }).whereIn('action', ['service_entry_edited', 'service_entry_deleted'])
+    .whereNotIn('resource_id', followed).whereRaw("metadata->>'equipment_id' = ?", [entry.equipment_id])
+    .whereRaw("(metadata->'before'->>?)::numeric = ?", [reading, value]).orderBy('created_at', 'desc').first('resource_id');
+  if (!change) return value;
+  const source = await trx('maintenance_records').where({ id: change.resource_id }).first(reading);
+  const own = Number(source?.[reading]) || 0;
+  const prior = await standingBefore(trx, { id: change.resource_id, equipment_id: entry.equipment_id }, column, reading, followed) || 0;
+  return column === 'current_miles' ? Math.max(own, prior) : own || prior;
 }
 
 async function correctReadings(trx, before, saved) {
