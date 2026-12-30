@@ -4,6 +4,7 @@
 // each spray shows its rate and its gallons, with nothing to open. On a phone the products are cards that slide, and the pest sheet's stand
 // in tabs with the rest of what is on the shelf (owner 2026-12-30).
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { FieldSwitch } from './FieldSwitch';
 import { houseMixKey } from '../../lib/fast-complete-dosage';
 import { hasAmount } from '../../lib/fast-complete-products';
 import { isChemicalAreaAddOnKey } from '../../lib/areaAddOns';
@@ -17,7 +18,7 @@ import { ProductWarning } from '../ProductWarnings';
 import { ProductNote, ProductSlides, SlideName, useSlides } from './ProductList';
 import { QuickOrderButton, QuickOrderNotice, useQuickOrders } from './QuickOrder';
 import useIsMobile from '../../hooks/useIsMobile';
-import { Checkbox, Tab, TabList, TabPanel, Tabs } from '../ui';
+import { Tab, TabList, TabPanel, Tabs } from '../ui';
 import { AmountEntry, Chip } from './FastCompleteParts';
 import GallonsPicker from './GallonsPicker';
 import SlideRow from './SlideRow';
@@ -171,7 +172,7 @@ function PestTabs({ rows, catalog, picks, request, editingId, materials, locked,
       extras: (
         <>
           {isOut(row) && <QuickOrderButton productId={row.productId} name={fieldName(row.name)} quick={quick} />}
-          {mixed && <label className="tech-product-card-box"><Checkbox checked={!!boxed.active} disabled={locked} onChange={() => onScale(tapPatches(rows, boxed))} /><span>Surfactant</span></label>}
+          {mixed && <div className="tech-product-card-box"><FieldSwitch aria-label="Surfactant" checked={boxed.active} disabled={locked} onChange={() => onScale(tapPatches(rows, boxed))} /><span>Surfactant</span></div>}
         </>
       ),
       under: mixed ? <SurfactantAmount row={boxed} open={row.gallonsOther} locked={locked} onRow={onRow} /> : null,

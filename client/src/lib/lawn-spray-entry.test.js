@@ -21,6 +21,14 @@ describe('what is entered for a tank', () => {
     expect(stays).toEqual(spot);
   });
 
+  test('a mix of its own stays as entered when its method changes, unless its new tank has another product', () => {
+    const own = row('A', 'herbicide', { ownMix: true, entered: 'gallons', enteredSeq: 2, sprayedGallons: 4, totalAmount: '3', amountEntered: true });
+    const spot = { ...own, method: 'spot_treatment' };
+    expect(stampEntries([own], [spot])[0]).toMatchObject({ ownMix: true, totalAmount: '3', sprayedGallons: 4 });
+    const other = row('S', 'herbicide', { method: 'spot_treatment', sprayedGallons: 2, entered: 'gallons', enteredSeq: 1 });
+    expect(stampEntries([own, other], [spot, other])[0]).toMatchObject({ ownMix: false, totalAmount: '' });
+  });
+
   test('the same number entered again still counts as the last entry', () => {
     const [first] = stampEntries([row('A', 'herbicide')], [row('A', 'herbicide', { totalAmount: '3', amountPicked: true })]);
     const [then] = stampEntries([first], [{ ...first, treatedSqft: '900' }]);
