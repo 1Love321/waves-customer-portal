@@ -8,8 +8,10 @@ import LawnCard from "./LawnCard";
 import MosquitoCard from "./MosquitoCard";
 import PalmInjectionCard from "./PalmInjectionCard";
 import PestCard from "./PestCard";
+import PluggingCard from "./PluggingCard";
 import PretreatCard from "./PretreatCard";
 import RoachCard from "./RoachCard";
+import SoilTestCard from "./SoilTestCard";
 import TermiteBaitCard from "./TermiteBaitCard";
 import TermiteFoamCard from "./TermiteFoamCard";
 import TermiteInspectionCard from "./TermiteInspectionCard";
@@ -35,6 +37,8 @@ const CARDS = {
   boraCare: BoraCareCard,
   termiteInspection: TermiteInspectionCard,
   wdo: WdoCard,
+  plugging: PluggingCard,
+  soilTest: SoilTestCard,
 };
 
 /** The key of the step card a procedure or an SOP has, or undefined. */
