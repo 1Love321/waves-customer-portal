@@ -27,6 +27,7 @@
 
 import { useRef, useState } from 'react';
 import { COLORS as B, FONTS } from '../theme-brand';
+import { noClearAnswer } from '../lib/noClearAnswer';
 import { useTurnstile } from '../lib/useTurnstile';
 import TurnstileWidget from './TurnstileWidget';
 
@@ -34,7 +35,10 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const SIGNUP_FAILED = "We couldn't sign you up. Please try again in a moment.";
+// With no clear answer the signup may have been saved, so that message does not say it failed.
+const signupFailure = (res) => (noClearAnswer(res)
+  ? 'Something went wrong. Please try again in a moment.'
+  : "We couldn't sign you up. Please try again in a moment.");
 
 const LOCKED_STATES = new Set(['pending', 'resent', 'already']);
 
@@ -82,7 +86,7 @@ async function postNewsletterSignup({ email, source, turnstileToken }) {
       status: res.status,
       error: res.status === 403
         ? 'Verification failed. Please try again.'
-        : SIGNUP_FAILED,
+        : signupFailure(res),
     };
   }
   const nextState = data.alreadySubscribed ? 'already' : (data.resent ? 'resent' : 'pending');
@@ -162,7 +166,7 @@ export default function NewsletterSignup({
       setState(outcome.nextState);
     } catch {
       if (turnstileToken) turnstile.reset();
-      setError(SIGNUP_FAILED);
+      setError(signupFailure());
       setState('error');
     }
   };
