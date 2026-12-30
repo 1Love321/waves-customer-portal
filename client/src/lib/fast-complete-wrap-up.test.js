@@ -6,6 +6,8 @@ import {
   exclusionQuoteHref,
   isRodentInspectionVisit,
   isVisit1RodentTrapping,
+  onceDrySide,
+  reentryShown,
   previewRecheckWanted,
   reentrySeedsFrom,
   reviewTimeMissingProblem,
@@ -181,4 +183,20 @@ describe('wrapUpFooterStatus', () => {
       composer: { reviewCustomNote: 'Swept webs', reviewDelayDays: '', reviewChannel: '', reviewFollowupCount: '', followups: [{ id: 'f1', delayDays: '7', text: 'Checking in.' }] },
     })).notes).toEqual(['Estimate: Lawn Care', '1 follow-up text queued', 'Custom review text']);
   });
+});
+
+test('a side is once dry from the labels only while nobody set its minutes', () => {
+  const seeds = { exteriorMinutes: 30, interiorMinutes: 120, labelTime: 'Once dry' };
+  expect([null, 30, 45].map((ext) => onceDrySide(seeds, ext, 30))).toEqual([true, true, false]);
+  expect(onceDrySide({ ...seeds, labelTime: '30 minutes' }, 30, 30)).toBe(false);
+  expect(onceDrySide(null, null, undefined)).toBe(false);
+});
+
+test('the Re-entry box shows only when a side has a wait to say or set', () => {
+  const seeds = { exteriorMinutes: 30, interiorMinutes: 120, labelTime: 'Once dry' };
+  expect(reentryShown(seeds, 30, 120)).toBe(false);
+  expect(reentryShown(seeds, 30, 135)).toBe(true);
+  expect(reentryShown({ ...seeds, labelTime: '30 minutes' }, 30, 120)).toBe(true);
+  expect(reentryShown({ exteriorMinutes: 0, interiorMinutes: 0 }, 0, 0)).toBe(false);
+  expect(reentryShown(null, null, null)).toBe(false);
 });

@@ -25,10 +25,10 @@ function inHours(now) {
   return dayOfWeek !== 0 && hour >= 8 && hour < 18;
 }
 
-// Soonest due first. A bid past its due date is left out: closeLapsedBids closes it.
+// Soonest due first. A Check bid (its title does not name our work) never rings. A bid past its due date is left out: closeLapsedBids closes it.
 function undecidedBids(now) {
   return db('bid_opportunities as b').leftJoin('emails as e', 'e.id', 'b.first_email_id')
-    .where({ 'b.status': 'new', 'b.historical': false })
+    .where({ 'b.status': 'new', 'b.historical': false, 'b.trade_unclear': false })
     .where((q) => q.where('b.created_at', '<=', waitedSince(now)).orWhere('b.due_at', '<=', new Date(now.getTime() + SOON_MS)))
     .where((q) => q.whereNull('b.due_at').orWhere('b.due_at', '>', now))
     .orderByRaw('b.due_at ASC NULLS LAST, b.created_at ASC')

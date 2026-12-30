@@ -4140,8 +4140,8 @@ function initScheduledJobs() {
     if (!isEnabled('seoIntelligence')) return;
     logger.info('Running: SEO rank tracking');
     try {
-      const RankTracker = require('./seo/rank-tracker');
-      await RankTracker.trackRanks();
+      // Paid lookups: the lock keeps a deploy overlap from buying them twice, and a failed week shows in job health.
+      await runExclusive('seo-rank-tracking', () => require('./seo/rank-tracker').trackRanks());
     } catch (err) { logger.error(`Rank tracking failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
@@ -4150,8 +4150,7 @@ function initScheduledJobs() {
     if (!isEnabled('seoIntelligence')) return;
     logger.info('Running: AI Overview tracking');
     try {
-      const AIOverviewTracker = require('./seo/ai-overview-tracker');
-      await AIOverviewTracker.trackDaily();
+      await runExclusive('ai-overview-tracking', () => require('./seo/ai-overview-tracker').trackDaily());
     } catch (err) { logger.error(`AI Overview tracking failed: ${err.message}`); }
   }, { timezone: 'America/New_York' });
 
