@@ -179,12 +179,15 @@ const lastDay = (sub) => sub.charges.at(-1).day;
 const priceOf = (sub) => sub.charges.at(-1).amount;
 
 // How many days apart a subscription and a credit renew, or null when it is not the credit's plan: another price, another day,
-// or more than one bill missing from the books, as with a plan that ended.
+// or more than one bill missing from the books, as with a plan that ended. A plan that changed its price is still the credit's.
 function daysApart(sub, { price, expiresOn }) {
-  if (!samePrice(priceOf(sub), price)) return null;
-  const due = nextDay(sub.charges);
-  const near = Array.from({ length: 14 }, (_, i) => Math.abs(diffDateOnlyDays(addMonthsSameDay(due, 1 - i), expiresOn)));
-  return Math.min(...near) <= EARLY_DAYS ? Math.min(...near) : null;
+  const apart = sub.charges.flatMap((charge, at) => {
+    if (!samePrice(charge.amount, price)) return [];
+    // Its own day counts too: an upgrade moves the billing day, and the charges before it still point to the old one.
+    const dues = [nextDay(sub.charges.slice(0, at + 1)), addMonthsSameDay(charge.day, 1)];
+    return dues.flatMap((due) => Array.from({ length: 14 }, (_, i) => Math.abs(diffDateOnlyDays(addMonthsSameDay(due, 1 - i), expiresOn))));
+  });
+  return Math.min(...apart) <= EARLY_DAYS ? Math.min(...apart) : null;
 }
 
 const nearest = (subs, credit) => subs.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit))[0];
