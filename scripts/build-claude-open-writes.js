@@ -22,6 +22,16 @@ const OUT_FILE = path.join(__dirname, '../server/services/intelligence-bar/claud
 const FIELD_LIST_RE = /field|allowed|editable|column|keys/i;
 const NOT_A_FIELD = new Set(['hasOwnProperty', 'body', 'length', 'map', 'filter']);
 
+// Names the scan cannot see: the handler hands the whole request, or its body, to a function that picks them.
+const BLOCK_FIELDS = ['technician_id', 'date', 'start_time', 'end_time', 'title', 'notes', 'reminder_minutes_before']; // blockInput, admin-schedule-blocks.js
+const BY_HAND = {
+  '/admin/bid-desk/:id/draft/answer PATCH': ['read_id', 'item_id', 'value'], // answerSchema, admin-bid-desk.js
+  '/admin/bid-desk/:id/draft/approve POST': ['packet'],
+  '/admin/schedule/blocks POST': BLOCK_FIELDS,
+  '/admin/schedule/blocks/:id PUT': BLOCK_FIELDS,
+  '/admin/tax/mileage/:id PATCH': ['tripDate', 'startAddress', 'endAddress', 'distanceMiles', 'purpose', 'vehicleName', 'durationMinutes', 'notes'], // tripRow, tax-trips.js
+};
+
 const stripDefault = (node) => (node?.type === 'LogicalExpression' || node?.type === 'AssignmentPattern' ? node.left : node);
 const listOf = (node) => (node?.type === 'ArrayExpression' ? node.elements.filter((el) => el?.type === 'StringLiteral').map((el) => el.value) : keysOf(node));
 const keysOf = (node) => (['ObjectPattern', 'ObjectExpression'].includes(node?.type) ? node.properties.map((prop) => prop.key?.name) : []);
@@ -70,7 +80,7 @@ function namesTaken(route) {
   return { fields: [...found].filter((name) => name && !NOT_A_FIELD.has(name)), query: [...query].filter(Boolean) };
 }
 
-const takesFile = (route) => route.args.some((arg) => /upload|multer/i.test(arg.callee?.object?.name || arg.callee?.name || arg.name || ''));
+const takesFile = (route) => route.args.some((arg) => /upload|multer|receive\w*Files/i.test(arg.callee?.object?.name || arg.callee?.name || arg.name || ''));
 
 function buildOpenWrites() {
   const listed = new Map();
@@ -81,9 +91,9 @@ function buildOpenWrites() {
     if (closed(endpoint) || takesFile(route)) continue;
     // One endpoint can have a checking route before its saving one.
     const taken = namesTaken(route);
-    const both = (kind) => [...new Set([...(listed.get(key)?.[kind] || []), ...taken[kind]])].sort();
+    const both = (kind, more = []) => [...new Set([...(listed.get(key)?.[kind] || []), ...taken[kind], ...more])].sort();
     const query = both('query');
-    const fields = both('fields');
+    const fields = both('fields', BY_HAND[key]);
     const kept = new Set(ownerOnly(endpoint, fields));
     listed.set(key, { method, endpoint, fields: fields.filter((name) => !kept.has(name)), ...(query.length ? { query } : {}) });
   }
