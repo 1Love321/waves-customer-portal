@@ -871,7 +871,6 @@ export function TermiteNoticeSticker({ findings, technicianName, projectDateLabe
   const warranty = String(f.warranty_type || '').trim();
   const renewableContract = /renewable/i.test(warranty);
   const noWarranty = certificateHasNoWarranty(f);
-  // The warranty call to action needs a recorded warranty (blank hides it, as before).
   const hideWarrantyCta = noWarranty || !warranty;
 
   return (
