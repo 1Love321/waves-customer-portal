@@ -98,7 +98,6 @@ import PhotoAssessmentSection, { PRICE_SECTION_ID } from '../components/estimate
 import CustomerNoteCard from '../components/estimate/CustomerNoteCard';
 import FieldFindingPhotoCard, { hasFieldFindingPhoto } from '../components/estimate/FieldFindingPhotoCard';
 import TerminalStateCard from '../components/estimate/TerminalStateCard';
-import ProposalPrototype, { ProposalBoardPage } from '../dev-preview/ProposalPrototype';
 import ProposalDetailCard from '../components/estimate/ProposalDetailCard';
 import CommercialAgreementSign from '../components/estimate/CommercialAgreementSign';
 import { firstVisitLabel } from '../components/estimate/CommercialFirstVisitPicker';
@@ -10136,8 +10135,6 @@ function EstimateViewPageInner({ websiteMode = false, setFooterNoGuarantee = nul
         </Page>
       );
     }
-    if (new URLSearchParams(window.location.search).get('proto') === 'pdf') return <ProposalBoardPage data={data} />;
-    if (new URLSearchParams(window.location.search).get('proto') === '1') return <Page><ProposalPrototype data={data} actionBar={estimateActionBar} /></Page>;
     return (
       <Page website={websiteMode}>
         {readOnlyPreview ? <DraftPreviewBanner draft={adminDraftPreview} estimateId={data?.estimate?.id} /> : null}

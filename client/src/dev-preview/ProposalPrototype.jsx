@@ -1,8 +1,12 @@
-// PROTOTYPE ONLY (not merged, not shipped): the commercial proposal page redesign, drawn inside the real estimate page.
+// PROTOTYPE ONLY (not merged, not shipped): the commercial proposal page redesign, shown only in the estimate preview tool.
 import { useEffect, useRef, useState } from 'react';
 import CustomerReviews from '../components/estimate/CustomerReviews';
 import { FieldDocument, FieldMasthead, FieldTitle } from '../components/FieldDocument';
 import { fmtMoney } from '../lib/money';
+import DocumentActionBar from '../components/DocumentActionBar';
+import EstimateGlassTheme from '../components/estimate/glass/EstimateGlassTheme';
+import { CustomerColumn } from '../components/brand';
+import { CUSTOMER_SURFACE } from '../theme-customer';
 import { estimateCard } from '../components/estimate/cardStyles';
 import { W } from '../components/estimate/tokens';
 
@@ -41,7 +45,7 @@ function Program({ program }) {
 const PAPERS = ['Florida pest control license', 'Certificate of insurance', 'Certified operator certificate', 'Product labels and safety sheets'];
 const STEPS = [['Sign online', 'No payment is due when you sign.'], ['Pick your first visit', 'Choose a day and time that suits the building.'], ['Get a report after every visit', 'Time on site, areas treated and products used.']];
 
-export default function ProposalPrototype({ data, actionBar }) {
+function ProposalPrototype({ data, actionBar }) {
   const { proposal, estimate } = data;
   const { totals = {} } = proposal;
   const top = useRef(null);
@@ -102,7 +106,7 @@ function Decision({ totals, visits, refer }) {
 }
 
 // The PDF's first page: one sheet a board can vote on.
-export function ProposalBoardPage({ data }) {
+function ProposalBoardPage({ data }) {
   const { proposal, estimate } = data;
   const { totals = {} } = proposal;
   const valid = new Date(estimate.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
@@ -127,5 +131,18 @@ export function ProposalBoardPage({ data }) {
       <div style={{ display: 'flex', gap: 22, marginTop: 52 }}><div style={sign}>Signature</div><div style={sign}>Name and title</div><div style={{ ...sign, flex: 0.6 }}>Date</div></div>
       <div style={{ fontSize: 13, color: '#475569', marginTop: 20 }}>To sign online, open your proposal link. Questions: (941) 297-5749.</div>
     </FieldDocument>
+  );
+}
+
+// The estimate page's own frame (glass theme, column, action bar) around the mock-up, for the preview tool only.
+export function ProposalPrototypeScreen({ data, pdf }) {
+  if (pdf) return <ProposalBoardPage data={data} />;
+  return (
+    <div style={{ flex: 1, background: CUSTOMER_SURFACE.page, color: W.blueDeeper, display: 'flex', flexDirection: 'column' }}>
+      <EstimateGlassTheme active />
+      <CustomerColumn>
+        <ProposalPrototype data={data} actionBar={<DocumentActionBar pdfUrl="#" pdfFileName="Waves_Estimate.pdf" shareTitle="Your Waves estimate" />} />
+      </CustomerColumn>
+    </div>
   );
 }
