@@ -98,3 +98,15 @@ test('mosquito opens on its own monthly count, never the generic quarterly one',
   expect(page.frequencies.map((f) => f.key)).toEqual(['seasonal9', 'monthly12']);
   expect(page.services[0].defaultFrequencyKey).toBe('monthly12');
 });
+
+// A saved `result` would skip the check that a lawn quote still opens at the price that was sent (lead-lawn-draft-inputs.js).
+test.each(['Lawn Care', 'Lawn Care + Pest Control', 'Lawn Care + Mosquito'])('%s saves no choices of its own', async (interest) => {
+  const draft = await buildAutomatedLeadDraftEstimate({
+    intake: { serviceInterest: interest }, customer: {}, body: { propertyType: 'Single Family', stories: 1 },
+    readiness: { ready: true, serviceInterest: interest }, leadSource: 'lead_webhook',
+    measurements: { ...COUNTY, turf: { estimatedTurfSf: 4500, turfSource: 'satellite', turfCappedToParcel: false } },
+  });
+  expect(draft.automation.status).toBe('generated');
+  expect(draft.estimateData).not.toHaveProperty('result');
+  expect(draft.estimateData).not.toHaveProperty('engineInputs');
+});

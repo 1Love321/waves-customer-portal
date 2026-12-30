@@ -859,8 +859,9 @@ function buildLeadEstimateDataBody({
 // Every visit count we sell shows on the customer's page (owner 2026-12-30: "all application should show").
 // Website quarterly pest alone keeps its saved request (#10233). Every other priced plan made only of these
 // services saves the same `result` a staff quote does, which the page already reads into its choices. The page always
-// opens on quarterly pest, so a request priced on another pest count keeps the one count it was priced on.
-const VISIT_CHOICE_SERVICES = new Set(['pest_control', 'lawn_care', 'tree_shrub', 'mosquito', 'termite_bait']);
+// opens on quarterly pest, so a request priced on another pest count keeps the one count it was priced on. A quote with
+// lawn care stays out: lead-lawn-draft-inputs.js checks its price is still the one sent, and skips a saved `result`.
+const VISIT_CHOICE_SERVICES = new Set(['pest_control', 'tree_shrub', 'mosquito', 'termite_bait']);
 
 function visitChoiceFields(args) {
   const engineInputs = soloResidentialPestLadderInputs(args);
