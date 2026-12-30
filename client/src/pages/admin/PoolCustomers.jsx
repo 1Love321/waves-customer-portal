@@ -51,7 +51,7 @@ function Customers({ rows }) {
   return (
     <>
       <div className="mb-3 text-ui-body text-ink-secondary">Unincorporated Manatee, last 12 months</div>
-      {rows.length === 0 ? <div className="px-3 py-8 text-center text-ui-body text-ink-secondary">No matches</div> : (
+      {rows.length === 0 ? <div className="px-3 py-8 text-center text-ui-body text-ink-secondary">No customers with a pool permit</div> : (
         <Card>
           <CardBody className="p-0">
             <Table aria-label="Customers with a pool permit" layout="records" className="min-[1101px]:min-w-[640px]">

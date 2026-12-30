@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Bid drafting (GATE_BID_DRAFT, dark): one draft per bid, made when a person taps Draft. Each tap is one paid read, so a
- * second tap while one runs is refused. The files are the bid's emailed PDFs plus any the person adds; added files are read
+ * Bid drafting (GATE_BID_DRAFT, dark): one draft per bid, made when a person taps Draft, or by the portal itself for a new
+ * bid that fits our work (auto-read.js). Each read is paid, so a second one while one runs is refused. The files are the bid's emailed PDFs plus any the person adds; added files are read
  * and dropped, never stored. A finished read also starts the bid's unpriced quote (draft-quote.js). Nothing here is sent to
  * anyone, sets a price, signs or submits.
  */
@@ -21,6 +21,7 @@ const { startQuote } = require('./draft-quote');
 const { packetOf, buildPacket, packetFileName } = require('./packet');
 
 const TABLE = 'bid_drafts';
+const OPEN = ['new', 'bid'];
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const STALE_MS = READ_BUDGET_MS + 3 * 60 * 1000;
 const STOPPED = 'The read stopped before it finished. Tap Draft again.';
@@ -80,7 +81,7 @@ async function approvePacket({ bidId, packetId, actorId }) {
   return db.transaction(async (trx) => {
     const bid = await trx('bid_opportunities').where({ id: bidId }).forUpdate().first();
     if (!bid) return { status: 404, error: 'Not found' };
-    if (!['new', 'bid'].includes(bid.status)) return { status: 409, error: 'This bid is already decided.' };
+    if (!OPEN.includes(bid.status)) return { status: 409, error: 'This bid is already decided.' };
     const row = await trx(TABLE).where({ bid_id: bidId }).forUpdate().first();
     if (!row?.result || (row.status === 'reading' && !isStale(row))) return { status: 409, error: CHANGED };
     const { packet } = await stateOf(bid, row, await emailedPdfs(trx, bidId));
@@ -91,14 +92,17 @@ async function approvePacket({ bidId, packetId, actorId }) {
   });
 }
 
-// Takes the bid's one read, or says who has it. The bid row is locked so two taps start one read.
-async function claimRead(bidId, actorId) {
+// Takes the bid's one read, or says who has it. The bid row is locked so two taps start one read. The portal's own read
+// (`auto`) is only ever a bid's first: never after a person's, and never a second time.
+async function claimRead(bidId, actorId, auto = false) {
   return db.transaction(async (trx) => {
-    if (!(await trx('bid_opportunities').where({ id: bidId }).forUpdate().first('id'))) return { status: 404, error: 'Not found' };
+    const bid = await trx('bid_opportunities').where({ id: bidId }).forUpdate().first('id', 'status');
+    if (!bid) return { status: 404, error: 'Not found' };
     const row = await trx(TABLE).where({ bid_id: bidId }).first();
+    if (auto && (row || !OPEN.includes(bid.status))) return { status: 409, error: 'This bid was read or decided.' };
     if (row?.status === 'reading' && !isStale(row)) return { status: 409, error: 'The files are already being read.' };
     const readId = randomUUID();
-    const claim = { status: 'reading', read_id: readId, started_at: new Date(), error: null, requested_by: actorOf(actorId), updated_at: trx.fn.now() };
+    const claim = { status: 'reading', read_id: readId, started_at: new Date(), error: null, requested_by: actorOf(actorId), updated_at: trx.fn.now(), ...(auto ? { auto_read_at: new Date() } : {}) };
     await trx(TABLE).insert({ bid_id: bidId, ...claim }).onConflict('bid_id').merge(claim);
     return { readId };
   });
@@ -107,21 +111,30 @@ async function claimRead(bidId, actorId) {
 const settle = (bidId, readId, patch, conn = db) => conn(TABLE).where({ bid_id: bidId, read_id: readId, status: 'reading' }).update({ ...patch, updated_at: db.fn.now() });
 
 // The read and the quote it starts show up together. A quote that cannot be started never loses the paid read, and a read
-// that was replaced starts nothing.
-async function saveRead(bidId, readId, result) {
+// that was replaced starts nothing. A bid the portal read by itself gets its quote once a person marks it Bid (startSavedQuote).
+async function saveRead(bidId, readId, result, auto) {
   await db.transaction(async (trx) => {
-    await trx('bid_opportunities').where({ id: bidId }).forUpdate().first('id'); // bid, then draft: the order claimRead locks in
+    const bid = await trx('bid_opportunities').where({ id: bidId }).forUpdate().first('id', 'status'); // bid, then draft: the order claimRead locks in
     const saved = await settle(bidId, readId, { status: 'ready', result: JSON.stringify(result), read_at: new Date() }, trx);
-    if (saved) await startQuote(trx, bidId, result.scope).catch((err) => logger.warn(`[bid-draft] quote not started for ${bidId}: ${errorTag(err)}`));
+    if (saved && !(auto && bid.status === 'new')) await startQuote(trx, bidId, result.scope).catch((err) => logger.warn(`[bid-draft] quote not started for ${bidId}: ${errorTag(err)}`));
   });
 }
 
-async function runRead(bidId, readId, emailed, added) {
+/** Marked Bid: starts the quote from the read already on file, if there is one. Never fails the decision it runs in. */
+async function startSavedQuote(conn, bidId) {
+  if (!bidDraftLive()) return;
+  await conn.transaction(async (trx) => {
+    const row = await trx(TABLE).where({ bid_id: bidId }).first('result');
+    await startQuote(trx, bidId, row?.result?.scope);
+  }).catch((err) => logger.warn(`[bid-draft] quote not started for ${bidId}: ${errorTag(err)}`));
+}
+
+async function runRead(bidId, readId, emailed, added, meter = null) {
   try {
     const files = [];
     for (const doc of emailed) files.push({ name: doc.filename || 'attachment.pdf', attachment_id: doc.id, data: await gmailClient.getAttachment(doc.gmail_id, doc.gmail_attachment_id) });
-    const result = await readDocuments([...files, ...added]);
-    await saveRead(bidId, readId, result);
+    const result = await readDocuments([...files, ...added], meter);
+    await saveRead(bidId, readId, result, Boolean(meter));
   } catch (err) {
     if (!(err instanceof DraftReadError)) logger.warn(`[bid-draft] read failed for ${bidId}: ${errorTag(err)}`);
     // A row this cannot reach reads as stopped once it is stale (isStale).
@@ -138,6 +151,16 @@ async function startDraft({ bidId, attachmentIds, added, actorId }) {
   const claim = await claimRead(bidId, actorId);
   if (claim.error) return claim;
   return { status: 202, finished: runRead(bidId, claim.readId, emailed, added) };
+}
+
+/** The portal's own read of a bid nobody has read (auto-read.js), start to finish. False when the bid is not its to read. */
+async function readByItself(bidId, meter) {
+  const emailed = await emailedPdfs(db, bidId);
+  if (!emailed.length) return false;
+  const claim = await claimRead(bidId, null, true);
+  if (claim.error) return false;
+  await runRead(bidId, claim.readId, emailed, [], meter);
+  return true;
 }
 
 /** Saves what the operator typed for one requirement; an empty value goes back to the kit or the draft. */
@@ -157,4 +180,4 @@ async function saveAnswer({ bidId, readId, itemId, value }) {
   });
 }
 
-module.exports = { loadDraft, startDraft, saveAnswer, draftPacket, approvePacket };
+module.exports = { loadDraft, startDraft, readByItself, startSavedQuote, saveAnswer, draftPacket, approvePacket };

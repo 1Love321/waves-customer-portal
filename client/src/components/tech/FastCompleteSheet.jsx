@@ -1045,7 +1045,7 @@ function useProductRows(ctx, serviceType, lane = null, { restoredFromUndo = null
     setRows((prev) => prev.map((row) => ({ ...row, product: withFreshStock(row.product, fresh) })));
   }, []);
   return {
-    rows, editingId, setEditingId, updateRow, addProduct, addProtocolPickerProduct,
+    rows, catalog: ctx.products, editingId, setEditingId, updateRow, addProduct, addProtocolPickerProduct,
     autoAddBaitRow, scaleRows, removeRow, followVisitMethod, applyFill, applyStock,
   };
 }
@@ -1189,7 +1189,7 @@ function FastCompleteForm({ service, request, ctx, submission, locked, photos, d
           {/* A clip being recorded keeps recording behind the photo manager, so photos wait until it is finished. */}
           <VisitCapture {...captureFor(service)} service={service} request={request} onNote={appendNote} locked={formLocked} /><PhotosSection serviceId={service?.id} request={request} photos={photos} locked={formLocked || busy} />
           <ProductsSection
-            products={products}
+            products={products} request={request}
             // With voice fill on, a way the tech picks for a product is stored as
             // picked (never "follows How"), so a dictated How cannot move it. 'how':
             // an unpicked spray still follows the How row here (not the note).
@@ -1221,7 +1221,7 @@ function FastCompleteForm({ service, request, ctx, submission, locked, photos, d
           <div className="tech-visit-tile-grid">
             <SweepChip on={form.sweptEaves} locked={formLocked} onToggle={() => setField('sweptEaves', !form.sweptEaves)} />
           </div>
-          <CloseoutExtras wrapUp={wrapUp} optional={[tipsAvailable]} backdateAlone={backdateAlone} clip={{ service, request, locked: formLocked }}>
+          <CloseoutExtras wrapUp={wrapUp} optional={[tipsAvailable]} backdateAlone={backdateAlone}>
             {tipsAvailable && (
               <TipSection
                 library={tips} tipId={form.tipId} customTip={form.customTip} locked={formLocked} quiet
@@ -1237,7 +1237,7 @@ function FastCompleteForm({ service, request, ctx, submission, locked, photos, d
       <CompleteFooter
         submission={wrapUp.lock(submission)}
         missingReason={missingReason}
-        warn={!!stockRow} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} undoSend={ctx.undoSend} waiting={missingReason} />}
+        warn={!!stockRow} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} />}
         label={SEND_LABEL} onSubmit={submit}
         coverProps={picker.coverProps}
       >
@@ -2714,7 +2714,7 @@ function ReportStep({
   const [editing, setEditing] = useState(false);
   const showDraft = draft && !writing;
   let footer = (
-    <CompleteFooter submission={wrapUp.lock(submission)} missingReason={completeMissing.reason} warn={!!completeMissing.stockRow} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} undoSend={ctx.undoSend} waiting={completeMissing.reason} />} label={sendLabelOf(ctx, SEND_LABEL)} onSubmit={onSubmit}>
+    <CompleteFooter submission={wrapUp.lock(submission)} missingReason={completeMissing.reason} warn={!!completeMissing.stockRow} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} />} label={sendLabelOf(ctx, SEND_LABEL)} onSubmit={onSubmit}>
       {stockButton}
       <TraceFooterButtons
         locked={locked}
@@ -2779,7 +2779,7 @@ function ReportStep({
 
 function VisitStepProducts({
   hidden, talk, productVoice, products, active, sprayMethod, ctx, productsOpen, setProductsOpen,
-  editAmounts, setEditAmounts, locked, picker, phase1, stationBaits, classic, areaAddOnOwn, boraCare, materials,
+  editAmounts, setEditAmounts, locked, picker, phase1, stationBaits, classic, areaAddOnOwn, boraCare, materials, request,
 }) {
   const productWarnings = useProductWarnings();
   if (hidden) return null;
@@ -2788,7 +2788,7 @@ function VisitStepProducts({
       <VoiceFillReview voice={productVoice} locked={locked} />
       {productsOpen || !classic ? (
         <ProductsSection
-          materials={materials} products={boraCare.otherProducts}
+          materials={materials} products={boraCare.otherProducts} request={request}
           method={sprayMethod} stickyPicks editAmounts={editAmounts} locked={locked}
           onToggleEdit={() => setEditAmounts((on) => !on)}
           other={picker.button} popover={picker.popover} search={classic ? null : picker.inlineSearch} classic={classic} onCollapse={() => setProductsOpen(false)}
@@ -2915,7 +2915,7 @@ function VisitStep({
           </VisitNote>
           <VisitCapture {...captureFor(service, capture)} service={service} request={request} onNote={appendNote} locked={busy} />{inspectionFindingsCard}
           <VisitStepProducts
-            hidden={diagUi.active} talk={talk} productVoice={productVoice} products={products} active={active}
+            request={request} hidden={diagUi.active} talk={talk} productVoice={productVoice} products={products} active={active}
             sprayMethod={sprayMethod} ctx={ctx} productsOpen={productsOpen} setProductsOpen={setProductsOpen}
             editAmounts={editAmounts} setEditAmounts={setEditAmounts} locked={locked} picker={picker}
             phase1={phase1} stationBaits={stationBaits} classic={keepsClassicCompleteSheet(service)} areaAddOnOwn={service.areaAddOnOwn} boraCare={boraCare} materials={materials}
@@ -2929,7 +2929,7 @@ function VisitStep({
             value={form.customerHome} locked={locked} onChange={pickCustomer}
             title={diagUi.customerHomeTitle} includeAgentChoice={diagUi.active} required={diagUi.active}
           />
-          <CloseoutExtras wrapUp={wrapUp} optional={[tips, blog.available, form.blogPost]} clip={{ service, request, locked }}>
+          <CloseoutExtras wrapUp={wrapUp} optional={[tips, blog.available, form.blogPost]}>
             <VisitTipAndBlogSection lines={talk.on}
               tips={tips} blog={blog} form={form} setCustomTip={setCustomTip} tipBlog={tipBlog} locked={locked}
               mic={{ serviceId: service?.id, onPendingChange: dictating.tip, onClip: tipClip.onClip, error: tipClip.error }}
@@ -2937,7 +2937,7 @@ function VisitStep({
           </CloseoutExtras>
         </fieldset>
       </VisitBody>
-      <StepFooter reason={footer.reason} error={footer.error} warn={warn} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} undoSend={ctx.undoSend} waiting={!footer.sends} />} label={footer.label} busy={footer.busy} disabled={footer.busy} secondaryAction={footer.secondaryAction} onAction={footer.onAction} coverProps={picker.coverProps}>
+      <StepFooter reason={footer.reason} error={footer.error} warn={warn} statusStrip={<WrapUpFooterStrip wrapUp={wrapUp} />} label={footer.label} busy={footer.busy} disabled={footer.busy} secondaryAction={footer.secondaryAction} onAction={footer.onAction} coverProps={picker.coverProps}>
         {stockButton}
       </StepFooter>
       {picker.sheet}
@@ -2954,13 +2954,15 @@ const recapOn = (service) => service?.recapEnabled === true;
 // stickyPicks (the report flow): a way the tech picks for a product stays that
 // way. The visit's way there is the note's read, which can change when the
 // report is written, so a pick never quietly follows it.
-function PickerProductPills({ pickerProducts = [], rows, locked, onPick }) {
+// On a phone the same products are the first of the sliding cards (`onCards`), so each shows once.
+function PickerProductPills({ pickerProducts = [], rows, locked, onPick, onCards }) {
+  const phone = useIsMobile();
   const available = pickerProducts.filter((item) => !rows.some((row) => String(row.productId) === String(item.id)));
-  if (!available.length) return null;
+  if (!available.length || (phone && onCards)) return null;
   return (
     <div className="tech-speed-chips" role="group" aria-label="Protocol product options">
       {available.map((item) => (
-        <Chip key={item.id} disabled={locked} label={`+ ${item.name}`} onClick={() => onPick(item)} />
+        <Chip key={item.id} productId={item.id} disabled={locked} label={`+ ${item.name}`} onClick={() => onPick(item)} />
       ))}
     </div>
   );
@@ -2979,10 +2981,17 @@ const placedMaterials = (materials, { ctx, service, diagUi }) => (slidesProducts
   ? { materialTiles: materials.tiles, materialsCard: () => null } : { materialTiles: null, materialsCard: materials.card });
 
 // The products of a general pest visit or re-service, each with its gallons or its amount in sight.
-function HouseMixLines({ products, method, dosageCtx, stickyPicks, locked, quickAmounts, materials }) {
-  const { rows, editingId, updateRow, scaleRows } = products;
+function HouseMixLines({ products, method, dosageCtx, stickyPicks, locked, quickAmounts, materials, request }) {
+  const { rows, catalog, editingId, updateRow, addProduct, addProtocolPickerProduct, scaleRows } = products;
+  const picks = dosageCtx?.pickerProducts || [];
+  const onAdd = (product) => {
+    const pick = picks.find((item) => String(item.id) === String(product.id));
+    if (pick) addProtocolPickerProduct(pick, method);
+    else addProduct(product, method);
+  };
   return (
     <PestProductLines
+      browse={{ catalog, picks, request, onAdd }}
       materials={materials} rows={rows} dosageCtx={dosageCtx} editingId={editingId} locked={locked} quickAmounts={quickAmounts} methodOf={(row) => rowMethod(row, method)}
       doseOf={(row) => suggestedDoseForRow(row, dosageCtx)} onRow={(id, patch) => updateRow(id, patch, method)} onScale={scaleRows}
       how={(row) => <RowMethodPicker row={row} method={method} sticky={stickyPicks} locked={locked} onChange={(patch) => updateRow(row.productId, patch, method)} />}
@@ -2992,7 +3001,7 @@ function HouseMixLines({ products, method, dosageCtx, stickyPicks, locked, quick
 
 function ProductsSection({
   products, method, editAmounts, locked, onToggleEdit, other, popover, onCollapse,
-  stickyPicks, taurusNote, quickAmounts, dosageCtx, search, classic, materials = null,
+  stickyPicks, taurusNote, quickAmounts, dosageCtx, search, classic, materials = null, request,
 }) {
   const { rows, editingId, setEditingId, updateRow, removeRow, addProtocolPickerProduct, scaleRows } = products;
   const editorId = useId();
@@ -3036,7 +3045,7 @@ function ProductsSection({
           </>
         )}
       </ProductsHead>
-      <PickerProductPills pickerProducts={dosageCtx?.pickerProducts} rows={rows} locked={locked} onPick={(item) => addProtocolPickerProduct(item, method)} />
+      <PickerProductPills pickerProducts={dosageCtx?.pickerProducts} rows={rows} locked={locked} onPick={(item) => addProtocolPickerProduct(item, method)} onCards={!classic && slidesProducts(dosageCtx)} />
       <ProductSizingControls rows={rows} dosageCtx={dosageCtx} />
       {classic ? <div className="tech-visit-tile-grid">
         {rows.map((row) => (
@@ -3048,7 +3057,7 @@ function ProductsSection({
             }}
           />
         ))}
-      </div> : slidesProducts(dosageCtx) ? <HouseMixLines materials={materials} products={products} method={method} dosageCtx={dosageCtx} stickyPicks={stickyPicks} locked={locked} quickAmounts={quickAmounts} /> : (
+      </div> : slidesProducts(dosageCtx) ? <HouseMixLines request={request} materials={materials} products={products} method={method} dosageCtx={dosageCtx} stickyPicks={stickyPicks} locked={locked} quickAmounts={quickAmounts} /> : (
         <ProductList
           rows={rows} locked={locked} openId={editingId} onOpen={setEditingId} detail={plannedAmountText}
           onActive={(row, active) => updateRow(row.productId, { active })}

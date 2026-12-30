@@ -160,7 +160,7 @@ function VisitsRow({ name, visits: some, free, children }) {
 
 function ServiceRow({ service, free, driveMinutes }) {
   const { name, visits } = service;
-  if (!visits) return <div className="px-4 py-3"><span className="block text-16 font-medium text-ink-primary">{name}</span><span className="mt-1 block text-14 text-ink-secondary">No data yet</span></div>;
+  if (!visits) return <div className="px-4 py-3"><span className="block text-16 font-medium text-ink-primary">{name}</span><span className="mt-1 block text-14 text-ink-secondary">No costed visits</span></div>;
   return <VisitsRow name={name} visits={service} free={free}><Details service={service} free={free} driveMinutes={driveMinutes} /></VisitsRow>;
 }
 

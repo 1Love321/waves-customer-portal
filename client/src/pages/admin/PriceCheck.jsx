@@ -105,7 +105,7 @@ function Study({ value: { services, competitors, targetPct, bundles, rareJobs } 
       <Card role="group" aria-label="Services" className="overflow-hidden">
         <p className="m-0 px-4 py-2 text-14 font-medium text-ink-secondary">Last 12 months</p>
         {[...services].sort(byNeed).map((service) => <Service key={service.key} service={service} targetPct={targetPct} />)}
-        {!services.length && <p className="m-0 px-4 pb-3 text-14 text-ink-secondary">No data yet</p>}
+        {!services.length && <p className="m-0 px-4 pb-3 text-14 text-ink-secondary">No services to compare yet</p>}
         <div className="pb-3">
           {bundles > 0 && <Line name="Two or more services, not counted" value={bundles} />}
           {rareJobs > 0 && <Line name="Rare one-time jobs, not listed" value={rareJobs} />}
