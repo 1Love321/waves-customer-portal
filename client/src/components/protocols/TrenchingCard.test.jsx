@@ -70,6 +70,12 @@ it("treats inside where termites are, and logs the gallons on each wall", () => 
   expect(section("Next visit").getByText("In 30 days")).toBeInTheDocument();
 });
 
+it("says which drilling tools we do not have, and not the patch we do", () => {
+  show();
+  expect(section("Drill").getAllByText("Not picked yet")).toHaveLength(2);
+  expect(section("Drill").getByText("Concrete patch")).toBeInTheDocument();
+});
+
 it("shows both parts when no estimate says the feet", () => {
   show({ soilFeet: null, concreteFeet: null, depthFt: null });
   tab("Treat");

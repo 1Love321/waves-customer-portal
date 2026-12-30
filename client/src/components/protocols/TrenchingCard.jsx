@@ -40,7 +40,7 @@ function Bring({ product, mix, parts, pictures, steps, layer }) {
     {parts.concrete && <RowCard title="Drill">
       <NotPicked name="SDS rotary hammer and bit" />
       <NotPicked name="Slab injector, side-spray tip" />
-      <NotPicked name="Concrete patch" />
+      <Item name="Concrete patch" />
     </RowCard>}
     <RowCard title="Site">
       <Item url={product.labelPicture || product.picture} href={product.labelUrl || undefined} name={`${product.name} label`} />
