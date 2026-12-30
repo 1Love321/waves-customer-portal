@@ -112,4 +112,12 @@ async function currentStockOutlook({ build = buildStockOutlook, readMark = stock
   return (await readHeld({ build, readMark, nowMs })).value;
 }
 
-module.exports = { LOOKAHEAD_DAYS, containerLevel, outlookEntry, lowReason, buildStockOutlook, stockChangeMark, currentStockOutlook };
+/** The snapshot for a job that can wait for the first one, and must not take "not read yet" for "nothing is low". */
+async function stockOutlookOnceRead({ build = buildStockOutlook, readMark = stockChangeMark } = {}) {
+  const { value, running } = await readHeld({ build, readMark });
+  const outlook = value || await running;
+  if (!outlook) throw new Error('The booked visits could not be read');
+  return outlook;
+}
+
+module.exports = { stockOutlookOnceRead, LOOKAHEAD_DAYS, containerLevel, outlookEntry, lowReason, buildStockOutlook, stockChangeMark, currentStockOutlook };

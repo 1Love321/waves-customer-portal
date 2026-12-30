@@ -19,7 +19,7 @@ const taurusModule = require('../services/taurus-yearly-count');
 const {
   buildWeeklyBuyList, weekBounds, deriveDemand, planGroups, toPlanProduct, UNASSIGNED,
 } = require('../services/procurement/weekly-buy-list');
-const { resolveHouseMix } = require('../services/procurement/pest-house-mix');
+const { resolveHouseMix, PEST_HOUSE_MIX } = require('../services/procurement/pest-house-mix');
 
 const visit = (id, tech, type, date = '2026-12-07', extra = {}) => ({ id, technician_id: tech, service_type: type, scheduled_date: date, ...extra });
 const noMix = { matched: [], missing: [] };
@@ -213,6 +213,16 @@ describe('demand per technician', () => {
     const out = planGroups({ groups, products: new Map(), techs }); // the note rides the plan loop, whatever the catalog holds
     expect(out.get('a').notes.join(' ')).toMatch(/Taurus SC is left out of 1 visit: the home reached the label's yearly limit, or its count is unavailable/);
     expect(out.get('b').notes.join(' ')).toMatch(/left out of 1 visit/);
+  });
+
+  test('two trucks: a list that buys the spare pack does not also say there is nothing to buy', () => {
+    const truck = (technicianId, name, amount) => ({ technicianId, name, amount });
+    const trucks = new Map([['p1', { unnamed: 0, trucks: [truck('a', 'Alex', 90), truck('b', 'Blake', 10)] }]]);
+    const lists = (over) => planGroups({ groups: new Map([['a', group([['p1', demand(10)]])], ['b', group([['p1', demand(130)]])]]), products: new Map([['p1', plan({ onHand: 100, ...over })]]), techs, trucks });
+    expect(lists().get('a').covered).toHaveLength(1);
+    const spare = lists({ floorKey: PEST_HOUSE_MIX.find((entry) => entry.floor).key }).get('a');
+    expect(spare.items).toMatchObject([{ packs: 1 }]);
+    expect(spare.covered).toEqual([]);
   });
 
   test('a bare pest label that resolves to the one-time pest service gets the mix; one that resolves to nothing is unplanned', () => {

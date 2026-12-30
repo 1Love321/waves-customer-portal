@@ -44,6 +44,8 @@ function whyCount(product, split) {
 
 /** For the stock-low: kind (attention-bell-kinds.js): each truck that is low, unless the product is low for the company already. */
 async function loadLowTrucks(alreadyLow) {
+  if (!await truckSplit().splitTrucks(db)) return [];
+  await require('./procurement/stock-outlook').stockOutlookOnceRead(); // a bell must not close because the visits were not read yet
   return (await truckLimits().lowTrucks()).filter(({ product }) => !alreadyLow.has(product.id)).map(({ product, truck }) => item({
     id: `${product.id}:${truck.technicianId}`, productId: product.id, name: product.name, templates: [(name) => `${truck.name}'s truck is low on ${name}`],
     why: `${amount(truck.amount, product.inventory_unit)} left, low at ${amount(truck.lowAt, product.inventory_unit)}.`, doneWhen: 'restocked',

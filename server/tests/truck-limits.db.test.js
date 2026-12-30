@@ -13,7 +13,7 @@ jest.mock('../models/db', () => {
   return new Proxy(target, { get: (_, key) => { const value = mockHeld.trx[key]; return typeof value === 'function' ? value.bind(mockHeld.trx) : value; } });
 });
 // The booked-visit read is an hourly snapshot (stock-outlook.js); here it is set by each test, or built on the spot.
-jest.mock('../services/procurement/stock-outlook', () => ({ ...jest.requireActual('../services/procurement/stock-outlook'), currentStockOutlook: async () => mockHeld.outlook }));
+jest.mock('../services/procurement/stock-outlook', () => ({ ...jest.requireActual('../services/procurement/stock-outlook'), currentStockOutlook: async () => mockHeld.outlook, stockOutlookOnceRead: async () => mockHeld.outlook }));
 const mockUser = {};
 jest.mock('../middleware/admin-auth', () => ({
   ...jest.requireActual('../middleware/admin-auth'),
@@ -22,12 +22,13 @@ jest.mock('../middleware/admin-auth', () => ({
   requireAdmin: (_req, res, next) => (mockUser.role === 'admin' ? next() : res.status(403).json({ error: 'Admin access required' })),
 }));
 const { startTrucks, moveBetweenTrucks } = require('../services/truck-split-changes');
+const { recordTruckCount } = require('../services/truck-stock');
 const { splitWithMarks } = require('../services/truck-limits');
 const { KINDS } = require('../services/attention-bell-kinds');
 const { buildStockOutlook } = require('../services/procurement/stock-outlook');
-const { buildWeeklyBuyList } = require('../services/procurement/weekly-buy-list');
+const { buildWeeklyBuyList, weekBounds } = require('../services/procurement/weekly-buy-list');
 const { wholeOf, detailFor } = require('../services/procurement/weekly-buy-alert');
-const { etDateString } = require('../utils/datetime-et');
+const { forecastForTechnician } = require('../services/waveguard-inventory-forecast');
 
 jest.setTimeout(60000);
 
@@ -130,6 +131,42 @@ postgres('each truck on its own', () => {
     expect(await seen()).toEqual([[148, false], [148, false], [148, false]].map(([amount]) => [amount, false]));
   });
 
+  test("a technician's own request says what is on their truck, never the company's stock", async () => {
+    await start();
+    await insert('product_restock_requests', { product_id: product, status: 'open', current_stock: 148, target_stock: 200, created_by: alex });
+    const request = async () => (await get('/restock-requests')).requests.find(({ productId }) => productId === product);
+    as('technician', alex);
+    expect(await request()).toMatchObject({ liveStock: 18, currentStock: null, targetStock: null });
+    as('admin', sam);
+    expect(await request()).toMatchObject({ liveStock: 148, currentStock: 148, targetStock: 200 });
+  });
+
+  test('a truck can be low on a product the company has no total for', async () => {
+    await start();
+    await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: null });
+    booked({ [alex]: { need: 48, held: 18 } });
+    as('technician', alex);
+    expect((await get(`?stock=low&search=${encodeURIComponent((await row()).name)}`)).products).toHaveLength(1);
+  });
+
+  test('a limit typed in a stock unit that has changed since is refused', async () => {
+    await start();
+    as('admin', sam);
+    expect((await put({ truckLimits: [{ technicianId: alex, lowAt: 32 }], expectedInventoryUnit: 'gal' })).status).toBe(409);
+    expect((await marks())[1].typedLowAt).toBeNull();
+  });
+
+  test("a technician's forecast keeps their own amounts that do not convert", async () => {
+    await start();
+    const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
+    const visit = (technician_id) => insert('scheduled_services', { customer_id, technician_id, service_type: 'Lawn Care', scheduled_date: weekBounds().fromDate, status: 'confirmed' });
+    const [mine, theirs] = [await visit(alex), await visit(sam)];
+    const odd = (serviceId, amount) => ({ serviceId, amount, unit: 'lb', inventoryAmount: null });
+    const { products: [line] } = await forecastForTechnician({ products: [{ productId: product, productName: 'Sample', appointments: [], mismatchAppointments: [odd(mine, 3), odd(theirs, 5)] }], errors: [], skippedNonProgram: [] },
+      { technicianId: alex }, trx);
+    expect(line).toMatchObject({ onHand: 18, unconvertedDemand: 3, unitMismatchCount: 1, conversionConfidence: 'needs_review' });
+  });
+
   test('Low Stock lists and counts what is low on their truck', async () => {
     await start();
     booked({ [alex]: { need: 48, held: 18 } });
@@ -151,7 +188,7 @@ postgres('each truck on its own', () => {
   describe('the Monday list', () => {
     const visits = async (technician_id, count) => {
       const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
-      for (let i = 0; i < count; i += 1) await insert('scheduled_services', { customer_id, technician_id, service_type: 'Pest Control', scheduled_date: etDateString(), window_start: '09:00:00', status: 'confirmed' });
+      for (let i = 0; i < count; i += 1) await insert('scheduled_services', { customer_id, technician_id, service_type: 'Pest Control', scheduled_date: weekBounds().fromDate, window_start: '09:00:00', status: 'confirmed' });
     };
     const list = async () => {
       const built = await buildWeeklyBuyList({ knex: trx });
@@ -188,6 +225,27 @@ postgres('each truck on its own', () => {
       expect(mine(alex)).toMatchObject({ shortQty: 20 });
       expect(mine(alex).move).toBeUndefined();
       expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
+    });
+
+    test('a delivery already counted on a truck, but not named yet, is not there twice', async () => {
+      await start();
+      await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: 158 });
+      await trx('product_inventory_movements').insert({ product_id: product, movement_type: 'restock', quantity: 10, unit: 'fl_oz', stock_before: 148, stock_after: 158, created_at: trx.raw('clock_timestamp()') });
+      await recordTruckCount({ technicianId: alex, truckId: alexTruck, productId: product, quantity: 28, unit: 'fl_oz', actor: { id: alex, role: 'technician' } }, trx);
+      await visits(alex, 4);
+      expect((await list()).mine(alex)).toMatchObject({ needQty: 40, onHand: 28, shortQty: 12 });
+    });
+
+    test('what the other truck can spare is not called enough when it is not', async () => {
+      await start();
+      await visits(sam, 12);
+      await visits(alex, 5);
+      const { mine } = await list();
+      expect(mine(alex)).toMatchObject({ shortQty: 32, move: { from: 'Sam', spare: 10, quantity: 10 } });
+      const built = await buildWeeklyBuyList({ knex: trx });
+      const said = detailFor(wholeOf(built), built);
+      expect(said).toContain(', Sam has 10 fl oz to spare, which leaves 22 fl oz to buy');
+      expect(said).not.toContain('or move 10 fl oz');
     });
 
     test('with one truck the list is the one company count it always was', async () => {

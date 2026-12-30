@@ -360,7 +360,7 @@ function planGroups({ groups, products, techs, trucks = new Map() }) {
   applySpareFloor({ order, lines, groups });
   // Short on one truck and not on this one: said, so nobody buys it for both.
   const shortOnATruck = new Set([...lines.values()].flat().filter((line) => line.truck && line.short > 0).map((line) => line.pid));
-  const coveredBy = (key) => lines.get(key).filter((line) => line.truck && !(line.short > 0) && shortOnATruck.has(line.pid))
+  const coveredBy = (key) => lines.get(key).filter((line) => line.truck && !(line.short > 0) && !line.packs && shortOnATruck.has(line.pid))
     .map((line) => ({ name: line.product.name, needQty: line.need, onHand: line.onHand, unit: line.product.unit }));
   const out = new Map();
   for (const key of order) out.set(key, groupEntry({ key, group: groups.get(key), lines: lines.get(key), notes: notes.get(key), sharing, techs, covered: coveredBy(key) }));

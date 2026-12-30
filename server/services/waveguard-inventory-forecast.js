@@ -364,7 +364,8 @@ async function ownTruckProducts(rows, { own, actor, knex }) {
     return {
       ...row, appointments, mismatchAppointments, onHand: amount, lowStockThreshold: lowAt, firstShortDate: null,
       committedDemand: exact(appointments.reduce((sum, entry) => sum + Number(entry.inventoryAmount || entry.amount || 0), 0)),
-      unconvertedDemand: 0, unitMismatchCount: mismatchAppointments.length,
+      unconvertedDemand: exact(mismatchAppointments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)), unitMismatchCount: mismatchAppointments.length,
+      conversionConfidence: mismatchAppointments.length ? 'needs_review' : appointments.find((entry) => entry.conversionConfidence !== 'exact_unit')?.conversionConfidence || 'exact_unit',
     };
   }).filter((row) => row.appointments.length + row.mismatchAppointments.length).map(finishRow).sort(byUrgency);
 }

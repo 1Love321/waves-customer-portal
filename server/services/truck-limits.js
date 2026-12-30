@@ -53,7 +53,7 @@ async function ownTruck(technicianId, products, conn = db) {
   return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
 }
 
-const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
 
 /** Each truck that is low: [{ product, truck }], none with one truck. */
 async function lowTrucks(conn = db) {

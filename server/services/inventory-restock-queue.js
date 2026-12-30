@@ -73,6 +73,15 @@ async function officeOrderLinks(rows) {
   });
 }
 
+// What a request says of the stock: the company's, or a technician's own truck's once there are two.
+async function requestStock(rows, { officeDetail, createdBy }) {
+  const number = (n) => (n != null ? Number(n) : null);
+  const products = rows.map((row) => ({ id: row.product_id, name: row.product_name, inventory_unit: row.inventory_unit, inventory_on_hand: row.inventory_on_hand }));
+  const own = officeDetail ? null : await require('./truck-limits').ownTruck(createdBy, products);
+  if (own) return (row) => ({ currentStock: null, liveStock: own.get(row.product_id).amount, targetStock: null });
+  return (row) => ({ currentStock: number(row.current_stock), liveStock: number(row.inventory_on_hand), targetStock: number(row.target_stock) });
+}
+
 async function listRestockRequests({ status = 'active', limit = 100, showSpend = false, officeDetail = true, requestId, productId, createdBy } = {}) {
     if (requestId && require('joi').string().guid().validate(requestId).error) throw Object.assign(new Error('Invalid restock request id'), { statusCode: 400, isOperational: true });
     if (productId && require('joi').string().guid().validate(productId).error) throw Object.assign(new Error('Invalid product id'), { statusCode: 400, isOperational: true });
@@ -112,6 +121,7 @@ async function listRestockRequests({ status = 'active', limit = 100, showSpend =
       .limit(Math.max(1, Math.min(200, Number(limit) || 100)));
     query = applyRestockQueueFilters(query, { status, hasOrders, requestId, productId, createdBy });
     const rows = await query;
+    const stockFor = await requestStock(rows, { officeDetail, createdBy });
     const linksFor = officeDetail ? await officeOrderLinks(rows) : () => NO_ORDER_LINKS;
     // Technicians see the order outcome (placed / needs review), never the
     // spend: a single-product order total IS the unit cost — owner-only,
@@ -131,10 +141,8 @@ async function listRestockRequests({ status = 'active', limit = 100, showSpend =
         boughtAt: boughtAt(row),
         closedAt: row.closed_at,
         cameIn: cameIn(row),
-        currentStock: row.current_stock != null ? Number(row.current_stock) : null,
-        liveStock: row.inventory_on_hand != null ? Number(row.inventory_on_hand) : null,
+        ...stockFor(row),
         inventoryUnit: row.inventory_unit,
-        targetStock: row.target_stock != null ? Number(row.target_stock) : null,
         vendor: officeDetail ? shownVendor(row) : null,
         // vendorSku, vendorProductUrl, and vendorSearchUrl when no product page is saved (vendor-order-links.js).
         ...linksFor(row),

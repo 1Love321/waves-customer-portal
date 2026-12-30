@@ -19,12 +19,14 @@ function shareCompany(needs) {
 
 /**
  * Two trucks (owner 2026-12-30): each list takes from its own truck first. What is on order, and stock nobody has said which
- * truck got, then goes out once, in order. A list with no truck takes what the trucks have over. What a truck has over is
+ * truck got (as far as the total has it over what the trucks were counted at, which may be that same delivery), then goes out
+ * once, in order. A list with no truck takes what the trucks have over. What a truck has over is
  * offered to a list that is still short, never promised twice. `splits`: truck-split.js splitOf().
  */
 function shareTrucks(needs, splits) {
+  const loose = ({ onHand }, { trucks, unnamed }) => Math.min(unnamed, Math.max(0, trucks.reduce((left, { amount }) => exact(left - (amount ?? 0)), onHand ?? 0)));
   const stock = new Map(needs.map(({ pid, product }) => [pid, {
-    shared: { left: product.onOrder + splits.get(pid).unnamed },
+    shared: { left: product.onOrder + loose(product, splits.get(pid)) },
     trucks: splits.get(pid).trucks.map(({ technicianId, name, amount }) => ({ technicianId, name, left: amount ?? 0 })),
   }]));
   const draw = (need, from) => {

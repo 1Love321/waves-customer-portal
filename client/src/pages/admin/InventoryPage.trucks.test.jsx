@@ -152,7 +152,7 @@ describe('the stock form', () => {
     choose('Alex low at (fl oz)', '20');
     choose('Sam low at (fl oz)', '');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent('/inventory/product-1')).toEqual([{ truckLimits: [{ technicianId: 'sam', lowAt: null }, { technicianId: 'alex', lowAt: 20 }] }]));
+    await waitFor(() => expect(sent('/inventory/product-1')).toEqual([{ truckLimits: [{ technicianId: 'sam', lowAt: null }, { technicianId: 'alex', lowAt: 20 }], expectedInventoryUnit: 'fl_oz' }]));
   });
 
   it('leaves the company total out of Edit', async () => {

@@ -113,7 +113,7 @@ const stockNote = (item) => {
   return forVisits(item) ? `${left}, booked visits need ${amount(item.onHand + (item.onOrder || 0) + item.visitShort, item.unit)}` : left;
 };
 
-const moveNote = ({ move, unit }) => move && `or move ${amount(move.quantity, unit)} from ${move.from}`;
+const moveNote = ({ move, unit, shortQty }) => move && (move.quantity < shortQty ? `${move.from} has ${amount(move.quantity, unit)} to spare` : `or move ${amount(move.quantity, unit)} from ${move.from}`);
 const noteOf = (item) => [stockNote(item), moveNote(item), waitText(item.waitFor)].filter(Boolean).join(', ');
 
 // Two trucks short of one product: the row is about both.

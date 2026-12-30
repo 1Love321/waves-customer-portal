@@ -106,7 +106,9 @@ export function withLimits(product, changes) {
   for (const { technicianId } of trucksOf(product)) {
     const typed = body[limitKey(technicianId)];
     delete body[limitKey(technicianId)];
-    if (typed !== undefined) (body.truckLimits ||= []).push({ technicianId, lowAt: typed === "" ? null : Number(storedStock(product, typed)) });
+    if (typed === undefined) continue;
+    (body.truckLimits ||= []).push({ technicianId, lowAt: typed === "" ? null : Number(storedStock(product, typed)) });
+    body.expectedInventoryUnit = product.inventoryUnit || "";
   }
   return body;
 }
