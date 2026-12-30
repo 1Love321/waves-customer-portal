@@ -459,6 +459,24 @@ router.post('/:id([0-9a-fA-F-]{36})/records', async (req, res, next) => {
   }
 });
 
+// PUT and DELETE /:id/records/:recordId: fix or remove one service entry (the office's, as costs are)
+const entryOf = (req) => ({ equipmentId: req.params.id, entryId: req.params.recordId, actorId: req.technicianId });
+router.put('/:id([0-9a-fA-F-]{36})/records/:recordId([0-9a-fA-F-]{36})', requireAdmin, async (req, res, next) => {
+  try {
+    res.json({ record: await equipmentService.updateMaintenance({ ...entryOf(req), body: req.body || {} }) });
+  } catch (err) {
+    next(err);
+  }
+});
+router.delete('/:id([0-9a-fA-F-]{36})/records/:recordId([0-9a-fA-F-]{36})', requireAdmin, async (req, res, next) => {
+  try {
+    await equipmentService.deleteMaintenance(entryOf(req));
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /records/recent — recent across all equipment
 router.get('/records/recent', async (req, res, next) => {
   try {
