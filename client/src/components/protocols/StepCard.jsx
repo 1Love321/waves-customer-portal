@@ -1,5 +1,6 @@
 // admin-ui-standard: v1
 import React from "react";
+import AssessmentCard from "./AssessmentCard";
 import BedBugCard from "./BedBugCard";
 import BeeWaspCard from "./BeeWaspCard";
 import BoraCareCard from "./BoraCareCard";
@@ -39,6 +40,7 @@ const CARDS = {
   wdo: WdoCard,
   plugging: PluggingCard,
   soilTest: SoilTestCard,
+  assessment: AssessmentCard,
 };
 
 /** The key of the step card a procedure or an SOP has, or undefined. */

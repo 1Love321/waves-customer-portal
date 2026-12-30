@@ -32,6 +32,10 @@ const STEP_CARDS = {
     attach: ({ procedures }) => require('./termite-inspection-card').attachTermiteInspectionCards(procedures),
     withCard: (sop) => require('./termite-inspection-card').withTermiteInspectionCard(sop),
   },
+  assessment: {
+    attach: ({ procedures }) => require('./assessment-card').attachAssessmentCards(procedures),
+    withCard: (sop) => require('./assessment-card').withAssessmentCard(sop),
+  },
   wdo: {
     attach: ({ procedures }) => require('./wdo-card').attachWdoCards(procedures),
     withCard: (sop) => require('./wdo-card').withWdoCard(sop),
