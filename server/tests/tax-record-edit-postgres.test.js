@@ -95,6 +95,14 @@ describeOrSkip('edit and delete on Taxes', () => {
       expect((await saved(id)).slice(2, 4)).toEqual(['60.00', '30.00']);
     });
 
+    test('a charge with no deductible saved never deducts more than it cost', async () => {
+      const id = await add({ tax_deductible_amount: null });
+      expect((await call('PATCH', `/expenses/${id}`, { amount: 80 }))[0]).toBe(200);
+      expect((await saved(id)).slice(2, 4)).toEqual(['80.00', null]);
+      expect((await call('PATCH', `/expenses/${id}`, { amount: 60, categoryId: insurance.id }))[0]).toBe(200);
+      expect((await saved(id)).slice(2, 4)).toEqual(['60.00', '60.00']);
+    });
+
     test('a charge already in the books keeps its date, and takes a new amount', async () => {
       const id = await add();
       const { postJournalEntry } = require('../services/accounting/ledger');

@@ -35,10 +35,11 @@ const categoryName = async (trx, expense) => (await trx('expense_categories').wh
 async function changeAmount(trx, before, value) {
   const amount = typedAmount(value);
   const row = trx('expenses').where({ id: before.id });
+  const now = await row.clone().first('category_id', 'notes', 'tax_deductible_amount');
+  // None saved means all of it. A category picked in this save has filled one in, from the old amount.
+  if (now.tax_deductible_amount == null) return row.update({ amount });
   const booked = before.tax_deductible_amount;
-  if (booked == null) return row.update({ amount });
-  const usual = Number(booked) === usualDeductible(await categoryName(trx, before), before);
-  const now = await row.clone().first('category_id', 'notes');
+  const usual = booked == null || Number(booked) === usualDeductible(await categoryName(trx, before), before);
   return row.update({ amount, tax_deductible_amount: usual ? usualDeductible(await categoryName(trx, now), { ...now, amount }) : Math.min(Number(booked), amount) });
 }
 
