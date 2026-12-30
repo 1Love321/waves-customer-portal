@@ -112,7 +112,7 @@ suite('the Claude key', () => {
     const { key } = await addKey('Default');
     expect((await send('POST', '/api/admin/claude-access/keys', staff(), { name: ' default ' })).status).toBe(409);
     expect(await works(key)).toBe(200);
-    for (const name of ['', '   ', 'x'.repeat(41), 7]) expect((await send('POST', '/api/admin/claude-access/keys', staff(), { name })).status).toBe(400);
+    for (const name of ['', '   ', 'x'.repeat(41), 7, 'a\u0000b']) expect((await send('POST', '/api/admin/claude-access/keys', staff(), { name })).status).toBe(400);
   });
 
   test('the key in use before keys had names still works, and a renewal ends it for good', async () => {
