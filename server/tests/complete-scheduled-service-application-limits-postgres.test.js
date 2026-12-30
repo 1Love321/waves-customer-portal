@@ -133,13 +133,21 @@ const bells = (f) => mockPg('notifications').whereRaw("metadata->>'customerId' =
 
 postgres('closeout: a hard product count limit flags, never refuses', () => {
   const savedGate = process.env.GATE_LAWN_V13;
+  let stock = [];
   beforeAll(async () => {
     process.env.DATA_HYGIENE_VAULT_KEY = 'synthetic-visit-summary-test-key';
     mockPg = knex({ client: 'pg', connection, pool: { min: 0, max: 4 } });
+    // Another suite can leave these real products counted and near zero, and a visit here would add a stock warning of its own.
+    stock = await mockPg('products_catalog').whereIn('name', ['Celsius WG', 'Arena 50 WDG']).select('id', 'inventory_on_hand');
+    await mockPg('products_catalog').whereIn('id', stock.map((row) => row.id)).update({ inventory_on_hand: 1000 });
   });
   beforeEach(() => { process.env.GATE_LAWN_V13 = 'true'; });
   afterEach(() => { if (savedGate === undefined) delete process.env.GATE_LAWN_V13; else process.env.GATE_LAWN_V13 = savedGate; jest.restoreAllMocks(); });
-  afterAll(async () => { if (mockPg) await mockPg.destroy(); });
+  afterAll(async () => {
+    if (!mockPg) return;
+    for (const { id, inventory_on_hand } of stock) await mockPg('products_catalog').where({ id }).update({ inventory_on_hand });
+    await mockPg.destroy();
+  });
 
   test('a 3rd Celsius application in the year (limit 2): the visit completes, the product is recorded, the completion carries the flag, the office is notified once', async () => {
     const f = await seedLawnVisit({ priorApplications: 2 });
