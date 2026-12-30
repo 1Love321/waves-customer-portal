@@ -83,6 +83,12 @@ describe('two or more customers in one hour', () => {
     });
     expect(moved.text).toContain('Sample A, Quarterly Pest Control Service (office);');
     for (const email of [edited, moved]) expect(email.issues).toEqual([]);
+    // The office edit came first: the night tool put B into a taken hour.
+    const first = await emailFor(pair, {
+      reschedule_log: [night, move('A', 'admin', '2026-12-01T15:00:00Z', { new_window: '10:00-11:00' })],
+      scheduled_services: [{ id: 'A', customer_asked_time_at: '2026-12-27T15:00:00Z' }],
+    });
+    expect(first.issues).toEqual([expect.objectContaining({ type: 'night_shared_hour' })]);
   });
 
   test('one customer, two technicians, two hours or a past day is not a pair', async () => {

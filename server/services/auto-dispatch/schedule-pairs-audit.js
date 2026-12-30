@@ -62,15 +62,19 @@ const isLengthEdit = (r) => toDateStr(r.original_date) === toDateStr(r.new_date)
 
 function unloggedPlacement(visit, stamp) {
   const [booked, edited] = [ms(visit.created_at), ms(stamp?.customer_asked_time_at)];
-  // The edit form moves a visit with no log row and stamps the office's answer about the time in the same write.
+  // The edit form moves a visit with no log row and stamps the office's answer about the time in the same write. A customer
+  // who only confirms the booked time leaves the same stamp: that reads as an edit too, so a fault is never claimed on a guess.
   return edited > booked ? { by: 'office', at: edited } : { by: 'none', at: booked };
 }
 
 function loggedPlacement(visit, moves, stamp) {
   const newest = moves.find((r) => !isLengthEdit(r));
   if (!newest) return unloggedPlacement(visit, stamp);
-  // The visit left that slot by an edit with no log row: the office's, at an unknown time.
-  if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) return { by: 'office', at: null };
+  // The visit left that slot by an edit with no log row: the office's, at the time that edit stamped, else unknown.
+  if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) {
+    const edited = ms(stamp?.customer_asked_time_at);
+    return { by: 'office', at: edited > ms(newest.created_at) ? edited : null };
+  }
   return { by: customerRequested(newest) ? 'customer' : placerKind(newest.initiated_by), at: ms(newest.created_at) };
 }
 
