@@ -238,6 +238,8 @@ describe("Referral Partners in Quick Links", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("switch", { name: "Heads-up for Suncoast Mowing Test" })).toBeChecked();
+    // Saved at once, so PageSwipe must not count it as a form's unsaved switch.
+    expect(screen.getByRole("switch", { name: "Heads-up for Suncoast Mowing Test" }).closest(".ui-switch-row")).toBeNull();
     expect(screen.queryByText("Heads-up SMS OK")).not.toBeInTheDocument();
     // The remove X is a full 44 px tap target.
     expect(screen.getByRole("button", { name: "Remove Suncoast Mowing Test" }).className).toContain("min-w-11");

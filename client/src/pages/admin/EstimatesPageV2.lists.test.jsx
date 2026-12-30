@@ -138,6 +138,8 @@ it("offers no 1× option or invoice mode on a customer's own plan quote, even on
   fireEvent.click(screen.getByRole("button", { name: "Own Mint On", exact: true }));
   await menuFor("Staff Quote");
   expect(screen.getByRole("switch", { name: "1× Option" })).not.toBeChecked();
+  // Saved at once, so PageSwipe must not count it as a form's unsaved switch.
+  expect(screen.getByRole("switch", { name: "1× Option" }).closest(".ui-switch-row")).toBeNull();
   expect(screen.getByRole("switch", { name: "Invoice mode" })).not.toBeChecked();
 });
 

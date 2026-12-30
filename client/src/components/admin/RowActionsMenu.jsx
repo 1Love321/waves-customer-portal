@@ -7,7 +7,7 @@ import { Button, Dialog, DialogBody, DialogHeader, DialogTitle, Switch, cn } fro
 // A label, so a tap anywhere on the row turns it.
 function SettingRow({ item, onTurn }) {
   return (
-    <label title={item.title || undefined} className="ui-switch-row flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2 text-ui-body font-medium text-zinc-700">
+    <label title={item.title || undefined} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2 text-ui-body font-medium text-zinc-700">
       <span>{item.label}</span>
       <Switch aria-label={item.label} checked={item.on} disabled={item.disabled} onChange={() => onTurn(item)} />
     </label>

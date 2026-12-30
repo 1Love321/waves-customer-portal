@@ -302,6 +302,8 @@ describe("Settings new UI foundation", () => {
       && options?.method === "PUT"
       && options.body === JSON.stringify({ closed: ["thanksgiving"] }))).toBe(true));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Thanksgiving closed" })).toBeChecked());
+    // Saved at once, so PageSwipe must not count it as a form's unsaved switch.
+    expect(screen.getByRole("switch", { name: "Thanksgiving closed" }).closest(".ui-switch-row")).toBeNull();
     expect(screen.getByRole("switch", { name: "4th of July closed" })).not.toBeChecked();
   });
 

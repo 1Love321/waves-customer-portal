@@ -48,7 +48,7 @@ function PartnerRow({ row, busyId, onToggleActive, onToggleNotify, onRemove }) {
         )}
       </div>
       <div className="u-mobile-slider flex flex-wrap items-center gap-1.5 shrink-0">
-        <label className="ui-switch-row mr-auto flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pr-2 sm:mr-0 text-ui-body text-zinc-900">
+        <label className="mr-auto flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pr-2 sm:mr-0 text-ui-body text-zinc-900">
           <span>Heads-up</span>
           <Switch aria-label={`Heads-up for ${row.businessName}`} checked={Boolean(row.notifySmsEnabled)} disabled={busy} onChange={() => onToggleNotify(row)} />
         </label>
