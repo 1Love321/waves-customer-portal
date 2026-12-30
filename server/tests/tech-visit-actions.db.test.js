@@ -158,6 +158,26 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(await run('take_visit_payment', { invoice_id: bill.id, how: 'cash' })).toMatchObject({ code: 'not_allowed' });
   });
 
+  test('cash for a past visit says it also finishes that visit; if that changes, a new card; a year paid ahead goes to the office', async () => {
+    const input = { invoice_id: bill.id, how: 'cash' };
+    const FINISHES = 'Also finishes the visit on';
+    const { gates } = require('../config/feature-gates');
+    gates.invoiceIssuedClosesVisit = true;
+    try {
+      await trx('scheduled_services').where({ id: mine.id }).update({ status: 'on_site', scheduled_date: trx.raw('scheduled_date - 1') });
+      const card = await run('take_visit_payment', input);
+      expect(words(card)).toContain(FINISHES);
+      await trx('scheduled_services').where({ id: mine.id }).update({ status: 'cancelled' });
+      expect(await run('take_visit_payment', { ...input, confirmed: true, _verified_payment: card._version })).toMatchObject({ code: 'preview_changed' });
+      await trx('scheduled_services').where({ id: mine.id }).update({ status: 'completed' });
+      expect(words(await run('take_visit_payment', input))).not.toContain(FINISHES);
+      expect(asked).toEqual([]);
+    } finally { gates.invoiceIssuedClosesVisit = false; }
+    const [term] = await trx('annual_prepay_terms').insert({ customer_id: mine.customer_id, term_start: '2027-01-01', term_end: '2027-12-31', prepay_amount: 149, prepay_invoice_id: bill.id }).returning('id');
+    await trx('scheduled_services').where({ id: mine.id }).update({ annual_prepay_term_id: term.id });
+    expect(await run('take_visit_payment', input)).toMatchObject({ code: 'year_ahead' });
+  });
+
   test('a draft bill and an old one behind many newer ones can be paid; a payer\'s, a held and a processing one cannot', async () => {
     const cash = () => run('take_visit_payment', { invoice_id: bill.id, how: 'cash' });
     const change = (fields) => trx('invoices').where({ id: bill.id }).update(fields);

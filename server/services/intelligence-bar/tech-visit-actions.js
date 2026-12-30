@@ -11,6 +11,7 @@ const { refusal, callApp } = require('./tech-app-call');
 const { dateOnlyString } = require('../../utils/date-only');
 const { invoiceAmountDue, isInvoiceCollectibleStatus, invoiceHeldForChemicalReview } = require('../invoice-helpers');
 const payerLinkage = require('../payer-linkage');
+const { resolveInvoiceTermId } = require('../invoice-prepay');
 const { technicianCurrentVisitFilter, technicianServicesCustomer, technicianMayChargeCardOnFile } = require('../technician-visit-scope');
 const { techBillingLive, techCardOnFileLive, checkoutTenderReceiptLive } = require('../../config/feature-gates');
 
@@ -203,7 +204,7 @@ const canCollect = (bill) => isInvoiceCollectibleStatus(bill.status) && !invoice
 async function billFor({ invoice_id: invoiceId, service_id: serviceId }, who) {
   if (!invoiceId && !serviceId) return { failed: refusal('Ask which bill or visit the payment is for.', 'which_bill') };
   const named = await db('invoices').where(invoiceId ? { id: invoiceId } : { scheduled_service_id: serviceId })
-    .select('id', 'customer_id', 'scheduled_service_id', 'line_items', 'invoice_number', 'status', 'total', 'credit_applied', 'amount_paid', 'scheduled_send_error');
+    .select('id', 'customer_id', 'scheduled_service_id', 'annual_prepay_term_id', 'line_items', 'invoice_number', 'status', 'total', 'credit_applied', 'amount_paid', 'scheduled_send_error');
   const customerId = named[0]?.customer_id;
   if (!customerId || !await technicianServicesCustomer(callerOf(who), customerId)) return { failed: refusal('No bill is there for a customer on their route.', 'no_bill') };
   const payer = await payerLinkage.loadLivePayerLinkage(customerId);
@@ -236,14 +237,24 @@ async function mayRecord({ techId }) {
   return techBillingLive() && Boolean(await db('technicians').where({ id: techId, can_manage_billing: true }).first('id'));
 }
 
+/** A payment recorded by hand can also finish the visit it is for (GATE_INVOICE_ISSUED_CLOSES_VISIT). The app's own rule says when;
+ * a check that fails throws, so no card is shown. */
+async function visitItFinishes(invoiceId) {
+  const invoice = await db('invoices').where({ id: invoiceId }).first();
+  const visit = await require('../invoice-issued-closeout').issuedCloseoutTarget(invoice, { trigger: 'paid' });
+  return visit && `Also finishes the visit on ${visit.date}, with no report: ${visit.serviceType}`;
+}
+
 async function previewPayment(input, who, signIn) {
   const saved = input.how === 'saved_card';
   if (!saved && !await mayRecord(who)) return refusal(`The office has not turned on payments for this technician. ${ASK_OFFICE}`, 'not_allowed');
   const { bill, customer, failed } = await billFor(input, who);
   if (failed) return failed;
+  if (await resolveInvoiceTermId(bill, db, { strict: true })) return refusal(`This bill pays for a year ahead. ${ASK_OFFICE}`, 'year_ahead');
   const shown = { preview: true, tool: 'take_visit_payment', how: input.how, name: nameOf(customer), number: bill.invoice_number, owed: bill.amount_due, note: 'PREVIEW ONLY: no money moved.' };
   if (!saved) {
-    return { ...shown, total: bill.amount_due, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: checkoutTenderReceiptLive(), _version: { invoiceId: bill.id, total: Number(bill.amount_due) } };
+    const finishes = await visitItFinishes(bill.id);
+    return { ...shown, total: bill.amount_due, finishes, check_number: input.how === 'check' ? input.check_number : undefined, notifies_customer: checkoutTenderReceiptLive(), _version: { invoiceId: bill.id, total: Number(bill.amount_due), finishes } };
   }
   const { card, quote, failed: noCard } = await cardToCharge({ bill, customer }, input, who, signIn);
   if (noCard) return noCard;
@@ -257,6 +268,7 @@ async function takePayment(input, who, signIn) {
   if (input.confirmed !== true) return previewPayment(input, who, signIn);
   const approved = input._verified_payment;
   if (!approved?.invoiceId || (input.how === 'saved_card') !== Boolean(approved.paymentMethodId)) return OUTDATED;
+  if (!approved.paymentMethodId && await visitItFinishes(approved.invoiceId) !== approved.finishes) return OUTDATED;
   // The body of the Cash and Check sheets and of Card on File: the app refuses when the amount is no longer what the card showed.
   const { answer, ...failed } = approved.paymentMethodId
     ? await callApp('POST', `/api/admin/invoices/${approved.invoiceId}/charge-card`, signIn, { paymentMethodId: approved.paymentMethodId, expectedTotal: approved.total })
@@ -287,7 +299,7 @@ const lines = {
   ],
   take_visit_payment: (card) => [
     `${card.how === 'saved_card' ? 'Charges' : 'Records'} ${money(card.total)} from ${card.name}`, `Paid with: ${paidWith(card)}`, `Bill: ${card.number}, ${money(card.owed)} owed`,
-    card.card_fee > 0 && `Card fee: ${money(card.card_fee)}`, card.credit > 0 && `Account credit used: ${money(card.credit)}`, receiptOf(card), TOLD,
+    card.card_fee > 0 && `Card fee: ${money(card.card_fee)}`, card.credit > 0 && `Account credit used: ${money(card.credit)}`, card.finishes, receiptOf(card), TOLD,
   ],
 };
 
