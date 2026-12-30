@@ -24,7 +24,7 @@ const ONE_PER_HOUR_SINCE = new Date('2026-12-24T08:26:00-05:00');
 const SPLIT_HORIZON_DAYS = 45;
 const SPLIT_MAX_DAYS_APART = 14;
 const SPLIT_MAX_LINES = 15;
-const PLACED_BY = { night: 'night tool', office: 'office', customer: 'customer', none: 'no record' };
+const PLACED_BY = { night: 'night tool', office: 'office', customer: 'customer', person: 'saved by a person', none: 'no record' };
 
 const ms = (value) => (value ? new Date(value).getTime() : null);
 const byId = (rows, key) => new Map(rows.map((r) => [String(r[key]), r]));
@@ -60,37 +60,33 @@ const clockTimes = (window) => (String(window || '').match(/\d{1,2}:\d{2}/g) || 
 const isLengthEdit = (r) => toDateStr(r.original_date) === toDateStr(r.new_date) && Boolean(r.new_window)
   && startOf(r.original_window) === startOf(r.new_window) && clockTimes(r.original_window) !== clockTimes(r.new_window);
 
-function unloggedPlacement(visit, stamp) {
-  const [booked, edited] = [ms(visit.created_at), ms(stamp?.customer_asked_time_at)];
-  // The edit form moves a visit with no log row and stamps the office's answer about the time in the same write. A customer
-  // who only confirms the booked time leaves the same stamp: that reads as an edit too, so a fault is never claimed on a guess.
-  return edited > booked ? { by: 'office', at: edited } : { by: 'none', at: booked };
-}
-
-function loggedPlacement(visit, moves, stamp) {
+function loggedPlacement(visit, moves) {
   const newest = moves.find((r) => !isLengthEdit(r));
-  if (!newest) return unloggedPlacement(visit, stamp);
-  // The visit left that slot by an edit with no log row: the office's, at the time that edit stamped, else unknown.
-  if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) {
-    const edited = ms(stamp?.customer_asked_time_at);
-    return { by: 'office', at: edited > ms(newest.created_at) ? edited : null };
-  }
+  if (!newest) return { by: 'none', at: ms(visit.created_at) };
+  // The visit left that slot by an edit with no log row: the office's, at an unknown time.
+  if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) return { by: 'office', at: null };
   return { by: customerRequested(newest) ? 'customer' : placerKind(newest.initiated_by), at: ms(newest.created_at) };
 }
 
-// A direct date edit writes the visit's own stamp and no log row.
+/**
+ * A change the visit's own stamps show after its last logged move. A direct date edit stamps who made it. The edit form
+ * stamps only the answer about the customer's time, and a customer who confirms the booked time leaves the same stamp, so
+ * that one says "a person" and no more: a fault is never claimed on a guess.
+ */
 function stampedPlacement(stamp, since) {
-  const at = stamp?.date_exception === true ? ms(stamp.date_exception_at) : null;
-  return at > since ? { by: placerKind(stamp.date_exception_source), at } : null;
+  const dated = stamp?.date_exception === true ? ms(stamp.date_exception_at) : null;
+  const saved = ms(stamp?.customer_asked_time_at);
+  if (saved > since && saved > dated) return { by: 'person', at: saved };
+  return dated > since ? { by: placerKind(stamp.date_exception_source), at: dated } : null;
 }
 
 // The run gave the visit another technician than it has now: a person changed it since, at an unknown time.
 const technicianChangedSince = (visit, nightTech, since) => Boolean(nightTech?.new_technician_id)
   && String(nightTech.new_technician_id) !== String(visit.technician_id) && ms(nightTech.created_at) >= since;
 
-/** Who put the visit in the hour it holds now: { by: 'night' | 'office' | 'customer' | 'none', at: ms or null when unknown }. */
+/** Who put the visit in the hour it holds now: { by: a PLACED_BY key, at: ms or null when unknown }. */
 function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
-  const logged = loggedPlacement(visit, moves, stamp);
+  const logged = loggedPlacement(visit, moves);
   const placed = stampedPlacement(stamp, Math.max(ms(moves[0]?.created_at), logged.at)) || logged;
   if (placed.at == null) return placed;
   const pickedAt = ms(techPick?.created_at);
@@ -99,10 +95,25 @@ function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
   return placed;
 }
 
+const windowText = (slot) => (slot?.window_start ? `${slot.window_start}-${slot.window_end}` : null);
+
+/** Every move of the visits, newest first. A plan move logs only its first visit; the later ones are in series_moves.rows. */
+async function loadMoves(conn, ids) {
+  const logged = await conn('reschedule_log').whereIn('scheduled_service_id', ids).whereNotNull('new_date')
+    .select('scheduled_service_id', 'created_at', 'initiated_by', 'reason_code', 'original_date', 'new_date', 'original_window', 'new_window');
+  const series = await conn('series_moves as m').joinRaw('CROSS JOIN LATERAL jsonb_array_elements(m.rows) AS r(visit)')
+    .where('m.status', 'committed').whereIn(conn.raw("r.visit->>'id'"), ids)
+    .select('m.created_at', 'm.initiated_by', 'm.reason_code', 'r.visit');
+  const seriesMoves = series.map(({ visit: { id, before, after }, ...move }) => ({
+    ...move, scheduled_service_id: id, original_date: before?.scheduled_date, new_date: after?.scheduled_date,
+    original_window: windowText(before), new_window: windowText(after),
+  }));
+  return [...logged, ...seriesMoves].sort((a, b) => ms(b.created_at) - ms(a.created_at));
+}
+
 async function loadPlacements(conn, visits) {
   const ids = visits.map((v) => String(v.id));
-  const moves = await conn('reschedule_log').whereIn('scheduled_service_id', ids).whereNotNull('new_date').orderBy('created_at', 'desc')
-    .select('scheduled_service_id', 'created_at', 'initiated_by', 'reason_code', 'original_date', 'new_date', 'original_window', 'new_window');
+  const moves = await loadMoves(conn, ids);
   const stamps = byId(await conn('scheduled_services').whereIn('id', ids)
     .select('id', 'date_exception', 'date_exception_at', 'date_exception_source', 'customer_asked_time_at'), 'id');
   // Oldest first, so the newest row of a visit is the one its map entry keeps.

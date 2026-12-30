@@ -11,13 +11,13 @@ const compose = (over = {}) => _private.composeNightlyAuditEmail({
 });
 
 // A conn whose reads return the given table's rows, newest or oldest first as asked.
-const connOf = (tables) => (table) => {
-  let rows = tables[table] || [];
+const connOf = (tables) => Object.assign((table) => {
+  let rows = tables[table.split(' ')[0]] || [];
   const q = { select: async () => { if (rows instanceof Error) throw rows; return rows; } };
-  for (const m of ['where', 'whereIn', 'whereNotNull']) q[m] = () => q;
+  for (const m of ['where', 'whereIn', 'whereNotNull', 'joinRaw']) q[m] = () => q;
   q.orderBy = (col, dir) => { if (Array.isArray(rows)) rows = [...rows].sort((a, b) => (new Date(a[col]) - new Date(b[col])) * (dir === 'desc' ? -1 : 1)); return q; };
   return q;
-};
+}, { raw: (sql) => sql });
 
 describe('two or more customers in one hour', () => {
   const visit = (id, over = {}) => ({
@@ -76,19 +76,33 @@ describe('two or more customers in one hour', () => {
   test('an office edit with no log row after the night move is not the night tool\'s fault', async () => {
     const night = move('B', 'auto_dispatch', after);
     const edited = await emailFor(pair, { reschedule_log: [night], scheduled_services: [{ id: 'A', customer_asked_time_at: '2026-12-29T15:00:00Z' }] });
-    expect(edited.text).toContain('Sample A, Quarterly Pest Control Service (office, Tue Dec 29)');
+    expect(edited.text).toContain('Sample A, Quarterly Pest Control Service (saved by a person, Tue Dec 29)');
     // A left the slot of its last logged move at an unknown time: an older technician pick does not date it.
     const moved = await emailFor(pair, {
       reschedule_log: [night, move('A', 'admin', '2026-12-01T15:00:00Z', { new_window: '10:00-11:00' })], audit_log: [{ resource_id: 'A', created_at: '2026-12-02T15:00:00Z' }],
     });
     expect(moved.text).toContain('Sample A, Quarterly Pest Control Service (office);');
     for (const email of [edited, moved]) expect(email.issues).toEqual([]);
+    // The night move's own visit, saved again by a person since.
+    const away = await emailFor(pair, { reschedule_log: [night], scheduled_services: [{ id: 'B', customer_asked_time_at: '2026-12-29T15:00:00Z' }] });
+    expect(away.text).toContain('Sample B, Quarterly Pest Control Service (saved by a person, Tue Dec 29)');
+    expect(away.issues).toEqual([]);
     // The office edit came first: the night tool put B into a taken hour.
     const first = await emailFor(pair, {
       reschedule_log: [night, move('A', 'admin', '2026-12-01T15:00:00Z', { new_window: '10:00-11:00' })],
       scheduled_services: [{ id: 'A', customer_asked_time_at: '2026-12-27T15:00:00Z' }],
     });
     expect(first.issues).toEqual([expect.objectContaining({ type: 'night_shared_hour' })]);
+  });
+
+  test('a later visit of a plan the office moved is dated by that plan move', async () => {
+    const slot = (date, hour) => ({ scheduled_date: date, window_start: `${hour}:00:00`, window_end: `${Number(hour) + 1}:00:00` });
+    const series = (at) => [{ created_at: at, initiated_by: 'admin', reason_code: 'admin', visit: { id: 'A', before: slot('2027-01-05', '10'), after: slot('2027-01-12', '13') } }];
+    const night = move('B', 'auto_dispatch', after);
+    const joined = await emailFor(pair, { reschedule_log: [night], series_moves: series('2026-12-29T15:00:00Z') });
+    expect(joined.text).toContain('Sample A, Quarterly Pest Control Service (office, Tue Dec 29)');
+    expect(joined.issues).toEqual([]);
+    expect((await emailFor(pair, { reschedule_log: [night], series_moves: series('2026-12-27T15:00:00Z') })).issues).toHaveLength(1);
   });
 
   test('one customer, two technicians, two hours or a past day is not a pair', async () => {
