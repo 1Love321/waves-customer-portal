@@ -2696,6 +2696,16 @@ function visitProtocolSummary(primaryKey, { visit, note, addons, procedure }) {
 // `deps.once`: a batch of cards reads them, and the lawn plan's own tables, one time (utils/read-once.js).
 const readTables = (dbh, deps) => onceFor(deps)('tables', () => Promise.all([loadCatalog(dbh), loadRigCalibrations(dbh), loadRigSystems(dbh)]));
 
+// Once there are two trucks a card's stock is what is on its own technician's (truck-limits.js): the company's coming week says
+// nothing about one truck, so the truck's own low mark stands alone.
+async function linesOnTruck(cardLines, technicianId, dbh, readStock = require('./truck-limits').withOwnStock) {
+  const products = [...new Map(cardLines.map((line) => [line.product.id, line.product])).values()];
+  const onTruck = await readStock(technicianId, products, dbh);
+  if (onTruck === products) return cardLines;
+  const byId = new Map(onTruck.map((product) => [product.id, product]));
+  return cardLines.map((line) => ({ ...line, product: byId.get(line.product.id), outlook: null }));
+}
+
 async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), includePricing = false, readinessOnly = false, selectedConditionalProductIds = [], stockOutlook } = {}) {
   const facts = await loadJobCardFacts(serviceId, dbh, deps, { displayContext: !readinessOnly });
   if (!facts) return null;
@@ -2727,8 +2737,9 @@ async function buildJobCard(serviceId, { dbh = db, deps = {}, now = new Date(), 
   const rainRules = rainRulesFor(products, (p) => sprayServicesForProduct(p, lines, procedureEntries, facts));
   const sprayCheck = buildSprayCheck({ products, hourly, now: serviceInstant, labelSources, rainRules });
   attachMixSprayVerdicts(procedureEntries, sprayCheck.verdicts);
-  const cardLines = [...reconcileMixRowLines(lines, procedureEntries), ...requiredMixRateLines(procedureEntries, catalog)]
+  const companyLines = [...reconcileMixRowLines(lines, procedureEntries), ...requiredMixRateLines(procedureEntries, catalog)]
     .map((line) => ({ ...line, tankNeed: fullTankNeed(line, procedureEntries), outlook: stockOutlook?.get(String(line.product.id)) || null }));
+  const cardLines = await linesOnTruck(companyLines, facts.technicianId, dbh, deps.withOwnStock);
   if (isToday && products.length) {
     const names = new Map(products.map((p) => [p.id, p.name]));
     Promise.resolve()

@@ -52,6 +52,8 @@ function plannerOptions(req) {
 const TECHNICIAN_PLAN_OWNER_ONLY_KEYS = new Set([
   'bestPrice', 'costPerUnit', 'costUnit', 'needsPricing',
   'materialCost', 'materialCostSource', 'materialCostDetail', 'materialCostSummary',
+  // The company's stock: a technician reads their own truck's on the Job tab (truck-limits.js).
+  'onHand', 'lowStockThreshold',
 ]);
 
 // The Plan tab's text (`description`) for a notice whose engine message carries what that tab never shows: a stock
@@ -81,6 +83,16 @@ async function addressNotice(serviceId) {
   }
 }
 
+// The same for a short product's message, which says the company's amount. The code stays: the completion form gates on it.
+const withoutCompanyAmount = (notices) => (Array.isArray(notices)
+  ? notices.map((notice) => (notice?.code === 'inventory_insufficient_stock' ? { ...notice, message: NOTICE_DESCRIPTIONS[notice.code](notice) } : notice))
+  : notices);
+function forTechnician(plan) {
+  const stripped = deepStripPriceTokens(stripKeysDeep(plan, TECHNICIAN_PLAN_OWNER_ONLY_KEYS));
+  for (const part of [stripped?.propertyGate, stripped?.inventory]) if (part) part.blocks = withoutCompanyAmount(part.blocks);
+  return stripped;
+}
+
 function projectPlanResponse(plan, { technician = false, notice = null } = {}) {
   let projected = notice ? { ...plan, addressNotice: notice } : plan;
   if (plan && typeof plan === 'object' && plan.propertyGate && typeof plan.propertyGate === 'object') {
@@ -95,7 +107,7 @@ function projectPlanResponse(plan, { technician = false, notice = null } = {}) {
     const describe = (items) => (Array.isArray(items) ? items.map((item) => ({ ...item, description: describeLine(item.raw) })) : items);
     projected = { ...projected, protocol: { ...projected.protocol, objectiveDescription: describeLine(projected.protocol.objective), base: describe(projected.protocol.base), conditional: describe(projected.protocol.conditional) } };
   }
-  return technician ? deepStripPriceTokens(stripKeysDeep(projected, TECHNICIAN_PLAN_OWNER_ONLY_KEYS)) : projected;
+  return technician ? forTechnician(projected) : projected;
 }
 
 // Every technician request is pinned to a current/recent assigned visit —

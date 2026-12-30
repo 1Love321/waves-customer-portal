@@ -53,6 +53,12 @@ async function ownTruck(technicianId, products, conn = db) {
   return new Map(products.map((product) => [product.id, own(product) || { amount: null, low: false }]));
 }
 
+/** Catalog rows with the stock of that technician's truck in place of the company's. As they came with one truck, or no technician. */
+async function withOwnStock(technicianId, products, conn = db) {
+  const own = technicianId ? await ownTruck(technicianId, products, conn) : null;
+  return own ? products.map((product) => ({ ...product, inventory_on_hand: own.get(product.id).amount, low_stock_threshold: own.get(product.id).lowAt ?? null })) : products;
+}
+
 const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
 
 /** Each truck that is low: [{ product, truck }], none with one truck. */
@@ -93,4 +99,4 @@ async function saveMarks(trx, product, marks, actorId) {
   });
 }
 
-module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, saveMarks };
+module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, withOwnStock, saveMarks };

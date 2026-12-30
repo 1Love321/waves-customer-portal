@@ -167,6 +167,28 @@ postgres('each truck on its own', () => {
     expect(line).toMatchObject({ onHand: 18, unconvertedDemand: 3, unitMismatchCount: 1, conversionConfidence: 'needs_review' });
   });
 
+  test("a technician's job card, Ask Waves and truck cards read their own truck", async () => {
+    const { buildJobCard } = require('../services/job-card');
+    const { executeTechTool } = require('../services/intelligence-bar/tech-tools');
+    const { buildTruckCardsPayload } = require('../services/truck-cards-data');
+    await trx('products_catalog').where('active', true).whereNotNull('inventory_unit').whereNot({ id: product }).update({ inventory_on_hand: 50 });
+    const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid` });
+    const visit = (technician_id) => insert('scheduled_services', { customer_id, technician_id, service_type: 'General Pest Control', service_key_snapshot: 'pest_general_quarterly', scheduled_date: weekBounds().fromDate, status: 'confirmed' });
+    const [samVisit, alexVisit] = [await visit(sam), await visit(alex)];
+    const onCard = async (id) => {
+      const { products } = await buildJobCard(id, { dbh: trx, deps: { getHourly: async () => null, recordSprayRainShadow: async () => {} } });
+      return [...new Set(products.filter(({ onHandUnit }) => onHandUnit).map(({ onHand }) => onHand))];
+    };
+    const { name } = await row();
+    const askWaves = async (techId, techRole) => (await executeTechTool('get_product_info', { product_name: name }, { techId, techRole })).on_hand;
+    expect([await onCard(samVisit), await onCard(alexVisit), await askWaves(alex, 'technician')]).toEqual([[50], [50], '148 fl oz']);
+    await start();
+    expect([await onCard(samVisit), await onCard(alexVisit)]).toEqual([[50], [0]]);
+    expect([await askWaves(sam, 'technician'), await askWaves(alex, 'technician'), await askWaves(sam, 'admin')]).toEqual(['130 fl oz', '18 fl oz', '148 fl oz']);
+    expect((await buildTruckCardsPayload({ technicianId: alex })).counts.inStock).toBe(1);
+    expect((await buildTruckCardsPayload()).counts.inStock).toBeGreaterThan(1);
+  });
+
   test('Low Stock lists and counts what is low on their truck', async () => {
     await start();
     booked({ [alex]: { need: 48, held: 18 } });
