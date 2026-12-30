@@ -1005,7 +1005,6 @@ router.get('/', async (req, res, next) => {
         return isAdminRequest ? mapped : stripOwnerPricing(mapped);
       }),
       total: parseInt(totalCount),
-      ...(isAdminRequest && { onTrucks: Boolean(await truckSplit.splitTrucks().catch(() => null)) }), // for New product, whatever the search found
     });
   } catch (err) { next(err); }
 });
@@ -2807,7 +2806,7 @@ router.get('/stats', async (req, res, next) => {
         avgPrice: productStats.avg_price,
       },
       approvals: approvalStats && vendorUpdates != null ? { pending: parseInt(approvalStats.pending || 0) + parseInt(vendorUpdates), approved: parseInt(approvalStats.approved || 0), rejected: parseInt(approvalStats.rejected || 0) } : null,
-      restockRequests: { open: restockOpen },
+      restockRequests: { open: restockOpen }, onTrucks: Boolean(await countOrNull('trucks', () => truckSplit.splitTrucks())),
     });
   } catch (err) { next(err); }
 });
