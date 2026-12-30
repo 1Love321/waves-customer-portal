@@ -37,7 +37,8 @@ const { addMonthsSameDay } = require('../utils/date-only');
     const task = await db('maintenance_schedules').where({ id: schedule.id }).first();
     return [task.next_due_miles, task.next_due_at && etCalendarDayOf(task.next_due_at), task.last_performed_at && etDateString(task.last_performed_at), task.is_overdue];
   };
-  const audits = (entry) => db('audit_log').where({ resource_type: 'maintenance_records', resource_id: entry.id });
+  const audits = (entry) => db('audit_log').where({ resource_type: 'maintenance_records', resource_id: entry.id }).whereNot({ action: 'service_entry_readings' });
+  const readings = async ({ truck }) => { const row = await db('equipment').where({ id: truck.id }).first(); return [row.current_miles, Number(row.current_hours)]; };
 
   test('an edit saves what it was sent, adds up the cost again and leaves the rest', async () => {
     const one = await setup();
@@ -144,6 +145,31 @@ const { addMonthsSameDay } = require('../utils/date-only');
     await edit(one, second, { followUpDate: etDateString(addETDays(new Date(), 5)) }); seen.push(await open());
     await edit(one, third, { followUpNeeded: false }); seen.push(await open());
     expect(seen).toEqual([2, 2, 1]);
+  });
+
+  test('deleting a mistyped entry puts the readings back; a later entry or tracker reading stands', async () => {
+    const one = await setup();
+    await db('equipment').where({ id: one.truck.id }).update({ current_hours: 100 });
+    await remove(one, await log(one, { milesAtService: 339000, hoursAtService: 5 }));
+    expect(await readings(one)).toEqual([33000, 100]);
+    const typo = await log(one, { milesAtService: 339000 });
+    await log(one, { milesAtService: 33100 });
+    await remove(one, typo);
+    expect((await readings(one))[0]).toBe(33100);
+    const right = await log(one, { milesAtService: 33200 });
+    await db('equipment').where({ id: one.truck.id }).update({ current_miles: 33250 });
+    await remove(one, right);
+    expect((await readings(one))[0]).toBe(33250);
+  });
+
+  test('clearing a mistyped reading puts the old one back; an entry with no kept reading leaves the item alone', async () => {
+    const one = await setup();
+    await edit(one, await log(one, { milesAtService: 339000 }), { milesAtService: null });
+    expect((await readings(one))[0]).toBe(33000);
+    const old = await log(one, { milesAtService: 34000 });
+    await db('audit_log').where({ resource_id: old.id }).del();
+    await remove(one, old);
+    expect((await readings(one))[0]).toBe(34000);
   });
 
   test('refuses an empty task, a future day, another item\'s task and an entry of another item, changing nothing', async () => {

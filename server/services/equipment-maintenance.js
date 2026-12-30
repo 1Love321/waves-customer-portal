@@ -153,6 +153,12 @@ function nextDueAfter(schedule, day, equipment, { miles, hours }) {
   return due;
 }
 
+// The item's readings before an entry, so deleting the entry can put them back.
+async function keepReadings(recordId, equipmentId) {
+  const metadata = await db('equipment').where('id', equipmentId).first('current_miles', 'current_hours');
+  await recordAuditEvent({ actor_type: 'system', action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: recordId, metadata });
+}
+
 /**
  * Record a completed maintenance event, update schedule, update equipment condition.
  */
@@ -201,6 +207,7 @@ async function recordMaintenance({
     };
 
     const [inserted] = await db('maintenance_records').insert(record).returning('*');
+    await keepReadings(recordId, equipmentId);
 
     // Update equipment condition
     const equipmentUpdates = { updated_at: db.fn.now() };
@@ -327,15 +334,28 @@ async function saveEntryDowntime(trx, entry, hours) {
   });
 }
 
-// A corrected reading moves the item's own: outright when this entry had set it, else only up.
+// The item's reading once an entry's own went from `was` to `is` (0: cleared, or the entry deleted). `later` is the most
+// a later entry says, `prior` what stood before this one (null: logged before that was kept). Only an entry that had set
+// the reading takes it down, and miles never drop below either.
+function readingAfter({ now, was, is, later, prior, miles }) {
+  if (now !== was) return Math.max(now, is);
+  if (!is && prior === null) return now;
+  return miles ? Math.max(is, later, prior) : is || later || prior;
+}
+
 async function correctReadings(trx, before, saved) {
-  const equipment = await trx('equipment').where({ id: saved.equipment_id }).forUpdate().first('current_miles', 'current_hours');
+  const item = () => trx('equipment').where({ id: before.equipment_id });
+  const equipment = await item().forUpdate().first('current_miles', 'current_hours');
+  const kept = await trx('audit_log').where({ action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: before.id }).first('metadata');
   const updates = {};
   for (const [column, reading] of [['current_miles', 'miles_at_service'], ['current_hours', 'hours_at_service']]) {
-    const [now, was, is] = [equipment[column], before[reading], saved[reading]].map((value) => Number(value) || 0);
-    if (is && is !== was && (now === was || is > now)) updates[column] = is;
+    const { later } = await trx('maintenance_records').where({ equipment_id: before.equipment_id }).whereNot({ id: before.id })
+      .where('created_at', '>=', before.created_at).max({ later: reading }).first();
+    const [now, was, is] = [equipment[column], before[reading], saved?.[reading]].map(Number).map((value) => value || 0);
+    const next = readingAfter({ now, was, is, later: Number(later), prior: kept ? Number(kept.metadata[column]) : null, miles: column === 'current_miles' });
+    if (was !== is && next !== now) updates[column] = next || null;
   }
-  if (Object.keys(updates).length) await trx('equipment').where({ id: saved.equipment_id }).update({ ...updates, updated_at: trx.fn.now() });
+  if (Object.keys(updates).length) await item().update({ ...updates, updated_at: trx.fn.now() });
 }
 
 // Closes the follow-up alert this entry raised (checkMaintenanceDue ties the two by the task's name alone), unless
@@ -363,7 +383,7 @@ async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
     if (changes.schedule_id && !(await trx('maintenance_schedules').where({ id: changes.schedule_id, equipment_id: equipmentId }).first('id'))) refuse('That schedule belongs to another item');
     const [saved] = await trx('maintenance_records').where({ id: entryId }).update({ ...changes, updated_at: trx.fn.now() }).returning('*');
     const changed = (...keys) => keys.some((key) => String(saved[key]) !== String(entry[key]));
-    await correctReadings(trx, entry, saved);
+    if (changed('miles_at_service', 'hours_at_service')) await correctReadings(trx, entry, saved);
     if (changed('downtime_hours', 'performed_at', 'task_name')) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
     if (entry.follow_up_needed && changed('follow_up_needed', 'follow_up_date', 'task_name')) await closeFollowUp(trx, entry);
     if (changed('schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service')) {
@@ -381,6 +401,7 @@ async function deleteMaintenance({ equipmentId, entryId, actorId }) {
   return db.transaction(async (trx) => {
     const entry = await lockEntry(trx, equipmentId, entryId);
     await saveEntryDowntime(trx, entry, 0);
+    await correctReadings(trx, entry, null);
     await trx('maintenance_records').where({ id: entryId }).del();
     if (entry.follow_up_needed) await closeFollowUp(trx, entry);
     if (entry.schedule_id) await recountSchedule(trx, entry.schedule_id, etCalendarDayOf(entry.performed_at));
