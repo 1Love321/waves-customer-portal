@@ -740,11 +740,11 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       // attempt stamps the row", and counting only live lookups
       // undercounts served traffic (codex r36 P1). Respects persist:false.
       if (persist) await stampLookupAttempt(address, 'cache_hit', null, attemptId);
+      await backfillCachedCountyPhotoLawn(address, cached, options);
       // A strict hit applies the corrections stored on the SAME row that
       // passed the freshness check, never the earlier read. A correction and
       // a refresh save that both land between the two reads would otherwise
       // put the older correction on top of the refreshed record.
-      await backfillCachedCountyPhotoLawn(address, cached, options);
       const hitOverrides = strictCacheReads ? verifiedOverridesOfRow(cached) : verifiedOverrides;
       return await buildResultFromCachedLookup(address, cached, hitOverrides, t0, options);
     }
