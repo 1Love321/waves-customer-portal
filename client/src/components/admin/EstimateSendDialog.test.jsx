@@ -340,6 +340,23 @@ describe('saved estimate send confirmation',()=>{
  });
 
 
+ it('takes new warnings from a reload, asks for sign-off again and lets staff turn the blocked text off',async()=>{
+  const now={uncertainAttempt:true,smsBlockReason:'Texting is not available now'};
+  const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422)
+   :json({...preview,canAttachPdf:true,requiresEngineReview:true,blockReason:'Check the price.',...(String(url).includes('attachPdf=1')?{}:now)}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('switch',{name:/I reviewed this warning/}));
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  expect(await screen.findByText('Texting is not available now')).toBeInTheDocument();
+  const signOff=screen.getByRole('switch',{name:/uncertain outcome.*I reviewed this warning/});
+  expect(signOff).not.toBeChecked();
+  fireEvent.click(signOff);
+  expect(screen.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+  fireEvent.click(screen.getByRole('switch',{name:'Text',exact:true}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+ });
+
  it('goes without the PDF after a lost response when the retry says the PDF could not be made',async()=>{
   const answers=[()=>Promise.reject(new Error('Connection lost')),()=>json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422),()=>json({sent:true,channels:{email:{ok:true,real:true}}})];
   const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?answers.shift()():json({...preview,canAttachPdf:true}));
@@ -381,7 +398,7 @@ describe('saved estimate send confirmation',()=>{
    if(opts?.method==='POST'){posts++;return posts===1?json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422):json({sent:true,channels:{email:{ok:true,real:true}}});}
    return String(url).includes('attachPdf=1')
     ?json({...preview,canAttachPdf:true,smsBlockReason:'Texting is not available',photoAssessmentOffer:offer,availableServiceGuides:[{key:'pest_control',label:'Pest Protection'}]})
-    :json({...preview,canAttachPdf:true,messageVersion:'message-v2'});
+    :json({...preview,canAttachPdf:true,messageVersion:'message-v2',availableServiceGuides:[{key:'pest_control',label:'Pest Protection'}]});
   });
   vi.stubGlobal('fetch',fetcher);
   render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
