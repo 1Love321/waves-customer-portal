@@ -7,6 +7,7 @@ jest.mock('../services/property-lookup/lookup-cache', () => ({
   getCachedLookup: jest.fn(async () => null),
   applyVerifiedOverrides: jest.fn((record) => record),
   attachCountyPhotoLawnToCachedLookup: jest.fn(async () => {}),
+  getStoredCountyPhotoLawn: jest.fn(async () => undefined),
 }));
 jest.mock('../services/property-lookup/fema-nfhl', () => ({ lookupFloodZoneByPoint: jest.fn(async () => null) }));
 let mockRecord;
@@ -146,6 +147,36 @@ test.each([
   expect(reads.length).toBe(2);
   expect(enriched.countyPhotoLawn).toBeUndefined();
   expect(enriched.turfFallbackPreviewSf).toBeGreaterThan(0);
+});
+
+describe('a fresh lookup that replaces a saved one', () => {
+  const photos = COUNTY_IMAGERY.manatee.source;
+  afterEach(() => lookupCache.getStoredCountyPhotoLawn.mockReset());
+
+  test.each([
+    ['a size', { turfSf: 3100, source: photos }, {}],
+    ['no lawn', { turfSf: null, source: photos }, {}],
+    ['a size, when the website asks', { turfSf: 3100, source: photos }, { prioritizeAccuracy: false }],
+  ])('keeps the reading of the same photos instead of paying again: %s', async (_what, reading, options) => {
+    lookupCache.getStoredCountyPhotoLawn.mockResolvedValue(reading);
+    mockNetwork();
+    const { propertyRecord } = await lookup({ refresh: true, ...options });
+    expect(propertyRecord._countyPhotoLawn).toEqual(reading);
+    expect(reads.length).toBe(1);
+  });
+
+  test('reads newer photos again', async () => {
+    lookupCache.getStoredCountyPhotoLawn.mockResolvedValue({ turfSf: 3100, source: 'older_photos' });
+    mockNetwork();
+    expect((await lookup({ refresh: true })).enriched.countyPhotoLawn.turfSf).toBe(3200);
+  });
+
+  test('does not pay when the saved lookup cannot be checked', async () => {
+    lookupCache.getStoredCountyPhotoLawn.mockRejectedValue(new Error('database down'));
+    mockNetwork();
+    expect((await lookup({ refresh: true })).enriched.countyPhotoLawn).toBeUndefined();
+    expect(reads.length).toBe(1);
+  });
 });
 
 describe('a lookup saved without a county reading', () => {

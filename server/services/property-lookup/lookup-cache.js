@@ -602,6 +602,15 @@ async function attachPixelTurfToCachedLookup(
   }
 }
 
+// The county photo reading on this parcel's saved lookup, expired or not. Throws when it cannot be read, so the caller
+// does not pay for a reading it may already have.
+async function getStoredCountyPhotoLawn(address, parcel) {
+  if (isCacheDisabled()) return undefined;
+  const row = await db('property_lookups').where({ address_hash: addressKey(address).hash }).first('property_record');
+  const saved = row?.property_record;
+  return saved?._parcel?.parcelId === parcel?.parcelId ? saved?._countyPhotoLawn : undefined;
+}
+
 async function getStoredLivePermitEvidence(address) {
   if (isCacheDisabled()) return { facts: null, poolPermits: null };
   try {
@@ -975,6 +984,7 @@ module.exports = {
   attachCountyWallsToCachedLookup,
   attachWaterGisToCachedLookup,
   attachCountyPhotoLawnToCachedLookup,
+  getStoredCountyPhotoLawn,
   attachPoolPermitsToCachedLookup,
   attachAddressAuditToCachedLookup,
   attachCommercialSuiteSizeToCachedLookup,
