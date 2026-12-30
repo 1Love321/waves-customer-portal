@@ -20547,7 +20547,7 @@ export function CompletionPanel({
                       }}
                     >
                       {" "}
-                      <AppliedProductName service={service} product={sp} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
+                      <AppliedProductName service={service} product={sp} onBahia={protocolTrackForLawnType(service.lawnType) === "bahia"} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
                       <span style={{ fontSize: 14, fontWeight: 500, color: M.ink3 }}>
                         {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                       </span>{" "}
@@ -22545,7 +22545,7 @@ export function CompletionPanel({
                   }}
                 >
                   {" "}
-                  <AppliedProductName service={service} product={sp} style={{ fontSize: 14, color: D.text }} />{" "}
+                  <AppliedProductName service={service} product={sp} onBahia={protocolTrackForLawnType(service.lawnType) === "bahia"} style={{ fontSize: 14, color: D.text }} />{" "}
                   <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                     {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                   </span>{" "}

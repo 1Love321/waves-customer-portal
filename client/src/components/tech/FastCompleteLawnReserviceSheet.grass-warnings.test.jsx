@@ -78,7 +78,18 @@ describe('FastCompleteLawnReserviceSheet grass & product warnings', () => {
     expect(within(screen.getByRole('group', { name: 'Talak 7.9%' })).queryByText(warningText)).toBeNull();
   });
 
-  it('says nothing of the grass with product warnings off, and the product still goes on', async () => {
+  it.each([['bahia', true], ['st_augustine', false]])('with product warnings off, Celsius says to stay off a lawn recorded as %s: %s', async (grassType, says) => {
+    const context = { ...CONTEXT, grassProductWarnings: { ...CONTEXT.grassProductWarnings, grassType, otherGrasses: ['bahiagrass'] } };
+    const request = vi.fn(async (reqPath) => (reqPath.endsWith('/lawn-reservice/fast-context') ? context : {}));
+    render(<ProductWarningsProvider value={false}><FastCompleteLawnReserviceSheet service={{ id: 'svc-lawn', customerName: 'Pat Jones', serviceType: 'Lawn Re-Service', address: '123 Main St' }} request={request} onClose={() => {}} /></ProductWarningsProvider>);
+    const line = 'Celsius: Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.';
+    fireEvent.click(await screen.findByRole('button', { name: /^Talak 7\.9%/ }));
+    expect(screen.queryByText(line)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Celsius WG/ }));
+    expect(!!within(screen.getByRole('group', { name: 'Celsius WG' })).queryByText(line)).toBe(says);
+  });
+
+  it('says nothing else of the grass with product warnings off, and the product still goes on', async () => {
     const request = vi.fn(async (reqPath) => (reqPath.endsWith('/lawn-reservice/fast-context') ? CONTEXT : {}));
     render(<ProductWarningsProvider value={false}><FastCompleteLawnReserviceSheet service={{ id: 'svc-lawn', customerName: 'Pat Jones', serviceType: 'Lawn Re-Service', address: '123 Main St' }} request={request} onClose={() => {}} /></ProductWarningsProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /^Celsius WG/ }));
