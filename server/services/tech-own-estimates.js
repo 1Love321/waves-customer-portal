@@ -34,6 +34,7 @@ function estimateRow(row, now = new Date()) {
     acceptedAt: row.accepted_at || null,
     monthlyTotal: money(row.monthly_total),
     oneTimeTotal: money(row.onetime_total),
+    oneTimeInstead: row.show_one_time_option === true, // the customer picks one or the other
     token: (row.intake_id || row.on_route) && opens(row) ? row.token : null, // for Preview
     editIntakeId: editIdOf(row, now),
   };
@@ -50,7 +51,7 @@ async function listOwnEstimates(technicianId, { now = new Date() } = {}) {
       // Started on a visit. A walk-up quote is theirs through its intake, until that is revoked.
       .orWhere((made) => made.where('e.created_by_technician_id', technicianId).whereNotExists(db('tech_walkup_intakes').whereRaw('estimate_id = e.id').select(db.raw('1')))))
     .orderBy('e.created_at', 'desc').limit(LIST_LIMIT)
-    .select('e.id', 'e.token', 'e.status', 'e.created_at', 'e.sent_at', 'e.accepted_at', 'e.monthly_total', 'e.onetime_total', 'e.address',
+    .select('e.id', 'e.token', 'e.status', 'e.created_at', 'e.sent_at', 'e.accepted_at', 'e.monthly_total', 'e.onetime_total', 'e.show_one_time_option', 'e.address',
       'e.customer_name', 'w.id as intake_id', 'w.expires_at as intake_expires_at', 'w.submitted_first_name', 'w.submitted_last_name', 'w.submitted_address', 'e.expires_at', 'e.archived_at',
       db.raw('(e.customer_id IN (?)) as on_route', [routeCustomers()]),
       db.raw("jsonb_build_object('addressUnverified', e.estimate_data->'addressUnverified', 'estimatorEngine', e.estimate_data->'estimatorEngine') as estimate_data"));

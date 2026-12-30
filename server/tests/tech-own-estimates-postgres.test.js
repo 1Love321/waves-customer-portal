@@ -85,7 +85,7 @@ postgres("a technician's own estimates against migrated PostgreSQL", () => {
     expect(body.map(({ id }) => id)).toEqual([open.est.id, old.est.id, visit.id]);
     expect(body[0]).toEqual({
       id: open.est.id, name: 'Dana Sample', address: '1 Main St', status: 'draft', createdAt: expect.any(String), sentAt: null, acceptedAt: null,
-      monthlyTotal: 59, oneTimeTotal: null, token: open.est.token, editIntakeId: open.intake.id,
+      monthlyTotal: 59, oneTimeTotal: null, oneTimeInstead: false, token: open.est.token, editIntakeId: open.intake.id,
     });
     // After its 24 hours a walk-up can be looked at and no longer edited. A visit estimate's page is not opened from here.
     expect(body[1]).toMatchObject({ token: old.est.token, editIntakeId: null, oneTimeTotal: 99 });

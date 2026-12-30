@@ -407,9 +407,11 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(await send(`visit-${visit.id}`, { expectedEditVersion, shownPhone: '+19415550199' })).toMatchObject({ sent: true });
   });
 
-  test('the services staff picked for a member discount are the office\'s price', async () => {
-    const data = quote();
-    data.inputs.tierExtensionPick = { ticked: ['pest_control'], unticked: [] };
+  test.each([
+    ['services staff picked for a member discount', { inputs: { tierExtensionPick: { ticked: ['pest_control'], unticked: [] } } }],
+    ['a raise an AI draft carries', { inputs: undefined, engineRequest: undefined, engineInputs: { linePriceOverrides: { pest_control: { amount: 65, perVisit: 65 } } } }],
+  ])("%s is the office's price", async (_label, set) => {
+    const data = { ...quote(), ...set };
     const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
     expect((await call(`/intakes/estimate-${est.id}`)).body.readOnly.reason).toMatch(/office set this price/);
   });

@@ -100,7 +100,7 @@ describe('TechWalkupEstimatePage', () => {
     await waitFor(() => expect(screen.getByText('Estimate sent.')).toBeInTheDocument());
     const [url, init] = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
     expect(url).toContain('/intakes/estimate-est-9/send');
-    expect(JSON.parse(init.body)).toMatchObject({ channel: 'sms', expectedEditVersion: 'ver-9' });
+    expect(JSON.parse(init.body)).toMatchObject({ channel: 'sms', expectedEditVersion: 'ver-9', shownPhone: '(941) 555-0142' });
   });
 
   it('surfaces STOP email fallback notice and forwards idempotencyKey and expectedEditVersion', async () => {

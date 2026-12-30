@@ -175,6 +175,8 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
   if (!open || !intake) return null;
 
   const refreshDialogVersion = async () => {
+    // What goes out is what they looked at: a client's estimate that changed is opened again, not sent as it is now.
+    if (intake.clientEstimate) return;
     const nextVer = await fetchWalkupEditVersion(intake.intakeId, estimateId || intake.estimateId);
     if (nextVer) setActiveEditVersion(nextVer);
   };

@@ -150,15 +150,19 @@ function officeSetPrice(data, fromList) {
   const inputs = isObj(data.inputs) ? { ...data.inputs } : {};
   const request = isObj(data.engineRequest) ? data.engineRequest : {};
   const options = { ...(isObj(request.options) ? request.options : {}) };
-  const kept = { inputs, engineRequest: { ...request, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
+  const engineInputs = isObj(data.engineInputs) ? { ...data.engineInputs } : {}; // an AI draft keeps its price here
+  const kept = { inputs, engineInputs, engineRequest: { ...request, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;
+    delete engineInputs.manualDiscount;
   }
   if (require('./returning-setup-fee-waiver').returningSetupFeeWaiverOf(data)) delete kept.operatorPriceAdjustment;
   const { findActiveOperatorPriceAdjustment } = require('./pricing-engine/operator-price-adjustments');
   const { storedManualDiscountCandidates } = require('./estimate-manual-discount-replay');
+  const raises = require('./pricing-engine/line-price-raises').storedLinePriceOverridesOf(data);
   return Boolean(findActiveOperatorPriceAdjustment({ estimateData: kept }))
+    || Object.keys(raises || {}).length > 0
     || (!fromList && Number(inputs.manualDiscountValue) > 0)
     || (!fromList && storedManualDiscountCandidates(data).some((discount) => Number(discount?.value ?? discount?.amount) > 0))
     || Boolean(inputs.tierExtensionPick);
