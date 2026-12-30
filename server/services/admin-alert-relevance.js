@@ -1736,8 +1736,8 @@ function techEstimateChecked(s) {
   if (status === 'declined') return 'Estimate was declined';
   if (status === 'expired') return 'Estimate expired';
   // A bell to send it again names the send before it (tech-estimate-office-bell.js), and waits for a later one.
-  const [, sentBefore] = String(s.meta?.dedupeKey || '').match(/^tech-estimate-office-first:[^:]+:(\d+)$/) || [];
-  if (sentBefore && !(new Date(e.sent_at).getTime() > Number(sentBefore))) return null;
+  const sentBefore = Number(String(s.meta.dedupeKey).split(':')[2]);
+  if (new Date(e.sent_at) <= sentBefore) return null;
   return e.sent_at || RELEASED_STATUSES.has(status) ? 'Estimate was sent' : null;
 }
 
