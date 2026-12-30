@@ -215,6 +215,11 @@ describe('SMS opt-out detector', () => {
     'Remove me from your database',
     'Official notification to cancel all services and remove my information from your database',
     "I don't want texts or calls",
+    "I don't live there anymore, please remove my number from your system",
+    "We sold the house and don't want these texts",
+    "My husband and I don't want these texts",
+    "I don't want these texts. If you text again I will report you",
+    'How do I opt out of these texts?',
   ])('a plain refusal is opt_out: %s', (body) => {
     expect(detectSmsOptCommand(body)).toMatchObject({ action: 'opt_out', reason: 'opt_out_natural_language' });
   });
@@ -235,15 +240,43 @@ describe('SMS opt-out detector', () => {
     "I'm not saying I don't want texts",
     "I don't want these texts on my work line, please text me on this one",
     "I don't want the mosquito service",
+    "If the appointment is canceled, don't send me messages",
+    "At night, I don't want these texts",
+    "I don't want promotional texts",
+    "I don't want texts about promotions",
+    "Don't send me texts about the lawn",
+    "I don't want texts about your arrival time",
+    "When I'm at work, please stop sending me texts",
+    "I don't want these texts, only on weekends",
+    "I don't want these texts. Only for appointments",
+    "On Sundays I don't want texts",
+    "I don't want you to delete my number",
+    "I never asked you to delete my number",
+    "Please don't cancel my plan, delete my number or anything else",
+    "I don't want you to cancel and remove my information from your system",
+    "I don't think you should remove me from your database",
+    'Did you delete my number?',
+    "My neighbor said I don't want these texts",
+    "The gate guard says don't send messages",
+    'Liked "Don\'t send messages to this line. Call the office."',
     "I don't want to be home for the spraying",
     'Please opt me out of autopay',
     'Remove my card information from your system',
     'Please remove my wasp nest from the roof',
     'Delete my number and use 555-0100',
+    'Please delete my number. My new number is 555-0100',
     'Please leave my gate alone',
     'Loved "Your visit is set for 9 AM. Reply STOP to opt out."',
     'Liked "Reply STOP to opt out of texts"',
   ])('words that are not a refusal of all our texts stay with the office: %s', (body) => {
     expect(detectSmsOptCommand(body)).toEqual({ action: null });
+  });
+
+  test('a long hostile text is read quickly', () => {
+    const started = Date.now();
+    for (const filler of ['i just ', 'i told you guys ', 'please and so ', 'any more of these ', "don't want to get any more ", 'cancel all my plan ']) {
+      detectSmsOptCommand(`${filler.repeat(300)}don't want texts zebra`);
+    }
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
