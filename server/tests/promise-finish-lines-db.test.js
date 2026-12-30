@@ -156,6 +156,10 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     expect((await judged(row)).status).toBe('open');
     await db('scheduled_services').where({ id: made.id }).update({ status: 'completed', completed_at: new Date() });
     expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { kind: 'visit_completed' } });
+    // Marked done by mistake: the sweep finds it and it is open again.
+    await db('scheduled_services').where({ id: made.id }).update({ status: 'confirmed', completed_at: null });
+    expect(await cc.listSlotKeptCallIds(db)).toContain(call.id);
+    expect((await judged(row)).status).toBe('open');
   });
 
   test('money, damage or a complaint: due in a day, never closed by itself, and only the owner clears it', async () => {

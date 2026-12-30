@@ -3857,8 +3857,8 @@ async function listSlotKeptCallIds(conn) {
      SELECT cc.call_log_id
        FROM call_commitments cc
        JOIN call_log cl ON cl.id = cc.call_log_id
-       LEFT JOIN scheduled_services ss ON ss.id = CASE WHEN (cc.fulfillment ->> 'basis') = '${VISIT_DONE_BASIS}' THEN (cc.fulfillment ->> 'record_id')::uuid END
-      WHERE cc.status = 'fulfilled' AND cc.human_state IS NULL AND (cc.fulfillment ->> 'basis') = '${VISIT_DONE_BASIS}'
+       LEFT JOIN scheduled_services ss ON ss.id = CASE WHEN (cc.fulfillment ->> 'basis') IN ('${VISIT_DONE_BASIS}', '${FOLLOW_UP_VISIT_BASIS}') THEN (cc.fulfillment ->> 'record_id')::uuid END
+      WHERE cc.status = 'fulfilled' AND cc.human_state IS NULL AND (cc.fulfillment ->> 'basis') IN ('${VISIT_DONE_BASIS}', '${FOLLOW_UP_VISIT_BASIS}')
         AND (ss.id IS NULL OR ss.status <> 'completed' OR ss.customer_id IS DISTINCT FROM COALESCE(cl.customer_id, ss.customer_id))`,
     [SLOT_OFF_BOOKS_STATUSES],
   );
@@ -4185,7 +4185,7 @@ const quietCallSql = (cl = 'cl') => `(COALESCE(${cl}.disposition, '') IN ('vendo
 // The Owed tab reads listOpenCommitments directly and keeps every promise.
 const pagerRows = (rows) => rows.filter((r) => !r.quiet_call);
 
-async function listOpenCommitments(conn, { party = null, kind = null, kinds = null, customerId = null, leadId = null, phone = null, limit = 100, offset = 0, includeHints = true, prepare = false, now = new Date(), activeSince = null, customerScope = null, search, withBooked = false } = {}) {
+async function listOpenCommitments(conn, { party = null, kind = null, kinds = null, customerId = null, leadId = null, phone = null, limit = 100, offset = 0, includeHints = true, prepare = false, now = new Date(), activeSince = null, customerScope = null, search, withBooked } = {}) {
   let leadSid = null;
   if (leadId) {
     // No local catch: a failed lookup must reach the route's error handler

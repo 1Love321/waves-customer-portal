@@ -224,6 +224,14 @@ function sayWavesWords(verdict, evidence) {
   return turns && said && turns.agent.some((turn) => turn.includes(said)) ? verdict : { verdict: 'uncertain', reason: 'not_waves_words' };
 }
 
+// A promised visit is kept when the visit is done, not booked or moved (promise-visit-done.js). Nothing is asked of the
+// model until a finished one is on record.
+const keepsVisitPromise = (row, record) => row.kind !== 'schedule_visit' || record?.status === 'completed';
+function finishedVisitOnly(row, verdict, evidence) {
+  if (verdict.verdict !== 'fulfilled' || keepsVisitPromise(row, evidence.records.find((r) => r.ref === refOf(verdict.record_type, verdict.record_id)))) return verdict;
+  return { verdict: 'uncertain', reason: 'visit_not_done' };
+}
+
 const isClosableRecord = (verdict) => UUID_RE.test(String(verdict?.record_id)) && Boolean(LEDGER_RECORD_TYPE[verdict?.record_type]);
 
 // A fulfilled verdict whose record type or id closeOnVerdict can never close must be downgraded and cached here:
@@ -288,11 +296,11 @@ async function judgeCandidate(conn, row, { now, budget, cap, verify = verifySmsF
   };
   let checked = null;
   let verdict = { verdict: 'open', reason: 'no_witness' };
-  if (evidence.records.some((record) => admissibleWitness(record, current, evidence.records))) {
+  if (evidence.records.some((record) => keepsVisitPromise(row, record) && admissibleWitness(record, current, evidence.records))) {
     const { evidenceHash } = fulfillmentFingerprint(current, evidence);
     if (!laterTexts.cacheFresh(current.sms_context.fulfillment_check, evidenceHash, now) && !(await take())) return { outcome: 'deferred', reason: 'budget' };
     checked = await verify(current, evidence, { now, requireModel: true });
-    verdict = closableRecord(sayWavesWords(checked, evidence));
+    verdict = closableRecord(sayWavesWords(finishedVisitOnly(row, checked, evidence), evidence));
     // A fulfilled verdict the speaker or record-type check downgraded is cached as the downgrade, with its evidence
     // hash: the same evidence is not judged again on every pass (storeCache never keeps a fulfilled one).
     if (verdict !== checked) checked = { ...verdict, evidence_hash: checked.evidence_hash ?? evidenceHash, retry_after: null };
