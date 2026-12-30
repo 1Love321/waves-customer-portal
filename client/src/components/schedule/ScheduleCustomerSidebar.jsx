@@ -450,9 +450,8 @@ export default function ScheduleCustomerSidebar({
                 Take payment
               </AdminLink>
             )}
-          </Section>
+          </Section><LateProducts service={service} place="panel" />
 
-          <LateProducts service={service} place="panel" />
           <Section title="Client notes">
             <ScheduleAppointmentNoteField
               value={note}

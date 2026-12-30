@@ -1006,8 +1006,8 @@ export default function MobileAppointmentDetailSheet({
               <div className="text-ink-secondary" style={{ fontSize: 14, marginTop: 6 }}>{visitInvoiceStatusNote(visitInvoice)}</div>
             </div>
           )}
-        </section>
-        <LateProducts service={service} />
+        </section><LateProducts service={service} />
+
         <SameDayJobs visitId={service.id} onChanged={() => onAccessChanged?.()} onLinkedJobs={setLinkedJobs} />
         <ReserviceFor visit={service} office={adminActions} />
 
