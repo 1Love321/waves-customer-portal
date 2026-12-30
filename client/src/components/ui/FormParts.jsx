@@ -1,6 +1,6 @@
 // admin-ui-standard: v1
 // The parts every staff form is built from (rule 29 of the phone-first standard).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { cn } from './cn';
 import { Switch } from './Switch';
 
@@ -33,11 +33,13 @@ export function SwitchRow({ label, checked, onChange, disabled, children }) {
   );
 }
 
-// Rarely used settings. `startOpen` when one of them changes how the saved record works.
+// Rarely used settings. `startOpen` when one of them changes how the saved record works, or would stop the
+// save: when it turns true later, the block opens then.
 export function AdvancedFields({ startOpen = false, children }) {
-  const [picked, setPicked] = useState(null);
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => { if (startOpen) setOpen(true); }, [startOpen]);
   return (
-    <details open={picked ?? startOpen} onToggle={(event) => setPicked(event.currentTarget.open)} className="border-t border-hairline border-zinc-200">
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="border-t border-hairline border-zinc-200">
       <summary className="u-focus-ring min-h-[44px] cursor-pointer py-3 text-ui-body font-medium text-zinc-900">Advanced</summary>
       <div className="space-y-4">{children}</div>
     </details>

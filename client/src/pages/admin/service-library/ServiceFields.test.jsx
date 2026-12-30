@@ -32,3 +32,11 @@ it("saves an emptied photo count as 0", () => {
   fireEvent.change(screen.getByLabelText("Required Photos"), { target: { value: "" } });
   expect(screen.getByLabelText("Required Photos")).toHaveValue(0);
 });
+
+it("opens Advanced when the duration falls outside the limits kept there", () => {
+  const { container } = render(<Form saved={{ default_duration_minutes: 60, min_duration_minutes: 45, max_duration_minutes: "" }} />);
+  const advanced = container.querySelector("details");
+  expect(advanced.open).toBe(false);
+  fireEvent.change(screen.getByLabelText("Duration (min)"), { target: { value: "30" } });
+  expect(advanced.open).toBe(true);
+});

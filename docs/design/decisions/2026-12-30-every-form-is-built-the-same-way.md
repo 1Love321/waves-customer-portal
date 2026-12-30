@@ -4,6 +4,6 @@
 
 **Context:** The owner saw the new discount form and the picture of the service form: "That's much cleaner. I need to make this a rule in the admin UI rules and scope this across every lane, and I want to see pictures." Some forms had switches, some had checkboxes for the same kind of setting, and most stacked every box in one long column on a phone.
 
-**Reasoning:** Rule 20 said never to use closed blocks. Advanced is the one exception, because a setting nobody changes for months should not sit between the ones people came for. It starts open when it holds a limit, so nothing that changes how a record works is out of sight. A required box never goes there, because a refused save would point at something hidden.
+**Reasoning:** Rule 20 said never to use closed blocks. Advanced is the one exception, because a setting nobody changes for months should not sit between the ones people came for. It starts open when it holds a limit, so nothing that changes how a record works is out of sight. Services starts closed (the owner chose this), and opens by itself when the duration falls outside the limits kept there. A required box never goes there, because a refused save would point at something hidden.
 
 **Revisit if:** people keep opening Advanced for the same setting. Move that setting up.

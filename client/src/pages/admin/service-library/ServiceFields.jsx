@@ -65,10 +65,17 @@ function CloseoutFields({ form, set, source }) {
   );
 }
 
+// The save refuses a duration outside its limits, and the limits are in Advanced.
+function outsideLimits(form) {
+  const [min, usual, max] = ["min_duration_minutes", "default_duration_minutes", "max_duration_minutes"].map((key) => (has(form[key]) ? Number(form[key]) : null));
+  const over = (low, high) => low !== null && high !== null && low > high;
+  return over(min, usual) || over(usual, max) || over(min, max);
+}
+
 function RareFields({ form, set, isNew, blankColor }) {
   const { text, number, area } = boxes(form, set);
   return (
-      <AdvancedFields>
+      <AdvancedFields startOpen={outsideLimits(form)}>
           <FormGrid>
             <FormWide>{text("service_key", "Service Key", { disabled: !isNew, title: "Service keys are locked after creation" })}</FormWide>
             <FormWide>{text("short_name", "Short Name")}</FormWide>
