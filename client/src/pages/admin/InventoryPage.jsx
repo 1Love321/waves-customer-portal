@@ -64,7 +64,7 @@ import {
   Badge,
   Button, CloseButton,
   Card,
-  Checkbox,
+  Checkbox, SwitchRow,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -2424,7 +2424,7 @@ function ProductSettingsEditor({ product, vendors, showToast, onInventoryChanged
       <AutoReorderFields product={product} vendors={vendors} unit={unit} form={form} change={change} />
       {/* products_catalog.no_restock: left out of Running low and the weekly low-stock alert, unless a booked visit needs it. */}
       <DetailSection title="Restock">
-        <Checkbox label="Don't restock. List it only when a booked visit needs it" checked={form.noRestock} onChange={(e) => change({ noRestock: e.target.checked })} />
+        <div className="col-span-full"><SwitchRow label="Don't restock unless a visit needs it" checked={form.noRestock} onChange={(on) => change({ noRestock: on })} /></div>
       </DetailSection>
       <DetailSection title="Left at every visit">
         <Field label={`Used per visit${unit}`}>
@@ -2443,7 +2443,7 @@ function ProductSettingsEditor({ product, vendors, showToast, onInventoryChanged
       </DetailSection>
       {/* products_catalog.bid_list: a product proposed in bids but not applied on a customer visit in the last 12 months. */}
       <DetailSection title="Bid kit product list">
-        <Checkbox label="Show on the Bid kit product list (bid work)" checked={form.bidList} onChange={(e) => change({ bidList: e.target.checked })} />
+        <div className="col-span-full"><SwitchRow label="On the list" checked={form.bidList} onChange={(on) => change({ bidList: on })} /></div>
       </DetailSection>
       <Button onClick={saveProductSettings} disabled={saving || Object.keys(changes).length === 0} variant="primary" className="mb-4 w-full">{saving ? "Saving…" : "Save"}</Button>
     </fieldset>
@@ -2454,15 +2454,15 @@ function AutoReorderFields({ product, vendors, unit, form, change }) {
   const picked = vendors.find((v) => String(v.id) === String(form.autoReorderVendorId));
   const isStickerMule = Number(picked?.code) === 25 || /sticker\s*mule/i.test(String(picked?.name || ""));
   // Turning reorder on with no vendor picked starts on the best-price vendor still in use.
-  const toggle = (e) => {
+  const toggle = (on) => {
     const best = product.vendorPricing.find((vp) => vp.isBest && vendors.some((v) => v.active && v.id === vp.vendorId));
-    change(e.target.checked
+    change(on
       ? { autoReorderEnabled: true, autoReorderVendorId: form.autoReorderVendorId || best?.vendorId || "" }
       : { autoReorderEnabled: false, autoReorderVendorId: product.autoReorderVendorId || "", reorderQuantity: product.reorderQuantity ?? "" });
   };
   return (
     <DetailSection title="Auto-reorder">
-      <Checkbox label="Reorder when low" checked={form.autoReorderEnabled} onChange={toggle} />
+      <div className="col-span-full"><SwitchRow label="Reorder when low" checked={form.autoReorderEnabled} onChange={toggle} /></div>
       {form.autoReorderEnabled && (
         <>
           <VendorSelect label="Reorder from" vendors={vendors} value={form.autoReorderVendorId} onChange={(e) => change({ autoReorderVendorId: e.target.value })}>
