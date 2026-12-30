@@ -1,7 +1,9 @@
 // Stonewall 4L and Heritage Action are archived (owner 2026-12-30; migration 20261230170000), through PostgreSQL. Always rolled back.
 const { PRODUCTS, MIGRATION, up } = require('../models/migrations/20261230170000_archive_stonewall_4l_heritage_action');
 
-(process.env.DATABASE_URL ? describe : describe.skip)('archive Stonewall 4L and Heritage Action', () => {
+const SKIP = !process.env.DATABASE_URL;
+
+(SKIP ? describe.skip : describe)('archive Stonewall 4L and Heritage Action', () => {
   const [stonewall, heritage] = PRODUCTS;
   let db;
   let trx;
