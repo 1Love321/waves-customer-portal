@@ -70,12 +70,19 @@ jest.setTimeout(30000);
 
   describe('label limits (20261230180000)', () => {
     const limits = require('../models/migrations/20261230180000_new_generics_label_limits');
-    const ready = async (trx) => { await migration.up(trx); await limits.up(trx); };
+    const hexygon = require('../models/migrations/20261230190000_hexygon_one_a_year');
+    const ready = async (trx) => {
+      await trx('products_catalog').where({ name: 'Hexygon IQ Miticide' }).update({ epa_reg_number: '10163-365' });
+      await migration.up(trx);
+      await limits.up(trx);
+      await hexygon.up(trx);
+    };
     // One earlier application on file, then the same check the closeout runs.
-    const audit = async (trx, name, earlier, day) => {
+    const audit = async (trx, name, earlier, day, earlierName = name) => {
       const { id: productId } = await product(trx, name);
+      const { id: earlierId } = await product(trx, earlierName);
       const [customer] = await trx('customers').insert({ first_name: 'Sample', last_name: 'Person', phone: '9415550100' }).returning('id');
-      await trx('property_application_history').insert(earlier.map((date) => ({ customer_id: customer.id, product_id: productId, application_date: date })));
+      await trx('property_application_history').insert(earlier.map((date) => ({ customer_id: customer.id, product_id: earlierId, application_date: date })));
       return (await require('../services/application-limits').auditHardCountLimits(customer.id, productId, day, trx)).map((row) => row.type);
     };
 
@@ -83,6 +90,12 @@ jest.setTimeout(30000);
       await ready(trx);
       expect(await audit(trx, 'Hexamite 1AQ Select', ['2026-03-02'], '2026-11-20')).toEqual(['annual_max_apps']);
       expect(await audit(trx, 'Hexamite 1AQ Select', ['2026-11-20'], '2027-01-10')).toEqual([]);
+    }));
+
+    test.each([['Hexamite 1AQ Select', 'Hexygon IQ Miticide'], ['Hexygon IQ Miticide', 'Hexamite 1AQ Select']])('%s after %s in the same year is reported: one label limit for both', (name, earlierName) => rolledBack(async (trx) => {
+      await ready(trx);
+      expect(await audit(trx, name, ['2026-03-02'], '2026-11-20', earlierName)).toEqual(['annual_max_apps']);
+      expect(await audit(trx, name, ['2026-03-02'], '2026-11-20', 'Tide Paclo 2SC')).toEqual([]);
     }));
 
     test('Tide Paclo is reported inside 8 weeks and on a fifth spray in a year', () => rolledBack(async (trx) => {
