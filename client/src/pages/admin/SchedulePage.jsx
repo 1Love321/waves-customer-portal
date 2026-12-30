@@ -410,7 +410,7 @@ function softenApprovalWording(text) {
   return String(text || "")
     .replace(
       /;\s*manager (?:review|approval) is required before applying it\.?/gi,
-      " — double-check before applying.",
+      ". Double-check before applying.",
     )
     .replace(/\brequires manager approval\b/gi, "flagged for review")
     .trim();
@@ -1158,7 +1158,7 @@ export function createCompletionIdempotencyKey(serviceId) {
 const SIDE_EFFECTS_RETRY_MS = 5000;
 const SIDE_EFFECTS_MAX_RETRIES = 24;
 export const SIDE_EFFECTS_GIVE_UP_MESSAGE =
-  "This visit is saved — its report and billing steps are still wrapping up on the server. You can leave this screen; if the visit still shows incomplete in about 10 minutes, open it and complete it again to finish up.";
+  "This visit is saved. Its report and billing steps are still wrapping up on the server. You can leave this screen; if the visit still shows incomplete in about 10 minutes, open it and complete it again to finish up.";
 
 // The retry decision for a submit error, given how many quiet retries this
 // submit chain has already made: retry (same key, fixed delay), give up with
@@ -1179,7 +1179,7 @@ export function completionSideEffectsRetryPlan(error, retryCount) {
 // finishes. Inside a committed chain that response IS completion, never a
 // failure (codex P1 #3187 r6).
 export const CROSS_KEY_COMPLETED_MESSAGE =
-  "This visit is completed and saved — the original submission finished while this screen was retrying. If today's invoice is due for collection, open the visit's billing to take payment.";
+  "This visit is completed and saved. The original submission finished while this screen was retrying. If today's invoice is due for collection, open the visit's billing to take payment.";
 export function completionCrossKeyCompleted(error, chainCommitted) {
   return chainCommitted === true && error?.code === "service_already_completed";
 }
@@ -1646,7 +1646,7 @@ const btnBase = {
   borderRadius: 12,
   border: "none",
   fontWeight: 500,
-  fontSize: 13,
+  fontSize: 14,
   cursor: "pointer",
   transition: "all 0.2s",
   display: "inline-flex",
@@ -3192,11 +3192,11 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
         setNewPayer({ displayName: "", companyName: "", apEmail: "", apPhone: "" });
         setNewPayerNotice(
           r?.deduped
-            ? `Matched existing payer "${created.display_name}" by AP email — selected it instead.`
+            ? `Matched existing payer "${created.display_name}" by AP email, selected it instead.`
             : "",
         );
       } else {
-        setNewPayerError("Unexpected response — payer not created");
+        setNewPayerError("Unexpected response. Payer not created");
       }
     } catch (e) {
       setNewPayerError(e.message || "Failed to create payer");
@@ -3329,19 +3329,19 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
     if (!serviceIsRecurringTemplate) return null;
     if (seriesSummaryState === "loading") return "Reading the current plan…";
     if (seriesSummaryState === "error") {
-      return "Couldn’t read the current plan — type a number to set it.";
+      return "Couldn’t read the current plan. Type a number to set it.";
     }
     if (seriesSummary?.upcomingCount == null) return null;
     // Exhausted plan: nothing is submitted until the operator types a number,
     // so say that rather than describing a diff against zero.
     if (seriesSummary.upcomingCount === 0 && !recurringCountTouched.current) {
-      return "This plan has no visits left — type a number to schedule more.";
+      return "This plan has no visits left. Type a number to schedule more.";
     }
     const delta = recurringCount - seriesSummary.upcomingCount;
     if (delta === 0) {
       // Nothing is sent unless the number is changed, so an untouched field
       // is genuinely a no-op rather than a value being re-submitted.
-      return `${seriesSummary.upcomingCount} visit${seriesSummary.upcomingCount === 1 ? "" : "s"} scheduled — no change to the plan length.`;
+      return `${seriesSummary.upcomingCount} visit${seriesSummary.upcomingCount === 1 ? "" : "s"} scheduled, no change to the plan length.`;
     }
     if (delta > 0) {
       return `Adds ${delta} visit${delta === 1 ? "" : "s"} after the last one booked.`;
@@ -3926,8 +3926,8 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
         // and silently claiming the target hides missing service.
         showScheduleSaveNotice(
           shortfall
-            ? `Plan now has ${now} visit${now === 1 ? "" : "s"}, not the ${target} requested — ${moves.join(", ")}. The cadence had no open date for the remaining ${shortfall}; add ${shortfall === 1 ? "it" : "them"} by hand. The customer was not notified.`
-            : `Plan now has ${now} visit${now === 1 ? "" : "s"} — ${moves.join(", ")}. The customer was not notified.`,
+            ? `Plan now has ${now} visit${now === 1 ? "" : "s"}, not the ${target} requested: ${moves.join(", ")}. The cadence had no open date for the remaining ${shortfall}; add ${shortfall === 1 ? "it" : "them"} by hand. The customer was not notified.`
+            : `Plan now has ${now} visit${now === 1 ? "" : "s"}: ${moves.join(", ")}. The customer was not notified.`,
         );
       }
       // Details are saved — now the duration correction, so its server-side
@@ -3953,8 +3953,8 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
           if (patchResult?.recordUpdated === false) {
             showScheduleSaveNotice(
               patchResult?.recordAmbiguous
-                ? "Duration corrected on the appointment, but several legacy report records match this visit — the customer report was NOT changed and needs a manual fix."
-                : "Duration corrected on the appointment, but no report record was found for this visit — the customer report was not changed.",
+                ? "Duration corrected on the appointment, but several legacy report records match this visit. The customer report was NOT changed and needs a manual fix."
+                : "Duration corrected on the appointment, but no report record was found for this visit. The customer report was not changed.",
             );
           }
           // The costing refresh is derived state — a failure there must not
@@ -3965,7 +3965,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
           // happens HERE, while the correction is still in hand.
           if (patchResult?.costingUpdated === false) {
             const retryNow = await askRetry(
-              "Duration corrected, but the job-cost refresh failed — costs may show the old labor until the next recalculation. Retry the refresh now?",
+              "Duration corrected, but the job-cost refresh failed. Costs may show the old labor until the next recalculation. Retry the refresh now?",
             );
             let retried = null;
             if (retryNow) {
@@ -3983,7 +3983,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
             }
             if (retryNow && retried?.costingUpdated !== true) {
               showScheduleSaveNotice(
-                "The job-cost refresh failed again — the corrected duration itself is saved; use Job Costs → Recalculate to refresh the labor cost.",
+                "The job-cost refresh failed again. The corrected duration itself is saved; use Job Costs → Recalculate to refresh the labor cost.",
               );
             }
           }
@@ -4005,7 +4005,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                     ? "several timer entries are linked to this visit"
                     : "it could not be edited automatically";
             showScheduleSaveNotice(
-              `Duration corrected, but the technician's linked job timer was NOT changed (${timerReason}) — it still shows the old span in Timesheets until corrected there.`,
+              `Duration corrected, but the technician's linked job timer was NOT changed (${timerReason}). It still shows the old span in Timesheets until corrected there.`,
             );
           }
         } catch (patchErr) {
@@ -4061,8 +4061,8 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
         // Nothing saved, nothing moved — the server refused up front. Show
         // the refreshed recurring-plan line; the operator saves again.
         seriesPreview.replace(ack.preview);
-        setSeriesStale(ack.message || "The recurring plan changed — confirm again.");
-        setSaveError(ack.message || "This save moves a recurring visit and its later visits — review the recurring-plan line and save again.");
+        setSeriesStale(ack.message || "The recurring plan changed. Confirm again.");
+        setSaveError(ack.message || "This save moves a recurring visit and its later visits. Review the recurring-plan line and save again.");
       } else if (e.code === "VISIT_CHANGED_RETRY") {
         // GATE_DISCOUNT_STACKING (slice 7): a marked row's frozen
         // stamp/add-on rows moved under this save's own compare-and-swap
@@ -5781,7 +5781,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                   }}
                 >
                   <span>
-                    Could not confirm how multiple discounts combine — retry before saving.
+                    Could not confirm how multiple discounts combine. Retry before saving.
                   </span>
                   <button
                     type="button"
@@ -5833,7 +5833,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
               )}
               {lineDiscountPriceMissing && (
                 <div style={editorAlert}>
-                  A line has a discount selected but no price — enter a price for that line, or
+                  A line has a discount selected but no price. Enter a price for that line, or
                   remove the discount, before saving.
                 </div>
               )}
@@ -5921,9 +5921,9 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                         color: D.muted,
                       }}
                     >
-                      Live service catalog unavailable — lines whose percentage
+                      Live service catalog unavailable. Lines whose percentage
                       exclusion is unknown (e.g. rodent bait) are withheld from
-                      this preview; the server applies the live rules on save.
+                      this preview. The server applies the live rules on save.
                     </div>
                   )}
                 {effectiveDiscountInPlay &&
@@ -6153,10 +6153,8 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                     style={inputStyle}
                   />{" "}
                   <div style={{ fontSize: 14, color: D.muted, marginTop: 6 }}>
-                    Recorded duration for this completed visit — correct it
-                    here if the on-site timer wasn&rsquo;t closed out on time.
-                    Saving updates the report and job costing; no customer
-                    messages are sent, and the report PDF regenerates.
+                    Saving updates the customer&rsquo;s report and job costing. No customer
+                    messages are sent.
                   </div>{" "}
                 </div>
               )}{" "}
@@ -6522,20 +6520,20 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                           )
                         : null;
                       return def
-                        ? `Use account default — ${def.display_name}`
+                        ? `Use account default: ${def.display_name}`
                         : "Customer pays (self)";
                     })()}
                   </option>
                   {customer.payerId && (
                     <option value="__self__">
-                      Customer pays (self) — override default
+                      Customer pays (self), not the default payer
                     </option>
                   )}
                   {payers.map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.display_name}
                       {p.company_name && p.company_name !== p.display_name
-                        ? ` — ${p.company_name}`
+                        ? ` (${p.company_name})`
                         : ""}
                     </option>
                   ))}
@@ -6645,7 +6643,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                 )}
                 <div style={{ fontSize: 14, color: D.muted, marginTop: 6 }}>
                   {form.selfPayOverride
-                    ? "Pinned to customer pays (self) for this visit — the account default payer is ignored."
+                    ? "Pinned to customer pays (self) for this visit. The account default payer is ignored."
                     : customer.payerId
                     ? "Blank inherits this customer’s default payer; pick a payer to override for just this visit."
                     : "Routes this visit’s invoice to a builder / property manager instead of the customer."}{" "}
@@ -6676,7 +6674,7 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
                       />
                       {needsPo && (
                         <div style={{ fontSize: 14, color: D.amber, marginTop: 6 }}>
-                          This payer usually requires a PO — consider adding one
+                          This payer usually requires a PO. Consider adding one
                           before billing.
                         </div>
                       )}
@@ -6980,7 +6978,7 @@ function JobCardServiceAmount({ row, gallons, rigName, D }) {
   return (
     <div style={{ fontSize: 16, fontWeight: 500, color: D.heading, fontVariantNumeric: "tabular-nums" }}>
       {row.service}{row.conditional ? " (if needed, confirm the call)" : ""}: {row.amount != null ? formatMeasuredRange(row.amount, row.amountMax, row.unit) : "no amount"}{" "}
-      <span style={{ fontSize: 13, fontWeight: 400, color: D.muted }}>
+      <span style={{ fontSize: 14, fontWeight: 400, color: D.muted }}>
         in {gallons} gal{rigName ? ` · ${rigName}` : ""}{row.sprayVolumeGalPer1000 ? ` · card spray ${row.sprayVolumeGalPer1000} gal per 1,000 sq ft` : ""}{row.coversSqft ? ` · covers ${row.coversSqft.toLocaleString()} sq ft` : ""}{row.fromCard ? "" : " · label rate, not this service's card rate"}
       </span>
     </div>
@@ -7053,7 +7051,7 @@ function JobCardMixingOrder({ title, steps, D }) {
       <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
         {steps.map((step) => (
           <div key={`${step.step}-${step.productId}`} style={{ display: "flex", gap: 10, fontSize: 14, color: D.text }}>
-            <span style={{ width: 22, height: 22, borderRadius: 8, background: D.heading, color: D.white, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{step.step}</span>
+            <span style={{ width: 22, height: 22, borderRadius: 8, background: D.heading, color: D.white, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{step.step}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 500 }}>{step.productName}</div>
               <div style={{ color: D.muted }}>{step.instruction}</div>
@@ -7237,7 +7235,7 @@ function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
   return (
       <div style={{ display: "grid", gap: 10, marginBottom: 20 }}>
         {tank && !tank.calibrated && (
-          <div style={{ fontSize: 13, color: D.red }}>{tank.reason}. Per-1,000 sq ft amounts for a searched product need a rig calibration or protocol carrier on file to be worked out; per-gallon dilutions still mix.</div>
+          <div style={{ fontSize: 14, color: D.red }}>{tank.reason}. Per-1,000 sq ft amounts for a searched product need a rig calibration or protocol carrier on file to be worked out; per-gallon dilutions still mix.</div>
         )}
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" style={pill(!rig && gallons === primaryGallons)} onClick={() => { setGallons(primaryGallons); setRigId(null); }}>{primaryGallons} gal</button>
@@ -7303,12 +7301,12 @@ function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
               <div style={{ fontSize: 14, color: D.red }}>{mix.sprayCheck.reason}</div>
             )}
             {mix?.sprayCheck?.action && <div style={{ fontSize: 14, color: D.text }}>{mix.sprayCheck.action}</div>}
-            {mix?.context?.line && <div style={{ fontSize: 12, color: D.muted }}>Under add-on: {mix.context.line}{mix.context.conditional ? " · if needed" : ""}</div>}
+            {mix?.context?.line && <div style={{ fontSize: 14, color: D.muted }}>Under add-on: {mix.context.line}{mix.context.conditional ? " · if needed" : ""}</div>}
             {busy ? (
-              <div style={{ fontSize: 13, color: D.muted }}>Working out the mix…</div>
+              <div style={{ fontSize: 14, color: D.muted }}>Working out the mix…</div>
             ) : mix?.amount != null ? (
               <div style={{ fontSize: 20, fontWeight: 500, color: D.heading, fontVariantNumeric: "tabular-nums" }}>
-                {formatMeasuredRange(mix.amount, mix.amountMax, mix.unit)} <span style={{ fontSize: 13, fontWeight: 400, color: D.muted }}>in {mix.gallons ?? gallons} gal{mix.rig?.name ? ` · ${mix.rig.name}` : ""}{mix.coversSqft ? ` · covers ${mix.coversSqft.toLocaleString()} sq ft` : ""}</span>
+                {formatMeasuredRange(mix.amount, mix.amountMax, mix.unit)} <span style={{ fontSize: 14, fontWeight: 400, color: D.muted }}>in {mix.gallons ?? gallons} gal{mix.rig?.name ? ` · ${mix.rig.name}` : ""}{mix.coversSqft ? ` · covers ${mix.coversSqft.toLocaleString()} sq ft` : ""}</span>
               </div>
             ) : mix?.serviceAmounts ? (
               // Two services name the product at their own rates: one labeled amount for each, never one headline (owner 2026-11-26).
@@ -7316,7 +7314,7 @@ function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
                 {mix.serviceAmounts.map((row) => <JobCardServiceAmount key={row.service} row={row} gallons={mix.gallons ?? gallons} rigName={mix.rig?.name} D={D} />)}
               </div>
             ) : (
-              <div style={{ fontSize: 13, color: D.red }}><NoMix mix={mix} /></div>
+              <div style={{ fontSize: 14, color: D.red }}><NoMix mix={mix} /></div>
             )}
             {/* A card's label rate holds only at its own spray volume (Tekko Pro on cockroaches: 1 gal per 1,000 sq ft). */}
             {!busy && mix?.amount != null && mix.sprayVolumeGalPer1000 > 0 && (
@@ -7324,7 +7322,7 @@ function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
             )}
             {!busy && <JobCardMixNotes mix={mix} D={D} />}
             {mix && (mix.ratePer1000 != null || mix.ratePerGallon) && (
-              <div style={{ fontSize: 12, color: D.muted }}>
+              <div style={{ fontSize: 14, color: D.muted }}>
                 Label rate {mix.ratePerGallon ? `${formatLabelRate(mix.ratePerGallon.lo, mix.ratePerGallon.hi, mix.ratePerGallon.unit)} per gallon` : `${fmtAmount(mix.ratePer1000, mix.unit)} per 1,000 sq ft`}{mix.rateVerified ? "" : " (not yet verified)"}
               </div>
             )}
@@ -7455,7 +7453,7 @@ function ProductsHead({ card, products, D }) {
       </div>
     )}
     {addons.filter((a) => a.note).map((a) => (
-      <div key={a.name} style={{ fontSize: 13, color: D.muted, marginBottom: 6 }}>{a.name}: {a.note}</div>
+      <div key={a.name} style={{ fontSize: 14, color: D.muted, marginBottom: 6 }}>{a.name}: {a.note}</div>
     ))}
     {none && <div style={{ fontSize: 14, color: D.muted }}>{card.lineNote || "No protocol products matched this visit."}</div>}
   </>;
@@ -7978,7 +7976,7 @@ export function ProtocolPanel({ service, onClose, dayServices, onOpenDetails, in
           )}
           {!jobCardEnabled && jobCardError && (
             <div style={{ fontSize: 14, color: D.red, marginTop: 2 }}>
-              Job card unavailable right now — safety facts, precautions and plan checks did not load.
+              Job card unavailable right now. Safety facts, precautions and plan checks did not load.
             </div>
           )}
         </div>{" "}
@@ -8205,7 +8203,7 @@ export function ProtocolPanel({ service, onClose, dayServices, onOpenDetails, in
                                 color: D.teal,
                               }}
                             >
-                              Visit {lawnMix.visit?.visit} — {lawnMix.month}
+                              Visit {lawnMix.visit?.visit}, {lawnMix.month}
                             </div>{" "}
                             <div
                               style={{
@@ -8888,7 +8886,7 @@ export function RescheduleModal({ service, onClose, onRescheduled }) {
       } else {
         console.error(e);
         await inform(
-          `Reschedule failed: ${e.message || "the slot may have just been taken — pick another"}`,
+          `Reschedule failed: ${e.message || "the slot may have just been taken, pick another"}`,
         );
       }
     } finally {
@@ -8926,7 +8924,7 @@ export function RescheduleModal({ service, onClose, onRescheduled }) {
     }
     const window = windowFor(manualTime);
     if (!window) {
-      await inform("That start time would run past midnight for this visit's duration — pick an earlier hour.");
+      await inform("That start time would run past midnight for this visit's duration. Pick an earlier hour.");
       return;
     }
     await submitReschedule({
@@ -8948,8 +8946,8 @@ export function RescheduleModal({ service, onClose, onRescheduled }) {
   }
 
   const REASONS = [
-    { value: "weather_rain", label: "Weather — Rain" },
-    { value: "weather_wind", label: "Weather — Wind" },
+    { value: "weather_rain", label: "Weather: Rain" },
+    { value: "weather_wind", label: "Weather: Wind" },
     { value: "customer_request", label: "Customer Request" },
     { value: "customer_noshow", label: "Customer No-Show" },
     { value: "gate_locked", label: "Gate Locked" },
@@ -9005,7 +9003,6 @@ const CP_M = {
   ink4: "var(--cp-faint, #A3A3A3)",
   success: "var(--cp-success, #16A34A)",
   warn: "var(--cp-warn, #EA580C)",
-  warnBg: "var(--cp-warn-bg, rgba(234, 88, 12, 0.08))",
   err: "var(--cp-error, #C2410C)",
   errBg: "var(--cp-error-bg, rgba(194, 65, 12, 0.06))",
   info: "var(--cp-accent, #2563EB)",
@@ -9054,7 +9051,6 @@ const CP_DESKTOP = {
   gray: "var(--cp-faint, #A3A3A3)",
   inputBorder: "var(--cp-border-strong, #E5E5E5)",
   overlayBg: "var(--cp-overlay-bg, rgba(250, 250, 250, 0.93))",
-  warnBg: "var(--cp-warn-bg, rgba(115, 115, 115, 0.08))",
   errBg: "var(--cp-error-bg, rgba(194, 65, 12, 0.07))",
   accentBg: "var(--cp-accent-bg, rgba(17, 17, 17, 0.1))",
   accentBorder: "var(--cp-accent-border, rgba(17, 17, 17, 0.27))",
@@ -9140,7 +9136,7 @@ export function typedFieldValueConflicts(schemaType, values, fields = null) {
     const offList = offListTypedAreaValues(parts, field, schemaType);
     if (offList.length) {
       conflicts.push(
-        `Legacy area${offList.length === 1 ? "" : "s"} ${offList.map((a) => `"${a}"`).join(", ")} ${offList.length === 1 ? "is" : "are"} no longer offered for this service — remove or replace with a current area`,
+        `Legacy area${offList.length === 1 ? "" : "s"} ${offList.map((a) => `"${a}"`).join(", ")} ${offList.length === 1 ? "is" : "are"} no longer offered for this service. Remove or replace with a current area`,
       );
     }
   }
@@ -9153,7 +9149,7 @@ export function typedFieldValueConflicts(schemaType, values, fields = null) {
       notice !== "Yes"
     ) {
       conflicts.push(
-        `Posted notice "${notice}" conflicts with the ${method} application — exterior/perimeter treatments require the posted notice: place it and select "Yes"`,
+        `Posted notice "${notice}" conflicts with the ${method} application. Exterior/perimeter treatments require the posted notice: place it and select "Yes"`,
       );
     }
   }
@@ -9162,7 +9158,7 @@ export function typedFieldValueConflicts(schemaType, values, fields = null) {
     String(values?.inspection_notice_affixed ?? "").trim() === "No"
   ) {
     conflicts.push(
-      'The inspection notice must be affixed before completing — affix the notice and select "Yes"',
+      'The inspection notice must be affixed before completing. Affix the notice and select "Yes"',
     );
   }
   // Initial-setup constraints on rodent trapping (shared with the tech
@@ -9605,11 +9601,11 @@ export function TypedFindingsSection({
             }}
             inputStyle={{ width: "100%", boxSizing: "border-box" }}
           />
-          <div style={{ fontSize: 12, color: mutedColor, marginTop: 6 }}>
+          <div style={{ fontSize: 14, color: mutedColor, marginTop: 6 }}>
             {activityScoreTouched
               ? "Set by technician"
               : activityScore != null
-                ? `Prefills from findings: ${scoreLabels[activityScore] || activityScore} — choose to confirm or change`
+                ? `Prefills from findings: ${scoreLabels[activityScore] || activityScore}. Choose to confirm or change`
                 : "Prefills from findings until you choose"}
           </div>
           <LeftOpenLine
@@ -9886,13 +9882,13 @@ function PesticideComplianceWarnings({ warnings, warnColor }) {
         padding: 10,
         margin: "0 0 16px",
         color,
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.4,
       }}
     >
       {warnings.map((warning) => <div key={warning}>{warning}</div>)}
-      <div style={{ marginTop: 4, fontSize: 12 }}>
-        Warning only — you can still complete this visit. Missing compliance details will be recorded as warnings on this visit.
+      <div style={{ marginTop: 4, fontSize: 14 }}>
+        Warning only. You can still complete this visit. Missing compliance details will be recorded as warnings on this visit.
       </div>
     </div>
   );
@@ -10594,12 +10590,12 @@ export function TreeShrubCloseoutBlock({
             borderRadius: 10,
             padding: 10,
             color: colors.warn || colors.error,
-            fontSize: 12,
+            fontSize: 14,
             lineHeight: 1.4,
           }}
         >
           {blocks.slice(0, 4).map((block) => block.message).join(" ")}
-          {blocks.length > 4 ? ` ${blocks.length - 4} more warning(s).` : ""} Warning only — you can still complete this visit.
+          {blocks.length > 4 ? ` ${blocks.length - 4} more warning(s).` : ""} Warning only. You can still complete this visit.
         </div>
       )}
       <select
@@ -10774,21 +10770,21 @@ function smsRecapPreview(value) {
 // derives the friendly customer caption (recap-media.js ROLE_MAP). Mirrors the
 // tech-capture-preview, but here the native camera records and uploads for real.
 const RECAP_CHIPS_TOP = [
-  { role: "perimeter", label: "Spray — perimeter" },
-  { role: "eaves", label: "Spray — eaves/soffits" },
-  { role: "entry", label: "Spray — entry points" },
-  { role: "deweb", label: "De-web — eaves/corners" },
-  { role: "sweep", label: "Sweep — lanai/pool cage" },
+  { role: "perimeter", label: "Spray: perimeter" },
+  { role: "eaves", label: "Spray: eaves/soffits" },
+  { role: "entry", label: "Spray: entry points" },
+  { role: "deweb", label: "De-web: eaves/corners" },
+  { role: "sweep", label: "Sweep: lanai/pool cage" },
   { role: "bait", label: "Bait placement" },
   { role: "granule", label: "Granule spread" },
   { role: "pest", label: "Live pest (found)" },
 ];
 const RECAP_CHIPS_MORE = [
-  { role: "inside", label: "Spray — inside" },
-  { role: "foundation", label: "Spray — foundation/weep holes" },
-  { role: "garage", label: "Spray — garage" },
-  { role: "shrubs", label: "Spray — shrubs/beds" },
-  { role: "dust", label: "Dust — crack & crevice" },
+  { role: "inside", label: "Spray: inside" },
+  { role: "foundation", label: "Spray: foundation/weep holes" },
+  { role: "garage", label: "Spray: garage" },
+  { role: "shrubs", label: "Spray: shrubs/beds" },
+  { role: "dust", label: "Dust: crack & crevice" },
   { role: "wasp", label: "Wasp nest removal" },
   { role: "acpad", label: "Treat AC pad" },
   { role: "before", label: "Before" },
@@ -10945,18 +10941,14 @@ export function ZoneMarkingStep({
   return (
     <div style={{ marginTop: 12, border: `1px solid ${hairline}`, borderRadius: 12, background: cardBg, padding: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: ink }}>Mark treated areas on the map</div>
-        <div style={{ fontSize: 11, color: markedCount === areas.length ? "#10b981" : mutedInk, fontWeight: 500 }}>
+        <div style={{ fontSize: 14, fontWeight: 500, color: ink }}>Mark treated areas on the map</div>
+        <div style={{ fontSize: 14, color: markedCount === areas.length ? "#10b981" : mutedInk, fontWeight: 500 }}>
           {markedCount} of {areas.length} marked
         </div>
       </div>
-      <div style={{ fontSize: 11, color: mutedInk, margin: "2px 0 8px" }}>
-        Pick an area, then tap the photo to drop a circle (or switch to box and drag).
-        Mark every area to unlock the satellite map on the customer report.
-      </div>
       {markedCount > 0 && markedCount < areas.length ? (
-        <div style={{ fontSize: 11, color: "#f59e0b", fontWeight: 500, margin: "0 0 8px" }}>
-          Marks only save when every area is marked — finish the remaining {areas.length - markedCount} or they will be discarded.
+        <div style={{ fontSize: 14, color: "#f59e0b", fontWeight: 500, margin: "0 0 8px" }}>
+          Marks only save when every area is marked. Finish the remaining {areas.length - markedCount} or they will be discarded.
         </div>
       ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
@@ -10971,7 +10963,7 @@ export function ZoneMarkingStep({
               style={{
                 padding: "5px 12px",
                 borderRadius: 999,
-                fontSize: 12,
+                fontSize: 14,
                 fontWeight: 500,
                 cursor: "pointer",
                 background: isActive ? accent : "transparent",
@@ -11014,23 +11006,23 @@ export function ZoneMarkingStep({
           ) : null}
         </svg>
         {map.image.attributionText ? (
-          <div style={{ position: "absolute", right: 6, bottom: 4, fontSize: 10, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.9)", pointerEvents: "none" }}>
+          <div style={{ position: "absolute", right: 6, bottom: 4, fontSize: 14, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.9)", pointerEvents: "none" }}>
             {map.image.attributionText}
           </div>
         ) : null}
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-        <button type="button" onClick={() => setTool("circle")} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 12, fontWeight: 500, cursor: "pointer", background: tool === "circle" ? accent : "transparent", color: tool === "circle" ? "#fff" : ink, border: `1px solid ${tool === "circle" ? accent : hairline}` }}>Circle</button>
-        <button type="button" onClick={() => setTool("rect")} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 12, fontWeight: 500, cursor: "pointer", background: tool === "rect" ? accent : "transparent", color: tool === "rect" ? "#fff" : ink, border: `1px solid ${tool === "rect" ? accent : hairline}` }}>Box</button>
+        <button type="button" onClick={() => setTool("circle")} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", background: tool === "circle" ? accent : "transparent", color: tool === "circle" ? "#fff" : ink, border: `1px solid ${tool === "circle" ? accent : hairline}` }}>Circle</button>
+        <button type="button" onClick={() => setTool("rect")} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", background: tool === "rect" ? accent : "transparent", color: tool === "rect" ? "#fff" : ink, border: `1px solid ${tool === "rect" ? accent : hairline}` }}>Box</button>
         {activeMark && activeMark.type === "circle" ? (
           <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
             <button type="button" disabled={disabled} onClick={() => resizeActiveCircle(-0.015)} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${hairline}`, background: "transparent", color: ink, fontSize: 15, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1 }}>-</button>
             <button type="button" disabled={disabled} onClick={() => resizeActiveCircle(0.015)} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${hairline}`, background: "transparent", color: ink, fontSize: 15, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1 }}>+</button>
-            <span style={{ fontSize: 11, color: mutedInk }}>size</span>
+            <span style={{ fontSize: 14, color: mutedInk }}>size</span>
           </span>
         ) : null}
         {activeMark ? (
-          <button type="button" disabled={disabled} onClick={() => { if (!disabled) onClearMark(activeLabel); }} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 12, fontWeight: 500, cursor: disabled ? "default" : "pointer", background: "transparent", color: dark ? "#f87171" : "#b91c1c", border: `1px solid ${dark ? "#7f1d1d" : "#fecaca"}`, opacity: disabled ? 0.5 : 1 }}>Remove</button>
+          <button type="button" disabled={disabled} onClick={() => { if (!disabled) onClearMark(activeLabel); }} style={{ padding: "4px 12px", borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: disabled ? "default" : "pointer", background: "transparent", color: dark ? "#f87171" : "#b91c1c", border: `1px solid ${dark ? "#7f1d1d" : "#fecaca"}`, opacity: disabled ? 0.5 : 1 }}>Remove</button>
         ) : null}
       </div>
     </div>
@@ -11275,7 +11267,7 @@ export function StationMarkingStep({
   };
 
   const chipStyle = (active, color) => ({
-    padding: "4px 12px", borderRadius: 999, fontSize: 12, fontWeight: 500,
+    padding: "4px 12px", borderRadius: 999, fontSize: 14, fontWeight: 500,
     cursor: disabled ? "default" : "pointer",
     background: active ? color : "transparent",
     color: active ? "#fff" : ink,
@@ -11306,12 +11298,12 @@ export function StationMarkingStep({
   return (
     <div style={{ marginTop: 12, border: `1px solid ${hairline}`, borderRadius: 12, background: cardBg, padding: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: ink }}>{programUi.title}</div>
-        <div style={{ fontSize: 11, color: showStatuses && activityCount ? "#ef4444" : mutedInk, fontWeight: 500 }}>
+        <div style={{ fontSize: 14, fontWeight: 500, color: ink }}>{programUi.title}</div>
+        <div style={{ fontSize: 14, color: showStatuses && activityCount ? "#ef4444" : mutedInk, fontWeight: 500 }}>
           {pinned.length} pinned{showStatuses && activityCount ? ` · ${activityCount} ${programUi.activityCounter}` : ""}
         </div>
       </div>
-      <div style={{ fontSize: 11, color: mutedInk, margin: "2px 0 8px" }}>
+      <div style={{ fontSize: 14, color: mutedInk, margin: "2px 0 8px" }}>
         {addMode
           ? "Tap open ground to add pins, or drag any pin to fine-tune its spot."
           : armedMoveKey
@@ -11321,15 +11313,15 @@ export function StationMarkingStep({
               : "Drag any pin to move it, tap a pin to nudge or retire, or add more.")}
       </div>
       {moveHint && (
-        <div role="status" style={{ fontSize: 12, color: dark ? "#fca5a5" : "#b91c1c", margin: "0 0 6px" }}>
+        <div role="status" style={{ fontSize: 14, color: dark ? "#fca5a5" : "#b91c1c", margin: "0 0 6px" }}>
           {moveHint}
         </div>
       )}
       {stale.length > 0 && !addMode && !armedMoveKey && (
-        <div style={{ fontSize: 11, color: "#f59e0b", fontWeight: 500, margin: "0 0 8px", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <div style={{ fontSize: 14, color: "#f59e0b", fontWeight: 500, margin: "0 0 8px", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           {/* One with no id is new and was never on a map. */}
           {stale.some((station) => station.id) && (
-            <span>The satellite image changed — re-pin {stale.map((station) => `#${station.number}`).join(", ")}:</span>)}
+            <span>The satellite image changed. Re-pin {stale.map((station) => `#${station.number}`).join(", ")}:</span>)}
           {stale.map((station) => (
             <button
               key={station.key}
@@ -11369,12 +11361,12 @@ export function StationMarkingStep({
         </svg>
         <StationZoomStack zoomLevel={zoomLevel} canPan={canPan} disabled={disabled} onZoom={changeZoom} onReset={resetZoom} />
         {canPan ? (
-          <div style={{ position: "absolute", bottom: 4, left: 6, padding: "3px 8px", borderRadius: 999, background: "rgba(15,25,35,0.72)", color: "#fff", fontSize: 11, fontWeight: 500, pointerEvents: "none" }}>
+          <div style={{ position: "absolute", bottom: 4, left: 6, padding: "3px 8px", borderRadius: 999, background: "rgba(15,25,35,0.72)", color: "#fff", fontSize: 14, fontWeight: 500, pointerEvents: "none" }}>
             {Math.round(10 / viewScale) / 10}× · drag to pan
           </div>
         ) : null}
         {map.image.attributionText ? (
-          <div style={{ position: "absolute", right: 6, bottom: 4, fontSize: 10, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.9)", pointerEvents: "none" }}>
+          <div style={{ position: "absolute", right: 6, bottom: 4, fontSize: 14, color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.9)", pointerEvents: "none" }}>
             {map.image.attributionText}
           </div>
         ) : null}
@@ -11427,7 +11419,7 @@ export function StationMarkingStep({
               || !disallowServiced
               || stations.some((station) => statusOf(station.key) === "serviced"))
             .map(([status, meta]) => (
-              <span key={status} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: mutedInk }}>
+              <span key={status} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 14, color: mutedInk }}>
                 <span style={{ width: 8, height: 8, borderRadius: "50%", background: meta.color }} />
                 <LegendMark program={program} status={status} />
                 {stationStatusLabel(status, program)}
@@ -11486,7 +11478,7 @@ function RecapCapture({ serviceId, onChange }) {
     } catch (e) {
       // Surface the server reason (e.g. unsupported iPhone HEVC/MOV or HEIC) instead of
       // silently dropping the clip; closeout stays unblocked either way.
-      setErr(e?.message || "Couldn’t add that clip — use an MP4 video or JPEG photo.");
+      setErr(e?.message || "Couldn’t add that clip. Use an MP4 video or JPEG photo.");
     } finally { uploadEnded(); setUploading((n) => Math.max(0, n - 1)); }
   };
 
@@ -11503,7 +11495,6 @@ function RecapCapture({ serviceId, onChange }) {
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: CP_M.info }} /> Recap clips</span>
         <span style={{ fontSize: 14, color: CP_M.ink3 }}>{items.length ? `${items.length} captured` : "optional"}</span>
       </div>
-      <div style={{ fontSize: 14, color: CP_M.ink3, margin: "6px 0 10px", lineHeight: 1.45 }}>Grab a few 5-sec clips of the work — they play in the customer’s recap. Skip it and the recap still generates.</div>
 
       <input ref={fileRef} type="file" accept="video/*,image/*" capture="environment" onChange={onPick} style={{ display: "none" }} />
 
@@ -11721,7 +11712,7 @@ export function PestRecapCard({ serviceId }) {
               </div>
             ) : (
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <span style={{ flex: 1, fontSize: 14, color: CP_M.warn, fontWeight: 500, minWidth: 130 }}>Approved — the text didn’t send</span>
+                <span style={{ flex: 1, fontSize: 14, color: CP_M.warn, fontWeight: 500, minWidth: 130 }}>Approved. The text didn’t send</span>
                 <button style={btn(CP_M.actionBg, CP_M.actionFg)} disabled={busy} onClick={() => act("approve")}>Retry</button>
                 <button style={btn("transparent", CP_M.ink3)} disabled={busy} onClick={regenerate}>Regenerate</button>
               </div>
@@ -11780,7 +11771,7 @@ function DesktopCompletionHeading({ service, admin, onPrepared, onClose }) {
   const D = CP_DESKTOP;
   const customerId = service.customerId || service.customer_id;
   const nameStyle = { fontSize: 14, color: D.text, fontWeight: 500 };
-  const secondary = { fontSize: 12, color: D.muted, marginTop: 2 };
+  const secondary = { fontSize: 14, color: D.muted, marginTop: 2 };
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "44px minmax(0, 1fr) 44px", alignItems: "center", gap: 8, marginBottom: admin ? 0 : 8 }}>
@@ -11954,7 +11945,7 @@ export function CompletionPanel({
     return () => { live = false; };
   }, [serverBilledTo, effectivePayerId]);
   const payerBanner = payerBillTo
-    ? `Billed to ${payerBillTo.name} — don't collect payment on site. The invoice goes to the payer, and the customer's completion text gets no pay link.`
+    ? `Billed to ${payerBillTo.name}. Don't collect payment on site. The invoice goes to the payer, and the customer's completion text gets no pay link.`
     : null;
   // Measured lawn sqft from the turf profile: seeds the Sq ft field (and the
   // derived Total) when a broadcast/granular lawn product is added. No
@@ -14193,7 +14184,7 @@ export function CompletionPanel({
     })),
     ...conditionalProtocolSelectedProducts.map((product) => ({
       code: "conditional_protocol_product_review",
-      message: `${product.name || "Selected product"} is conditional on the WaveGuard protocol card and was not in the generated mix — double-check the fit before applying.`,
+      message: `${product.name || "Selected product"} is conditional on the WaveGuard protocol card and was not in the generated mix. Double-check the fit before applying.`,
     })),
     ...highRateSelectedProducts.map((product) => {
       // Per-basis rates carry their basis in the unit itself — appending
@@ -14207,7 +14198,7 @@ export function CompletionPanel({
     }),
     ...labelUnitReviewProducts.map((product) => ({
       code: "label_rate_unit_review",
-      message: `${product.name || "Selected product"} rate unit ${product.rateUnit || "unknown"} does not match label unit ${product.catalogRateUnit || "unknown"} — double-check the rate math before applying.`,
+      message: `${product.name || "Selected product"} rate unit ${product.rateUnit || "unknown"} does not match label unit ${product.catalogRateUnit || "unknown"}. Double-check the rate math before applying.`,
     })),
   ];
   const managerApprovalRequired =
@@ -14266,7 +14257,7 @@ export function CompletionPanel({
             ];
             if (names.length) {
               lines.push(
-                `${window.jurisdictionName || "The local ordinance"} restricts ${nutrient} during this visit window — ${names.join(", ")} contains ${nutrient}; completion records this.`,
+                `${window.jurisdictionName || "The local ordinance"} restricts ${nutrient} during this visit window. ${names.join(", ")} contains ${nutrient}; completion records this.`,
               );
             }
           }
@@ -14303,7 +14294,7 @@ export function CompletionPanel({
     // computed — say so instead of rendering an empty (falsely clean) list.
     ...(calibrationRequired && !isIncompleteVisit && treatmentPlanError
       ? [
-          `WaveGuard plan unavailable (${treatmentPlanError}) — blackout/N-budget/protocol advisories can't be shown for this visit.`,
+          `WaveGuard plan unavailable (${treatmentPlanError}). Blackout/N-budget/protocol advisories can't be shown for this visit.`,
         ]
       : []),
   ];
@@ -15630,7 +15621,7 @@ export function CompletionPanel({
       if (draftHadTypedEntries) {
         restorePruned = true;
         void inform(
-          "This service now completes with the standard form. The typed findings saved in this draft (rooms, evidence, treatment, activity…) can't be restored — re-enter anything still needed in the notes or observations.",
+          "This service now completes with the standard form. The typed findings saved in this draft (rooms, evidence, treatment, activity…) can't be restored. Re-enter anything still needed in the notes or observations.",
         );
       }
       setFindingsValues({});
@@ -17254,7 +17245,7 @@ export function CompletionPanel({
         multiple_job_entries: "several timer entries are linked to this visit",
       }[completion.timeEntryCorrectionBlocked] || "it could not be edited automatically";
       await inform(
-        `Service completed with the corrected duration, but the technician's linked job timer was NOT changed (${timerReason}) — it still shows the old span in Timesheets until corrected there.`,
+        `Service completed with the corrected duration, but the technician's linked job timer was NOT changed (${timerReason}). It still shows the old span in Timesheets until corrected there.`,
       );
     }
     setCompletionResult(result || null);
@@ -17598,7 +17589,7 @@ export function CompletionPanel({
     // replace the notes, and submitting now would either lose the generated copy
     // or rebuild the structured fields from soon-to-be-overwritten notes.
     if (generating) {
-      await inform("Hang on — finishing the AI draft. Try again in a moment.");
+      await inform("Hang on, finishing the AI draft. Try again in a moment.");
       return;
     }
     // A billing-detour draft can restore station pins, moves, statuses, and
@@ -17610,21 +17601,21 @@ export function CompletionPanel({
     // the registry note.
     if (stationEditsBlocked) {
       await inform(stationEditsBlockTransient
-        ? "Hang on — confirming the existing trap/station map. Try again in a moment."
+        ? "Hang on, confirming the existing trap/station map. Try again in a moment."
         : "The trap/station map isn't available for this completion, so it can't save the map edits restored from your draft. Discard them from the station section, or reload to retry.");
       return;
     }
     // WaveGuard lawn: the compliance advisories come from the plan request —
     // completing before it settles would record conditions the tech never saw.
     if (closeoutAdvisoriesPending) {
-      await inform("Hang on — loading the WaveGuard plan. Try again in a moment.");
+      await inform("Hang on, loading the WaveGuard plan. Try again in a moment.");
       return;
     }
     // The turf-height flag drives the (optional) gauge-reading section on lawn
     // visits; don't submit until its state is loaded so a pre-load submit can't
     // silently drop a reading/photo. The flag is session-cached so this rarely waits.
     if (isLawn && !turfHeightFlagReady) {
-      await inform("Completion options are still loading — please try again in a moment.");
+      await inform("Completion options are still loading. Please try again in a moment.");
       return;
     }
     // Tree/Shrub closeout findings warn inline in TreeShrubCloseoutBlock without blocking submission (owner 2026-11-26).
@@ -17688,7 +17679,7 @@ export function CompletionPanel({
         ["Recommendations", recommendationEntries, normalizedEntries(recommendationFreeText())],
       ]);
       if (freeTextProblems.length) {
-        await inform(`Shorten these before submitting — ${freeTextProblems.join("; ")}.`);
+        await inform(`Shorten these before submitting: ${freeTextProblems.join("; ")}.`);
         return;
       }
     }
@@ -17771,7 +17762,7 @@ export function CompletionPanel({
       ) {
         completionTelemetryRef.current.requiredFieldErrorCount += 1;
         await inform(
-          'A trap marked "Serviced" contradicts an initial setup — the traps went out on this visit. Clear the serviced mark, or set this visit to "Follow-up check".',
+          'A trap marked "Serviced" contradicts an initial setup. The traps went out on this visit. Clear the serviced mark, or set this visit to "Follow-up check".',
         );
         return;
       }
@@ -17832,7 +17823,7 @@ export function CompletionPanel({
     }
     if (calibrationRequired && !isIncompleteVisit && !selectedProducts.length) {
       await inform(
-        "Add the products applied on this visit before closeout — a WaveGuard lawn completion records product actuals.",
+        "Add the products applied on this visit before closeout. A WaveGuard lawn completion records product actuals.",
       );
       return;
     }
@@ -18458,7 +18449,7 @@ export function CompletionPanel({
       setCommittedReplayReady(false);
       clearCompletionResumeOwed(service.id);
       await inform(
-        "This closeout is already saved — the retry didn't match the original submission. The office can bill the visit from Billing Recovery.",
+        "This closeout is already saved. The retry didn't match the original submission. The office can bill the visit from Billing Recovery.",
       );
       setSubmitting(false);
       return;
@@ -19003,13 +18994,13 @@ export function CompletionPanel({
           setTypedPhotoSummary(r.photoSummary);
         } else {
           setTypedPhotoSummary("");
-          setPhotoAiError("Photos changed during analysis — analyze again for an updated summary.");
+          setPhotoAiError("Photos changed during analysis. Analyze again for an updated summary.");
         }
       } else {
-        setPhotoAiError("Photo analysis unavailable — caption manually or skip.");
+        setPhotoAiError("Photo analysis unavailable. Caption manually or skip.");
       }
     } catch {
-      setPhotoAiError("Photo analysis unavailable — caption manually or skip.");
+      setPhotoAiError("Photo analysis unavailable. Caption manually or skip.");
     }
     setPhotoAnalyzing(false);
   }
@@ -19310,8 +19301,8 @@ export function CompletionPanel({
                   }}
                 >
                   {completionResult.typedDeliveryMode === "internal_only"
-                    ? "Report stored — customer delivery is off for this service type."
-                    : "Customer delivery is off for this service — no report or SMS was sent."}
+                    ? "Report stored. Customer delivery is off for this service type."
+                    : "Customer delivery is off for this service. No report or SMS was sent."}
                 </div>
               )}
               {recapEligible && (
@@ -19624,7 +19615,7 @@ export function CompletionPanel({
                     lineHeight: 1.4,
                   }}
                 >
-                  Callback visit — will be noted as included with WaveGuard
+                  Callback visit. Will be noted as included with WaveGuard
                   membership on the customer's report.
                 </div>{" "}
               </div>
@@ -19814,7 +19805,7 @@ export function CompletionPanel({
                     describing={photoAnalyzing}
                     describeError={photoAiError}
                     summary={typedPhotoSummary}
-                    summaryLabel={isTypedFindings ? "Photo summary (appears on the customer report)" : "Photo summary — review, then add to notes if useful"}
+                    summaryLabel={isTypedFindings ? "Photo summary (appears on the customer report)" : "Photo summary"}
                     onSummary={setTypedPhotoSummary}
                     onAddSummaryToNotes={isTypedFindings ? null : addPhotoSummaryToNotes}
                   />
@@ -20066,7 +20057,7 @@ export function CompletionPanel({
                   value={observationsText}
                   onChange={(e) => setObservationsText(e.target.value)}
                   rows={2}
-                  placeholder="Optional — anything you noticed (one per line)"
+                  placeholder="Optional, one per line"
                   disabled={generating || photoAnalyzing}
                   style={{ ...mTextarea, opacity: generating || photoAnalyzing ? 0.55 : 1 }}
                 />{" "}
@@ -20080,7 +20071,7 @@ export function CompletionPanel({
                   value={recommendationsText}
                   onChange={(e) => setRecommendationsText(e.target.value)}
                   rows={2}
-                  placeholder="Optional — next steps if needed (one per line)"
+                  placeholder="Optional, one per line"
                   disabled={generating}
                   style={{ ...mTextarea, opacity: generating ? 0.55 : 1 }}
                 />{" "}
@@ -20126,7 +20117,7 @@ export function CompletionPanel({
             {!quickComplete && <StandardWordingCard wording={standardWording} />}
             {!quickComplete && generatedReportCleared && (
               <div style={{ fontSize: 14, color: M.warn, marginTop: -12, marginBottom: 16 }}>
-                Findings changed after the AI report was generated — the draft
+                Findings changed after the AI report was generated. The draft
                 was cleared. Generate again to include the updated findings.
               </div>
             )}
@@ -20182,13 +20173,6 @@ export function CompletionPanel({
                     yardMode={isMosquitoTrace}
                   />
                 )}
-                <span style={{ fontSize: 14, color: M.ink3, marginLeft: 10 }}>
-                  {traceOutlineMode
-                    ? (isMosquitoTrace
-                      ? "Auto-trace the yard — lawn and landscape beds — on the satellite photo; it renders as the treated-area outline on the customer report."
-                      : "Auto-trace the lawn on the satellite photo — it renders as a highlighted treated-area outline on the customer report.")
-                    : "Auto-trace the perimeter on the satellite photo — it renders as the spray map on the customer report."}
-                </span>
               </Field>
             )}
             {!quickComplete && !hideServicePhotos && !noteBoxPhotos && (
@@ -20311,7 +20295,7 @@ export function CompletionPanel({
                         <div style={{ fontSize: 14, fontWeight: 500, color: M.ink, marginBottom: 4 }}>
                           {isTypedFindings
                             ? "Photo summary (appears on the customer report)"
-                            : "Photo summary — review, then add to notes if useful"}
+                            : "Photo summary"}
                         </div>
                         <textarea
                           value={typedPhotoSummary}
@@ -20395,7 +20379,7 @@ export function CompletionPanel({
                   <>
                     Existing {stationProgram === "trapping" ? "traps" : "stations"} couldn&apos;t
                     be loaded, so marking is unavailable for this completion. Complete the visit
-                    normally — the registry is unchanged.
+                    normally. The registry is unchanged.
                   </>
                 )}
               </div>
@@ -20899,7 +20883,7 @@ export function CompletionPanel({
                   {pestRatingScaleCaption} Tap a number again to clear.
                   {clientPestRatingDefault === 5 && (
                     <div style={{ marginTop: 4 }}>
-                      First visit — starts at 5. Lower it if you saw less.
+                      First visit. Starts at 5. Lower it if you saw less.
                     </div>
                   )}
                 </div>
@@ -20913,12 +20897,12 @@ export function CompletionPanel({
                   style={{
                     padding: "12px 16px",
                     marginBottom: 8,
-                    background: M.warnBg,
-                    border: `1px solid ${M.warn}`,
+                    background: M.card,
+                    border: `1px solid ${M.hairline}`,
                     borderRadius: 12,
                     fontFamily: font,
                     fontSize: 14,
-                    color: M.warn,
+                    color: M.err,
                   }}
                 >
                   {payerBanner}
@@ -20930,7 +20914,7 @@ export function CompletionPanel({
                   actually book. Clearing this is the opt-out for the rare
                   inspection that shouldn't carry it. */}
               {isInspectionVisit && (
-                <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${M.hairline}`, borderRadius: 12, color: M.ink }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book — nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
+                <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${M.hairline}`, borderRadius: 12, color: M.ink }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book. Nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
               )}{" "}
               {/* Bed bug never offers the no-invoice recap: a performed
                   treatment must mint its invoice (typed-era parity; the
@@ -20987,7 +20971,7 @@ export function CompletionPanel({
                     }}
                   >
                     The running timer spans the missed days and is not
-                    submitted — leave blank to record no duration.
+                    submitted. Leave blank to record no duration.
                   </span>{" "}
                 </div>
               )}{" "}
@@ -21034,8 +21018,7 @@ export function CompletionPanel({
                     }}
                   >
                     Overrides the running timer ({timeOnSiteText(onSiteTime)}) in the recorded
-                    duration — use it when the visit wasn't closed out on
-                    time. Leave blank to record the timer.
+                    duration. Leave blank to record the timer.
                   </span>{" "}
                 </div>
               )}{" "}
@@ -21341,15 +21324,15 @@ export function CompletionPanel({
             {["internal_only", "disabled"].includes(completionResult?.typedDeliveryMode) && (
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: 14,
                   color: D.muted,
                   marginTop: 8,
                   textAlign: "center",
                 }}
               >
                 {completionResult.typedDeliveryMode === "internal_only"
-                  ? "Report stored — customer delivery is off for this service type."
-                  : "Customer delivery is off for this service — no report or SMS was sent."}
+                  ? "Report stored. Customer delivery is off for this service type."
+                  : "Customer delivery is off for this service. No report or SMS was sent."}
               </div>
             )}
             {photoRecoveryNotice}
@@ -21444,7 +21427,7 @@ export function CompletionPanel({
                 {" "}
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 14,
                     fontWeight: 500,
                     color: D.teal,
                   }}
@@ -21473,13 +21456,13 @@ export function CompletionPanel({
               padding: "10px 24px",
               background: D.accentBg,
               borderBottom: `1px solid ${D.accentBorder}`,
-              fontSize: 13,
+              fontSize: 14,
               color: D.green,
               fontWeight: 500,
               lineHeight: 1.5,
             }}
           >
-            Callback visit — will be noted as included with WaveGuard membership
+            Callback visit. Will be noted as included with WaveGuard membership
             on the customer's report.
           </div>
         )}
@@ -21505,7 +21488,7 @@ export function CompletionPanel({
               <div style={{ fontSize: 14, fontWeight: 500, color: D.heading }}>
                 Restore saved draft?
               </div>{" "}
-              <div style={{ fontSize: 12, color: D.muted, marginTop: 3 }}>
+              <div style={{ fontSize: 14, color: D.muted, marginTop: 3 }}>
                 Saved{" "}
                 {savedDraft?.savedAt
                   ? new Date(savedDraft.savedAt).toLocaleString()
@@ -21620,11 +21603,6 @@ export function CompletionPanel({
                     ? (isMosquitoTrace ? "Outline the treated yard" : "Outline the treated lawn")
                     : "Trace where we sprayed"}
                 </button>
-                <span style={{ fontSize: 14, color: D.muted }}>
-                  {traceOutlineMode
-                    ? "Optional — outlines the treated area on the customer report."
-                    : "Optional — replays the traced perimeter on the customer report."}
-                </span>
               </div>
               {zoneMapOpen && (
                 <TechTreatmentZoneModal
@@ -21682,7 +21660,7 @@ export function CompletionPanel({
                           borderRadius: 10,
                           padding: 10,
                           color: D.text,
-                          fontSize: 12,
+                          fontSize: 14,
                           lineHeight: 1.4,
                         }}
                       >
@@ -21706,7 +21684,7 @@ export function CompletionPanel({
                             border: `1px solid ${selected ? D.green : D.border}`,
                             background: selected ? D.accentBg : D.card,
                             color: selected ? D.green : D.text,
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 500,
                             cursor: selected ? "default" : "pointer",
                             opacity: isIncompleteVisit || submitting ? 0.6 : 1,
@@ -21735,7 +21713,7 @@ export function CompletionPanel({
                 <div
                   key={i}
                   style={{
-                    fontSize: 12,
+                    fontSize: 14,
                     color: D.muted,
                     lineHeight: 1.4,
                     marginTop: i === 0 ? 0 : 6,
@@ -21844,7 +21822,7 @@ export function CompletionPanel({
                 describing={photoAnalyzing}
                 describeError={photoAiError}
                 summary={typedPhotoSummary}
-                summaryLabel={isTypedFindings ? "Photo summary (appears on the customer report)" : "Photo summary — review, then add to notes if useful"}
+                summaryLabel={isTypedFindings ? "Photo summary (appears on the customer report)" : "Photo summary"}
                 onSummary={setTypedPhotoSummary}
                 onAddSummaryToNotes={isTypedFindings ? null : addPhotoSummaryToNotes}
               />
@@ -21872,7 +21850,7 @@ export function CompletionPanel({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 6,
-                    fontSize: 12,
+                    fontSize: 14,
                     color: D.text,
                     background: D.card,
                     border: `1px solid ${D.border}`,
@@ -21939,7 +21917,7 @@ export function CompletionPanel({
                 Protocol Actions
               </label>
               {!specialtyCompletion && protocolActionMeta?.programName && (
-                <div style={{ fontSize: 11, color: D.muted, marginBottom: 6 }}>
+                <div style={{ fontSize: 14, color: D.muted, marginBottom: 6 }}>
                   {protocolActionMeta.programName}
                   {protocolActionMeta.visit?.month
                     ? ` - ${protocolActionMeta.visit.month}`
@@ -21947,7 +21925,7 @@ export function CompletionPanel({
                 </div>
               )}
               {!specialtyCompletion && protocolActionsLoading ? (
-                <span style={{ fontSize: 12, color: D.muted }}>
+                <span style={{ fontSize: 14, color: D.muted }}>
                   Loading protocol actions...
                 </span>
               ) : (
@@ -21959,7 +21937,7 @@ export function CompletionPanel({
                   )}
                   {!specialtyCompletion && protocolActionError && !protocolActions.length && !noProtocolCard && (
                     <div
-                      style={{ fontSize: 12, color: D.muted, marginBottom: 6 }}
+                      style={{ fontSize: 14, color: D.muted, marginBottom: 6 }}
                     >
                       Protocol actions unavailable.
                     </div>
@@ -21991,7 +21969,7 @@ export function CompletionPanel({
                     <div key={line} role="note" style={{ fontSize: 14, color: D.muted }}>{line}</div>
                   ))}
                   {selectedProtocolActionCount > 0 && (
-                    <div style={{ fontSize: 11, color: D.muted }}>
+                    <div style={{ fontSize: 14, color: D.muted }}>
                       {selectedProtocolActionCount} protocol action
                       {selectedProtocolActionCount === 1 ? "" : "s"} applied
                     </div>
@@ -22089,7 +22067,7 @@ export function CompletionPanel({
                   value={observationsText}
                   onChange={(e) => setObservationsText(e.target.value)}
                   rows={2}
-                  placeholder="Optional — anything you noticed (one per line)"
+                  placeholder="Optional, one per line"
                   disabled={generating || photoAnalyzing}
                   style={{ ...inputStyle, height: "auto", resize: "vertical", opacity: generating || photoAnalyzing ? 0.55 : 1 }}
                 />{" "}
@@ -22105,7 +22083,7 @@ export function CompletionPanel({
                   value={recommendationsText}
                   onChange={(e) => setRecommendationsText(e.target.value)}
                   rows={2}
-                  placeholder="Optional — next steps if needed (one per line)"
+                  placeholder="Optional, one per line"
                   disabled={generating}
                   style={{ ...inputStyle, height: "auto", resize: "vertical", opacity: generating ? 0.55 : 1 }}
                 />{" "}
@@ -22159,7 +22137,7 @@ export function CompletionPanel({
           {!quickComplete && <StandardWordingCard wording={standardWording} />}
           {!quickComplete && generatedReportCleared && (
             <div style={{ fontSize: 14, color: CP_M.warn, marginTop: -14, marginBottom: 18 }}>
-              Findings changed after the AI report was generated — the draft
+              Findings changed after the AI report was generated. The draft
               was cleared. Generate again to include the updated findings.
             </div>
           )}
@@ -22188,7 +22166,7 @@ export function CompletionPanel({
                   color: D.teal,
                   border: `1px solid ${D.accentBorder}`,
                   height: 40,
-                  fontSize: 13,
+                  fontSize: 14,
                   opacity: servicePhotos.length >= maxCompletionPhotos || generating ? 0.5 : 1,
                 }}
               >
@@ -22233,7 +22211,7 @@ export function CompletionPanel({
                           background: D.red,
                           color: "#fff",
                           border: "none",
-                          fontSize: 12,
+                          fontSize: 14,
                           cursor: "pointer",
                           display: "flex",
                           alignItems: "center",
@@ -22296,7 +22274,7 @@ export function CompletionPanel({
                       <div style={{ fontSize: 14, fontWeight: 500, color: D.text, marginBottom: 4 }}>
                         {isTypedFindings
                           ? "Photo summary (appears on the customer report)"
-                          : "Photo summary — review, then add to notes if useful"}
+                          : "Photo summary"}
                       </div>
                       <textarea
                         value={typedPhotoSummary}
@@ -22387,7 +22365,7 @@ export function CompletionPanel({
                 <>
                   Existing {stationProgram === "trapping" ? "traps" : "stations"} couldn&apos;t
                   be loaded, so marking is unavailable for this completion. Complete the visit
-                  normally — the registry is unchanged.
+                  normally. The registry is unchanged.
                 </>
               )}
             </div>
@@ -22488,7 +22466,7 @@ export function CompletionPanel({
                     style={{
                       padding: "6px 12px",
                       borderRadius: 8,
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: 500,
                       cursor: "pointer",
                       background: isSelected ? D.accentBg : D.card,
@@ -22530,7 +22508,7 @@ export function CompletionPanel({
                       onClick={() => addProduct(p)}
                       style={{
                         padding: "8px 12px",
-                        fontSize: 13,
+                        fontSize: 14,
                         color: D.text,
                         cursor: "pointer",
                         borderBottom: `1px solid ${D.border}`,
@@ -22568,8 +22546,8 @@ export function CompletionPanel({
                   }}
                 >
                   {" "}
-                  <AppliedProductName service={service} product={sp} style={{ fontSize: 13, color: D.text }} />{" "}
-                  <span style={{ fontSize: 12, fontWeight: 500, color: D.muted }}>
+                  <AppliedProductName service={service} product={sp} style={{ fontSize: 14, color: D.text }} />{" "}
+                  <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                     {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                   </span>{" "}
                   <input
@@ -22605,7 +22583,7 @@ export function CompletionPanel({
                   </select>{" "}
                   {isPerGallonUnit(sp.rateUnit) ? (
                     <>
-                      <span style={{ fontSize: 12, fontWeight: 500, color: D.muted }}>
+                      <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                         Gallons mixed
                       </span>{" "}
                       <input
@@ -22619,7 +22597,7 @@ export function CompletionPanel({
                       />{" "}
                     </>
                   ) : null}
-                  <span style={{ fontSize: 12, fontWeight: 500, color: D.muted }}>
+                  <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                     Total used
                   </span>{" "}
                   <input
@@ -22667,7 +22645,7 @@ export function CompletionPanel({
                       >
                         <span
                           style={{
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 500,
                             color: D.muted,
                           }}
@@ -22694,7 +22672,7 @@ export function CompletionPanel({
                               style={{
                                 padding: "6px 14px",
                                 borderRadius: 20,
-                                fontSize: 12,
+                                fontSize: 14,
                                 fontWeight: 500,
                                 cursor: "pointer",
                                 background: selected ? D.accentBg : D.card,
@@ -22864,14 +22842,14 @@ export function CompletionPanel({
               <div
                 style={{
                   marginTop: 6,
-                  fontSize: 12,
+                  fontSize: 14,
                   color: D.muted,
                 }}
               >
                 {pestRatingScaleCaption} Tap a number again to clear.
                 {clientPestRatingDefault === 5 && (
                   <div style={{ marginTop: 4 }}>
-                    First visit — starts at 5. Lower it if you saw less.
+                    First visit. Starts at 5. Lower it if you saw less.
                   </div>
                 )}
               </div>
@@ -22884,11 +22862,11 @@ export function CompletionPanel({
               style={{
                 padding: "10px 12px",
                 marginBottom: 8,
-                background: CP_M.warnBg,
-                border: `1px solid ${CP_M.warn}`,
+                background: CP_M.card,
+                border: `1px solid ${CP_M.hairline}`,
                 borderRadius: 10,
                 fontSize: 14,
-                color: CP_M.warn,
+                color: CP_M.err,
               }}
             >
               {payerBanner}
@@ -22906,7 +22884,7 @@ export function CompletionPanel({
               customer is promised the inspection fee toward anything they
               book in the window; it becomes real money only on a booking. */}
           {isInspectionVisit && (
-            <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book — nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
+            <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book. Nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
           )}{" "}
           {backfillEligible && (
             <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label={backfillCheckboxLabel(backfillDaysPast)} detail={backfillCheckboxHint({
@@ -22932,8 +22910,8 @@ export function CompletionPanel({
                 style={{ ...inputStyle, fontSize: 14, marginBottom: 4 }}
               />{" "}
               <div style={{ fontSize: 14, color: D.muted }}>
-                The running timer spans the missed days and is not submitted —
-                leave blank to record no duration.
+                The running timer spans the missed days and is not submitted.
+                Leave blank to record no duration.
               </div>{" "}
             </div>
           )}{" "}
@@ -22956,8 +22934,7 @@ export function CompletionPanel({
               />{" "}
               <div style={{ fontSize: 14, color: D.muted }}>
                 Overrides the running timer ({timeOnSiteText(onSiteTime)}) in the recorded
-                duration — use it when the visit wasn't closed out on time.
-                Leave blank to record the timer.
+                duration. Leave blank to record the timer.
               </div>{" "}
             </div>
           )}{" "}
@@ -23145,7 +23122,7 @@ export function CompletionPanel({
 
 const labelStyle = {
   display: "block",
-  fontSize: 12,
+  fontSize: 14,
   fontWeight: 500,
   color: D.muted,
   marginBottom: 8,
@@ -23421,11 +23398,11 @@ function ProtocolMixSummary({ protocol, mixItems = [], carrierGalPer1000, invent
   const rows = planRows.length ? planRows : staticRows;
   return (
     <div style={{ background: t.card, border: `1px solid ${t.border}`, borderRadius: 12, padding: 12 }}>
-      <div style={{ fontFamily: t.font, fontSize: 13, fontWeight: 500, color: t.ink }}>
+      <div style={{ fontFamily: t.font, fontSize: 14, fontWeight: 500, color: t.ink }}>
         {protocol.window.title}
       </div>
       {protocol.window.goal ? (
-        <div style={{ fontFamily: t.font, fontSize: 12, color: t.muted, lineHeight: 1.35, marginTop: 4 }}>
+        <div style={{ fontFamily: t.font, fontSize: 14, color: t.muted, lineHeight: 1.35, marginTop: 4 }}>
           {protocol.window.goal}
         </div>
       ) : null}
@@ -23441,7 +23418,7 @@ function ProtocolMixSummary({ protocol, mixItems = [], carrierGalPer1000, invent
                   ? row.ratePer1000 * (PROTOCOL_TANK_GAL / carrier)
                   : null;
               return (
-                <div key={row.key || i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontFamily: t.font, fontSize: 13, color: t.ink }}>
+                <div key={row.key || i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontFamily: t.font, fontSize: 14, color: t.ink }}>
                   <span>{row.name}</span>
                   <strong style={{ whiteSpace: "nowrap" }}>
                     {amt == null ? "—"
@@ -23452,15 +23429,15 @@ function ProtocolMixSummary({ protocol, mixItems = [], carrierGalPer1000, invent
               );
             })}
           </div>
-          <div style={{ marginTop: 6, fontFamily: t.font, fontSize: 11, color: t.muted }}>
+          <div style={{ marginTop: 6, fontFamily: t.font, fontSize: 14, color: t.muted }}>
             {hasCarrier
-              ? `Based on ${carrier} gal/1K carrier — reference only, nothing to fill in.`
-              : "Carrier rate unavailable — see the treatment plan for amounts."}
+              ? `Based on ${carrier} gal/1K carrier`
+              : "Carrier rate unavailable. See the treatment plan for amounts."}
           </div>
         </div>
       ) : null}
       {inventoryBlocks.length ? (
-        <div style={{ marginTop: 10, background: t.errBg, border: `1px solid ${t.err}`, borderRadius: 10, color: t.err, fontFamily: t.font, fontSize: 12, lineHeight: 1.35, padding: 10 }}>
+        <div style={{ marginTop: 10, background: t.errBg, border: `1px solid ${t.err}`, borderRadius: 10, color: t.err, fontFamily: t.font, fontSize: 14, lineHeight: 1.35, padding: 10 }}>
           {inventoryBlocks.map((b) => b.message).filter(Boolean).join(" ")}
         </div>
       ) : null}
@@ -23653,7 +23630,7 @@ function TechTipPicker({
     : error
       ? "Tips unavailable"
       : full
-        ? `${TECH_TIP_MAX} of ${TECH_TIP_MAX} — remove one to add another`
+        ? `${TECH_TIP_MAX} of ${TECH_TIP_MAX}. Remove one to add another`
         : undefined;
 
   return (
@@ -23746,7 +23723,7 @@ function TechTipPicker({
                   alignItems: "center",
                   gap: 6,
                   fontFamily: theme.font,
-                  fontSize: 12,
+                  fontSize: 14,
                   color: theme.chipText,
                   background: theme.chipBg,
                   border: `1px solid ${theme.chipBorder}`,
@@ -23812,8 +23789,8 @@ function TechTipPicker({
           maxLength={240}
           disabled={disabled || customLocked}
           placeholder={customLocked
-            ? "Remove a tip to write your own — three is the limit"
-            : "One sentence, in your words — it prints in the same note"}
+            ? "Remove a tip to write your own. Three is the limit."
+            : "One sentence, in your words. It prints in the same note."}
           style={{ ...theme.inputStyle, marginTop: 8 }}
         />
       )}
@@ -23844,8 +23821,8 @@ const PRODUCT_DESCRIPTIONS = {
   "acelepryn insecticide": "chlorantraniliprole for leaf-feeding caterpillars (IRAC 28)",
   "acelepryn xtra": "prevents chinch bugs, webworms, and grubs for 2-3 months",
   acelepryn: "prevents chinch bugs, webworms, and grubs for 2-3 months",
-  "speedzone southern": "kills broadleaf weeds — NOT for St. Augustine unless the variety is confirmed; 50-85\u00b0F only",
-  speedzone: "kills broadleaf weeds — NOT for any St. Augustine; 50-85\u00b0F only",
+  "speedzone southern": "kills broadleaf weeds, NOT for St. Augustine unless the variety is confirmed; 50-85\u00b0F only",
+  speedzone: "kills broadleaf weeds, NOT for any St. Augustine; 50-85\u00b0F only",
   "celsius wg": "selective weed killer for warm-season grass (max 3x/year)",
   celsius: "selective weed killer for warm-season grass (max 3x/year)",
   "k-flow 0-0-25":
@@ -23871,32 +23848,32 @@ const PRODUCT_DESCRIPTIONS = {
   headway:
     "dual-action fungicide for large patch and take-all root rot (FRAC 11+3)",
   "medallion sc":
-    "fungicide for large patch — different mode of action (FRAC 12)",
-  medallion: "fungicide for large patch — different mode of action (FRAC 12)",
+    "fungicide for large patch, different mode of action (FRAC 12)",
+  medallion: "fungicide for large patch, different mode of action (FRAC 12)",
   "armada 50 wdg": "fungicide for fall disease prevention (FRAC 3+11)",
   armada: "fungicide for fall disease prevention (FRAC 3+11)",
-  velista: "fungicide for large patch rescue — SDHI mode of action (FRAC 7)",
+  velista: "fungicide for large patch rescue, SDHI mode of action (FRAC 7)",
   "sedgehammer plus": "kills nutsedge without damaging turf",
   sedgehammer: "kills nutsedge without damaging turf",
-  dismiss: "fast-acting sedge control — visible results in days",
+  dismiss: "fast-acting sedge control, visible results in days",
   "primo maxx":
     "plant growth regulator for denser, thicker turf (Premium only)",
   "talstar p": "broad-spectrum insecticide for chinch bug rescue treatment",
   talstar: "broad-spectrum insecticide for chinch bug rescue treatment",
   "arena 50 wdg":
-    "backup insecticide if Talstar fails — different mode of action (Group 4A)",
+    "backup insecticide if Talstar fails, different mode of action (Group 4A)",
   arena:
-    "backup insecticide if Talstar fails — different mode of action (Group 4A)",
+    "backup insecticide if Talstar fails, different mode of action (Group 4A)",
   hydretain: "moisture manager that reduces watering needs by 50%",
   "atrazine 4l":
     "winter broadleaf and grassy weed control (apply under 85F only)",
   atrazine: "winter broadleaf and grassy weed control (apply under 85F only)",
   "three-way":
-    "broadleaf weed killer — backup when Atrazine is weather-blocked",
+    "broadleaf weed killer, backup when Atrazine is weather-blocked",
   "blindside wdg":
-    "broadleaf + sedge control — safe fallback after Celsius cap (Groups 14+2)",
+    "broadleaf + sedge control, safe fallback after Celsius cap (Groups 14+2)",
   blindside:
-    "broadleaf + sedge control — safe fallback after Celsius cap (Groups 14+2)",
+    "broadleaf + sedge control, safe fallback after Celsius cap (Groups 14+2)",
   "pillar sc":
     "dual fungicide for take-all root rot / low-light stress sites (FRAC 11+3)",
   pillar:
