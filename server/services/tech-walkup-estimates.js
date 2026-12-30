@@ -615,7 +615,7 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
       address: intake.submitted_address,
       propertyId: intake.property_id || null,
       billByInvoice: intake.bill_by_invoice === true,
-      notes: isAdmin ? (ed.inputs.notes || '') : clientNote(ed.inputs.notes),
+      notes: isAdmin ? (ed.inputs.notes || '') : technicianNote(intake, ed.inputs.notes),
       ...(!isAdmin && clientEstimates.keptOfficeNote(intake) ? { clientNoteShown: false } : {}),
     };
   }
@@ -636,9 +636,16 @@ function resolveEffectiveCustomerForScope(intake, opts) {
   return intake.customer_id ?? null;
 }
 
+// The page sends the saved note back with every change. It stays as the office wrote it, however long.
+function technicianNote(intake, note) {
+  const written = clientNote(note);
+  const stored = intake.client_scope ? intake.estimate?.notes : '';
+  return stored && clientNote(stored) === written ? stored : written;
+}
+
 function savedNote(intake, raw, isAdmin) {
   if (isAdmin) return String(raw.notes || '');
-  const written = clientNote(raw.notes);
+  const written = technicianNote(intake, raw.notes);
   return clientEstimates.keptOfficeNote(intake, written) || written;
 }
 

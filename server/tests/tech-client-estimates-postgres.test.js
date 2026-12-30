@@ -277,6 +277,36 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(require('../services/estimate-client-note').publicNotes(row.notes, row.estimate_data)).toEqual({ notes: null });
   });
 
+  test("a long note the customer sees is not cut by a technician's save", async () => {
+    const notes = `Gate on the left. ${'Long note. '.repeat(150)}End`;
+    const data = quote();
+    Object.assign(data.inputs, { notes, clientNoteShown: true });
+    const est = await officeEstimate((await client(mockStaff)).customerId, { notes, estimate_data: JSON.stringify(data) });
+    const next = quote(2600);
+    Object.assign(next.inputs, { notes, clientNoteShown: true });
+    const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), notes, estimateData: next });
+    expect(saved.status).toBe(200);
+    const row = await stored(est.id);
+    expect([row.notes, row.estimate_data.inputs.notes]).toEqual([notes, notes]);
+  });
+
+  test('an older price is saved once before it goes, and one the customer has goes to the office', async () => {
+    const { customerId } = await client(mockStaff);
+    const est = await officeEstimate(customerId, { pricing_authority: null });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'ESTIMATE_PRICE_OLD' });
+    const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote() });
+    expect(saved.status).toBe(200);
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: true });
+    const old = await officeEstimate(customerId, { pricing_authority: null, status: 'sent', sent_at: new Date() });
+    await expect(send(`estimate-${old.id}`, { expectedEditVersion: await versionOf(old.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+  });
+
+  test('a price the engine wants checked goes to the office', async () => {
+    const data = { ...quote(), engineResult: { lineItems: [{ service: 'lawn_care', turfBasis: 'lotFallback' }] } };
+    const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+  });
+
   test('a save made from an older copy is refused', async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId);
     const path = `/intakes/estimate-${est.id}/estimates/${est.id}`;

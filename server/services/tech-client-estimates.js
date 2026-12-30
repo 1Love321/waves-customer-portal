@@ -206,8 +206,14 @@ async function oneTimeDollars(estimate, data) {
   return Math.max(saved, Number(page.oneTimeChoiceAmountForEstimate(estimate, data, await page.buildPricingBundle(estimate))) || 0);
 }
 
+// A line the price engine wants a person to check, as the technician tool judges it (tech-estimate-price.js).
+function linesNeedCheck(data) {
+  const lines = [data.engineResult?.lineItems, data.result?.lineItems].find(Array.isArray) || [];
+  return lines.some((line) => require('./estimator-engine/draft-builder').lineNeedsReviewBeforeExactPrice(line));
+}
+
 // What the quote itself decides, so a corrected quote clears it. Any other reason it was held for stays.
-const QUOTE_REASONS = ['one_time_over_limit', 'termite', 'commercial', 'grouped'];
+const QUOTE_REASONS = ['engine_review', 'one_time_over_limit', 'termite', 'commercial', 'grouped'];
 const lastingHolds = (scope) => scope.held_for.filter((reason) => !QUOTE_REASONS.includes(reason));
 
 // Why the office sends this one: the same limits as an estimate a technician makes on a visit, and any it was held for there.
@@ -222,7 +228,7 @@ async function officeSendReasons(estimate, scope, heldFor = scope.held_for) {
     (await oneTimeDollars(estimate, data)) > ONE_TIME_HOLD_DOLLARS && 'one_time_over_limit',
     (isTermiteTreatmentEstimate(estimate) || isWdoInspectionEstimate(estimate)) && 'termite',
     isCommercial(estimate, data) && 'commercial',
-    (data.estimatorEngine?.lane === 'yellow' || require('./termite-bait-length-source').uncheckedBaitLength(data)) && 'engine_review',
+    (data.estimatorEngine?.lane === 'yellow' || require('./termite-bait-length-source').uncheckedBaitLength(data) || linesNeedCheck(data)) && 'engine_review',
     estimate.estimate_group_id && 'grouped',
   ].filter(Boolean))];
 }
@@ -260,7 +266,7 @@ async function keepReview(trx, prior, saved) {
 async function finishTechnicianSave(trx, scope, technician, saved) {
   await routeCustomer(trx, { technicianId: technician.id }, scope.customer_id);
   const estimate = await keepReview(trx, scope.estimate, saved);
-  const holds = (await officeSendReasons(estimate, scope, lastingHolds(scope))).filter((reason) => reason !== 'earlier_send' && (reason !== 'engine_review' || scope.held_for.includes(reason)));
+  const holds = (await officeSendReasons(estimate, scope, lastingHolds(scope))).filter((reason) => reason !== 'earlier_send');
   await trx('tech_estimates').where({ estimate_id: estimate.id }).update({ office_first_reasons: JSON.stringify(holds) });
   return estimate;
 }
@@ -314,8 +320,13 @@ async function assertClientSendable({ scope, technician, isAdmin, expectedEditVe
   // The office's send checks this version again under its lock, so what passed here is what goes out.
   if (!expectedEditVersion || expectedEditVersion !== versionOf(estimate)) throw refuse(409, 'This estimate changed. Open it again before sending.', STALE);
   const reasons = isAdmin ? [] : await officeSendReasons(estimate, scope);
+  // Only a price the server worked out goes out from a phone. Saving an older draft gives it one.
+  if (!isAdmin && estimate.pricing_authority !== 'SERVER') {
+    if (!isLive(estimate) && !officeEditBlock(scope)) throw refuse(409, 'This is an older price. Save the estimate, then send it.', 'ESTIMATE_PRICE_OLD');
+    reasons.push('engine_review');
+  }
   if (!reasons.length) return;
-  const rang = await ring(() => require('./tech-estimate-office-bell').ringOfficeFirst({ estimate, detailed: reasons, technician }), estimate.id);
+  const rang = await ring(() => require('./tech-estimate-office-bell').ringOfficeFirst({ estimate, detailed: [...new Set(reasons)], technician }), estimate.id);
   throw refuse(409, `The office sends this one. ${rang ? 'They have it on their list.' : 'Ask them to send it.'}`, 'OFFICE_SENDS');
 }
 
