@@ -12,12 +12,13 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const p = (...runs) => `<w:p>${runs.map((run) => `<w:r><w:t xml:space="preserve">${run}</w:t></w:r>`).join('')}</w:p>`;
 const docx = (body) => zip({ 'word/document.xml': `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>` });
 const cell = (text) => `<w:tc>${p(text)}</w:tc>`;
-const xlsx = () => zip({
-  'xl/workbook.xml': '<workbook xmlns:r="r"><sheets><sheet name="Prices" r:id="rId2"/><sheet name="Sites" r:id="rId1"/></sheets></workbook>',
+const xlsx = ({ sheet1, sheet2, styles, book = '' } = {}) => zip({
+  'xl/workbook.xml': `<workbook xmlns:r="r">${book}<sheets><sheet name="Prices" r:id="rId2"/><sheet name="Sites" r:id="rId1"/></sheets></workbook>`,
+  ...(styles ? { 'xl/styles.xml': styles } : {}),
   'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
   'xl/sharedStrings.xml': '<sst><si><t>North office</t></si><si><r><t>Square </t></r><r><t>feet</t></r></si></sst>',
-  'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c><v>4200</v></c></row></sheetData></worksheet>',
-  'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c t="inlineStr"><is><t>Monthly price</t></is></c><c/></row></sheetData></worksheet>',
+  'xl/worksheets/sheet1.xml': `<worksheet><sheetData>${sheet1 ?? '<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c><v>4200</v></c></row>'}</sheetData></worksheet>`,
+  'xl/worksheets/sheet2.xml': `<worksheet><sheetData>${sheet2 ?? '<row><c t="inlineStr"><is><t>Monthly price</t></is></c><c/></row>'}</sheetData></worksheet>`,
 });
 
 describe('which files Draft reads', () => {
@@ -43,6 +44,20 @@ describe('words of an Office file', () => {
   test('Excel: every sheet by its own name, in order, with shared, rich and typed cells', async () => {
     expect(await wordsIn('Sites.xlsx', xlsx())).toBe('Sheet: Prices\nMonthly price\n\nSheet: Sites\nNorth office | Square feet | 4200');
   });
+  test('a blank cell keeps its place, so no value moves under another heading', async () => {
+    const c = (r, text) => `<c r="${r}" t="inlineStr"><is><t>${text}</t></is></c>`;
+    const rows = [`<row>${c('A1', 'Site')}${c('C1', 'Building sq ft')}${c('D1', 'Lawn sq ft')}</row>`, `<row>${c('A2', 'Office')}<c r="C2"/>${c('D2', '4200')}</row>`];
+    expect(await wordsIn('a.xlsx', xlsx({ sheet1: rows.join(''), sheet2: '' }))).toContain('Site | Building sq ft | Lawn sq ft\nOffice |  | 4200');
+    const spans = `<w:tbl><w:tr>${cell('Office')}${cell('')}${cell('4,200')}</w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>${p('Total')}</w:tc>${cell('9,000')}</w:tr></w:tbl>`;
+    expect(await wordsIn('a.docx', docx(spans))).toBe('Office |  | 4,200\nTotal |  | 9,000');
+  });
+  test('a date, a time and a percent read as Excel shows them, by its own formats and a workbook\'s', async () => {
+    const styles = '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="[$-409]mmmm d, yyyy"/><numFmt numFmtId="165" formatCode="&quot;due&quot; 0.00"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="22"/><xf numFmtId="18"/></cellXfs></styleSheet>';
+    const row = [['0', 46386], ['1', 46386], ['2', 46386], ['3', 46386], ['4', 0.075], ['5', 46386.625], ['6', 0.625]].map(([s, v]) => `<c s="${s}"><v>${v}</v></c>`).join('');
+    const read = async (over) => (await wordsIn('a.xlsx', xlsx({ sheet1: `<row>${row}</row>`, sheet2: '', styles, ...over }))).split('\n').pop();
+    expect(await read()).toBe('46386 | 2026-12-30 | 2026-12-30 | 46386 | 7.5% | 2026-12-30 15:00 | 15:00');
+    expect(await read({ book: '<workbookPr date1904="1"/>' })).toContain('46386 | 2030-12-31 | 2030-12-31');
+  });
   test('a file that would unpack to far more than a scope of work is refused', async () => {
     await expect(toPdf({ name: 'bomb.docx', data: zip({ 'word/document.xml': ' '.repeat(41 * 1024 * 1024) }) })).rejects.toThrow('unpacks too large');
   });
@@ -64,6 +79,11 @@ describe('the read', () => {
     expect((await PDFDocument.load(Buffer.from(sent.data, 'base64'))).getPageCount()).toBe(1);
     expect(result.documents).toEqual([{ name: 'PWS.docx', pages: 1, attachment_ids: ['a'], words: true }]);
     expect(result.requirements[0]).toMatchObject({ document: 1, page: null });
+  });
+  test('a Word file whose name could hold a tax ID loses the name, not the read', async () => {
+    dispatchWithFallback.mockResolvedValue({ ok: true, json: reply });
+    const { documents } = await readDocuments([{ name: 'Solicitation_123456789.docx', data: docx(p('Treat monthly')) }]);
+    expect(documents[0]).toMatchObject({ name: 'File 1.docx', words: true });
   });
   test('a Word file longer than the page limit is refused, not read in part', async () => {
     dispatchWithFallback.mockClear();

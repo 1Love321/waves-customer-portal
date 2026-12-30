@@ -11,7 +11,7 @@ const MODELS = require('../../config/models');
 const { dispatchWithFallback } = require('../llm/call');
 const catalog = require('../../../shared/bid-kit-catalog.cjs');
 const { SERVICE_KEYS } = require('./draft-quote');
-const { toPdf } = require('./draft-files');
+const { toPdf, plainName } = require('./draft-files');
 
 const MAX_PAGES = 120; // about $2 for one read at the flagship's price (owner 2026-12-30: "$1 to $2 per bid")
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -89,7 +89,7 @@ function distinct(files) {
   const byHash = new Map();
   for (const { name, data, attachment_id: id } of files) {
     const hash = createHash('sha256').update(data).digest('hex');
-    if (!byHash.has(hash)) byHash.set(hash, { name: catalog.detectTaxId(name, { fileName: true }) ? `File ${byHash.size + 1}.pdf` : name, data, attachment_ids: [] });
+    if (!byHash.has(hash)) byHash.set(hash, { name: catalog.detectTaxId(name, { fileName: true }) ? plainName(name, byHash.size + 1) : name, data, attachment_ids: [] });
     if (id) byHash.get(hash).attachment_ids.push(id);
   }
   return [...byHash.values()];
