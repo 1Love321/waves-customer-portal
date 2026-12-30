@@ -79,14 +79,14 @@ const Identify = () => <>
 const Finish = ({ gear }) => <>
   <SheetRows title="Photos, 2 or more" lines={["Each sign: the room, the part, then close up with the tape measure", "Each blocked area", "Signs of old treatment", "The notice where you put it"]} />
   <RowCard title="Notice">
-    <Piece of={gear.wdo_notice} note="By the attic or crawlspace opening, or on the electrical panel" />
+    <Piece of={gear.wdo_notice} note="On the electrical panel" />
     <OpenRow name="It must show" note="Company name, address and today’s date" />
   </RowCard>
   <RowCard title="Report">
     <OpenRow name="1. Property" note="Filled in. Check the address, the buildings and who gets it" />
     <OpenRow name="2. Findings" note="No signs, or what you saw, where, and which box" />
     <OpenRow name="3. Blocked areas" note="Attic, inside, outside, crawlspace, other: the place and why" />
-    <OpenRow name="4. Notice and old treatment" note="Starts at Electrical Panel and No. Change it if that is wrong" />
+    <OpenRow name="4. Notice and old treatment" note="Filled in: Electrical Panel, no old treatment, not treated today. Change what is wrong" />
     <OpenRow name="5. Comments" note="Then read it all and sign" />
   </RowCard>
   <SheetRows title="Write it like this" lines={["Drywood termite pellets on the inside track of the living room sliding door, north end. No live termites seen.", "Garage attic seen from the opening and walkway. AC ducts blocked the area over the west bedrooms."]} />

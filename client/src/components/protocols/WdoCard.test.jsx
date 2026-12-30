@@ -51,7 +51,7 @@ it("puts an exit hole under both evidence and damage, and an old bait station un
 
 it("finishes with the notice posted and no guarantee or disclaimer on the form", () => {
   tab("Finish");
-  expect(part("Notice").getByText(/attic or crawlspace opening/)).toBeInTheDocument();
+  expect(part("Notice").getByText("On the electrical panel")).toBeInTheDocument();
   for (const line of ["Any guarantee or warranty", "Your own disclaimer"]) expect(part("Do not write").getByText(line)).toBeInTheDocument();
 });
 
