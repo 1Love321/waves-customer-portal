@@ -6501,7 +6501,7 @@ async function stampCustomerServices(v1Input, options, lead) {
 }
 
 // Free termite station setup is an admin's choice: refused for a technician who posts here directly.
-const { postedOperatorTermiteTerms, stampQuarterlyPestAtHome } = require('../services/pricing-engine/termite-operator-terms');
+const { operatorTermiteTermsReplay, postedOperatorTermiteTerms, stampQuarterlyPestAtHome } = require('../services/pricing-engine/termite-operator-terms');
 function refuseTermiteTermsForTechnician(req, res, next) {
   if (req.techRole !== 'admin' && req.body?.operatorTermiteTerms) {
     return res.status(403).json({ error: 'Only an admin can waive the termite station setup.' });
@@ -6583,7 +6583,7 @@ router.post('/calculate-estimate', refuseTermiteTermsForTechnician, async (req, 
       moveSetupFeeWaived = !!(storedData && storedData.move && typeof storedData.move === 'object'
         && String(stored.customer_id || '') === String(options.existingCustomerId || ''));
     }
-    let v1Input = { ...translateV2CallToV1Input(profile, selectedServices || [], options || {}), ...postedOperatorTermiteTerms(req.body) };
+    let v1Input = { ...translateV2CallToV1Input(profile, selectedServices || [], options || {}), ...(req._technicianPriceTerms ? operatorTermiteTermsReplay : postedOperatorTermiteTerms)(req.body) }; // a technician's are the saved ones, floors and all
     // Canonical qualifying families of the MATCHED account (codex #3591 r16
     // P1): the estimator forwards only existingCustomerId (+ the quoted
     // address / group anchor); the keys are derived server-side through the

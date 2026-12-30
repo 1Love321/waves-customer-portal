@@ -17,6 +17,9 @@ jest.mock('../middleware/admin-auth', () => ({
   requireAdmin: (_req, res) => res.status(403).json({ error: 'Admin access required' }),
 }));
 const mockBell = { ringOfficeFirst: jest.fn(async () => ({ id: 'bell' })), ringSendFailed: jest.fn(async () => {}) };
+// No text leaves this suite, also where the office's own sender runs.
+const mockText = jest.fn(async () => ({ sent: true, providerMessageId: 'SM-synthetic' }));
+jest.mock('../services/messaging/send-customer-message', () => ({ ...jest.requireActual('../services/messaging/send-customer-message'), sendCustomerMessage: (...args) => mockText(...args) }));
 jest.mock('../services/tech-estimate-office-bell', () => Object.assign(mockBell, { ...jest.requireActual('../services/tech-estimate-office-bell'), ...mockBell }));
 
 const { randomUUID } = require('node:crypto');
@@ -98,10 +101,10 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   const stored = (id) => trx('estimates').where({ id }).first();
   const versionOf = async (id) => require('../services/admin-estimate-persistence').estimateEditVersion(await stored(id));
   const delivered = jest.fn(async () => ({ sent: true, channels: { sms: { ok: true } } }));
-  async function send(scopeId, extra = {}) {
+  async function send(scopeId, extra = {}, sender = delivered) {
     return require('../services/tech-walkup-estimates').sendWalkupEstimate({
       intakeId: scopeId, technician: mockStaff, isAdmin: false, channel: 'sms',
-      body: { idempotencyKey: randomUUID(), shownPhone: '(941) 555-0142', shownEmail: 'route@example.invalid', ...extra }, sendEstimate: delivered,
+      body: { idempotencyKey: randomUUID(), shownPhone: '(941) 555-0142', shownEmail: 'route@example.invalid', ...extra }, sendEstimate: sender,
     });
   }
 
@@ -408,7 +411,6 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     ['a one-time total over $1,000', { onetime_total: 4800 }],
     ['a termite quote', { estimate_data: JSON.stringify({ ...quote(2000, ['TRENCHING']), inputs: { svcTrenching: true } }) }],
     ['a commercial quote', { category: 'COMMERCIAL', estimate_data: JSON.stringify({ ...quote(), isCommercial: true, commercialRiskType: 'office_low', inputs: { commercialRiskType: 'office_low' } }) }],
-    ['a price from a guessed lawn', { estimate_data: JSON.stringify({ ...quote(), engineResult: { lineItems: [{ service: 'lawn_care', turfBasis: 'lotFallback' }] } }) }],
     ['one the customer already has', { status: 'viewed', sent_at: new Date(), onetime_total: 4800 }],
   ])('%s goes from the technician', async (_label, fields) => {
     const est = await officeEstimate((await client(mockStaff)).customerId, fields);
@@ -426,6 +428,57 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(refused.message).not.toMatch(/unsure|Draft Review/);
     expect(delivered).not.toHaveBeenCalled();
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id), acknowledgeEngineReview: true })).toMatchObject({ sent: true });
+  });
+
+  const guessedLawn = () => ({ estimate_data: JSON.stringify({ ...quote(), engineResult: { lineItems: [{ service: 'lawn_care', turfBasis: 'lotFallback' }] } }) });
+  const yellow = () => ({ estimate_data: JSON.stringify({ ...quote(), estimatorEngine: { lane: 'yellow', laneReasons: ['caller sounded unsure'], evidence: ['said two acres'] } }) });
+
+  test.each([
+    ['guessed lawn', guessedLawn()],
+    ['low-confidence price', { estimate_data: JSON.stringify({ ...quote(), engineResult: { lineItems: [{ service: 'pest_control', pricingConfidence: 'low' }] } }) }],
+  ])('a %s goes once the technician says they checked it', async (_label, fields) => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, fields);
+    const expectedEditVersion = await versionOf(est.id);
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion })).rejects.toMatchObject({ status: 409, code: 'ENGINE_REVIEW_REQUIRED' });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion, acknowledgeEngineReview: true })).toMatchObject({ sent: true });
+  });
+
+  test("a technician's save keeps an AI draft flagged, with what the office reviews it by, until they check it at the send", async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, yellow());
+    const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: { ...quote(2200), estimatorEngine: { lane: 'green' } } });
+    expect(saved.status).toBe(200);
+    expect(JSON.stringify(saved.body)).not.toMatch(/unsure|two acres/);
+    expect((await stored(est.id)).estimate_data.estimatorEngine).toMatchObject({ lane: 'yellow', laneReasons: ['caller sounded unsure'], evidence: ['said two acres'] });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'ENGINE_REVIEW_REQUIRED' });
+  });
+
+  test.each([['guessed lawn', guessedLawn()], ['AI draft', yellow()]])('a %s on another home of the group is checked before any of them goes', async (_label, fields) => {
+    const { est } = await twoHomes(null, fields);
+    const { group } = (await call(`/intakes/estimate-${est.id}`)).body;
+    const body = { expectedEditVersion: await versionOf(est.id), groupVersions: group.versions };
+    await expect(send(`estimate-${est.id}`, body)).rejects.toMatchObject({ status: 409, code: 'ENGINE_REVIEW_REQUIRED' });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(await send(`estimate-${est.id}`, { ...body, acknowledgeEngineReview: true })).toMatchObject({ sent: true });
+    expect(delivered.mock.calls[0][2]).toMatchObject({ homesReviewed: true, reviewedGroupVersions: group.versions });
+  });
+
+  test("the office's own group sender lets a flagged home go only on that check", async () => {
+    const { est, other } = await twoHomes(null, yellow());
+    // This suite's own connection reads times to the millisecond, and the sender's claim compares them.
+    await trx('estimates').whereIn('id', [est.id, other.id]).update({ updated_at: new Date() });
+    const words = jest.spyOn(require('../routes/admin-sms-templates'), 'getTemplate').mockImplementation(async (_key, vars) => `Your estimate: ${vars.estimate_url}`);
+    const { executeEstimateSend } = require('../routes/admin-estimates');
+    const { group } = (await call(`/intakes/estimate-${est.id}`)).body;
+    const body = { sendMethod: 'sms', expectedEditVersion: await versionOf(est.id), groupVersions: group.versions, acknowledgeEngineReview: true };
+    const office = await executeEstimateSend({ database: trx, estimateId: est.id, technicianId: mockStaff.id, body: { ...body, idempotencyKey: randomUUID() } });
+    expect(office.status).toBeGreaterThanOrEqual(400);
+    expect(mockText).not.toHaveBeenCalled();
+    const went = await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id), groupVersions: (await call(`/intakes/estimate-${est.id}`)).body.group.versions, acknowledgeEngineReview: true }, null);
+    expect(went).toMatchObject({ sent: true, channels: { sms: { ok: true } } });
+    expect(mockText).toHaveBeenCalledTimes(1);
+    expect((await stored(other.id)).status).toBe('sent');
+    words.mockRestore();
   });
 
   test('a sent estimate can be changed into a termite or a commercial one, and saves the price it previewed', async () => {
@@ -610,6 +663,68 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
       expect((await save(est, { ...quote(), ...posted })).status).toBe(200);
       expect((await stored(est.id)).estimate_data.operatorTermiteTerms).toMatchObject(terms);
     }
+  });
+
+  test("the preview prices a matched termite year on the floors the office saved, as the save does", async () => {
+    const termite = quote(2000, ['TERMITE_BAIT']);
+    Object.assign(termite.engineRequest.options, { termiteBaitSystem: 'trelona', termitePlan: 'annual_monitoring' });
+    const est = await priced(termite);
+    const row = await stored(est.id);
+    const priceAt = async (floor) => {
+      const operatorTermiteTerms = { waiveSetup: true, otherYearlyPrice: 1, yearlyFloors: { withPest: floor, alone: floor } };
+      await trx('estimates').where({ id: est.id }).update({ estimate_data: JSON.stringify({ ...row.estimate_data, operatorTermiteTerms }) });
+      const preview = await call(`/intakes/estimate-${est.id}/calculate-estimate`, 'POST', termite.engineRequest);
+      expect(preview.status).toBe(200);
+      expect((await save(est, termite)).status).toBe(200);
+      const monthly = Number((await stored(est.id)).monthly_total);
+      expect(preview.body.recurring.grandTotal ?? preview.body.recurring.monthlyTotal).toBeCloseTo(monthly, 2);
+      return monthly;
+    };
+    expect(await priceAt(120)).toBeCloseTo(10, 2);
+    expect(await priceAt(180)).toBeCloseTo(15, 2);
+  });
+
+  const withCallback = () => quote(2000, ['PEST', 'OT_PEST']);
+  const setStored = async (est, change) => {
+    const { estimate_data: data } = await stored(est.id);
+    change(data);
+    await trx('estimates').where({ id: est.id }).update({ estimate_data: JSON.stringify(data) });
+  };
+  const oneTime = async (est) => Number((await stored(est.id)).onetime_total);
+
+  test.each([
+    ['its request', (data, credit) => { data.engineRequest.options.serviceSpecificDiscounts = [credit]; }],
+    ['an AI draft', (data, credit) => { data.engineInputs = { serviceSpecificDiscounts: [credit] }; }],
+    ['its priced result', (data, credit) => { data.engineResult.summary.serviceSpecificDiscounts = [{ ...credit, amount: 1, requestedAmount: 1, capped: true }]; }],
+    ['its page totals', (data, credit) => { data.result = { totals: { serviceSpecificDiscounts: [{ ...credit, amount: 1, requestedAmount: 1 }] } }; }],
+  ])("a free service held in %s stays free after a technician's save", async (_label, hold) => {
+    const est = await priced(withCallback());
+    const full = await oneTime(est);
+    await setStored(est, (data) => hold(data, { service: 'one_time_pest', discountType: 'free_service', label: 'Free visit' }));
+    expect((await save(est, withCallback())).status).toBe(200);
+    const row = await stored(est.id);
+    expect(row.estimate_data.engineRequest.options.serviceSpecificDiscounts).toEqual([expect.objectContaining({ service: 'one_time_pest', label: 'Free visit' })]);
+    expect(Number(row.onetime_total)).toBeLessThan(full);
+    expect(row.estimate_data.engineResult.summary.serviceSpecificDiscounts[0].amount).toBeGreaterThan(1);
+    expect(await notices()).toEqual([]);
+  });
+
+  test.each([50, '50'])('an older set price (%p) under ours stays, and taking it off needs a reason and tells the owner', async (held) => {
+    const est = await priced(withCallback());
+    const full = await oneTime(est);
+    await setStored(est, (data) => { data.engineRequest.options.linePriceOverrides = { one_time_pest: held }; });
+    const opened = await call(`/intakes/estimate-${est.id}/estimates/${est.id}/edit-source`);
+    expect(opened.body.draftPriceRaises).toMatchObject({ one_time_pest: { price: held } });
+    const echo = withCallback();
+    echo.engineRequest.options.linePriceOverrides = { one_time_pest: { price: String(held), reason: 'Already on this estimate' } };
+    expect((await save(est, echo)).status).toBe(200);
+    expect(await oneTime(est)).toBe(50 + 99); // with the setup fee
+    expect(await notices()).toEqual([]);
+    expect(await save(est, withCallback())).toMatchObject({ status: 409, body: { code: 'PRICE_CHANGE_REASON_REQUIRED' } });
+    expect(await oneTime(est)).toBe(50 + 99); // with the setup fee
+    expect((await save(est, withCallback(), { priceChangeReason: 'Old deal ended' })).status).toBe(200);
+    expect(await oneTime(est)).toBe(full);
+    expect(detailOf((await notices())[0])).toMatch(/\$50\.00 to \$\d+.*Old deal ended/);
   });
 
   test('with the two switches off, a price stays as the office saved it', async () => {

@@ -5,7 +5,7 @@
  * office set stays as it was saved: the technician's copy is dropped and the saved one put back.
  */
 const { ENGINE_PRICE_ADJUSTMENT_KEYS, sanitizePersistedEstimateDataForDisallowedAdjustments } = require('./pricing-engine/operator-price-adjustments');
-const { storedLinePriceOverridesOf, extractAppliedRaisesFromEngine } = require('./pricing-engine/line-price-raises');
+const { storedLinePriceOverridesOf, normalizeOverridesMap, extractAppliedRaisesFromEngine } = require('./pricing-engine/line-price-raises');
 
 // Stands in for a reason the office wrote for itself. Sent back with an unchanged price, it means the saved reason.
 const REASON_ON_FILE = 'Already on this estimate';
@@ -33,11 +33,28 @@ function discountFrom(candidates) {
   return found ? Object.fromEntries(DISCOUNT_FIELDS.filter((key) => found[key] !== undefined).map((key) => [key, found[key]])) : null;
 }
 
+// Read as the pricing engine reads them: an older estimate holds a bare number.
 function raisesFrom(raw) {
-  const entries = Array.isArray(raw) ? raw.map((entry) => [entry?.service, entry]) : Object.entries(obj(raw));
-  const typed = (value) => value !== undefined && value !== null && String(value).trim() !== '';
-  return Object.fromEntries(entries.filter(([service, entry]) => service && (typed(obj(entry).raiseAmount) || typed(obj(entry).price)))
-    .map(([service, { raiseAmount, price, reason }]) => [String(service), { ...(typed(raiseAmount) ? { raiseAmount } : { price }), reason: text(reason, REASON_MAX) }]));
+  return Object.fromEntries([...normalizeOverridesMap(raw)].map(([service, { hasRaise, rawRaise, rawPrice, reason }]) => (
+    [service, { ...(hasRaise ? { raiseAmount: rawRaise } : { price: rawPrice }), reason }]
+  )));
+}
+
+// A credit on one service, where this estimate holds it. One kept only with the priced result is given again for the
+// service it covered, at whatever that service now costs.
+function creditsOf(data) {
+  const lists = (from) => [from?.serviceSpecificDiscounts, from?.serviceSpecificCredits];
+  const held = (all) => all.find((list) => Array.isArray(list) && list.length);
+  const priced = held([data.engineResult?.summary, data.result, data.result?.totals].flatMap(lists)) || [];
+  return held([data.engineRequest?.options, data.engineInputs].flatMap(lists))
+    || priced.filter((credit) => Number(credit?.amount) > 0).map(({ amount: _a, requestedAmount: _r, capped: _c, capReason: _cr, serviceLineId: _s, ...credit }) => credit);
+}
+
+// What the office reviews an AI draft by. It stays flagged after a technician's save, until somebody checks it at the send.
+const REVIEW_KEYS = ['lane', 'laneReasons', 'reviewNotes', 'evidence', 'constraintFlags', 'operationalNotes', 'propertyFacts', 'propertyFactsV2', 'comps', 'calibration', 'composer'];
+function reviewOf({ estimatorEngine: engine }) {
+  if (engine?.lane !== 'yellow') return {};
+  return { estimatorEngine: Object.fromEntries(REVIEW_KEYS.filter((key) => key in engine).map((key) => [key, engine[key]])) };
 }
 
 // A new home's waiver and a returning customer's are rules, not a choice somebody made on this estimate.
@@ -166,12 +183,14 @@ function withTerms(posted, saved, terms) {
   copy(KNOBS, before.profile, profile);
   copy(KNOBS, before.options?.palmInjection, options.palmInjection);
   copy([...KNOBS, 'exclWaive'], saved.inputs, clean.inputs);
+  const credits = creditsOf(saved);
+  if (credits.length) options.serviceSpecificDiscounts = credits;
   if (Object.keys(terms.raises).length) options.linePriceOverrides = terms.raises;
   if (terms.discount) options.manualDiscount = terms.discount;
   if (clean.inputs) Object.assign(clean.inputs, formFields(terms), { tierExtensionPick: saved.inputs?.tierExtensionPick || null });
   if (terms.waiver) clean.operatorPriceAdjustment = { waiveSetupFee: true, internalReason: terms.waiver.reason };
   if (terms.firstVisit) clean.firstVisitDiscount = { amount: terms.firstVisit.amount, label: terms.firstVisit.label, internalReason: terms.firstVisit.reason };
-  return clean;
+  return Object.assign(clean, reviewOf(saved));
 }
 
 // The current services the office picked for the new member level, as its own save sends them. Without them the save picks.
@@ -210,7 +229,7 @@ const nameOf = (service) => String(service).replace(/_/g, ' ');
 const PER = { per_application: ' a visit', installation: ' to install' };
 
 function raiseChanges(before, after, savedData) {
-  const applied = (data) => new Map(extractAppliedRaisesFromEngine(data.engineResult).map((raise) => [raise.service, raise]));
+  const applied = (data) => new Map(extractAppliedRaisesFromEngine(data.engineResult, { over: -Infinity }).map((raise) => [raise.service, raise]));
   const [old, now] = [applied(before.data), applied(after.data)];
   const lines = (savedData.engineResult?.lineItems || []).map((line) => line?.service);
   const onQuote = (service) => lines.includes(service === 'termite_bait_installation' ? 'termite_bait' : service);
@@ -219,7 +238,8 @@ function raiseChanges(before, after, savedData) {
     // A raise that left with its service is not a price change.
     if ((is && sameRaise(is, was)) || !onQuote(service)) return [];
     const line = now.get(service) || old.get(service);
-    if (!line) return [];
+    // Nothing says what it was worth: the owner still hears that a set price went.
+    if (!line) return is ? [] : [{ text: `${nameOf(service)} back to our price`, removed: true }];
     const from = old.get(service)?.raisedPrice ?? line.enginePrice;
     const to = now.get(service)?.raisedPrice ?? line.enginePrice;
     return [{ text: `${nameOf(service)} ${usd(from)} to ${usd(to)}${PER[line.unit] || ''}`, reason: is?.reason, removed: !is }];

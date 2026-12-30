@@ -957,9 +957,8 @@ function assertNoReviewPending(data) {
     const reasons = (data.estimatorEngine.laneReasons || []).join('; ');
     messages.push(`This AI draft is flagged for review${reasons ? ` (${reasons})` : ''}. Open AI Draft Review on the estimate, then confirm the send.`);
   }
-  if (require('../services/termite-bait-length-source').uncheckedBaitLength(data)) {
-    messages.push('The county walls and the roof photo do not settle the termite station count. Check it on the photo, then confirm the send. To change it, type the length in the termite bait "Perimeter LF Override" box and save.');
-  }
+  const { uncheckedBaitLength, BAIT_CHECK } = require('../services/termite-bait-length-source');
+  if (uncheckedBaitLength(data)) messages.push(BAIT_CHECK);
   if (messages.length) throw Object.assign(new Error(messages.join(' ')), { statusCode: 409, code: 'ENGINE_REVIEW_REQUIRED' });
 }
 
@@ -3185,7 +3184,7 @@ async function assertReviewedEstimateGroup(database, estimate, expectedVersions)
   }
 }
 
-async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null } = {}) {
+async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null, homesReviewed } = {}) {
   // Mid-send check, sibling enumeration, and the claims run in ONE
   // transaction under a group-scoped advisory xact lock (codex #3244 r8):
   // without it, two overlapping immediate sends of different members could
@@ -3292,7 +3291,8 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
       // says nothing about a sibling's palms, and a scheduled sibling is held
       // to the count its own schedule recorded.
       assertEstimateSendable(sibling, {
-        engineReviewAcknowledged: ['scheduled', 'sending'].includes(String(sibling.status || '')),
+        // A technician's send names every home in one check, at the versions this lock just compared.
+        engineReviewAcknowledged: [homesReviewed, ['scheduled', 'sending'].includes(String(sibling.status || ''))].includes(true),
         ...palmCountGateFor(sibling),
       });
       // A sibling under a clarify re-price hold is not publishable either
@@ -3817,7 +3817,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
       callerPreClaimed: options.callerPreClaimed === true,
       autoSend: options.autoSend === true,
       reviewedEditVersion: options.reviewedEditVersion,
-      reviewedGroupVersions: options.reviewedGroupVersions,
+      reviewedGroupVersions: options.reviewedGroupVersions, homesReviewed: options.homesReviewed,
     });
     claimedGroupSiblings = groupClaim.claimed;
     estimate = groupClaim.anchor;

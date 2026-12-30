@@ -312,16 +312,27 @@ async function assertClientSendable({ database, scope, technician, isAdmin, body
   // The send checks these again under its lock.
   if (homes && JSON.stringify(groupVersions(homes)) !== JSON.stringify(body.groupVersions)) throw refuse(409, 'This goes out with more than one home. Open it again before sending.', STALE);
   await assertNotParked(homes || [estimate], technician);
+  assertChecked(homes || [estimate], body);
 }
 
 // The office's screens name their own next step. A technician checks the same thing on the estimate itself.
 const AI_DRAFT_CHECK = 'This price came from a call or the website. Check it before you send it.';
-function reviewMessage(error, estimate) {
+const UNSURE_CHECK = 'We are not sure of a size or a price on this estimate. Check them before you send it.';
+function checksOf(estimate) {
   const data = dataOf(estimate);
-  if (data.estimatorEngine?.lane !== 'yellow') return error;
-  // The office's words carry its own reasons. The station check, when there is one, comes after them.
-  const bait = require('./termite-bait-length-source').uncheckedBaitLength(data) ? String(error).lastIndexOf('The county walls') : -1;
-  return bait < 0 ? AI_DRAFT_CHECK : `${AI_DRAFT_CHECK} ${String(error).slice(bait)}`;
+  const { uncheckedBaitLength, BAIT_CHECK } = require('./termite-bait-length-source');
+  const lines = [data.engineResult?.lineItems, data.result?.lineItems].find(Array.isArray) || [];
+  const unsure = lines.some((line) => require('./estimator-engine/draft-builder').lineNeedsReviewBeforeExactPrice(line));
+  const checks = [data.estimatorEngine?.lane === 'yellow' && AI_DRAFT_CHECK, uncheckedBaitLength(data) && BAIT_CHECK].filter(Boolean);
+  return checks.length || !unsure ? checks : [UNSURE_CHECK];
+}
+const reviewMessage = (error, estimate) => checksOf(estimate).join(' ') || error;
+
+// Before a first send the technician says they checked a price that is flagged, on any home that goes out with it.
+function assertChecked(homes, body) {
+  if (body.acknowledgeEngineReview === true) return;
+  const checks = new Set(homes.filter((home) => !home.sent_at).flatMap(checksOf));
+  if (checks.size) throw refuse(409, [...checks].join(' '), 'ENGINE_REVIEW_REQUIRED');
 }
 
 function sendAnswer({ status, json }, estimate) {
@@ -367,7 +378,7 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
       technicianId: technician.id,
       sendFn: sendEstimate,
       body: buildOfficeHandlerSendBody(channel, attemptKey, body),
-      extraSendOptions: { techEstimateSend: {} },
+      extraSendOptions: { techEstimateSend: {}, homesReviewed: body.acknowledgeEngineReview === true },
     }), scope.estimate);
   } catch (err) {
     // It stopped with no answer: one that may have reached the customer is the office's to check.

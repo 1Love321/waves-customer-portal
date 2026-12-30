@@ -1360,6 +1360,7 @@ async function sendWalkupEstimate(opts) {
   const { executeEstimateSend } = require('../routes/admin-estimates');
   const extraSendOptions = {
     now,
+    homesReviewed: onRoute && body.acknowledgeEngineReview === true,
     walkupTechEstimateSend: {
       intakeId: reserved.intake.id,
       consentAt: new Date(reserved.intake.consent_at).toISOString(),
