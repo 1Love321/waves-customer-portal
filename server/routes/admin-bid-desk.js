@@ -14,6 +14,8 @@ const { closeDoneAlerts } = require('../services/bid-desk/close-alerts');
 const { errorTag } = require('../services/bid-kit-log');
 const { applyListSearch } = require('../services/list-search-sql');
 const { cleanSearchInput } = require('../../shared/search-query.cjs');
+const { draftProposal } = require('../services/bid-desk/draft-proposal');
+const { bidProposalDraftLive } = require('../config/feature-gates');
 
 // Scrub raw DB error messages (which can quote buyer names/emails or notes) before handing to errorHandler.
 function scrubBidDeskError(err) {
@@ -317,6 +319,8 @@ router.get('/:id', async (req, res, next) => {
       estimate: estimate ? estimateSummary(estimate) : null,
       documents: await bidDocuments(db, bid.id),
       readiness,
+      // GATE_BID_PROPOSAL_DRAFT: the page offers "Draft proposal" on a bid we said yes to that has no quote yet.
+      can_draft_proposal: bidProposalDraftLive() && bid.status === 'bid' && !bid.estimate_id,
     });
   } catch (err) {
     return next(err);
@@ -394,6 +398,17 @@ router.patch('/:id', async (req, res, next) => {
     res.status(outcome.status).json(outcome.body);
   } catch (err) {
     next(err);
+  }
+});
+
+// Reads the bid's emails and files once (paid AI) and starts an unpriced draft quote and the checklist. Sends nothing.
+router.post('/:id/draft-proposal', async (req, res, next) => {
+  try {
+    if (!bidProposalDraftLive() || !UUID.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+    return res.status(201).json(await draftProposal(req.params.id));
+  } catch (err) {
+    if (err.expose) return res.status(err.status).json({ error: err.message });
+    return next(err);
   }
 });
 

@@ -511,3 +511,32 @@ it("preserves parent 409 bid recovery when a checklist refresh runs while recove
   await waitFor(() => expect(patchCount).toBe(2));
   expect(lastPatchBody.expected_updated_at).toBe("2026-10-02T15:00:00.000Z");
 });
+
+it("Draft proposal reads the bid once, then shows the linked draft and the new lines", async () => {
+  let drafted = false;
+  let answer;
+  const draft = vi.fn(() => new Promise((resolve) => { answer = () => { drafted = true; resolve(reply({ estimateId: "e1", message: "Draft made. 1 line added to the checklist." }, { status: 201 })); }; }));
+  route({
+    "GET /admin/bid-desk/": LIST_ON,
+    "GET /admin/bid-desk/b1": () => reply(drafted
+      ? detail({ bid: bid({ status: "bid", estimate_id: "e1" }), checklist: [item(1)], estimate: { id: "e1", slug: "E-1", name: "Sample Lakes HOA", status: "draft", proposal_path: "/admin/estimates/e1/proposal" }, can_draft_proposal: false })
+      : detail({ bid: bid({ status: "bid" }), can_draft_proposal: true })),
+    "POST /admin/bid-desk/b1/draft-proposal": draft,
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole("button", { name: "Draft proposal" }));
+  expect(await screen.findByRole("button", { name: "Reading…" })).toBeDisabled();
+  answer();
+  expect(await screen.findByRole("link", { name: "Open proposal" })).toHaveAttribute("href", "/admin/estimates/e1/proposal");
+  expect(screen.getByText("Draft made. 1 line added to the checklist.")).toBeInTheDocument();
+  expect(screen.getByText("Line 1")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
+  expect(draft).toHaveBeenCalledTimes(1);
+});
+
+it("shows no Draft proposal button unless the server offers it", async () => {
+  route({ "GET /admin/bid-desk/": LIST_ON, "GET /admin/bid-desk/b1": () => reply(detail({ bid: bid({ status: "bid" }) })) });
+  renderPage();
+  expect(await screen.findByLabelText("Estimate number or customer")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
+});

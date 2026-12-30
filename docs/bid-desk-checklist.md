@@ -56,6 +56,17 @@ Routes (all under `/api/admin/bid-desk/:id/checklist`):
 
 Progress is `checked / required`: ticked required lines out of required lines.
 
+## Draft proposal
+
+`GATE_BID_PROPOSAL_DRAFT` (`docs/gates-and-env.md`). On a bid marked Bid with no linked quote, one press reads the emails and PDF files and:
+
+- links a new commercial draft, unpriced, that the send gate refuses until a person prices and saves it;
+- gives each service the buyer asked for a row marked for review, so "Generate from estimate" shows a rough number and a person types the price. The engine prices a row only from a size the buyer wrote and at our usual visit count;
+- adds what the buyer asked for as custom checklist lines (`source_text` = the buyer's words, then the file and page);
+- keeps the AI's summary and open questions on the staff-only research card. Work we do not do, such as mowing, is named there.
+
+It reads a bid once and sends nothing.
+
 ## Reminders
 
 Admin bell only. Each fires once for the date it was computed for; the date is in the dedupe key, and the route clears the sent stamp when the date changes.

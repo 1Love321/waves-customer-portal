@@ -263,6 +263,7 @@ function buildLoadedExtras(data, seq) {
     missing: data.checklist_missing ?? 0,
     estimate: data.estimate || null,
     documents: data.documents || [],
+    canDraft: data.can_draft_proposal === true,
   };
 }
 
@@ -487,7 +488,7 @@ function BidDetail({ bidId, onChanged, onClose, onProgress, onDirtyChange }) {
         <BidWorkflowBanners bid={bid} />
 
         {extras && (
-          <BidChecklistPanel key={bid.id} bidId={bidId} bid={bid} extras={extras} save={save} busy={busy} invite={status === "submitted"} onProgress={onProgress} onReadiness={applyReadiness} reloadSeqRef={reloadSeqRef} onDirtyChange={setChecklistDirty} />
+          <BidChecklistPanel key={bid.id} bidId={bidId} bid={bid} extras={extras} save={save} busy={busy} invite={status === "submitted"} onProgress={onProgress} onReadiness={applyReadiness} onDrafted={() => { onChanged(); load({ keepDrafts: true }); }} reloadSeqRef={reloadSeqRef} onDirtyChange={setChecklistDirty} />
         )}
 
         <BidEmails emails={emails} />

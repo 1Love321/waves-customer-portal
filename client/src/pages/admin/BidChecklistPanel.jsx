@@ -183,6 +183,17 @@ const findEstimates = async (words, page, { limit }) => {
   return { rows: estimates, total };
 };
 
+// One paid read of the bid's emails and files; the reload brings the linked draft and the new checklist lines.
+function DraftProposal({ bidId, busy, run, onDrafted }) {
+  const [reading, setReading] = useState(false);
+  const draftProposal = async () => {
+    setReading(true);
+    if (await run(() => adminFetch(`/admin/bid-desk/${bidId}/draft-proposal`, { method: "POST" }))) onDrafted();
+    setReading(false);
+  };
+  return <Button className="mb-2" disabled={busy} onClick={draftProposal}>{reading ? "Reading…" : "Draft proposal"}</Button>;
+}
+
 function EstimateLink({ bid, estimate, busy, save }) {
   const [query, setQuery] = useState("");
   const found = usePagedSearch({ search: query, ask: findEstimates, off: Boolean(bid.estimate_id && estimate) });
@@ -495,7 +506,7 @@ function Submission({ bid, busy, save, onDirtyChange }) {
  * @param save      (body, doneMessage) => Promise<boolean>: a PATCH of the bid, by the page
  * @param invite    true while the Decision field says Submitted: the checklist names what is still open, and never blocks
  */
-export default function BidChecklistPanel({ bidId, bid, extras, save, busy: parentBusy, invite, onProgress, onReadiness, reloadSeqRef, onDirtyChange }) {
+export default function BidChecklistPanel({ bidId, bid, extras, save, busy: parentBusy, invite, onProgress, onReadiness, onDrafted, reloadSeqRef, onDirtyChange }) {
   const localSeqRef = useRef(0);
   const seqRef = reloadSeqRef || localSeqRef;
   const [state, setState] = useState(extras);
@@ -542,7 +553,7 @@ export default function BidChecklistPanel({ bidId, bid, extras, save, busy: pare
       const body = await res.json().catch(() => ({}));
       if (seq !== seqRef.current) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setState({ checklist: body.checklist, progress: body.checklist_progress, missing: body.checklist_missing ?? 0, estimate: body.estimate, documents: body.documents });
+      setState({ checklist: body.checklist, progress: body.checklist_progress, missing: body.checklist_missing ?? 0, estimate: body.estimate, documents: body.documents, canDraft: body.can_draft_proposal === true });
       // The list row's chip follows at once, not on the next list load.
       if (onProgress) onProgress(bidId, body.checklist_progress);
       if (onReadiness && body.readiness !== undefined) onReadiness(body.readiness, body.bid?.updated_at);
@@ -593,7 +604,7 @@ export default function BidChecklistPanel({ bidId, bid, extras, save, busy: pare
   return (
     <div data-testid="bid-checklist-panel">
       <Section title="Bid details"><Details bid={bid} busy={disabled} save={save} onDirtyChange={reportDirty} /></Section>
-      <Section title="Estimate and proposal"><EstimateLink bid={bid} estimate={state.estimate} busy={disabled} save={save} /></Section>
+      <Section title="Estimate and proposal">{state.canDraft && <DraftProposal bidId={bidId} busy={disabled} run={run} onDrafted={onDrafted} />}<EstimateLink bid={bid} estimate={state.estimate} busy={disabled} save={save} /></Section>
       {state.documents?.length > 0 && <Section title="Documents"><Documents documents={state.documents} /></Section>}
       <Section title="Checklist">
         <Checklist bidId={bidId} bid={bid} items={state.checklist} progress={state.progress} missing={state.missing ?? 0} busy={disabled} run={run} invite={invite} kit={kit} onDirtyChange={reportDirty} />
