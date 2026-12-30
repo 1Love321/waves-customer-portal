@@ -147,7 +147,7 @@ const BAIT_CARD_GEAR = {
 const TO_INSTALL = 'New stations';
 const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_flags: TO_INSTALL, treatment_sticker: TO_INSTALL };
 
-// What the WDO inspection card's Bring step lists (wdo-card.js).
+// What the WDO and termite inspection cards' Bring steps list (wdo-card.js).
 const WDO_CARD_GEAR = ['flashlight', 'screwdriver', 'headlamp', 'ladder', 'tape_measure', 'gloves', 'safety_glasses', 'wdo_notice'];
 
 // What the mosquito card's Bring step lists (mosquito-card.js), by its visit: a barrier spray, a callback that may not spray, water
@@ -185,7 +185,7 @@ const VISIT_GEAR = {
   'termite/2': { keys: [...new Set([...BAIT_CARD_GEAR.Check, ...BAIT_CARD_GEAR.Install])], notes: BAIT_NOTES, skip: ['moisture_meter'] },
   'termite/1': { keys: WDO_CARD_GEAR }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
   'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'treatment_sticker'] },
-  'termite/5': { keys: [...INSPECT, 'moisture_meter', 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
+  'termite/5': { keys: [...INSPECT, 'moisture_meter', 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: WDO_CARD_GEAR },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
 const SPRAYER_GEAR = { bg_1_gal: 'bg_sprayer', flowzone_4_gal: 'backpack_sprayer', mist_blower_3_7_gal: 'mist_blower' };

@@ -11,10 +11,10 @@ import SheetRows, { OpenRow, RowCard } from "./SheetRows";
 
 const Picture = ({ url, name }) => (url ? <ProductPhoto url={url} size={56} enlarge={name} />
   : <span className="flex h-14 w-14 shrink-0 items-center justify-center text-ink-secondary"><Package size={28} aria-hidden /></span>);
-const Piece = ({ of: { name, photo }, note }) => <OpenRow name={name} note={note} picture={<Picture url={photo} name={name} />} />;
-const Names = ({ title, names }) => <RowCard title={title}>{names.map((name) => <OpenRow key={name} name={name} />)}</RowCard>;
+export const Piece = ({ of: { name, photo }, note }) => <OpenRow name={name} note={note} picture={<Picture url={photo} name={name} />} />;
+export const Names = ({ title, names }) => <RowCard title={title}>{names.map((name) => <OpenRow key={name} name={name} />)}</RowCard>;
 
-const Bring = ({ gear }) => <>
+export const InspectGear = ({ gear }) => (
   <RowCard title="Inspect">
     <Piece of={gear.flashlight} />
     <Piece of={gear.headlamp} note="Attic, crawlspace" />
@@ -24,6 +24,10 @@ const Bring = ({ gear }) => <>
     <Piece of={gear.gloves} />
     <Piece of={gear.safety_glasses} note="Attic, crawlspace" />
   </RowCard>
+);
+
+const Bring = ({ gear }) => <>
+  <InspectGear gear={gear} />
   <RowCard title="Paper">
     <Piece of={gear.wdo_notice} note="Not the termite protection sticker" />
     <OpenRow name="Your pest control ID card" note="The report needs its number" />
@@ -36,7 +40,7 @@ const Check = () => <>
   <Names title="Call the office before you inspect" names={["You or Waves have a stake in the home or the sale"]} />
 </>;
 
-const Inspect = () => <>
+export const Inspect = () => <>
   <SheetRows title="How" lines={["Look first. Probe or tap only where you see signs", "Open access panels. Do not move furniture or damage anything", "Blocked, locked, too hot or not safe: photo, place and reason. Then do the rest"]} />
   <RowCard title="Big enough to go in">
     <OpenRow name="Attic opening" note="20 by 20 in, no more than 8 ft up, nothing in the way" />

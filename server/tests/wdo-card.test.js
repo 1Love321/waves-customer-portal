@@ -17,12 +17,21 @@ test('a WDO inspection has its steps, and every piece of equipment has its pictu
   }
 });
 
-test('a member termite inspection, which has no state form, and any other program have no WDO card', async () => {
-  for (const [programKey, visitNumber] of [['termite', 8], ['termite', 6], ['rodent', 1], ['bed_bug', 1]]) expect(await attach(programKey, visitNumber)).toBeUndefined();
+test('a termite inspection with no state form has its own card with the same equipment, and any other visit has neither', async () => {
+  const procedure = { programKey: 'termite', visitNumber: 8 };
+  await attachStepCards([{ procedure }], { visitId: 'v1', conn: null }).catch(() => {});
+  expect(procedure.termiteInspection).toEqual(await attach('termite', 1));
+  expect(procedure.wdo).toBeUndefined();
+  for (const [programKey, visitNumber] of [['termite', 6], ['rodent', 1], ['bed_bug', 1]]) {
+    const other = { programKey, visitNumber };
+    await attachStepCards([{ procedure: other }], { visitId: 'v1', conn: null }).catch(() => {});
+    expect([other.wdo, other.termiteInspection]).toEqual([undefined, undefined]);
+  }
 });
 
-test('the SOP of a WDO inspection shows the card, and any other SOP stays as it is', async () => {
-  const sop = { available: true, service: { programKey: 'termite', visitNumber: 1 } };
-  expect((await withStepCard(sop, null)).wdo.parts).toHaveLength(5);
-  for (const other of [{ ...sop, service: { programKey: 'termite', visitNumber: 8 } }, { available: false }]) expect(await withStepCard(other, null)).toBe(other);
+test('each inspection SOP shows its own card, and any other SOP stays as it is', async () => {
+  const sop = (visitNumber) => ({ available: true, service: { programKey: 'termite', visitNumber } });
+  expect(Object.keys(await withStepCard(sop(1), null))).toEqual(['available', 'service', 'wdo']);
+  expect(Object.keys(await withStepCard(sop(8), null))).toEqual(['available', 'service', 'termiteInspection']);
+  for (const other of [sop(6), { available: false }]) expect(await withStepCard(other, null)).toBe(other);
 });
