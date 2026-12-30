@@ -143,7 +143,7 @@ describeDb('the v13 plan through PostgreSQL', () => {
   });
 
   // The inactive-row and alias notices (round 12) on a base line of the plan: the October Stonewall 0.37% 18-0-10 bag stands in
-  // (the July potash step is gone: 20261007189000).
+  // (written while July had no whole-lawn product).
   describe('a recipe base product whose catalog row is inactive or under another name', () => {
     const BAG = 'LESCO Stonewall 0.37% 18-0-10';
     beforeAll(async () => {
@@ -198,28 +198,38 @@ describeDb('the v13 plan through PostgreSQL', () => {
     });
   });
 
-  describe('July is the scout visit: no 0-0-50 on the 12-visit or the 9-visit plan', () => {
-    // The staged July window as main has it: the scout window, no products.
+  describe('July: the 0-0-50 on the 12-visit plan only (20261230223000)', () => {
+    const { PRODUCT, ROW, NEW_WINDOW, WINDOW_KEY } = require('../models/migrations/20261230223000_lawn_v13_july_potassium');
+    const { AFTER } = require('../models/migrations/20261230224000_lawn_v13_july_window_title');
+    const stored = (spec) => Object.fromEntries(Object.entries(spec).map(([column, value]) => [column, value && typeof value === 'object' ? JSON.stringify(value) : value]));
     beforeAll(async () => {
       const staged = await knex('lawn_protocols').where({ protocol_key: KEY, version: LAWN_V13_VERSION }).first();
-      await knex('lawn_protocol_windows').insert({ lawn_protocol_id: staged.id, month: 7, window_key: 'jul_v13_inspect_spot', title: 'July Inspect and Spot', visit_type: 'scout_first', goal: 'No whole-lawn tool: inspect the lawn and treat spots only.', required_tasks: JSON.stringify(['required_10_minute_inspection']) });
+      // The catalog default stays 2.0 lb, as in production: only the row says 1.0.
+      const [bag] = await knex('products_catalog').insert({ name: PRODUCT, category: 'fertilizer', product_type: 'fertilizer', default_rate_per_1000: 2, rate_unit: 'lb', analysis_n: 0, analysis_p: 0, analysis_k: 50, label_verified_at: new Date(), inventory_on_hand: 1000, inventory_unit: 'lb', active: true }).returning('*');
+      const [window] = await knex('lawn_protocol_windows').insert({ lawn_protocol_id: staged.id, month: 7, window_key: WINDOW_KEY, ...stored({ ...NEW_WINDOW, ...AFTER }) }).returning('*');
+      await knex('lawn_protocol_products').insert({ lawn_protocol_window_id: window.id, product_id: bag.id, ...stored(ROW) });
     });
     const julyCard = async (recurring_pattern) => {
       const jobCard = require('../services/job-card');
       const visit = await plannedVisit({ scheduled_date: '2026-07-14', recurring_pattern });
       const built = await plan(visit);
       const out = await jobCard.resolveVisitProducts({ facts: { serviceId: visit.id, isLawn: true }, protocols: {}, catalog: [], dbh: knex, deps: { buildPlan: async () => built } });
-      return { built, procedure: out.procedure };
+      return { built, procedure: out.procedure, whole: built.mixCalculator.items.filter((item) => item.role === 'base' && item.product) };
     };
-    test.each([['monthly', '12 visits a year'], ['every_6_weeks', '9 visits a year']])('%s (%s): no whole-lawn product is planned and the card is the scout step', async (pattern) => {
+
+    test('monthly: 1.0 lb per 1,000 sq ft (10 lb on 10,000 sq ft, not the catalog 2.0), with the fertilizer safety lines on the card', async () => {
       setGates();
-      const { built, procedure } = await julyCard(pattern);
+      const { procedure, whole } = await julyCard('monthly');
+      expect(whole.map((item) => [item.product.name, item.mix.ratePer1000, item.mix.amount, item.mix.rateSource])).toEqual([[PRODUCT, 1, 10, 'protocol_rate']]);
+      expect(JSON.stringify(procedure)).toMatch(/deflector/);
+    });
+
+    test.each(['every_6_weeks', 'bimonthly'])('%s: no whole-lawn product, and nothing on the card about potassium or fertilizer', async (pattern) => {
+      setGates();
+      const { built, procedure, whole } = await julyCard(pattern);
+      expect(whole).toEqual([]);
       expect(built.protocol.objective).toBe('N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30.');
-      expect(built.mixCalculator.items.filter((item) => item.role === 'base' && item.product)).toEqual([]);
-      expect(JSON.stringify(built.protocol.base)).not.toMatch(/0-0-50/);
-      expect(procedure.objective).toBe('No whole-lawn tool: inspect the lawn and treat spots only.');
-      expect(procedure.visitNotes.join(' ')).toMatch(/No whole-lawn tool this month/);
-      expect(JSON.stringify([procedure.objective, procedure.visitNotes, procedure.steps])).not.toMatch(/K rate|K2O|[Ss]preader|0-0-50|[Pp]otassium|deflector|fertilizer-free band|Manatee BMP/);
+      expect(JSON.stringify([procedure.title, procedure.objective, procedure.visitNotes, procedure.steps])).not.toMatch(/K rate|K2O|[Ss]preader|0-0-50|[Pp]otassium|deflector|fertilizer-free band|Manatee BMP/);
     });
   });
 
