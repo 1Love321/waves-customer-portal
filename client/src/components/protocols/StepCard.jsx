@@ -11,6 +11,7 @@ import PalmInjectionCard from "./PalmInjectionCard";
 import PestCard from "./PestCard";
 import PretreatCard from "./PretreatCard";
 import RoachCard from "./RoachCard";
+import RodentSealCard from "./RodentSealCard";
 import TermiteBaitCard from "./TermiteBaitCard";
 import TermiteFoamCard from "./TermiteFoamCard";
 import TermiteInspectionCard from "./TermiteInspectionCard";
@@ -33,6 +34,7 @@ const CARDS = {
   trenching: TrenchingCard,
   mosquito: MosquitoCard,
   beeWasp: BeeWaspCard,
+  rodentSeal: RodentSealCard,
   boraCare: BoraCareCard,
   termiteInspection: TermiteInspectionCard,
   wdo: WdoCard,
