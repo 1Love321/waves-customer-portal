@@ -15,6 +15,7 @@ const db = require('../models/db');
 const { fullName } = require('./admin-alert-names');
 const { missedAgents } = require('./morning-ops-agent-audit');
 const { savedLines } = require('./agent-lines');
+const { displayPhone } = require('./tech-line');
 const { whereNotSandboxCall, VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE } = require('./voice-agent/relay-protocol');
 const { etDateString } = require('../utils/datetime-et');
 
@@ -22,6 +23,7 @@ const SHOWS_MS = 14 * 86400 * 1000;
 const ANSWERS = { questions: ['right', 'wrong'], audits: ['done'] };
 // The caller speaks for someone else's home. A spouse, a tenant or a buyer is the customer.
 const OUTSIDERS = ['employee', 'real_estate_agent', 'lender', 'other'];
+const CALLERS = { employee: 'An employee', real_estate_agent: 'A real estate agent', lender: 'A lender', other: 'Not the customer' };
 const HOUSEHOLD = ['spouse_partner', 'family_member'];
 
 const nameOf = (row) => fullName(row) || 'No name';
@@ -33,7 +35,8 @@ const digest = (value) => crypto.createHash('md5').update(value).digest('hex');
 async function mixedUpCallers(conn, since) {
   const x = 'cl.ai_extraction_enriched';
   const { rows } = await conn.raw(`
-    SELECT DISTINCT ON (c.id) c.id AS customer_id, c.first_name, c.last_name, c.address_line1, cl.id AS call_id, cl.created_at AS at
+    SELECT DISTINCT ON (c.id) c.id AS customer_id, c.first_name, c.last_name, c.address_line1, c.phone, cl.id AS call_id, cl.created_at AS at,
+      ${x}->'caller'->>'relationship_to_property' AS relationship
     FROM call_log cl JOIN customers c ON c.id = cl.customer_id
     WHERE cl.created_at >= ? AND cl.direction = 'inbound' AND coalesce(cl.source, '') <> ALL(?) AND c.deleted_at IS NULL AND c.created_at >= cl.created_at - interval '30 days'
       AND ${last10('c.phone')} = ${last10('cl.from_phone')} AND ${last10('c.phone')} <> ''
@@ -44,8 +47,8 @@ async function mixedUpCallers(conn, since) {
           AND NOT coalesce(${x}->'secondary_contact'->>'role', 'unknown') = ANY(?)))
     ORDER BY c.id, cl.created_at DESC`, [since, [VOICE_RELAY_SANDBOX_SOURCE, TECH_VOICE_SOURCE], OUTSIDERS, HOUSEHOLD]);
   return rows.map((row) => ({
-    key: `caller:${row.customer_id}`, kind: 'mixed_up_caller', title: 'Saved the caller\'s phone number on someone else\'s home',
-    fact: `${nameOf(row)}, ${row.address_line1}`, customer_id: row.customer_id, at: row.at, refs: { customer_id: row.customer_id, call_id: row.call_id },
+    key: `caller:${row.customer_id}`, kind: 'mixed_up_caller', title: `Right phone for ${nameOf(row)}?`, fact: displayPhone(row.phone), place: row.address_line1,
+    rows: [{ label: 'Saved phone', value: displayPhone(row.phone) }, { label: 'Caller', value: CALLERS[row.relationship] || 'Did not say' }], customer_id: row.customer_id, at: row.at, refs: { customer_id: row.customer_id, call_id: row.call_id },
   }));
 }
 
@@ -61,8 +64,8 @@ async function sharedAddresses(conn, since) {
       AND (c.account_id = oc.account_id) IS NOT TRUE
     ORDER BY p.id, o.created_at`, [since]);
   return rows.map((row) => ({
-    key: `address:${row.property_id}`, kind: 'shared_address', title: `Saved an address ${nameOf({ first_name: row.other_first, last_name: row.other_last })} already has`,
-    fact: `${nameOf(row)}, ${row.address_line1}`, customer_id: row.customer_id, at: row.at,
+    key: `address:${row.property_id}`, kind: 'shared_address', title: `Right address for ${nameOf(row)}?`, fact: row.address_line1,
+    rows: [{ label: 'Saved address', value: row.address_line1 }, { label: 'Also saved for', value: nameOf({ first_name: row.other_first, last_name: row.other_last }) }], customer_id: row.customer_id, at: row.at,
     refs: { customer_id: row.customer_id, other_customer_id: row.other_id, property_id: row.property_id },
   }));
 }
@@ -70,14 +73,17 @@ async function sharedAddresses(conn, since) {
 /** Calls from one number made more than one lead, and nobody has marked the extra ones Duplicate. */
 async function repeatedLeads(conn, since) {
   const { rows } = await conn.raw(`
-    SELECT array_agg(id ORDER BY created_at, id) AS ids, max(customer_id::text) AS customer_id, max(created_at) AS at,
+    SELECT array_agg(id ORDER BY created_at, id) AS ids, max(phone) AS phone, max(customer_id::text) AS customer_id, max(created_at) AS at,
       json_agg(json_build_object('first_name', first_name, 'last_name', last_name) ORDER BY created_at, id) AS people
     FROM leads WHERE first_contact_channel = 'call' AND created_at >= ? AND deleted_at IS NULL AND status IS DISTINCT FROM 'duplicate' AND ${last10('phone')} <> ''
     GROUP BY ${last10('phone')} HAVING count(*) > 1 ORDER BY max(created_at) DESC`, [since]);
-  return rows.map(({ ids, customer_id: customerId, at, people }) => ({
-    key: `leads:${digest(ids.join())}`, kind: 'repeated_leads', title: `Made ${ids.length} leads for one phone number`,
-    fact: [...new Set(people.map(nameOf))].join(', '), customer_id: customerId, at, refs: { lead_ids: ids },
-  }));
+  return rows.map(({ ids, phone, customer_id: customerId, at, people }) => {
+    const names = [...new Set(people.map(nameOf))].join(', ');
+    return {
+      key: `leads:${digest(ids.join())}`, kind: 'repeated_leads', title: `Right to make ${ids.length} leads for one phone number?`, fact: names,
+      rows: [{ label: 'Phone', value: displayPhone(phone) }, { label: 'Leads', value: names }], customer_id: customerId, at, refs: { lead_ids: ids },
+    };
+  });
 }
 
 const CALL_MISTAKES = {
