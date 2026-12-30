@@ -43,14 +43,15 @@ function visitAddress(visit, customer) {
   return [line1, line2, city, [state || 'FL', zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 }
 
-// Who and where, from the estimate itself; the customer's record fills only what it lacks.
+// Who it goes to: the phone and email a send uses are the estimate's own, so only a new one takes the customer's.
 function contactOf(customer, estimate) {
-  const on = estimate || {};
+  const name = [customer.first_name, customer.last_name].filter(Boolean).join(' ');
+  const on = estimate || { customer_phone: customer.phone, customer_email: customer.email };
   return {
-    submitted_first_name: on.customer_name || [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+    submitted_first_name: on.customer_name || name,
     submitted_last_name: '',
-    consent_phone_normalized: on.customer_phone || customer.phone || '',
-    submitted_email: on.customer_email || customer.email || '',
+    consent_phone_normalized: on.customer_phone || '',
+    submitted_email: on.customer_email || '',
   };
 }
 
@@ -71,6 +72,19 @@ function scopeFrom({ id, customer, estimate = null, visit = null, draftSeed = nu
   };
 }
 
+// Whether the saved discount is one from the Discounts list at the amount the list has now. The office can pick one and then
+// change its amount; that is a price the office set.
+async function isListDiscount(database, data) {
+  const inputs = isObj(data.inputs) ? data.inputs : {};
+  if (!inputs.manualDiscountPreset || inputs.manualDiscountPreset === '__custom__') return false;
+  const { resolveCatalogDiscount } = require('./pricing-engine/tech-catalog-discount');
+  const row = await resolveCatalogDiscount(database, inputs.manualDiscountPreset, { byTechnician: false })
+    .catch((err) => { if (err.failClosed) return null; throw err; });
+  const stored = require('./estimate-manual-discount-replay').storedManualDiscountCandidates(data).filter((discount) => Number(discount?.value) > 0);
+  const same = (type, value) => type === row.type && Number(value) === row.value;
+  return Boolean(row) && same(inputs.manualDiscountType, inputs.manualDiscountValue) && stored.every((discount) => same(discount.type, discount.value));
+}
+
 // The walk-up intake behind an estimate (its consent and send limit still hold) and what the technician tool held it for.
 async function sendRecords(database, estimate) {
   if (!estimate) return {};
@@ -79,6 +93,7 @@ async function sendRecords(database, estimate) {
   const Raises = require('./tech-estimate-price-raises');
   const raised = tool && Raises.recurringOrInstallRaiseMap(Raises.appliedRaisesFromEstimate(estimate));
   return {
+    list_discount: await isListDiscount(database, dataOf(estimate)),
     walkup_intake_id: intake?.id || null,
     typed_by_tech: intake?.typed_by_tech === true,
     send_count: intake?.send_count || 0,
@@ -124,13 +139,11 @@ async function loadClientScope({ database = db, scopeId, technicianId, isAdmin =
 
 // A price the office set by hand. A technician's save prices without it, so it would be lost without a word. A discount
 // from the Discounts list is not one: the save names it and the server reads its amount again.
-function officeSetPrice(data) {
+function officeSetPrice(data, fromList) {
   const inputs = isObj(data.inputs) ? { ...data.inputs } : {};
   const request = isObj(data.engineRequest) ? data.engineRequest : {};
   const options = { ...(isObj(request.options) ? request.options : {}) };
   const kept = { inputs, engineRequest: { ...request, options }, firstVisitDiscount: data.firstVisitDiscount, operatorPriceAdjustment: data.operatorPriceAdjustment };
-  const preset = inputs.manualDiscountPreset;
-  const fromList = Boolean(preset) && preset !== '__custom__';
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;
@@ -139,6 +152,7 @@ function officeSetPrice(data) {
   const { findActiveOperatorPriceAdjustment } = require('./pricing-engine/operator-price-adjustments');
   const { storedManualDiscountCandidates } = require('./estimate-manual-discount-replay');
   return Boolean(findActiveOperatorPriceAdjustment({ estimateData: kept }))
+    || (!fromList && Number(inputs.manualDiscountValue) > 0)
     || (!fromList && storedManualDiscountCandidates(data).some((discount) => Number(discount?.value ?? discount?.amount) > 0))
     || Boolean(inputs.tierExtensionPick?.unticked?.length);
 }
@@ -151,22 +165,23 @@ function keptOfficeNote(scope, written = '') {
   return kept;
 }
 
-function inputsForTechnician(inputs) {
-  if (!inputs) return inputs;
-  const { manualDiscountInternalReason: _reason, ...shown } = inputs;
-  return officeNote(inputs) ? { ...shown, notes: '' } : shown;
+// The saved inputs, request and result a technician's page gets: no reason the office wrote for itself, at any depth.
+function forTechnician(value) {
+  if (!isObj(value) && !Array.isArray(value)) return value;
+  return JSON.parse(JSON.stringify(value, (key, item) => (/internalReason$/i.test(key) ? undefined : item)));
 }
+const inputsForTechnician = (inputs) => forTechnician(inputs && officeNote(inputs) ? { ...inputs, notes: '' } : inputs);
 
 const isCommercial = (estimate, data) => String(estimate.category || '').toUpperCase() === 'COMMERCIAL'
   || require('./estimate-delivery-options').isCommercialEstimateData(data)
   || require('./estimate-proposal').isCommercialProposalData(data);
 
 // Why a technician may look at this estimate but not save it. Null when they may.
-function officeEditBlock(estimate) {
+function officeEditBlock({ estimate, list_discount: fromList }) {
   const data = dataOf(estimate);
   if (isCommercial(estimate, data)) return 'The office edits commercial estimates.';
   if (estimate.estimate_group_id || data.move) return 'The office edits this estimate.';
-  return officeSetPrice(data) ? 'The office set this price. Ask them to change it.' : null;
+  return officeSetPrice(data, fromList) ? 'The office set this price. Ask them to change it.' : null;
 }
 
 // Why the office sends this one: the same limits as an estimate a technician makes on a visit, and any it was held for there.
@@ -191,7 +206,7 @@ const versionOf = (estimate) => require('./admin-estimate-persistence').estimate
 // The save checks this same version again under its row lock, so what is judged here is what it changes.
 function assertClientEditable(scope, isAdmin, expectedEditVersion) {
   if (!expectedEditVersion || expectedEditVersion !== versionOf(scope.estimate)) throw refuse(409, 'This estimate changed. Open it again before saving.', STALE);
-  const block = isAdmin ? null : officeEditBlock(scope.estimate);
+  const block = isAdmin ? null : officeEditBlock(scope);
   if (block) throw refuse(409, block, 'OFFICE_EDITS');
 }
 
@@ -208,7 +223,7 @@ function presentClientScope(scope, isAdmin) {
   const base = { clientEstimate: true, expiresAt: null, ...(scope.walkup_intake_id ? {} : { sendCount: 0, maxSends: null }) };
   if (!estimate) return base;
   const persistence = require('./admin-estimate-persistence');
-  const block = persistence.estimateReviseBlock(estimate)?.message || (isAdmin ? null : officeEditBlock(estimate));
+  const block = persistence.estimateReviseBlock(estimate)?.message || (isAdmin ? null : officeEditBlock(scope));
   if (!block) return base;
   const { opens, estimateRow } = require('./tech-own-estimates');
   return {
@@ -223,8 +238,12 @@ function presentClientScope(scope, isAdmin) {
   };
 }
 
+// True only when the bell is on the office's list: a write that failed answers null.
 async function ring(work, estimateId) {
-  try { await work(); return true; } catch (err) {
+  try {
+    const row = await work();
+    return Boolean(row?.id) && !row.done_at;
+  } catch (err) {
     logger.warn(`[tech-client-estimates] office bell not raised for estimate ${estimateId}: ${String(err?.code || err?.name || 'error').slice(0, 40)}`);
     return false;
   }
@@ -247,7 +266,8 @@ async function assertClientSendable({ scope, technician, isAdmin, expectedEditVe
 
 function sendAnswer({ status, json }) {
   const { sent, replayed, channels, error, code } = isObj(json) ? json : {};
-  if (status >= 400 && !channels) throw refuse(status, error || 'Estimate could not be sent.', code || 'SEND_REJECTED');
+  // An earlier try with no recorded result: the page must not call that "not sent".
+  if (status >= 400 && (!channels || code === 'SEND_OUTCOME_UNCERTAIN')) throw refuse(status, error || 'Estimate could not be sent.', code || 'SEND_REJECTED');
   const uncertain = Object.values(channels || {}).some((ch) => ch?.uncertain === true);
   return { ok: sent === true, sent: sent === true, uncertain, replayed: replayed === true, sendCount: 0, maxSends: null, channels: channels || {} };
 }
@@ -288,6 +308,7 @@ module.exports = {
   visitLink,
   keptOfficeNote,
   inputsForTechnician,
+  forTechnician,
   assertClientEditable,
   assertLiveRevisionAllowed,
   presentClientScope,

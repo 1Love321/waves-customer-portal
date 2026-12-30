@@ -898,8 +898,9 @@ function editSourceNote(estimate, inputs, isAdmin) {
 function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVersion, isAdmin, effectiveCustomerId }) {
   const { stripInternalMarginFieldsDeep } = require('../routes/estimate-public');
   const inputs = asObjOrNull(estData.inputs);
-  const cleanResult = inputs && estData.result ? stripInternalMarginFieldsDeep(estData.result) : null;
-  const rawReq = asObjOrNull(estData.engineRequest);
+  const shown = isAdmin ? (value) => value : clientEstimates.forTechnician;
+  const cleanResult = inputs && estData.result ? shown(stripInternalMarginFieldsDeep(estData.result)) : null;
+  const rawReq = shown(asObjOrNull(estData.engineRequest));
   const engineProfile = rawReq ? asObjOrNull(rawReq.profile) : null;
   const priceRaiseAvailable = isAdmin
     ? Boolean(require('./pricing-engine/line-price-raises').isAdminPriceRaiseAvailable('admin'))
@@ -946,7 +947,7 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');
   const estData = parseStoredEstimateJson(estimate.estimate_data);
-  const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(estimate) : null;
+  const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(intake) : null;
   const block = persistence.estimateReviseBlock(estimate, estData, now()) || (officeBlock && { message: officeBlock });
   // Nothing opens in the builder, so the office's own inputs and prices stay on the server.
   if (block && intake.client_scope) return { id: estimate.id, status: estimate.status, editable: false, blockReason: block.message, editVersion: persistence.estimateEditVersion(estimate) };

@@ -16,11 +16,11 @@ function opens(row) {
   return isEstimateCustomerViewable(row) || adminDraftPreviewEligible(row, '1');
 }
 
-// What Edit opens: the technician's own walk-up quote while it lasts, else the estimate of a customer on their route.
+// What Edit opens: the estimate itself for a customer on their route, else their own walk-up quote while it lasts.
 function editIdOf(row, now) {
   if (!EDITABLE.has(row.status)) return null;
-  if (row.intake_id && new Date(row.intake_expires_at) > now) return row.intake_id;
-  return row.on_route ? `estimate-${row.id}` : null;
+  if (row.on_route) return `estimate-${row.id}`;
+  return row.intake_id && new Date(row.intake_expires_at) > now ? row.intake_id : null;
 }
 
 function estimateRow(row, now = new Date()) {

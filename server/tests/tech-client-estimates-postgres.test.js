@@ -16,7 +16,7 @@ jest.mock('../middleware/admin-auth', () => ({
   requireTechOrAdmin: (_req, _res, next) => next(),
   requireAdmin: (_req, res) => res.status(403).json({ error: 'Admin access required' }),
 }));
-const mockBell = { ringOfficeFirst: jest.fn(async () => {}), ringSendFailed: jest.fn(async () => {}) };
+const mockBell = { ringOfficeFirst: jest.fn(async () => ({ id: 'bell' })), ringSendFailed: jest.fn(async () => {}) };
 jest.mock('../services/tech-estimate-office-bell', () => mockBell);
 
 const { randomUUID } = require('node:crypto');
@@ -225,9 +225,11 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   test('an estimate the technician tool held stays held here, and the answer is honest when the bell did not ring', async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId);
     await trx('tech_estimates').insert({ estimate_id: est.id, technician_id: mockStaff.id, office_first_reasons: JSON.stringify(['changed_fact:homeSqFt']) });
-    mockBell.ringOfficeFirst.mockRejectedValueOnce(new Error('bell down'));
-    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) }))
-      .rejects.toMatchObject({ code: 'OFFICE_SENDS', message: 'The office sends this one. Ask them to send it.' });
+    mockBell.ringOfficeFirst.mockRejectedValueOnce(new Error('bell down')).mockResolvedValueOnce(null);
+    const answers = [];
+    for (let tap = 0; tap < 3; tap += 1) answers.push(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) }).catch((err) => err.message));
+    const ask = 'The office sends this one. Ask them to send it.';
+    expect(answers).toEqual([ask, ask, 'The office sends this one. They have it on their list.']);
     expect(mockBell.ringOfficeFirst).toHaveBeenCalledWith(expect.objectContaining({ detailed: ['changed_fact:homeSqFt'] }));
     expect(delivered).not.toHaveBeenCalled();
   });
@@ -331,6 +333,44 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(JSON.stringify([opened.body, source.body])).not.toContain('neighbor');
     expect(await call(`${scope}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), estimateData: quote() })).toMatchObject({ status: 409, body: { code: 'OFFICE_EDITS' } });
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: opened.body.readOnly.editVersion })).toMatchObject({ sent: true });
+  });
+
+  test('a list discount can be edited until the office changes its amount, and its reason stays private', async () => {
+    const row = (await trx('discounts').where({ discount_key: 'military' }).first());
+    const data = quote();
+    const discount = { type: 'PERCENT', value: Number(row.amount), presetKey: 'military', internalReason: 'office only' };
+    Object.assign(data.inputs, { manualDiscountPreset: 'military', manualDiscountType: 'PERCENT', manualDiscountValue: String(Number(row.amount)), manualDiscountInternalReason: 'office only' });
+    data.engineRequest.options.manualDiscount = discount;
+    data.result = { manualDiscount: discount, totals: { manualDiscount: discount } };
+    const { customerId } = await client(mockStaff);
+    const listed = await officeEstimate(customerId, { estimate_data: JSON.stringify(data) });
+    const source = await call(`/intakes/estimate-${listed.id}/estimates/${listed.id}/edit-source`);
+    expect(source.body.editable).toBe(true);
+    expect(JSON.stringify(source.body)).not.toContain('office only');
+
+    const changed = structuredClone(data);
+    changed.inputs.manualDiscountValue = '15';
+    for (const spot of [changed.engineRequest.options, changed.result, changed.result.totals]) spot.manualDiscount.value = 15;
+    const adjusted = await officeEstimate(customerId, { estimate_data: JSON.stringify(changed) });
+    expect((await call(`/intakes/estimate-${adjusted.id}`)).body.readOnly.reason).toBe('The office set this price. Ask them to change it.');
+    expect(await call(`/intakes/estimate-${adjusted.id}/estimates/${adjusted.id}`, 'PUT', { expectedEditVersion: await versionOf(adjusted.id), estimateData: quote() }))
+      .toMatchObject({ status: 409, body: { code: 'OFFICE_EDITS' } });
+  });
+
+  test('offers only the ways the estimate itself can be sent, and says when an earlier try is unknown', async () => {
+    const { customerId } = await client(mockStaff);
+    const est = await officeEstimate(customerId, { customer_email: null });
+    expect((await call(`/intakes/estimate-${est.id}`)).body).toMatchObject({ smsAllowed: true, emailAllowed: false });
+
+    const key = randomUUID();
+    const expectedEditVersion = await versionOf(est.id);
+    delivered.mockRejectedValueOnce(new Error('connection lost'));
+    await send(`estimate-${est.id}`, { expectedEditVersion, idempotencyKey: key }).catch(() => {});
+    const data = (await stored(est.id)).estimate_data;
+    data.manualSendAttempts = [{ ...(data.manualSendAttempts || [])[0], key, startedAt: new Date().toISOString(), binding: JSON.stringify(['sms', null, expectedEditVersion, null, null]) }];
+    delete data.manualSendAttempts[0].result;
+    await trx('estimates').where({ id: est.id }).update({ status: 'draft', estimate_data: JSON.stringify(data) });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion, idempotencyKey: key })).rejects.toMatchObject({ status: 409, code: 'SEND_OUTCOME_UNCERTAIN' });
   });
 
   test('an accepted estimate can be looked at, not edited or sent', async () => {
