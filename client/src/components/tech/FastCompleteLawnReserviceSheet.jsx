@@ -381,8 +381,7 @@ function useProductRows(ctx) {
       const next = {
         ...row,
         ...patch,
-        // An amount the tech changed is no longer last time's; an area the
-        // tech typed is no longer a fact the sheet filled in.
+        // What the tech typed is no longer last time's, nor a fact the sheet filled in.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromLast: false, amountByHand: true } : {}),
         ...('area' in patch ? { areaFrom: '' } : {}),
         // A size the tech entered makes the amount theirs too: a later note does not take it back.
