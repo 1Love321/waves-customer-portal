@@ -502,6 +502,7 @@ describe('getActiveLawnProtocol', () => {
 
 // ── The completion prefill ───────────────────────────────────────────────────
 describe('completion defaults with the v13 protocol resolved', () => {
+  const julyPotassium = require('../models/migrations/20261230223000_lawn_v13_july_potassium');
   const WHOLE = {
     1: [migration.NAMES.NT],
     2: [migration.NAMES.F24],
@@ -509,7 +510,7 @@ describe('completion defaults with the v13 protocol resolved', () => {
     4: [migration.NAMES.F24],
     5: [F44_0_0],
     6: [migration.NAMES.NT],
-    7: [],
+    7: [julyPotassium.PRODUCT],
     8: [migration.NAMES.NT],
     9: [migration.NAMES.NT],
     10: [STONEWALL_18],
@@ -544,6 +545,7 @@ describe('completion defaults with the v13 protocol resolved', () => {
     }));
     const calFixes = [
       ...(windowKey === 'may_v13_tetrino_hose' ? [{ productId: idOf(F44_0_0), defaultInPlan: true, gates: { targetN: '1.0 lb N/1000' }, applicationMode: 'broadcast', ratePer1000: null, rateUnit: 'lb_n' }] : []),
+      ...(windowKey === julyPotassium.WINDOW_KEY ? [{ productId: idOf(julyPotassium.PRODUCT), defaultInPlan: true, gates: julyPotassium.ROW.gates, applicationMode: 'broadcast', ratePer1000: 1, rateUnit: 'lb' }] : []),
       ...(['nov_v13_spreader_feeding', 'dec_v13_spreader_feeding'].includes(windowKey) ? [{ productId: idOf(migration.NAMES.NT), defaultInPlan: true, gates: {}, applicationMode: 'broadcast', ratePer1000: 6, rateUnit: 'fl oz' }] : []),
     ];
     const products = [...staged, ...added, ...calFixes];
@@ -556,22 +558,14 @@ describe('completion defaults with the v13 protocol resolved', () => {
     };
   }
 
-  test.each(V13_GRASSES)('%s: each month prefills exactly the whole-lawn products (July none)', async (grass) => {
+  test.each(V13_GRASSES)('%s: each month prefills exactly the whole-lawn products', async (grass) => {
     await withGateAsync('true', async () => {
       for (const month of MONTHS) {
         const result = buildLawnCompletionDefaults(planFor(grass, month), { isLawn: true, propertyId: 'p', propertyMatchesProfile: true, history: { rows: [] } });
         expect({ month, names: result.items.map((i) => i.product.name).sort() }).toEqual({ month, names: [...WHOLE[month]].sort() });
         // Every spot product is still offered as an option, never prefilled.
-        if (month !== 7) expect(result.options.length).toBeGreaterThan(WHOLE[month].length - 1);
+        expect(result.options.length).toBeGreaterThan(WHOLE[month].length - 1);
       }
-    });
-  });
-
-  test('July carries no default and no "unregistered" explanation (the scout visit)', async () => {
-    await withGateAsync('true', async () => {
-      const result = buildLawnCompletionDefaults(planFor('bermuda', 7), { isLawn: true, propertyId: 'p', propertyMatchesProfile: true, history: { rows: [] } });
-      expect(result.items).toEqual([]);
-      expect(result.message).toBeNull();
     });
   });
 });
