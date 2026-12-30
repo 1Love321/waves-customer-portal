@@ -1648,8 +1648,8 @@ router.get('/completion-actions', async (req, res, next) => {
       appointmentMonth = month;
       visit = program?.visits?.find((v) => v.month === month) || program?.visits?.[0] || null;
       // A visit on a 9x rounds series (scheduledServiceId) takes the step of its ROUND, with the round's variant (April's 9x bag, February's
-      // 1.0 lb N bag) and the real date's weed and spot lines: the chips state what the plan and the tank sheet state. Every other visit
-      // keeps the calendar-month step it always had.
+      // 1.0 lb N bag) and the real date's weed and spot lines: the chips state what the plan and the tank sheet state. Any other booked
+      // visit keeps its calendar month's step, in its own plan's variant (July's potassium is the 12x plan's alone).
       const roundsVisit = req.query.scheduledServiceId ? await visitOnce() : null;
       const rounds = roundRouting(roundsVisit, track);
       if (rounds) {
@@ -1657,6 +1657,8 @@ router.get('/completion-actions', async (req, res, next) => {
         appointmentMonth = MONTH_ABBR[rounds.realMonth - 1];
         const stepVisit = program?.visits?.find((v) => v.month === month) || visit;
         ({ visit } = stepVisit ? await visitForPlan(db, stepVisit, roundsVisit, null, { track: program, trackKey: track }) : { visit });
+      } else if (roundsVisit && visit?.cadenceVariants) {
+        ({ visit } = await visitForPlan(db, visit, roundsVisit));
       }
     } else {
       // Raw month (see /match): an unusable value keeps the rule visit.

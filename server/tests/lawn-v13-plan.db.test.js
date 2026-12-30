@@ -223,12 +223,12 @@ describeDb('the v13 plan through PostgreSQL', () => {
       expect(JSON.stringify(procedure)).toMatch(/deflector/);
     });
 
-    test('every 6 weeks (9 visits a year): no whole-lawn product and nothing about potassium on the card', async () => {
+    test.each(['every_6_weeks', 'bimonthly'])('%s: no whole-lawn product, and nothing on the card about potassium or fertilizer', async (pattern) => {
       setGates();
-      const { built, procedure, whole } = await julyCard('every_6_weeks');
+      const { built, procedure, whole } = await julyCard(pattern);
       expect(whole).toEqual([]);
       expect(built.protocol.objective).toBe('N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30.');
-      expect(JSON.stringify([procedure.objective, procedure.visitNotes, procedure.steps])).not.toMatch(/K rate|K2O|0-0-50|[Pp]otassium/);
+      expect(JSON.stringify([procedure.title, procedure.objective, procedure.visitNotes, procedure.steps])).not.toMatch(/K rate|K2O|[Ss]preader|0-0-50|[Pp]otassium|deflector|fertilizer-free band|Manatee BMP/);
     });
   });
 

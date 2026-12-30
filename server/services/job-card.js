@@ -1673,9 +1673,9 @@ async function resolveVisitProducts({ facts, protocols, catalog, dbh = db, deps 
       name: structured.name,
       ...procedureIdentity(gate.trackKey, null, gate.visit, gate.month),
       source: `Published protocol · version ${structured.version}`,
-      title: structured.window.title,
+      title: inspectionOnly(plan) ? 'Inspect and spot' : structured.window.title,
       objective: structured.window.goal || null,
-      visitNotes: [...procedureLines(plan.protocol?.objective), ...fertilizerSafetyNotes(structured.products, gate)],
+      visitNotes: [...procedureLines(plan.protocol?.objective), ...(inspectionOnly(plan) ? [] : fertilizerSafetyNotes(structured.products, gate))],
       steps: (structured.window.requiredTasks || []).map(task => String(task).replace(/_/g, ' ')),
       conditional: [],
       notes: structured.operatingSentence ? [structured.operatingSentence] : [],
@@ -1892,6 +1892,12 @@ function resolveProtocolLines(serviceType, scheduledDate, protocols, catalog, { 
     conditional: procedureLines(visit.secondary).map(asInstruction),
     notes: procedureLines((program.notes || []).join('\n')),
   } };
+}
+
+// The plan's own step is an inspection with no whole-lawn product (July off the 12-visit plan), whatever its shared window holds.
+function inspectionOnly(plan) {
+  const base = plan.protocol?.base || [];
+  return base.length > 0 && base.every((item) => item.scope === 'INSPECTION_ONLY');
 }
 
 // Hide template costs without dropping restrictions elsewhere in the same
