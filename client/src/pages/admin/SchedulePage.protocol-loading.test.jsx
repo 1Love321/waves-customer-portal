@@ -128,7 +128,7 @@ describe("ProtocolPanel mix previews", () => {
     expect(premium.getByText("90 fl oz")).toBeVisible();
     expect(premium.getByText("180 fl oz/tank")).toBeVisible();
     // Previewing does not select products or submit applications.
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(fetch.mock.calls.every(([, options]) => !options.method || options.method === "GET")).toBe(true);
   });
 

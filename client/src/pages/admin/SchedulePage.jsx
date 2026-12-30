@@ -1,4 +1,5 @@
 import { ProductPhotoById } from "../../components/ProductPhoto";
+import { FieldSwitch, FieldSwitchRow } from "../../components/tech/FieldSwitch";
 import { byName } from "../../lib/by-name";
 import AdminLink from "../../components/admin/AdminLink";
 import { isAdminLogin } from "../../lib/adminAuth";
@@ -7034,13 +7035,13 @@ function JobCardMixNotes({ mix, D }) {
   );
 }
 
-// The "Use" tick on an "if needed" lawn product: asks the job card to plan it. Not saved to the visit.
+// The "Use" switch on an "if needed" lawn product: asks the job card to plan it. Not saved to the visit.
 function JobCardUse({ name, use, D }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 14px 0 4px", minHeight: 44, fontSize: 14, color: D.text, cursor: use.disabled ? "default" : "pointer", flexShrink: 0 }}>
-      <input type="checkbox" checked={use.checked} disabled={use.disabled} onChange={() => use.onSet(!use.checked)} aria-label={`Use ${name}`} style={{ width: 18, height: 18, accentColor: D.heading }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 14px 0 4px", minHeight: 48, fontSize: 14, color: D.text }}>
+      <FieldSwitch checked={use.checked} disabled={use.disabled} onChange={() => use.onSet(!use.checked)} aria-label={`Use ${name}`} />
       Use
-    </label>
+    </div>
   );
 }
 
@@ -10697,14 +10698,7 @@ export function TreeShrubCloseoutBlock({
           ))}
         </select>
       </div>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, color: colors.text, fontSize: 13, fontWeight: 500 }}>
-        <input
-          type="checkbox"
-          checked={!!value.iracFracLogged}
-          onChange={(e) => setField("iracFracLogged", e.target.checked)}
-        />
-        IRAC/FRAC history checked and logged
-      </label>
+      <FieldSwitchRow style={{ color: colors.text }} label="IRAC/FRAC history checked and logged" checked={value.iracFracLogged} onChange={(on) => setField("iracFracLogged", on)} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <input
           type="number"
@@ -10727,15 +10721,7 @@ export function TreeShrubCloseoutBlock({
         placeholder="Customer note"
         style={textarea}
       />
-      <label style={{ display: "flex", alignItems: "center", gap: 8, color: colors.text, fontSize: 13, fontWeight: 500 }}>
-        <input
-          type="checkbox"
-          checked={!!value.injectionPerformed || productFlags.hasInjectionProduct}
-          onChange={(e) => setField("injectionPerformed", e.target.checked)}
-          disabled={productFlags.hasInjectionProduct}
-        />
-        Injection add-on performed
-      </label>
+      <FieldSwitchRow style={{ color: colors.text }} label="Injection add-on performed" checked={!!value.injectionPerformed || productFlags.hasInjectionProduct} disabled={productFlags.hasInjectionProduct} onChange={(on) => setField("injectionPerformed", on)} />
       {injectionVisible && (
         <TreeShrubInjectionRecord
           value={value}
@@ -14047,6 +14033,7 @@ export function CompletionPanel({
     if (reviewFirstAsk && !requestReview && !reviewOptOutReason && !lateCloseSuppressedByFailure) setRequestReview(true);
   }, [reviewFirstAsk, requestReview, reviewOptOutReason, lateCloseSuppressedByFailure]);
   const reviewBoxText = reviewBoxLabel({ reviewSuppressionReason, oneTimeRecapOnly, firstAsk: reviewFirstAsk, reviewedOn: reviewAlreadyReviewed?.reviewedOn, lateCloseAskKept: backfillQuietCloseout && reviewLateCloseAskKept, willReview });
+  const completionSmsLabel = isIncompleteVisit ? "Completion SMS suppressed" : oneTimeRecapOnly ? "Completion SMS included" : "Send completion SMS to customer";
   const handleReviewToggle = async (checked) => {
     let reason = null;
     if (!checked && reviewFirstAsk) {
@@ -19750,14 +19737,7 @@ export function CompletionPanel({
                 ))}
               </select>{" "}<FullFormNotBilledNote service={service} visitOutcome={visitOutcome} />
               {noPesticideEligible && selectedProducts.length === 0 && !["inspection_only", "customer_declined", "incomplete"].includes(visitOutcome) && (
-                <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 14, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={noPesticideApplied}
-                    onChange={(e) => setNoPesticideApplied(e.target.checked)}
-                  />
-                  <span>No pesticide applied (physical removal or heat-only visit)</span>
-                </label>
+                <FieldSwitchRow style={{ margin: "8px 0", color: M.ink }} label="No pesticide applied (physical removal or heat-only visit)" checked={noPesticideApplied} onChange={setNoPesticideApplied} />
               )}
             </Field>{" "}
             <details open={!(completionImprovements && isLawn) || undefined}>{completionImprovements && isLawn && <summary style={{ fontSize: 14, cursor: "pointer", padding: "12px 0" }}>Add a note{notes.trim() ? " · recorded" : ""}</summary>}<Field label={noteBoxPhotos ? "Notes and photos" : "Technician notes"}>
@@ -20141,26 +20121,7 @@ export function CompletionPanel({
             {/* Sits under the button it modifies (owner 2026-09-01); 14px is
                 the readable-text floor. */}
             {!quickComplete && (
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: 14,
-                  color: M.ink3,
-                  cursor: "pointer",
-                  marginTop: -12,
-                  marginBottom: 20,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={aiReportIncludeComms}
-                  onChange={(e) => setAiReportIncludeComms(e.target.checked)}
-                  style={{ width: 16, height: 16 }}
-                />
-                Include recent customer calls/texts/emails
-              </label>
+              <FieldSwitchRow style={{ marginTop: -12, marginBottom: 20, color: M.ink3 }} label="Include recent customer calls/texts/emails" checked={aiReportIncludeComms} onChange={setAiReportIncludeComms} />
             )}
             {!quickComplete && <StandardWordingCard wording={standardWording} />}
             {!quickComplete && generatedReportCleared && (
@@ -20969,118 +20930,19 @@ export function CompletionPanel({
                   actually book. Clearing this is the opt-out for the rare
                   inspection that shouldn't carry it. */}
               {isInspectionVisit && (
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 12,
-                    padding: "12px 16px",
-                    margin: "0 0 8px",
-                    background: M.card,
-                    border: `0.5px solid ${M.hairline}`,
-                    borderRadius: 12,
-                    cursor: "pointer",
-                  }}
-                >
-                  {" "}
-                  <input
-                    type="checkbox"
-                    checked={offerInspectionCredit}
-                    onChange={(e) => setOfferInspectionCredit(e.target.checked)}
-                    style={{ width: 18, height: 18, accentColor: M.ink, marginTop: 1 }}
-                  />{" "}
-                  <span style={{ fontFamily: font, fontSize: 14, color: M.ink }}>
-                    Credit this inspection toward booked service
-                    <span
-                      style={{
-                        display: "block",
-                        fontSize: 14,
-                        color: M.ink3,
-                        marginTop: 2,
-                      }}
-                    >
-                      Applies as account credit only if they book — nothing is
-                      credited now.
-                    </span>
-                  </span>{" "}
-                </label>
+                <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${M.hairline}`, borderRadius: 12, color: M.ink }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book — nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
               )}{" "}
               {/* Bed bug never offers the no-invoice recap: a performed
                   treatment must mint its invoice (typed-era parity; the
                   server 409s this too — codex P1 r7). */}
               {!isBedBugVisit && (
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "14px 16px",
-                  background: M.card,
-                  border: `0.5px solid ${oneTimeRecapOnly ? M.ink : M.hairline}`,
-                  borderRadius: 12,
-                  marginBottom: 8,
-                  cursor: isIncompleteVisit ? "not-allowed" : "pointer",
-                  opacity: isIncompleteVisit ? 0.55 : 1,
-                }}
-              >
-                {" "}
-                <input
-                  type="checkbox"
-                  checked={oneTimeRecapOnly && !isIncompleteVisit}
-                  disabled={isIncompleteVisit}
-                  onChange={(e) =>
-                    handleOneTimeRecapOnlyChange(e.target.checked)
-                  }
-                  style={{ width: 18, height: 18, accentColor: M.ink }}
-                />{" "}
-                <span style={{ fontFamily: font, fontSize: 15, color: M.ink }}>
-                  One-time recap + review only (no invoice)
-                </span>{" "}
-              </label>
+              <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${oneTimeRecapOnly ? M.ink : M.hairline}`, borderRadius: 12, color: M.ink }} label="One-time recap + review only (no invoice)" checked={oneTimeRecapOnly && !isIncompleteVisit} disabled={isIncompleteVisit} onChange={handleOneTimeRecapOnlyChange} />
               )}{" "}
               {backfillEligible && (
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 12,
-                    padding: "14px 16px",
-                    background: M.card,
-                    border: `0.5px solid ${backfillCloseout ? M.ink : M.hairline}`,
-                    borderRadius: 12,
-                    marginBottom: 8,
-                    cursor: "pointer",
-                  }}
-                >
-                  {" "}
-                  <input
-                    type="checkbox"
-                    checked={backfillCloseout}
-                    onChange={(e) => setBackfillCloseout(e.target.checked)}
-                    style={{
-                      width: 18,
-                      height: 18,
-                      accentColor: M.ink,
-                      marginTop: 1,
-                    }}
-                  />{" "}
-                  <span style={{ fontFamily: font, fontSize: 15, color: M.ink }}>
-                    {backfillCheckboxLabel(backfillDaysPast)}
-                    <span
-                      style={{
-                        display: "block",
-                        fontSize: 14,
-                        color: M.ink3,
-                        marginTop: 2,
-                      }}
-                    >
-                      {backfillCheckboxHint({
+                <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${backfillCloseout ? M.ink : M.hairline}`, borderRadius: 12, color: M.ink }} label={backfillCheckboxLabel(backfillDaysPast)} detail={backfillCheckboxHint({
                         backfillCloseout,
                         reviewAskGoes: reviewLateCloseAskKept && willReview && !oneTimeRecapOnly,
-                      })}
-                    </span>
-                  </span>{" "}
-                </label>
+                      })} checked={backfillCloseout} onChange={setBackfillCloseout} />
               )}{" "}
               {backfillEligible && backfillCloseout && (
                 <div
@@ -21304,60 +21166,9 @@ export function CompletionPanel({
                     ))}{" "}
                 </div>
               )}{" "}
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "14px 16px",
-                  background: M.card,
-                  border: `0.5px solid ${M.hairline}`,
-                  borderRadius: 12,
-                  marginBottom: 8,
-                  cursor: "pointer",
-                }}
-              >
-                {" "}
-                <input
-                  type="checkbox"
-                  checked={effectiveSendSms}
-                  disabled={isIncompleteVisit || oneTimeRecapOnly}
-                  onChange={(e) => setSendSms(e.target.checked)}
-                  style={{ width: 18, height: 18, accentColor: M.ink }}
-                />{" "}
-                <span style={{ fontFamily: font, fontSize: 15, color: M.ink }}>
-                  {isIncompleteVisit
-                    ? "Completion SMS suppressed"
-                    : oneTimeRecapOnly
-                      ? "Completion SMS included"
-                      : "Send completion SMS to customer"}
-                </span>{" "}
-              </label>{" "}
+              <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${M.hairline}`, borderRadius: 12, color: M.ink }} label={completionSmsLabel} checked={effectiveSendSms} disabled={isIncompleteVisit || oneTimeRecapOnly} onChange={setSendSms} />{" "}
               <SkipCardChargeSlot {...skipCard.slotProps} noticeStyle={{ fontFamily: font, fontSize: 14, color: M.ink3, margin: "0 0 8px 4px" }} blockStyle={{ margin: "0 0 8px" }} />
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "14px 16px",
-                  background: M.card,
-                  border: `0.5px solid ${M.hairline}`,
-                  borderRadius: 12,
-                  cursor: "pointer",
-                }}
-              >
-                {" "}
-                <input
-                  type="checkbox"
-                  checked={willReview}
-                  disabled={!!reviewSuppressionReason || oneTimeRecapOnly}
-                  onChange={(e) => handleReviewToggle(e.target.checked)}
-                  style={{ width: 18, height: 18, accentColor: M.ink }}
-                />{" "}
-                <span style={{ fontFamily: font, fontSize: 15, color: M.ink }}>
-                  {reviewBoxText}
-                </span>{" "}
-              </label>{" "}
+              <FieldSwitchRow style={{ padding: "8px 16px", marginBottom: 8, background: M.card, border: `0.5px solid ${M.hairline}`, borderRadius: 12, color: M.ink }} label={reviewBoxText} checked={willReview} disabled={!!reviewSuppressionReason || oneTimeRecapOnly} onChange={handleReviewToggle} />{" "}
               <CompletionReviewTimingSlot
                 willReview={willReview} oneTimeRecapOnly={oneTimeRecapOnly} panelIsAdmin={panelIsAdmin}
                 composerMeta={visitComposerMeta} composerState={visitComposer} backfillQuietCloseout={backfillQuietCloseout}
@@ -21476,8 +21287,6 @@ export function CompletionPanel({
           flexDirection: "column",
           animation: "slideIn 0.25s ease",
           fontFamily: CP_FONT,
-          // Native checkbox/radio accents inherit ink — no browser blue.
-          accentColor: CP_DESKTOP.text,
         }}
       >
         {submitError && <div ref={submitErrorRef} tabIndex={-1} role="alert" style={{ padding: 20, fontSize: 14, color: "#C8312F" }}>{submitError}</div>}
@@ -21951,14 +21760,7 @@ export function CompletionPanel({
             ))}
           </select><FullFormNotBilledNote service={service} visitOutcome={visitOutcome} color={D.text} />
           {noPesticideEligible && selectedProducts.length === 0 && !["inspection_only", "customer_declined", "incomplete"].includes(visitOutcome) && (
-            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, marginBottom: 8, fontSize: 14, cursor: "pointer", color: D.text }}>
-              <input
-                type="checkbox"
-                checked={noPesticideApplied}
-                onChange={(e) => setNoPesticideApplied(e.target.checked)}
-              />
-              <span>No pesticide applied (physical removal or heat-only visit)</span>
-            </label>
+            <FieldSwitchRow style={{ margin: "8px 0", color: D.text }} label="No pesticide applied (physical removal or heat-only visit)" checked={noPesticideApplied} onChange={setNoPesticideApplied} />
           )}
           {/* Technician Notes */}
           <details open={!(completionImprovements && isLawn) || undefined}>{completionImprovements && isLawn && <summary style={{ fontSize: 14, cursor: "pointer", padding: "12px 0" }}>Add a note{notes.trim() ? " · recorded" : ""}</summary>}
@@ -22352,26 +22154,7 @@ export function CompletionPanel({
           {/* Sits under the button it modifies (owner 2026-09-01); 14px is
               the readable-text floor. */}
           {!quickComplete && (
-            <label
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                fontSize: 14,
-                color: "#71717A",
-                cursor: "pointer",
-                marginTop: -12,
-                marginBottom: 20,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={aiReportIncludeComms}
-                onChange={(e) => setAiReportIncludeComms(e.target.checked)}
-                style={{ width: 16, height: 16 }}
-              />
-              Include recent customer calls/texts/emails
-            </label>
+            <FieldSwitchRow style={{ marginTop: -12, marginBottom: 20, color: D.muted }} label="Include recent customer calls/texts/emails" checked={aiReportIncludeComms} onChange={setAiReportIncludeComms} />
           )}
           {!quickComplete && <StandardWordingCard wording={standardWording} />}
           {!quickComplete && generatedReportCleared && (
@@ -23114,22 +22897,7 @@ export function CompletionPanel({
           {/* Bed bug never offers the no-invoice recap (typed-era parity;
               server 409s this too — codex P1 r7). */}
           {!isBedBugVisit && (
-          <label
-            style={{
-              ...checkboxRow,
-              borderColor: oneTimeRecapOnly ? D.teal : checkboxRow.borderColor,
-              opacity: isIncompleteVisit ? 0.55 : 1,
-            }}
-          >
-            {" "}
-            <input
-              type="checkbox"
-              checked={oneTimeRecapOnly && !isIncompleteVisit}
-              disabled={isIncompleteVisit}
-              onChange={(e) => handleOneTimeRecapOnlyChange(e.target.checked)}
-            />{" "}
-            <span>One-time recap + review only (no invoice)</span>{" "}
-          </label>
+          <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label="One-time recap + review only (no invoice)" checked={oneTimeRecapOnly && !isIncompleteVisit} disabled={isIncompleteVisit} onChange={handleOneTimeRecapOnlyChange} />
           )}{" "}
           {/* Inspection credit — DEFAULT ON, mirroring the mobile closeout
               (Codex #3178 r22 P1: the control existed only in the isMobile
@@ -23138,70 +22906,13 @@ export function CompletionPanel({
               customer is promised the inspection fee toward anything they
               book in the window; it becomes real money only on a booking. */}
           {isInspectionVisit && (
-            <label
-              style={{
-                ...checkboxRow,
-                alignItems: "flex-start",
-                fontSize: 14,
-                borderColor: offerInspectionCredit ? D.teal : checkboxRow.borderColor,
-              }}
-            >
-              {" "}
-              <input
-                type="checkbox"
-                checked={offerInspectionCredit}
-                onChange={(e) => setOfferInspectionCredit(e.target.checked)}
-                style={{ marginTop: 2 }}
-              />{" "}
-              <span>
-                Credit this inspection toward booked service
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: 14,
-                    color: D.muted,
-                    marginTop: 2,
-                  }}
-                >
-                  Applies as account credit only if they book — nothing is
-                  credited now.
-                </span>
-              </span>{" "}
-            </label>
+            <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label="Credit this inspection toward booked service" detail="Applies as account credit only if they book — nothing is credited now." checked={offerInspectionCredit} onChange={setOfferInspectionCredit} />
           )}{" "}
           {backfillEligible && (
-            <label
-              style={{
-                ...checkboxRow,
-                alignItems: "flex-start",
-                fontSize: 14,
-                borderColor: backfillCloseout ? D.teal : checkboxRow.borderColor,
-              }}
-            >
-              {" "}
-              <input
-                type="checkbox"
-                checked={backfillCloseout}
-                onChange={(e) => setBackfillCloseout(e.target.checked)}
-                style={{ marginTop: 2 }}
-              />{" "}
-              <span>
-                {backfillCheckboxLabel(backfillDaysPast)}
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: 14,
-                    color: D.muted,
-                    marginTop: 2,
-                  }}
-                >
-                  {backfillCheckboxHint({
+            <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label={backfillCheckboxLabel(backfillDaysPast)} detail={backfillCheckboxHint({
                     backfillCloseout,
                     reviewAskGoes: reviewLateCloseAskKept && willReview && !oneTimeRecapOnly,
-                  })}
-                </span>
-              </span>{" "}
-            </label>
+                  })} checked={backfillCloseout} onChange={setBackfillCloseout} />
           )}{" "}
           {backfillEligible && backfillCloseout && (
             <div style={{ marginBottom: 8 }}>
@@ -23335,33 +23046,9 @@ export function CompletionPanel({
                 ))}{" "}
             </div>
           )}{" "}
-          <label style={checkboxRow}>
-            {" "}
-            <input
-              type="checkbox"
-              checked={effectiveSendSms}
-              disabled={isIncompleteVisit || oneTimeRecapOnly}
-              onChange={(e) => setSendSms(e.target.checked)}
-            />{" "}
-            <span>
-              {isIncompleteVisit
-                ? "Completion SMS suppressed"
-                : oneTimeRecapOnly
-                  ? "Completion SMS included"
-                  : "Send completion SMS to customer"}
-            </span>{" "}
-          </label>{" "}
+          <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label={completionSmsLabel} checked={effectiveSendSms} disabled={isIncompleteVisit || oneTimeRecapOnly} onChange={setSendSms} />{" "}
           <SkipCardChargeSlot {...skipCard.slotProps} noticeStyle={{ fontSize: 14, color: D.muted, margin: "4px 0 8px" }} blockStyle={{ margin: "8px 0" }} />
-          <label style={checkboxRow}>
-            {" "}
-            <input
-              type="checkbox"
-              checked={willReview}
-              disabled={!!reviewSuppressionReason || oneTimeRecapOnly}
-              onChange={(e) => handleReviewToggle(e.target.checked)}
-            />{" "}
-            <span>{reviewBoxText}</span>{" "}
-          </label>
+          <FieldSwitchRow style={{ marginBottom: 8, color: D.text }} label={reviewBoxText} checked={willReview} disabled={!!reviewSuppressionReason || oneTimeRecapOnly} onChange={handleReviewToggle} />
           <CompletionReviewTimingSlot
             willReview={willReview} oneTimeRecapOnly={oneTimeRecapOnly} panelIsAdmin={panelIsAdmin}
             composerMeta={visitComposerMeta} composerState={visitComposer} backfillQuietCloseout={backfillQuietCloseout}
@@ -23463,16 +23150,6 @@ const labelStyle = {
   color: D.muted,
   marginBottom: 8,
 };
-const checkboxRow = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  fontSize: 13,
-  color: D.text,
-  cursor: "pointer",
-  marginBottom: 8,
-};
-
 // Quick-pick suggestions for the per-product pest-target picker. The field is
 // free-text (string[]), so this list is convenience only — techs can type any
 // target. Common SWFL household/lawn pests.

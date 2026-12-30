@@ -179,7 +179,7 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     );
     await screen.findByRole('button', { name: 'Send and finish' });
     fireEvent.change(screen.getByPlaceholderText('What did you do?'), { target: { value: 'Sprayed the outside and swept the eaves.' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: "Don't charge saved card" }));
+    fireEvent.click(screen.getByRole('switch', { name: "Don't charge saved card" }));
     fireEvent.click(await screen.findByRole('button', { name: 'Generate AI report' }));
     const send = await screen.findByRole('button', { name: 'Send and finish' });
     await waitFor(() => expect(send.disabled).toBe(false));
