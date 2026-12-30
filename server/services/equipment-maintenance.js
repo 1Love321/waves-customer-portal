@@ -297,7 +297,7 @@ function entryChanges(entry, body) {
 
 // The task's last-done and next-due points, counted again from the newest entry left on it.
 // `day` is the latest day the changed entry stood on: a task done after that is not its doing.
-// With no entry left, the task is due from that day. `cleared` says which readings the office just took off an entry.
+// With no entry left, the task is due from that day. `cleared` says which readings the office just took off which entry.
 async function recountSchedule(trx, scheduleId, day, cleared = {}) {
   const schedule = await trx('maintenance_schedules').where({ id: scheduleId }).forUpdate().first();
   if (!schedule || (schedule.last_performed_at && etCalendarDayOf(schedule.last_performed_at) > day)) return;
@@ -305,12 +305,13 @@ async function recountSchedule(trx, scheduleId, day, cleared = {}) {
   const newest = await trx('maintenance_records').where({ schedule_id: scheduleId }).orderBy([{ column: 'performed_at', order: 'desc' }, { column: 'created_at', order: 'desc' }]).first();
   const updates = { last_performed_at: null, last_performed_by: null, last_performed_miles: null, last_performed_hours: null, next_due_at: day, next_due_miles: null, next_due_hours: null };
   if (newest) {
-    // An entry logged without a reading counted from the one on file that day: keep that count.
+    // An entry logged without a reading counted from the one on file that day: keep that count, or find it again.
     const counted = schedule.last_performed_at && new Date(schedule.last_performed_at).getTime() === new Date(newest.performed_at).getTime() ? schedule : {};
+    const sameDay = etCalendarDayOf(newest.created_at) === etCalendarDayOf(newest.performed_at);
+    const [miles, hours] = await Promise.all([['miles', 'current_miles'], ['hours', 'current_hours']].map(async ([unit, column]) => newest[`${unit}_at_service`]
+      || (!(cleared[unit] && cleared.id === newest.id) && (counted[`last_performed_${unit}`] || (sameDay && await standingBefore(trx, newest, column, `${unit}_at_service`))))));
     Object.assign(updates, { next_due_at: schedule.next_due_at, last_performed_at: newest.performed_at, last_performed_by: newest.performed_by },
-      nextDueAfter(schedule, etCalendarDayOf(newest.performed_at), equipment, {
-        miles: newest.miles_at_service || (!cleared.miles && counted.last_performed_miles), hours: newest.hours_at_service || (!cleared.hours && counted.last_performed_hours),
-      }));
+      nextDueAfter(schedule, etCalendarDayOf(newest.performed_at), equipment, { miles, hours }));
   }
   updates.is_overdue = dueStateOf({ ...equipment, ...schedule, ...updates }).isOverdue;
   await trx('maintenance_schedules').where({ id: scheduleId }).update({ ...updates, updated_at: trx.fn.now() });
@@ -409,7 +410,7 @@ async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
     if (changed('follow_up_notes')) await openFollowUp(trx, entry).where({ description: followUpText(entry) }).update({ description: followUpText(saved), updated_at: trx.fn.now() });
     if (changed('schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service')) {
       const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
-      const cleared = { miles: entry.miles_at_service && !saved.miles_at_service, hours: entry.hours_at_service && !saved.hours_at_service };
+      const cleared = { id: saved.id, miles: entry.miles_at_service && !saved.miles_at_service, hours: entry.hours_at_service && !saved.hours_at_service };
       for (const id of new Set([entry.schedule_id, saved.schedule_id].filter(Boolean))) await recountSchedule(trx, id, day, cleared);
     }
     const valuesOf = (row) => Object.fromEntries(Object.keys(changes).map((key) => [key, row[key]]));
