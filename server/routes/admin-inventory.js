@@ -9,6 +9,8 @@ const productPhotos = require('../services/product-photos');
 const { largeProductPicture, productThumb } = require('../services/product-thumbs');
 const { eligibleVendorPricing } = require('../services/vendor-pricing-eligibility');
 const inventoryOperations = require('../services/inventory-operations');
+const truckSplit = require('../services/truck-split');
+const truckSplitChanges = require('../services/truck-split-changes');
 const { countActiveRestockRequests, restockMeta, whereActiveRestock } = require('../services/inventory-restock-queue');
 const itemAsks = require('../services/item-asks');
 const itemLookups = require('../services/item-lookups');
@@ -52,7 +54,7 @@ router.use((req, _res, next) => {
   next();
 });
 // 2026-08-25 role lockdown: technicians keep DAY-TO-DAY stock operations —
-// product list, movements, stock adjustments, service-usage logging, and
+// product list and
 // the planning reads (forecast / unit review / restock). Everything touching
 // vendors (encrypted credentials), pricing, approvals, price history,
 // scrape/system sync, aliases, AI price lookups, and product create/edit/
@@ -78,8 +80,7 @@ const STAFF_INVENTORY_REQUEST = (req) => {
   // on the route handler itself so technicians cannot act on requests even
   // when GATE_STAFF_DEFAULT_DENY is off).
   if (req.method === 'POST' && (['/restock-requests', '/item-asks', '/tech-cart/lines', '/tech-cart/order', '/quick-order'].includes(p) || /^\/tech-cart\/[^/]+\/count$/.test(p))) return true;
-  return /^\/[^/]+\/adjust$/.test(p)
-    || /^\/waveguard-forecast\/[^/]+\/restock-request$/.test(p)
+  return /^\/waveguard-forecast\/[^/]+\/restock-request$/.test(p)
     || /^\/unit-review\/[^/]+\/fix$/.test(p);
 };
 router.use((req, res, next) => (
@@ -257,7 +258,8 @@ function assertSupportedInventoryUnit(unit, field = 'Inventory unit') {
 // as a fresh shelf count to the count guard). So a stock change names the
 // count it started from, and a start that no longer matches the live count is
 // refused (daily-work audit 11-05).
-function assertStockEditStart(body, stockBefore) {
+async function assertStockEditStart(body, stockBefore, trx) {
+  await truckSplit.refuseTotal(trx); // with two trucks a count names its truck
   if (body.inventoryOnHandBefore === undefined) {
     const err = new Error('inventoryOnHandBefore (the count the edit started from) is required to change stock');
     err.statusCode = 400;
@@ -993,11 +995,13 @@ router.get('/', async (req, res, next) => {
     });
   });
 
+    // What is on each truck, once there are two (office only). A failed read leaves the company's total alone on the row.
+    const splits = isAdminRequest ? await truckSplit.splitOf(products).catch((err) => { logger.warn(`[inventory] trucks not read: ${err.message}`); return new Map(); }) : new Map();
     res.json({
       products: products.map((p) => {
         // Only the Products tab shows pictures; every picker reads this list too.
         const photo = req.query.photos === '1' ? { photoUrl: productThumb(p.name) } : {};
-        const mapped = { ...mapProduct(p, pricingMap[p.id] || []), missingDocuments: missingDocuments(p), labelSourceNote: p.label_source_note, archivedAt: p.archived_at, ...photo };
+        const mapped = { ...mapProduct(p, pricingMap[p.id] || []), missingDocuments: missingDocuments(p), labelSourceNote: p.label_source_note, archivedAt: p.archived_at, truckStock: splits.get(p.id), ...photo };
         return isAdminRequest ? mapped : stripOwnerPricing(mapped);
       }),
       total: parseInt(totalCount),
@@ -2423,12 +2427,17 @@ router.get('/:productId/movements', async (req, res, next) => {
     const product = await db('products_catalog').where({ id: req.params.productId }).first();
     if (!product) return res.status(404).json({ error: 'Product not found' });
 
+    // A delivery still waiting for its truck is always in the list, however old: until it has one, a count is refused.
+    const split = await truckSplit.splitTrucks();
+    const unnamed = split ? (await truckSplit.unnamedRestocks(db, split, [product.id])).map((restock) => restock.id) : [];
+    const newest = db('product_inventory_movements').where({ product_id: product.id }).orderBy('created_at', 'desc')
+      .limit(Math.min(parseInt(req.query.limit || '100'), 250)).select('id');
     const rows = await db('product_inventory_movements as pim')
       .leftJoin('service_records as sr', 'pim.service_record_id', 'sr.id')
       .leftJoin('scheduled_services as ss', 'pim.scheduled_service_id', 'ss.id')
       .leftJoin('customers as c', 'pim.customer_id', 'c.id')
       .leftJoin('technicians as t', 'pim.technician_id', 't.id')
-      .where('pim.product_id', req.params.productId)
+      .where((q) => q.whereIn('pim.id', newest).orWhereIn('pim.id', unnamed))
       .select(
         'pim.*',
         'sr.service_date',
@@ -2438,8 +2447,7 @@ router.get('/:productId/movements', async (req, res, next) => {
         'c.last_name',
         't.name as technician_name'
       )
-      .orderBy('pim.created_at', 'desc')
-      .limit(Math.min(parseInt(req.query.limit || '100'), 250));
+      .orderBy('pim.created_at', 'desc');
 
     res.json({
       movements: rows.map(r => ({
@@ -2452,6 +2460,7 @@ router.get('/:productId/movements', async (req, res, next) => {
         customerName: `${r.first_name || ''} ${r.last_name || ''}`.trim() || null,
         technicianId: r.technician_id,
         technicianName: r.technician_name || null,
+        needsTruck: unnamed.includes(r.id),
         movementType: r.movement_type,
         quantity: numberOrNull(r.quantity),
         unit: r.unit,
@@ -2541,16 +2550,17 @@ router.get('/protocol-health', async (req, res, next) => {
 // =========================================================================
 // POST /:productId/adjust — manual inventory stock adjustment
 // =========================================================================
-router.post('/:productId/adjust', async (req, res, next) => {
+router.post('/:productId/adjust', requireAdmin, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const result = await inventoryOperations.adjustStock(req.params.productId, {
+    const result = await truckSplitChanges.adjustForOffice(req.params.productId, {
+      technicianId: body.technicianId, // the truck it is for, once there are two
       movementType: body.movementType || 'correction', quantity: body.quantity, setTotal: body.setTotal, unit: body.unit,
       lotNumber: body.lotNumber, reason: body.reason, note: body.note,
     }, { actorId: req.technicianId, source: 'admin_manual_adjustment', allowConversion: false, idempotencyKey: body.idempotencyKey });
     res.json({ success: true, product: mapProduct(result.product), movement: result.movement, ...(result.replayed ? { replayed: true } : {}) });
   } catch (err) {
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     next(err);
   }
 });
@@ -2583,7 +2593,7 @@ router.patch('/movements/:movementId/technician', requireAdmin, async (req, res,
 router.post('/:productId/tech-transfer', requireAdmin, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const result = await inventoryOperations.recordGarageTechTransfer(
+    const result = await truckSplitChanges.moveBetweenTrucks(
       req.params.productId,
       {
         toTechnicianId: body.toTechnicianId,
@@ -2593,6 +2603,7 @@ router.post('/:productId/tech-transfer', requireAdmin, async (req, res, next) =>
         note: body.note,
       },
       {
+        idempotencyKey: body.idempotencyKey,
         actorId: req.technicianId || null,
         ipAddress: req.ip || null,
         userAgent: typeof req.get === 'function' ? (req.get('user-agent') || null) : null,
@@ -2795,7 +2806,7 @@ router.get('/stats', async (req, res, next) => {
         avgPrice: productStats.avg_price,
       },
       approvals: approvalStats && vendorUpdates != null ? { pending: parseInt(approvalStats.pending || 0) + parseInt(vendorUpdates), approved: parseInt(approvalStats.approved || 0), rejected: parseInt(approvalStats.rejected || 0) } : null,
-      restockRequests: { open: restockOpen },
+      restockRequests: { open: restockOpen }, onTrucks: Boolean(await countOrNull('trucks', () => truckSplit.splitTrucks())),
     });
   } catch (err) { next(err); }
 });
@@ -4197,7 +4208,7 @@ router.put('/:id', async (req, res, next) => {
       }
 
       if (stockChanged) {
-        assertStockEditStart(req.body, stockBefore);
+        await assertStockEditStart(req.body, stockBefore, trx);
         upd.inventory_on_hand = nextStock;
         upd.inventory_unit = nextUnit;
       }
