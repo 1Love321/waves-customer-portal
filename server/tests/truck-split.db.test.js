@@ -325,7 +325,16 @@ postgres('stock split between two trucks', () => {
     await adjust({ technicianId: joe, movementType: 'correction', setTotal: 40 });
     expect(await total()).toBe(140);
     await visit(alex, 8, { arrived: used });
+    await visit(null, 8, { arrived: used }); // or names nobody
     expect([(await read()).difference, await total()]).toEqual([0, 140]);
+  });
+
+  test('a truck counted at zero still lists the product, so a wrong zero can be counted again', async () => {
+    await start();
+    const listed = async () => ((await stockOnTrucks([{ id: samTruck, technicianId: sam }, { id: alexTruck, technicianId: alex }], trx))[alex] || []).map(({ productId, amount }) => [productId, amount]);
+    expect(await listed()).toEqual([]);
+    await recordTruckCount({ technicianId: alex, truckId: alexTruck, productId: product, quantity: 0, unit: 'fl oz', actor: { id: alex, role: 'technician' } }, trx);
+    expect(await listed()).toEqual([[product, 0]]);
   });
 
   test('a truck given up while the start waited: nothing starts', async () => {
@@ -390,8 +399,8 @@ postgres('stock split between two trucks', () => {
     expect([await amounts(), await total()]).toEqual([[48, 90, 0, 0], 138]);
   });
 
-  test('with nothing in stock anywhere the split still starts, so the first delivery is asked about', async () => {
-    await trx('products_catalog').update({ inventory_on_hand: 0 });
+  test.each([0, null])('with nothing in stock anywhere (%s) the split still starts, so the first delivery is asked about', async (inventory_on_hand) => {
+    await trx('products_catalog').update({ inventory_on_hand });
     expect(await start()).toBe(true);
     const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 78 }, { trx, source: 'siteone_invoice' });
     expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);

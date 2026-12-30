@@ -41,11 +41,11 @@ async function startTrucks(conn = db) {
     const catalog = await trx('products_catalog').orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
     const stocked = catalog.filter((product) => product.inventory_unit && Number(product.inventory_on_hand));
     // Nothing in stock at all: one row still marks the start, so the first delivery is asked about.
-    const products = stocked.length ? stocked : catalog.filter((product) => product.inventory_unit && product.inventory_on_hand != null).slice(0, 1);
+    const products = stocked.length ? stocked : catalog.filter((product) => product.inventory_unit).slice(0, 1);
     if (!products.length) return false;
     await trx('product_inventory_movements').insert(products.map((product) => ({
       product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
-      quantity: product.inventory_on_hand, unit: product.inventory_unit,
+      quantity: product.inventory_on_hand ?? 0, unit: product.inventory_unit,
       stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand,
       metadata: { source: truckStock.OPENING_SOURCE, truckId: first.truckId, roster: truckStock.rosterOf(trucks) },
     })));

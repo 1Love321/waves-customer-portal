@@ -138,10 +138,10 @@ async function heldSinceCount(conn, truckOf) {
   return amountRows(counts, moves);
 }
 
-// Two trucks: everything on one, without the products it never had.
+// Two trucks: everything on one, without the products it never had. A zero someone counted stays, so it can be counted again.
 async function heldSinceStart(conn, truckOf, startedAt) {
   const products = await conn('products_catalog').where('active', true).select('id', 'name', 'inventory_unit');
-  return (await amountsSinceStart({ technicianIds: [...truckOf.keys()], products, startedAt }, conn)).filter(({ amount }) => amount !== 0);
+  return (await amountsSinceStart({ technicianIds: [...truckOf.keys()], products, startedAt }, conn)).filter(({ amount, countedAt }) => amount !== 0 || countedAt);
 }
 
 /** Technician id -> what is on their truck: [{ productId, name, amount, unit }], by name. `trucks`: [{ id, technicianId }]. */
