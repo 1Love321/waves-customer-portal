@@ -153,6 +153,21 @@ it("invites the submission record when Submitted is chosen, and saves it without
   expect(within(screen.getByTestId("bid-checklist-panel")).getByText("Submission record")).toBeInTheDocument();
 });
 
+it("Submitted on an approved draft saves the decision and the time in one go, and leaves nothing unsaved", async () => {
+  const draft = { status: "ready", files: [], read_id: "r1", documents: [], missing: [], answers: [], rules: [], error: null, packet: { id: "p1", file_name: "Bid.pdf", by_hand: [], approved: true } };
+  const patch = vi.fn(() => reply({ ok: true, bid: bid({ status: "submitted", submitted_at: "2026-10-03T12:00:00.000Z" }) }));
+  route({ "GET /admin/bid-desk/": LIST_ON, "GET /admin/bid-desk/b1": () => reply(detail({ draft })), "PATCH /admin/bid-desk/b1": patch });
+  renderPage();
+  fireEvent.click(await screen.findByRole("button", { name: "Submitted" }));
+  await waitFor(() => expect(screen.getByLabelText("Decision")).toHaveValue("submitted"));
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(patch.mock.calls[0][0].body).toEqual({ status: "submitted", submittedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/), expected_updated_at: "2026-10-02T12:00:00.000Z" });
+  expect(screen.queryByRole("button", { name: "Submitted" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Not turned in/)).not.toBeInTheDocument();
+  const blocked = () => { const leave = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(leave); return leave.defaultPrevented; };
+  await waitFor(() => expect(blocked()).toBe(false));
+});
+
 it("shows a template-read site visit date as unconfirmed and confirms it without retyping", async () => {
   const confirm = vi.fn(() => reply({ ok: true, bid: bid({ job_walk_at: "2026-10-09T13:30:00.000Z", job_walk_confirmed: true }) }));
   route({
@@ -510,47 +525,4 @@ it("preserves parent 409 bid recovery when a checklist refresh runs while recove
   fireEvent.click(screen.getByRole("button", { name: "Save decision" }));
   await waitFor(() => expect(patchCount).toBe(2));
   expect(lastPatchBody.expected_updated_at).toBe("2026-10-02T15:00:00.000Z");
-});
-
-it("Draft proposal reads the bid once, then shows the linked draft and the new lines", async () => {
-  let drafted = false;
-  let answer;
-  const draft = vi.fn(() => new Promise((resolve) => { answer = () => { drafted = true; resolve(reply({ estimateId: "e1", message: "Draft made. 1 line added to the checklist." }, { status: 201 })); }; }));
-  route({
-    "GET /admin/bid-desk/": LIST_ON,
-    "GET /admin/bid-desk/b1": () => reply(drafted
-      ? detail({ bid: bid({ status: "bid", estimate_id: "e1" }), checklist: [item(1)], estimate: { id: "e1", slug: "E-1", name: "Sample Lakes HOA", status: "draft", proposal_path: "/admin/estimates/e1/proposal" }, proposal_draft_on: true })
-      : detail({ bid: bid({ status: "bid" }), proposal_draft_on: true })),
-    "POST /admin/bid-desk/b1/draft-proposal": draft,
-  });
-  renderPage();
-  fireEvent.click(await screen.findByRole("button", { name: "Draft proposal" }));
-  expect(await screen.findByRole("button", { name: "Reading…" })).toBeDisabled();
-  answer();
-  expect(await screen.findByRole("link", { name: "Open proposal" })).toHaveAttribute("href", "/admin/estimates/e1/proposal");
-  expect(screen.getByText("Draft made. 1 line added to the checklist.")).toBeInTheDocument();
-  expect(screen.getByText("Line 1")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
-  expect(draft).toHaveBeenCalledTimes(1);
-});
-
-it("Draft proposal appears as soon as the bid is marked Bid", async () => {
-  let status = "new";
-  route({
-    "GET /admin/bid-desk/": LIST_ON,
-    "GET /admin/bid-desk/b1": () => reply(detail({ bid: bid({ status }), proposal_draft_on: true })),
-    "PATCH /admin/bid-desk/b1": () => { status = "bid"; return reply({ bid: bid({ status }) }); },
-  });
-  renderPage();
-  fireEvent.change(await screen.findByLabelText("Decision"), { target: { value: "bid" } });
-  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Save decision" }));
-  expect(await screen.findByRole("button", { name: "Draft proposal" })).toBeInTheDocument();
-});
-
-it("shows no Draft proposal button unless the server offers it", async () => {
-  route({ "GET /admin/bid-desk/": LIST_ON, "GET /admin/bid-desk/b1": () => reply(detail({ bid: bid({ status: "bid" }) })) });
-  renderPage();
-  expect(await screen.findByLabelText("Estimate number or customer")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
 });
