@@ -386,7 +386,7 @@ maybeDescribe('call_commitments (live Postgres)', () => {
     await db('scheduled_services').where({ id: atSlot.id }).update({ status: 'completed' });
     expect(await cc.resolveFulfillment(db, { ...promise, due_type: null }, call)).toMatchObject({ record_id: atSlot.id, strength: 'direct' });
     expect(await cc.resolveFulfillment(db, { ...promise, due_type: 'deadline' }, call)).toMatchObject({ strength: 'association' });
-    expect(await cc.resolveFulfillment(db, { ...promise, kind: 'technician_follow_up' }, call)).toMatchObject({ strength: 'association' });
+    expect(await cc.resolveFulfillment(db, { ...promise, id: require('crypto').randomUUID(), call_log_id: call.id, kind: 'technician_follow_up' }, call)).toMatchObject({ strength: 'association' });
     const scheduling = async (s) => db('call_log').where({ id: call.id }).update({ ai_extraction_enriched: JSON.stringify({ scheduling: s }) });
     // "Schedule the follow-up after the 3 PM inspection": the call confirmed
     // no appointment at 3, so the 3 PM booking (the inspection) is only a hint.

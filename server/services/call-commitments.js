@@ -3303,7 +3303,7 @@ async function resolveScheduleVisit(ctx) {
 // We reached them, or the visit is done (owner 2026-12-30).
 const FOLLOW_UP_VISIT_BASIS = "technician_visit_done_after_promise";
 async function resolveTechnicianFollowUp(ctx) {
-  const call = ctx.phone && ctx.commitment.party === "waves" ? await returnedOutboundCall(ctx.conn, { ...ctx.evidence, until: null }) : null;
+  const call = ctx.phone && ctx.commitment.party === "waves" ? await callPlacedTo(ctx.conn, { ...ctx.evidence, until: null }, ctx.commitment) : null;
   if (call) return { kind: "outbound_call", record_type: "call_log", record_id: call.id, matched_at: call.at, strength: "direct", basis: "customer_reached_by_call" };
   const visit = await resolveScheduleVisit(ctx);
   if (visit?.strength === "direct" || visit?.basis === VISIT_DONE_BASIS) return visit;
@@ -4671,8 +4671,6 @@ async function applyHumanUpdate(conn, id, { action, description, due_at, note, r
         patch.fulfillment = conn.raw(`CASE WHEN status = 'fulfilled' OR ${visitBookedSql('call_commitments')} THEN NULL ELSE fulfillment END`);
         patch.fulfilled_at = conn.raw("CASE WHEN status = 'fulfilled' THEN NULL ELSE fulfilled_at END");
       }
-      break;
-    default:
       break;
   }
   const updated = await conn('call_commitments').where({ id }).update(patch);

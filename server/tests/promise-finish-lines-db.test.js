@@ -196,6 +196,17 @@ maybeDescribe('what clears a promise (live Postgres)', () => {
     expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { basis: 'customer_reached_by_call' } });
   });
 
+  test('a technician follow-up is kept by a call from the Call Log button, once the customer was on the line', async () => {
+    const row = await promise('technician_follow_up');
+    const placed = (seconds) => ({ relatedCallId: call.id, callback_policy: 'card', customer_leg: { status: 'completed', duration_seconds: seconds } });
+    const back = await insertCall({ direction: 'outbound', from_phone: '+15555550100', to_phone: customer.phone, source: 'admin-callback', created_at: new Date(Date.now() - HOUR),
+      bridged_at: new Date(Date.now() - HOUR), duration_seconds: 120, processing_status: 'processed', v2_extraction_status: 'valid', ai_extraction_enriched: JSON.stringify({ meta: { is_voicemail: false } }),
+      metadata: JSON.stringify(placed('5')) });
+    expect((await judged(row)).status).toBe('open');
+    await db('call_log').where({ id: back.id }).update({ metadata: JSON.stringify(placed('90')) });
+    expect(await judged(row)).toMatchObject({ status: 'fulfilled', fulfillment: { basis: 'customer_reached_by_call', record_id: back.id } });
+  });
+
   test('a technician follow-up is kept by the visit made for it, once done', async () => {
     const row = await promise('technician_follow_up');
     const made = await visit({ source_call_log_id: null });
