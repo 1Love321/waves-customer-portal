@@ -17,7 +17,7 @@ const { excludeHeld } = require('./visit-hold');
 const { isRecognizedSwflTown } = require('./address-validation/shared-resolver');
 const { nextSendWindowOpenET } = require('./messaging/send-window');
 const { etDateString, dateOnlyString, sameDayWindowElapsed } = require('../utils/datetime-et');
-const { withSmsConsentLock } = require('../utils/customer-comms-lock');
+const { googleMailboxIdentity, withSmsConsentLock } = require('../utils/customer-comms-lock');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
 const { STREET_SPLIT_SUFFIXES, splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
 const { PAYER_VISIT_NOTICE_CATEGORY } = require('../constants/email-replay-exclusions');
@@ -41,11 +41,14 @@ async function payerOf(conn, visit) {
 
 const NOT_TOLD = 'The payer was not told about this visit';
 
+// The same mailbox, also when Google reads two spellings as one (dots, +tag, googlemail.com).
+const sameInbox = (a, b) => a === b || (googleMailboxIdentity(a) !== null && googleMailboxIdentity(a) === googleMailboxIdentity(b));
+
 // The payer's address on this channel, or '' when there is none to use. The customer's own never counts, however it was typed.
 function addressOf(channel, payer, customer) {
   if (channel === 'text') return require('./messaging/validators/payer-recipient').payerTextNumber(payer, customer).to || '';
   const email = clean(payer.ap_email).toLowerCase();
-  return email === clean(customer.email).toLowerCase() ? '' : email;
+  return sameInbox(email, clean(customer.email).toLowerCase()) ? '' : email;
 }
 
 // Does this visit's completion bill the payer? The rules completion itself uses: the amount, and whether an invoice is made at all.
@@ -94,7 +97,7 @@ function refusalOf({ visit, customer, payer, facts, payerId, to }) {
   if (!payer || String(payer.id) !== String(payerId)) return `${NOT_TOLD}: who pays changed while you were booking.`;
   const day = dateOnlyString(visit.scheduled_date);
   if (day < etDateString() || (facts.until && sameDayWindowElapsed(day, facts.until))) return `${NOT_TOLD}: its time has passed.`;
-  if (!billsPayer(visit, customer)) return `${NOT_TOLD}: it has no price, so no bill goes to them.`;
+  if (!billsPayer(visit, customer)) return `${NOT_TOLD}: no bill will go to them.`;
   if (!facts.service || !isPlainStreet(facts.street)) return `${NOT_TOLD}: check the address and service name.`;
   return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
 }

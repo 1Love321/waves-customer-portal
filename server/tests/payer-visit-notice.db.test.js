@@ -357,6 +357,9 @@ postgres('telling the payer about a booked visit', () => {
   test('never to the customer: an address or number that is also theirs is not used', async () => {
     await db('payers').where({ id: payer.id }).update({ ap_email: `${customerId}@EXAMPLE.invalid`, ap_phone: `941-555-${suffix}` });
     expect((await book()).body.warnings.join(' ')).toContain('they have no email or phone of their own');
+    await db('customers').where({ id: customerId }).update({ email: `jane${suffix}@gmail.com` });
+    await db('payers').where({ id: payer.id }).update({ ap_email: `Ja.ne${suffix}+bills@googlemail.com` });
+    expect((await book()).body.warnings.join(' ')).toContain('they have no email or phone of their own');
     expect(mockEmail).not.toHaveBeenCalled();
     expect(mockText).not.toHaveBeenCalled();
   });
@@ -367,6 +370,7 @@ postgres('telling the payer about a booked visit', () => {
     process.env.GATE_AUTOINVOICE_PRICED_VISITS = 'false'; // a priced visit that completion would not invoice
     answers.push(await book({ windowStart: '15:00' }));
     await db('payers').where({ id: other.id }).del();
+    expect(answers[2].body.warnings.join(' ')).toContain('no bill will go to them');
     for (const res of answers) {
       expect(res.status).toBe(201);
       expect(res.body.warnings.join(' ')).toContain('The payer was not told about this visit');
