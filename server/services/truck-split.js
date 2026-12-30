@@ -84,10 +84,12 @@ async function allCountedAt(productId, conn = db) {
   return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));
 }
 
-// Product id -> when its stock last changed for no truck in use: a driver who left, or a change that named nobody.
+// Product id -> when its stock was last where no truck in use shows it: it changed for a driver who left or for nobody, or a
+// truck was counted while the trucks had other drivers than now.
 async function lastLoose(conn, { trucks, startedAt }, productIds) {
   const rows = await conn('product_inventory_movements').whereIn('product_id', productIds).where('created_at', '>=', startedAt)
-    .where((q) => q.whereNull('technician_id').orWhereNotIn('technician_id', trucks.map((truck) => truck.technicianId)))
+    .where((q) => q.whereNull('technician_id').orWhereNotIn('technician_id', trucks.map((truck) => truck.technicianId))
+      .orWhereRaw("movement_type = 'truck_count' AND metadata->'roster' <> ?::jsonb", [JSON.stringify(truckStock.rosterOf(trucks))]))
     .groupBy('product_id').select('product_id').max('created_at as at');
   return new Map(rows.map((row) => [row.product_id, row.at]));
 }

@@ -87,6 +87,13 @@ function trucksCounted(row, countedAt) {
   return { ...Object.fromEntries(others), [row.technician_id]: countedAt };
 }
 
+// Since when every truck had been counted, for a count that left nothing unexplained, else null. It speaks for a driver who had
+// left by then too: what they used before it was gone from the trucks already.
+function allTrucksCounted(row, trucks) {
+  const { roster } = parseMetadata(row.metadata);
+  return trucks && roster?.every((technicianId) => trucks[technicianId]) ? new Date(Math.min(...roster.map((technicianId) => trucks[technicianId]))) : null;
+}
+
 // The product's newest count corrections, newest first: [{ id, countedAt, trucks }].
 async function recentCounts(conn, productId) {
   if (!productId) return [];
@@ -96,14 +103,14 @@ async function recentCounts(conn, productId) {
     .limit(RECENT_CORRECTIONS)
     .select('id', 'movement_type', 'metadata', 'created_at', 'technician_id');
   return (rows || []).filter((row) => isCountCorrection(row) && countTime(row))
-    .map((row) => ({ id: row.id, countedAt: countTime(row), trucks: trucksCounted(row, countTime(row)) }));
+    .map((row) => { const trucks = trucksCounted(row, countTime(row)); return { id: row.id, countedAt: countTime(row), trucks, everyone: allTrucksCounted(row, trucks) }; });
 }
 
 // The newest of them that speaks for this technician's stock, { id, countedAt }. A count of someone else's truck says
 // nothing about it, so with no technician only a count of everything will do.
 function countFor(counts, technicianId = null) {
-  const own = counts.filter(({ trucks }) => !trucks || trucks[technicianId])
-    .map(({ id, countedAt, trucks }) => ({ id, countedAt: trucks ? trucks[technicianId] : countedAt, carried: Boolean(trucks) && trucks[technicianId] < countedAt }));
+  const own = counts.map(({ id, countedAt, trucks, everyone }) => ({ id, set: countedAt, countedAt: trucks ? trucks[technicianId] || (technicianId && everyone) : countedAt }))
+    .filter((count) => count.countedAt).map((count) => ({ ...count, carried: count.countedAt < count.set }));
   // A later count of another truck carries this one's time from before: a count of everything in between is newer.
   const found = own.find((count) => !count.carried || !own.some((other) => !other.carried && other.countedAt > count.countedAt));
   return found ? { id: found.id, countedAt: found.countedAt } : null;

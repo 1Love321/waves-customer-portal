@@ -12,6 +12,11 @@ const START_LOCK = 'truck-split:start';
 const round4 = (n) => Number(Number(n).toFixed(4));
 const refuse = (message, statusCode, code) => Object.assign(new Error(message), { statusCode, code, isOperational: true });
 
+// The locks Equipment takes to give a truck to someone else.
+async function holdStill(trx, trucks) {
+  for (const truckId of trucks.map((truck) => truck.truckId).sort()) await lockTruck(trx, truckId);
+}
+
 async function firstToUseStock(conn, trucks) {
   const row = await conn('product_inventory_movements').where({ movement_type: 'usage' })
     .whereIn('technician_id', trucks.map((truck) => truck.technicianId)).orderBy('created_at').first('technician_id');
@@ -28,7 +33,9 @@ async function startTrucks(conn = db) {
     await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [START_LOCK]);
     await operations.lockCatalogCreate(trx); // a product being added with stock is in the start, or refused
     if (await truckStock.trucksStartedAt(trx)) return false;
+    await holdStill(trx, await workingTrucks(trx));
     const trucks = await workingTrucks(trx);
+    if (trucks.length < 2) return false; // one was given up while this waited
     const first = await firstToUseStock(trx, trucks);
     // Every product, as one with none can be getting its first delivery right now.
     const catalog = await trx('products_catalog').orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
@@ -58,11 +65,10 @@ const tryStartTrucks = () => startTrucks().catch((err) => {
 
 const trucksChanged = () => refuse('The trucks changed. Check the amounts and send it again.', 409, 'trucks_changed');
 
-// The trucks as they are now, held still: these are the locks Equipment takes to give a truck to someone else, before the product
-// as in recordTruckCount.
+// The trucks as they are now, held still before the product is, as in recordTruckCount.
 async function lockedSplit(trx) {
   const seen = await splitTrucks(trx);
-  for (const truckId of (seen?.trucks || []).map((truck) => truck.truckId).sort()) await lockTruck(trx, truckId);
+  if (seen) await holdStill(trx, seen.trucks);
   return seen && splitTrucks(trx);
 }
 
