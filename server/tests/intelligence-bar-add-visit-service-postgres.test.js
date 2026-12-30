@@ -257,7 +257,9 @@ postgres('add_visit_service on real Postgres', () => {
   test('a customer with the one-time service discount is not quoted the full catalog price', async () => {
     const member = await booked({}, { waveguard_tier: 'Gold' });
     expect(await run(member, { service_id: fixed.id, price: undefined })).toMatchObject({ code: 'price_needed', error: expect.stringMatching(/\$60\.00 in the catalog, and this customer gets a discount/) });
-    expect(await run(member, { service_id: fixed.id, price: 51 })).toMatchObject({ preview: true, new_total: '$171.00' });
+    const stated = await run(member, { service_id: fixed.id, price: 51 });
+    expect(stated).toMatchObject({ preview: true, new_total: '$171.00' });
+    expect(words(stated)).toMatch(/gets a discount on one-time services .* check the price allows for it/);
     // Joining a plan between the last check and the save counts too.
     const joins = await booked(); const catalog = { service_id: fixed.id, price: undefined };
     const card = await run(joins, catalog);
@@ -269,7 +271,7 @@ postgres('add_visit_service on real Postgres', () => {
 
   test('a two-treatment package, a billing-only guarantee and services with their own report are refused at any price', async () => {
     const v = await booked();
-    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat', 'rodent_inspection']) {
+    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat', 'rodent_inspection', 'rodent_trapping']) {
       const { id } = await db('services').where({ service_key }).first();
       expect(await run(v, { service_id: id })).toMatchObject({ code: 'service_booked_on_its_own' });
     }
@@ -322,6 +324,9 @@ postgres('add_visit_service on real Postgres', () => {
     const other = await booked({ customer_id: v.customerId, scheduled_date: '2099-05-02' });
     await db('scheduled_service_addons').insert({ scheduled_service_id: other.id, service_id: nest.id, service_name: nest.name, estimated_price: 95 });
     expect(words(await run(v))).toMatch(/also booked on 2099-04-02, 2099-05-02/);
+    const wasp = await db('services').where({ service_key: 'bee_wasp_removal' }).first();
+    await db('scheduled_services').insert({ id: randomUUID(), customer_id: v.customerId, scheduled_date: '2099-06-02', service_type: wasp.name.replace(/ Service$/, ''), status: 'pending' });
+    expect(words(await run(v, { service_id: wasp.id }))).toMatch(/also booked on 2099-06-02/);
     // An older visit that carries only the service's name counts too.
     await db('scheduled_services').where({ customer_id: v.customerId, service_id: nest.id }).update({ service_id: null });
     expect(words(await run(v))).toMatch(/not booked twice: .* is also booked on 2099-04-02/);

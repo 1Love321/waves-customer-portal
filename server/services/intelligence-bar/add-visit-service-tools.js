@@ -113,7 +113,7 @@ function priceOf(service, givenCents) {
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
   if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
   // These need more than a line: a second treatment booked with them, a check of the job they ride on, or a report of their own.
-  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport, service.category === 'inspection'].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
+  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport, service.followUp, service.category === 'inspection'].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
   const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -259,7 +259,7 @@ function visitAddress({ row, customer, property }) {
 async function ownVisits(row, service, conn = db) {
   const { TERMINAL_ROW_STATUSES } = require('../visit-context/statuses');
   const { etDateString } = require('../../utils/datetime-et');
-  const sameAs = (name) => (q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw('LOWER(TRIM(??)) = ?', [name, text(service.name).toLowerCase()]);
+  const sameAs = (name) => (q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw("regexp_replace(LOWER(TRIM(??)), ' service$', '') = regexp_replace(?, ' service$', '')", [name, text(service.name).toLowerCase()]); // older visits leave out the last word
   const rows = await conn('scheduled_services').where({ customer_id: row.customer_id }).whereNot({ id: row.id })
     .where((q) => q.where(sameAs('service_type')).orWhereIn('id', conn('scheduled_service_addons').where(sameAs('service_name')).select('scheduled_service_id')))
     .modify((q) => require('../visit-hold').excludeHeld(q, 'scheduled_services')).whereNotIn('status', [...TERMINAL_ROW_STATUSES, 'rescheduled']).where('scheduled_date', '>=', etDateString()).orderBy('scheduled_date').orderBy('id').limit(3).select('id', 'scheduled_date');
@@ -279,18 +279,18 @@ async function buildPlan(input) {
   const { service } = found;
   if (await alreadyOn(visit, service)) return onSchedule(`${service.name} is already on that visit.`, 'service_already_on_visit');
   const own = await Profiles.resolveCompletionProfileForScheduledService({ service_id: service.id }, db, { strict: true });
-  const price = priceOf({ ...service, ownReport: Boolean(own?.requiresProject) }, read.givenCents);
+  const price = priceOf({ ...service, ownReport: Boolean(own?.requiresProject), followUp: (own?.followupPolicy || 'none') !== 'none' }, read.givenCents);
   if (price.error) return price;
-  const perk = price.given ? null : await require('./tools').memberOneOffDiscount({ customer, catalogRow: service, listPrice: price.cents / 100 });
-  if (perk) return refuse(`${service.name} is ${dollars(price.cents)} in the catalog, and this customer gets a discount on one-time services (${perk.row.name}). Ask the operator what to charge. Nothing was changed.`, 'price_needed');
+  const perk = await require('./tools').memberOneOffDiscount({ customer, catalogRow: service, listPrice: price.cents / 100 });
+  if (perk && !price.given) return refuse(`${service.name} is ${dollars(price.cents)} in the catalog, and this customer gets a discount on one-time services (${perk.row.name}). Ask the operator what to charge. Nothing was changed.`, 'price_needed');
   const billing = await readBilling(customer, row);
   if (billing.error) return billing;
-  return pricedPlan({ visit, service, price, billing });
+  return pricedPlan({ visit, service, price, billing, perk });
 }
 
 const lineVersions = (addons) => addons.map((a) => `${a.id}=${a.row_version}`).sort().join();
 
-async function pricedPlan({ visit, service, price, billing }) {
+async function pricedPlan({ visit, service, price, billing, perk }) {
   const { row, customer, addons } = visit;
   const body = bodyFor(visit, service, price.cents);
   const total = await totalFor(visit, body, price.cents);
@@ -312,6 +312,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     added_price: dollars(price.cents),
     price_source: price.given ? 'request' : 'catalog',
     catalog_price: price.catalogCents == null ? null : dollars(price.catalogCents),
+    member_discount: perk ? perk.row.name : null,
     old_total: dollars(toCents(row.estimated_price)),
     new_total: dollars(total.newCents),
     total_goes_up_by: dollars(total.rise),
@@ -342,6 +343,7 @@ function cardLines(p) {
     line('operational', `Already on it: ${v.services.join(', ')}`),
     ...(p.sold_together ? [line('billing', `Its accepted estimate sold: ${p.sold_together}. Check ${p.added_service} is not one of these.`)] : []),
     line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
+    ...(p.member_discount ? [line('billing', `This customer gets a discount on one-time services (${p.member_discount}). It is not taken off here, so check the price allows for it.`)] : []),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
