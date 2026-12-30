@@ -132,7 +132,7 @@ async function readLateProducts(serviceId, conn = db) {
 // ── Reading a save ──────────────────────────────────────────────────────────
 
 // Missing, or a plain decimal: `true`, a list, `Infinity` and `0x10` are not gallons or an area.
-const readableNumber = (value) => value == null || value === '' || (['number', 'string'].includes(typeof value) && /^(\d+\.?\d*|\.\d+)$/.test(value));
+const readableNumber = (value) => value == null || value === '' || (['number', 'string'].includes(typeof value) && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(value));
 
 // What is sent reaches the customer's report as written, so its words pass the report's own screen.
 function unreadableLine(p) {
@@ -245,7 +245,8 @@ async function undoStock(trx, { svc, record, actor }, row, { replacing = true } 
   // Once held for a count, held for good, taken off and put back included: what this visit used was in that count.
   const undo = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
     .whereRaw("metadata->>'stockUnchanged' IS NOT NULL").first('metadata');
-  const held = undo ? { stockUnchanged: undo.metadata.stockUnchanged, countMovementId: undo.metadata.countMovementId, countedAt: undo.metadata.countedAt } : null;
+  const before = (undo ? [undo] : movements).find(({ metadata }) => metadata?.stockUnchanged)?.metadata;
+  const held = before ? { stockUnchanged: before.stockUnchanged, countMovementId: before.countMovementId, countedAt: before.countedAt } : null;
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
   const hold = held || await countedSince(trx, { svc, record }, product.id, movements);
@@ -514,10 +515,11 @@ async function saveRecord(trx, visit, changes, saveKey) {
   const { svc, record, actor } = visit;
   const history = () => trx('property_application_history').where({ service_record_id: record.id });
   // Where the visit's other products are recorded is where a new one is: the customer may have moved since.
-  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot') || await finishedAt(trx, record);
+  const [first] = await history().orderBy('created_at').limit(1).select('property_id', 'site_address_snapshot');
+  const site = { ...await finishedAt(trx, record), ...Object.fromEntries(Object.entries(first || {}).filter(([, value]) => value != null)) };
   await require('./compliance').createComplianceRecords(record.id, { trx });
   const added = changes.filter(({ saved, edited }) => saved && !edited).map(({ saved }) => saved.id);
-  if (site && added.length) await history().whereIn('service_product_id', added).update(site);
+  if (added.length && Object.keys(site).length) await history().whereIn('service_product_id', added).update(site);
   const structuredNotes = nextNotes(visit, changes, saveKey);
   const reprint = touchesReport(visit, changes);
   // The count is in the PDF's key (pdf-storage.js), so a render that began before this save cannot put the old one back.

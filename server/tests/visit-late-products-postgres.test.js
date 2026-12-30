@@ -297,7 +297,9 @@ postgres('products saved on a finished visit', () => {
     }
     const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
     // The visit was finished before the count, so a product nobody had entered was in it too.
-    await save(f, { products: [line(f, 'late', 4)] });
+    const { products } = await save(f, { products: [line(f, 'late', 4)] });
+    expect(await stock(f, 'late')).toBe(50);
+    await save(f, { products: [{ id: products.find((p) => p.productId === f.productIds.late).id, productId: f.productIds.late, totalAmount: 6 }] });
     expect(await stock(f, 'late')).toBe(50);
     for (const totalAmount of [9, 4]) {
       await save(f, { products: [{ id, productId, totalAmount }] });
