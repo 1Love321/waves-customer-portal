@@ -86,7 +86,7 @@ describeDb('bid contracts (PostgreSQL)', () => {
     const send = () => call('POST', `/${row.id}/send`, { ...SEND, step: 'ask', ends_on: row.ends_on });
     const sent = await send();
     expect(sent.body.contracts[0]).toMatchObject({ asked_step: 'ask', email: SEND.to });
-    expect(mockSend).toHaveBeenCalledWith({ to: SEND.to, subject: SEND.subject, body: 'Hello,<br><br>Is &lt;this&gt; due?', idempotencyKey: `bid-contract:${row.id}:ask:${row.ends_on}` });
+    expect(mockSend).toHaveBeenCalledWith({ to: SEND.to, subject: SEND.subject, body: 'Hello,<br><br>Is &lt;this&gt; due?' });
     expect((await send()).status).toBe(409);
     expect(mockSend).toHaveBeenCalledTimes(1);
 
@@ -97,7 +97,7 @@ describeDb('bid contracts (PostgreSQL)', () => {
     expect((await renew()).status).toBe(409); // a second tap never renews twice
   });
 
-  test('nothing is recorded when the email failed, may not have gone, or the step moved on', async () => {
+  test('nothing is recorded when Gmail refused the email or the step moved on', async () => {
     const row = await add();
     const send = (over) => call('POST', `/${row.id}/send`, { ...SEND, step: 'ask', ends_on: row.ends_on, ...over });
     expect((await send({ step: 'pricing' })).status).toBe(409);
@@ -105,12 +105,23 @@ describeDb('bid contracts (PostgreSQL)', () => {
     expect((await send({ subject: 'a\r\nBcc: x@example.com' })).status).toBe(400);
     expect((await send({ to: 'a@example.com, b@example.com' })).status).toBe(400);
     expect(mockSend).not.toHaveBeenCalled();
-    for (const status of [502, 202]) {
-      mockSend.mockResolvedValueOnce({ status, json: { error: 'Check the Sent folder before retrying.' } });
-      const res = await send();
-      expect([res.status, res.body.error]).toEqual([status, 'Check the Sent folder before retrying.']);
-    }
-    expect((await call('GET')).body.contracts[0].asked_step).toBeNull();
+    mockSend.mockResolvedValueOnce({ status: 502, json: { error: 'The email was not accepted. Try again.' } });
+    expect((await send()).status).toBe(502);
+    expect((await call('GET')).body.contracts[0]).toMatchObject({ asked_step: null, asked_at: null, asked_unsure: false });
+  });
+
+  test('an email Gmail did not confirm is never sent again by itself, only by someone who saw it was unsure', async () => {
+    const row = await add();
+    const send = (over) => call('POST', `/${row.id}/send`, { ...SEND, step: 'ask', ends_on: row.ends_on, ...over });
+    mockSend.mockResolvedValueOnce({ status: 202, json: { error: 'Check the Sent folder before retrying.' } });
+    expect((await send()).status).toBe(202);
+    const [unsure] = (await call('GET')).body.contracts;
+    expect(unsure).toMatchObject({ asked_step: 'ask', asked_unsure: true });
+    expect((await send()).status).toBe(409);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect((await send({ asked_at: unsure.asked_at })).body.contracts[0].asked_unsure).toBe(false);
+    expect((await send({ asked_at: unsure.asked_at })).status).toBe(409);
+    expect(mockSend).toHaveBeenCalledTimes(2);
   });
 
   test('the alert rings once per end date in office hours, and closes once it is done', async () => {

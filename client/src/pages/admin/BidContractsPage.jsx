@@ -10,7 +10,7 @@ import {
 } from "../../components/ui";
 import useKeptRead from "../../hooks/useKeptRead";
 import { adminFetch } from "../../lib/adminFetch";
-import { formatETDateOnly } from "../../lib/timezone";
+import { formatETDate } from "../../lib/timezone";
 import { STEP, STEP_TITLE, contractDay, firstDraft } from "./bidContractWords";
 
 // Bids > Contracts: the contracts other companies hold, soonest to end first, each with its one next step. The step and the
@@ -24,8 +24,9 @@ async function contractsApi(path = "", options = {}) {
 }
 const readContracts = () => contractsApi();
 
-const sentText = (contract) => `Sent ${formatETDateOnly(contract.asked_at, { month: "short", day: "numeric" })}`;
-const isSent = (contract) => contract.step && contract.asked_step === contract.step;
+const sentText = (contract) => `${contract.asked_unsure ? "May have sent" : "Sent"} ${formatETDate(contract.asked_at, { month: "short", day: "numeric" })}`;
+const wasAsked = (contract) => contract.step && contract.asked_step === contract.step;
+const isSent = (contract) => wasAsked(contract) && !contract.asked_unsure;
 
 function ContractRow({ contract, onOpen, onWrite }) {
   const { step } = contract;
@@ -68,7 +69,7 @@ function factsOf(contract) {
     contract.holder && ["Held by", contract.holder],
     contract.yearly_price != null && ["Price", `$${contract.yearly_price.toLocaleString("en-US")} a year`],
     contract.email && ["Email", <span key="email" className="inline-flex min-w-0 max-w-full items-center gap-2"><GmailMark size={16} /><span className="min-w-0 break-all">{contract.email}</span></span>],
-    isSent(contract) && [STEP_TITLE[contract.step], sentText(contract)],
+    wasAsked(contract) && [STEP_TITLE[contract.step], sentText(contract)],
   ].filter(Boolean);
 }
 
@@ -131,10 +132,11 @@ function SaveDialog({ title, size, action, ready, save, onClose, children }) {
 function WriteDialog({ contract, submit, onClose }) {
   const [draft, setDraft] = useState(() => firstDraft(contract));
   const set = (key) => (event) => setDraft((now) => ({ ...now, [key]: event.target.value }));
-  const save = () => submit(`/${contract.id}/send`, "POST", { ...draft, step: contract.step, ends_on: contract.ends_on });
+  const save = () => submit(`/${contract.id}/send`, "POST", { ...draft, step: contract.step, ends_on: contract.ends_on, asked_at: contract.asked_at });
   return (
     <SaveDialog title={STEP_TITLE[contract.step]} size="lg" action="Send" ready={Object.values(draft).every((value) => value.trim())} save={save} onClose={onClose}>
       <div className="grid gap-4">
+        {wasAsked(contract) && <p className="m-0 text-ui-body text-warn-fg">This may have gone out already. Check the Sent folder first.</p>}
         <Field label="To"><Input type="email" value={draft.to} onChange={set("to")} /></Field>
         <Field label="Subject"><Input maxLength={300} value={draft.subject} onChange={set("subject")} /></Field>
         <Field label="Message"><Textarea rows={13} maxLength={10000} value={draft.message} onChange={set("message")} /></Field>
@@ -203,15 +205,20 @@ export default function BidContractsPage() {
     return next;
   }, { replace: true });
   const submit = async (path, method, body) => {
-    const next = await contractsApi(path, { method, body });
-    read.change(() => next);
+    try {
+      const next = await contractsApi(path, { method, body });
+      read.change(() => next);
+    } catch (err) {
+      void read.reread(); // it may have changed something, such as an email Gmail did not confirm
+      throw err;
+    }
   };
   const inSteps = (steps) => contracts.filter((contract) => steps.includes(contract.step));
   const on = { onOpen: (contract) => open(contract.id), onWrite: (contract) => setBox({ kind: "write", contract }) };
   const Box = box && BOXES[box.kind];
   return (
     <UiSurface density="comfortable" className="mx-auto max-w-[1300px]">
-      {!current && <div className="mb-4 flex justify-end empty:hidden"><MobileCreateAction aria-label="New contract" onClick={() => setBox({ kind: "edit" })}>+ Contract</MobileCreateAction></div>}
+      {!current && <div className="mb-4 flex justify-end empty:hidden"><MobileCreateAction aria-label="New contract" disabled={!read.fresh} onClick={() => setBox({ kind: "edit" })}>+ Contract</MobileCreateAction></div>}
       <KeptRows read={read} what="contracts" failed={(why, retry) => <ActionFeedback error onRetry={retry} className="mb-3">{why}</ActionFeedback>}>
         {current ? <ContractRecord contract={current} onClose={() => open(null)} onBox={(kind) => setBox({ kind, contract: current })} /> : (
           <>

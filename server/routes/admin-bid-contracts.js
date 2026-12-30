@@ -26,6 +26,7 @@ const renewSchema = Joi.object({ from: day.required(), ends_on: day.required() }
 const sendSchema = Joi.object({
   step: Joi.string().valid('pricing', 'ask', 'write').required(),
   ends_on: day.required(),
+  asked_at: Joi.string().isoDate().allow(null).default(null),
   to: email.required(),
   subject: Joi.string().trim().max(300).pattern(/^[^\r\n]+$/).required(),
   message: Joi.string().trim().max(10000).required(),

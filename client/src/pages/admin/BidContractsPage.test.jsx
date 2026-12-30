@@ -11,7 +11,7 @@ import BidContractsPage from "./BidContractsPage";
 
 const contract = (over) => ({
   id: "c1", name: "Field weed control", buyer: "Sample County Schools", holder: "Competitor A", yearly_price: 62000, ends_on: "2027-03-15",
-  renewals_left: 0, email: "purchasing@example.gov", is_hoa: false, asked_step: null, asked_at: null, days_left: 75, step: "ask", ...over,
+  renewals_left: 0, email: "purchasing@example.gov", is_hoa: false, asked_step: null, asked_at: null, asked_unsure: false, days_left: 75, step: "ask", ...over,
 });
 const LIST = [
   contract(),
@@ -49,7 +49,7 @@ it("sends the email the office reviewed, then shows it as sent", async () => {
   fireEvent.click(button("Send"));
   expect(await screen.findByText("Check the Sent folder before retrying.")).toBeInTheDocument();
   expect(screen.getByLabelText("Subject")).toHaveValue("Next bid");
-  adminFetch.mockResolvedValueOnce(reply([contract({ asked_step: "ask", asked_at: "2026-12-30T15:00:00Z" })]));
+  adminFetch.mockResolvedValueOnce(reply([contract({ asked_step: "ask", asked_at: "2026-12-31T01:00:00Z" })]));
   fireEvent.click(button("Send"));
   expect(await screen.findByText("Sent Dec 30")).toBeInTheDocument();
   expect(adminFetch.mock.calls.at(-1)[0]).toBe("/admin/bid-contracts/c1/send");
@@ -90,4 +90,24 @@ it("adds a contract typed in by hand", async () => {
   fireEvent.click(button("Save"));
   expect(await screen.findByText("City buildings")).toBeInTheDocument();
   expect(lastBody()).toEqual({ name: "Fire ants", buyer: "Sample County", holder: "", yearly_price: "21000", ends_on: "2027-11-14", renewals_left: "2", email: "", is_hoa: false });
+});
+
+it("an email that may have gone out says so, and warns before it is sent again", async () => {
+  adminFetch.mockResolvedValue(reply([contract({ asked_step: "ask", asked_at: "2026-12-30T15:00:00Z", asked_unsure: true })]));
+  show("/admin/bids?tab=contracts&contract=c1");
+  expect(await screen.findByText("May have sent Dec 30")).toBeInTheDocument();
+  fireEvent.click(button("Ask about the new bid"));
+  expect(screen.getByText("This may have gone out already. Check the Sent folder first.")).toBeInTheDocument();
+  fireEvent.click(button("Send"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(lastBody().asked_at).toBe("2026-12-30T15:00:00Z");
+});
+
+it("New contract waits for the list, so a slow list never hides a new one", async () => {
+  let answer;
+  adminFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  show();
+  expect(button("New contract")).toBeDisabled();
+  answer(reply(LIST));
+  await waitFor(() => expect(button("New contract")).toBeEnabled());
 });
