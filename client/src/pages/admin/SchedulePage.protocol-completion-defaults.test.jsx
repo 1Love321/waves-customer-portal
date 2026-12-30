@@ -401,7 +401,7 @@ it('a report restored over card actions on a no-card visit is cleared: the recor
   // The no-card answer lands before the Restore tap.
   expect(await screen.findByText(NO_CARD_NOTE)).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Restore', exact: true }));
-  expect(await screen.findByText(/the draft\s+was cleared/)).toBeTruthy();
+  expect(await screen.findByText(/The draft\s+was cleared/)).toBeTruthy();
 });
 
 it('an older draft with no seeded copy keeps its house-mix rows on a no-card visit: nothing proves them untouched', async () => {
@@ -581,7 +581,7 @@ it('a restored pre-retirement draft with Next steps chips drops its stale genera
     );
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Restore', exact: true }));
-  await waitFor(() => expect(screen.getByText(/the draft\s+was cleared/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/The draft\s+was cleared/)).toBeTruthy());
 });
 
 it('a chips-only pre-retirement draft restored after its profile went untyped drops its stale generated report (Codex r2 #5116)', async () => {
@@ -613,7 +613,7 @@ it('a chips-only pre-retirement draft restored after its profile went untyped dr
   fireEvent.click(await screen.findByRole('button', { name: 'Restore', exact: true }));
   expect(await screen.findByRole('dialog', { name: 'Confirmation' })).toBeTruthy();
   await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirmation' })).getByRole('button', { name: 'OK' })); });
-  await waitFor(() => expect(screen.getByText(/the draft\s+was cleared/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/The draft\s+was cleared/)).toBeTruthy());
 });
 
 it('a removed companion whose saved draft held only retired chips still drops the stale generated report (pre-push audit #5116)', async () => {
@@ -641,7 +641,7 @@ it('a removed companion whose saved draft held only retired chips still drops th
     );
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Restore', exact: true }));
-  await waitFor(() => expect(screen.getByText(/the draft\s+was cleared/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/The draft\s+was cleared/)).toBeTruthy());
 });
 
 it('clears the seeded rows on customer_declined, then reseeds once the outcome returns to completed (pre-push audit P1, PR #5049 r1)', async () => {
