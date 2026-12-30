@@ -220,6 +220,11 @@ describe('SMS opt-out detector', () => {
     "My husband and I don't want these texts",
     "I don't want these texts. If you text again I will report you",
     'How do I opt out of these texts?',
+    'I don\u2019t want these texts \u{1F621}',
+    'I am not a customer - stop sending me these messages',
+    'Quit sending me messages right now',
+    "I don't want texts from your company anymore, thanks",
+    'Stop these texts to my cell phone please',
   ])('a plain refusal is opt_out: %s', (body) => {
     expect(detectSmsOptCommand(body)).toMatchObject({ action: 'opt_out', reason: 'opt_out_natural_language' });
   });
@@ -243,6 +248,22 @@ describe('SMS opt-out detector', () => {
     "If the appointment is canceled, don't send me messages",
     "At night, I don't want these texts",
     "I don't want promotional texts",
+    "I don't want messages about this promotion",
+    "I don't want texts from your marketing department",
+    "I don't want texts from your number at my office",
+    "I don't want this kind of text messages",
+    "I don't want these texts, the promo ones",
+    "I don't want these texts, I mean the review requests",
+    "I don't want texts right now",
+    "Please stop sending me texts, I'm driving",
+    "I don't want texts for a while",
+    "I don't want these texts. The review ones",
+    "Please stop sending me texts. I'm driving",
+    "I don't want texts because I can't read them on this phone, email me",
+    "I don't want to be contacted by phone",
+    "I don't want texts about your technician being late",
+    'Opt me out of texts about my invoice',
+    'Remove my number from your system and add my husband',
     "I don't want texts about promotions",
     "Don't send me texts about the lawn",
     "I don't want texts about your arrival time",
@@ -274,8 +295,9 @@ describe('SMS opt-out detector', () => {
 
   test('a long hostile text is read quickly', () => {
     const started = Date.now();
-    for (const filler of ['i just ', 'i told you guys ', 'please and so ', 'any more of these ', "don't want to get any more ", 'cancel all my plan ']) {
+    for (const filler of ['i just ', 'i told you guys ', 'please and so ', 'any more of these ', "don't want to get any more ", 'cancel all my plan ', 'thank you guys please ']) {
       detectSmsOptCommand(`${filler.repeat(300)}don't want texts zebra`);
+      detectSmsOptCommand(`I don't want texts ${filler.repeat(300)}zebra`);
     }
     expect(Date.now() - started).toBeLessThan(1000);
   });

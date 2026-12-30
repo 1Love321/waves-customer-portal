@@ -6,7 +6,7 @@
 // else's texts, a time of day, a condition, a complaint that ours stopped, or wording we do not know, stays with
 // the office. Add to LEAD or TAIL only with a test for the sentence that needs it.
 
-const QUALIFIER = '(?:(?:any|more|all|of|these|those|this|your|the|such|further|future|kind|type|sort|unwanted|random|constant|spam)\\s+){0,5}';
+const QUALIFIER = '(?:(?:any|more|all|of|these|those|this|your|the|such|further|future|unwanted|random|constant|spam)\\s+){0,5}';
 const TEXTS = `${QUALIFIER}(?:text\\s+messages|texts|messages|sms|msgs|solicitations|spam)`;
 const NOT = "(?:do\\s+not|don'?t|no\\s+longer)";
 const MY_DETAILS = '(?:me|us|(?:my|this|our)\\s+(?:(?:phone|cell|mobile|contact|personal)\\s+)?(?:number|info|information|name|data))';
@@ -31,48 +31,58 @@ const ORDERS = [
   phrase(`(?:remove|delete|erase|take|get)\\s+${MY_DETAILS}\\s+(?:from|off(?:\\s+of)?|out\\s+of)\\s+${YOUR_LIST}`),
 ];
 
-// What may follow in the same clause. Anything else narrows the refusal, so it is not one.
-const TAIL = /^(?:$|(?:to|at|on)\s+(?:me|us|this|my)\b|from\s+(?:you|your|waves|y'?all|this|anyone)\b|about\s+(?:pest\s+control|this|(?:your\s+)?services?|your\s+(?:company|business))\b|(?:or|and|nor)\s+(?:(?:phone\s+)?calls?|emails?|voicemails?)\b|(?:any\s?more|again|ever|please|pls|plz|thanks|thank\s+you|thx|now|right\s+now|at\s+all|immediately|asap|permanently|from\s+now\s+on|because|since)\b)/i;
-const SOMEONE_ELSE = /\b(?:(?:my|our)\s+(?!number\b|phone\b|cell\b|mobile\b)\w+|the\s+(?:tenants?|renters?|office|owner|manager)|him|her|them)\b/i;
+// Both the clause's words before the phrase and its words after it must be made ONLY of these. No two entries in a
+// list may match the same words: a texter controls this input, and two ways to read a word make a long one slow.
+const onlyThese = (words) => new RegExp(`^(?:(?:${words.join('|')})(?:\\s+|$))*$`, 'i');
+const TAIL_WORDS = [
+  '(?:to|at|on)\\s+(?:me|us|(?:this|my|our)\\s+(?:(?:cell|mobile)\\s+)?(?:phone(?:\\s+number)?|number|line))',
+  'from\\s+(?:you|y\'?all|waves|anyone|(?:this|your)\\s+(?:number|company|business))',
+  'about\\s+(?:pest\\s+control|your\\s+(?:company|business|services?))',
+  '(?:or|and|nor)\\s+(?:phone\\s+)?(?:calls?|emails?|voicemails?)',
+  '(?:any\\s?more|again|ever|at\\s+all|immediately|asap|permanently|from\\s+now\\s+on)',
+  '(?:please|pls|plz|thanks|thank\\s+you|thx|guys|sir|adam)',
+];
+const REFUSAL_TAIL = onlyThese(TAIL_WORDS);
+// "Stop the texts now" is an order; "I don't want texts right now" is for the moment.
+const ORDER_TAIL = onlyThese([...TAIL_WORDS, '(?:right\\s+)?now']);
 
-// The whole clause before the phrase must be made of these. No two entries may match the same words: a texter
-// controls this input, and two ways to read a word make the pattern slow on a long one.
-const LEAD_WORDS = [
+const LEAD = onlyThese([
   '(?:i|we)', '(?:i|we)\\s+(?:already\\s+)?(?:told|asked)\\s+(?:you|y\'?all)(?:\\s+to)?',
   '(?:i|we)\\s+(?:want|need|would\\s+like)(?:\\s+you)?\\s+to', "(?:i|we)'d\\s+like(?:\\s+you)?\\s+to",
   '(?:can|could|would|will)\\s+you', '(?:can|how\\s+do|how\\s+can)\\s+(?:i|we)', 'you\\s+(?:need|have)\\s+to', 'you\\s+must',
   'official\\s+(?:notice|notification)(?:\\s+to)?', 'cancel\\s+(?:all\\s+)?(?:(?:my|our|the)\\s+)?(?:services?|plan|account)',
   '(?:really|just|also|still|honestly|truly|definitely|absolutely|already|clearly|simply|again|and|so|but)',
   '(?:hi|hello|hey|ok|okay|yes|no|enough|sorry|thanks|thank\\s+you|please|pls|plz|adam|waves|guys|sir|team)',
-].join('|');
-const LEAD = new RegExp(`^(?:(?:${LEAD_WORDS})(?:\\s+|$))*$`, 'i');
+]);
 
-// Anywhere in the sentence, these limit a refusal to a time or a condition.
-const LIMIT = /\b(?:if|unless|except|when|whenever|while|only|until|till|before|after|during|between|early|late|overnight|today|tomorrow|tonight|weekends?|weekdays?|mornings?|evenings?|afternoons?|nights?|other\s+than|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|\d{1,2}\s*(?::\d\d)?\s*[ap]\.?m)\b/i;
-const STARTS_WITH_A_LIMIT = /^\s*(?:only|just|except|unless|at|on|during|before|after|until|between)\b/i;
+// Anywhere in the sentence, these limit a refusal to a time or a condition, or to one kind of text.
+const LIMIT = /\b(?:if|unless|except|when|whenever|while|only|until|till|before|after|during|between|early|late|overnight|today|tomorrow|tonight|weekends?|weekdays?|mornings?|evenings?|afternoons?|nights?|other\s+than|for\s+(?:now|a|an|the|this)|this\s+(?:week|month|year)|at\s+the\s+moment|currently|driving|asleep|sleeping|busy|vacation|meeting|at\s+work|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|\d{1,2}\s*(?::\d\d)?\s*[ap]\.?m)\b/i;
+const ONE_KIND = /\b(?:promo\w*|marketing|advertis\w*|ads?|sales?|offers?|deals?|discounts?|coupons?|newsletters?|surveys?|reviews?|referrals?|reminders?|confirmations?|billing|bills?|invoices?|payments?|receipts?|estimates?|quotes?|reports?|appointments?|visits?|kinds?|types?|sorts?|ones?)\b/i;
+const STARTS_WITH_A_LIMIT = /^\s*(?:only|just|except|unless|at|on|during|before|after|until|between|i\s+mean|the\s+\w+\s+(?:\w+\s+)?ones|i'?m\s+(?:driving|busy|at|in|on|asleep|sleeping))\b/i;
 // "I don't want you to call and delete my number": an earlier "don't" can still govern the order. Facts cannot.
-const EARLIER_NO = /\b(?:do\s+not|don'?t|never|not|didn'?t|won'?t|can'?t)\s+(?!(?:live|own|use|have|know|recognize|need\s+(?!you\b))\b)/i;
+const EARLIER_NO = /\b(?:do\s+not|don'?t|never|not|didn'?t|won'?t|can'?t)\s+(?!(?:live|own|use|have|know|recognize|an?|your|need\s+(?!you\b))\b)/i;
 const ASKS_FOR_TEXTS = /\b(?:please|just|only|but|always|instead|can\s+you|you\s+can)\s+(?:text|message)\s+(?:me|us)\b/i;
 // "Delete my number and use this one" moves the texts; it does not refuse them.
-const MOVES_THE_TEXTS = /\b(?:new\s+(?:number|one|phone|cell)|use\s+(?:this|my|the|\W?\d+)|instead|replace|update|change)\b/i;
+const MOVES_THE_TEXTS = /\b(?:new\s+(?:number|one|phone|cell)|use\s+(?:this|my|the|\W?\d+)|add\s+(?:my|this|another)|instead|replace|update|change|switch)\b/i;
 const QUOTES_OUR_TEXT = /^\s*(?:liked|loved|disliked|laughed\s+at|emphasized|questioned|reacted\b.*?)\s+["\u201c]/i;
 
-function phraseIn(clause, patterns) {
+function phraseIn(clause, patterns, tail) {
   for (const pattern of patterns) {
     for (const match of clause.matchAll(pattern)) {
-      const tail = clause.slice(match.index + match[0].length).trim();
-      if (LEAD.test(clause.slice(0, match.index)) && TAIL.test(tail) && !SOMEONE_ELSE.test(tail)) return match[0];
+      const after = clause.slice(match.index + match[0].length).trim();
+      if (LEAD.test(clause.slice(0, match.index)) && tail.test(after)) return match[0];
     }
   }
   return null;
 }
 
 function refusalIn(sentence, next) {
-  if (LIMIT.test(sentence) || STARTS_WITH_A_LIMIT.test(next || '')) return null;
+  if (LIMIT.test(sentence) || ONE_KIND.test(sentence) || STARTS_WITH_A_LIMIT.test(next || '')) return null;
   let earlier = '';
   for (const raw of sentence.split(/,|\s+(?=(?:and|so|but)\s)/i)) {
     const clause = raw.replace(/\s+/g, ' ').trim();
-    const found = phraseIn(clause, REFUSALS) || (EARLIER_NO.test(earlier) ? null : phraseIn(clause, ORDERS));
+    const found = phraseIn(clause, REFUSALS, REFUSAL_TAIL)
+      || (EARLIER_NO.test(earlier) ? null : phraseIn(clause, ORDERS, ORDER_TAIL));
     if (found) return found;
     earlier += ` ${clause}`;
   }
@@ -81,7 +91,7 @@ function refusalIn(sentence, next) {
 
 /** The words that refuse our texts, or null. */
 function matchPlainRefusal(body) {
-  const text = String(body || '').replace(/[\u2018\u2019]/g, "'");
+  const text = String(body || '').replace(/[\u2018\u2019]/g, "'").replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]/gu, ' ').replace(/\s[-\u2013\u2014]+\s|\u2014/g, ', ');
   if ([ASKS_FOR_TEXTS, MOVES_THE_TEXTS, QUOTES_OUR_TEXT].some((pattern) => pattern.test(text))) return null;
   const sentences = text.split(/[.;:!?\n\r]+/).filter((part) => part.trim());
   for (const [index, sentence] of sentences.entries()) {
