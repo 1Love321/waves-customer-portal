@@ -310,11 +310,12 @@ async function dayStillListed({ customer_id: customerId, told_customer_id: toldC
   return customerId === toldCustomerId && dayMayBeListed(await db('customers').where({ id: customerId }).first(), await loadDayVisits(db, customerId, day));
 }
 
-// Gives the visits one text stood for (`rows`: the closes it made) their reminder of this tier back.
+// Gives the visits one text stood for (`rows`: the closes it made) their reminder of this tier back. The visit the text went
+// out on keeps its own, unless the text never arrived.
 async function reopen(tier, rows, text, { now, past72h }) {
   const { sent } = TIERS[tier];
   const query = rows(db('appointment_reminders').where({ cancelled: false, suppressed_by_sibling: false, windows_preclosed: false, [sent]: true })
-    .whereIn('scheduled_service_id', text.metadata.digest_service_ids.filter((id) => id !== text.appointment_id && !(tier === '72h' && past72h.has(`${id}@${dayToldBy(text)}`)))));
+    .whereIn('scheduled_service_id', text.metadata.digest_service_ids.filter((id) => (text.bounced || id !== text.appointment_id) && !(tier === '72h' && past72h.has(`${id}@${dayToldBy(text)}`)))));
   if (tier === '72h') query.where('appointment_time', '>', new Date(now.getTime() + 24.25 * HOUR));
   else query.whereRaw("(appointment_time AT TIME ZONE 'America/New_York')::date = ?::date", [etDateString(addETDays(now, 1))]);
   // updated_at moves past the text's sent_at, so the crash repair does not close them again.

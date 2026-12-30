@@ -56,12 +56,10 @@ const sameSlots = (shown, { stops, addresses }) => Array.isArray(shown) && shown
 const notStarted = (v) => (!v.status || ['pending', 'confirmed'].includes(v.status))
   && !v.arrived_at && !['en_route', 'on_property', 'complete'].includes(v.track_state);
 
-// The office's Unlink answers of one day: `unlinked` = the jobs it holds for, `saidNo` = every job that has one, also a job
-// that bills on its own anyway.
-async function officeAnswers(conn, customerId, day) {
+// The jobs of one day the office unlinked, also one that bills on its own anyway.
+async function unlinkedJobs(conn, customerId, day) {
   const found = await require('./first-stop-run').linkedDay(conn, customerId, day);
-  const no = (found?.jobs || []).filter((job) => job.choice === false);
-  return { unlinked: new Set(no.filter((job) => !job.billsAlone).map((job) => String(job.id))), saidNo: new Set(no.map((job) => String(job.id))) };
+  return new Set((found?.jobs || []).filter((job) => job.choice === false).map((job) => String(job.id)));
 }
 
 // May this caller move every one of these stops? The office may; a technician only their own, plans included.
@@ -76,9 +74,9 @@ const canMoveTogether = (rows, unfinished) => rows.every((r) => r.window_start &
   && rows.every((r) => unfinished.every((other) => other.id === r.id || planOf(other) !== planOf(r)));
 
 /**
- * The stops that would move with `service`, in driving order: { day, stops, others, staying, addresses, saidNo }, or null when the
- * choice is not on offer. `others` = without the tapped stop; `staying` = how many unfinished ones do not move; `saidNo` as in
- * officeAnswers. Throws on a failed read.
+ * The stops that would move with `service`, in driving order: { day, stops, others, staying, addresses }, or null when the
+ * choice is not on offer. `others` = without the tapped stop; `staying` = how many unfinished ones do not move.
+ * Throws on a failed read.
  */
 async function offerFor(service, caller, conn = db) {
   if (!live() || !service?.customer_id) return null;
@@ -87,7 +85,7 @@ async function offerFor(service, caller, conn = db) {
   const own = (row) => String(row.id) === String(service.id);
   const visits = await loadDayVisits(conn, service.customer_id, day);
   if (!visits.some((v) => own(v) && v.status !== 'completed' && toldToCustomer(v)) || visits.some((v) => v.visit_id)) return null;
-  const { unlinked, saidNo } = await officeAnswers(conn, service.customer_id, day);
+  const unlinked = await unlinkedJobs(conn, service.customer_id, day);
   if (unlinked.has(String(service.id))) return null;
   const going = visits.filter((v) => own(v) || (notStarted(v) && toldToCustomer(v) && !unlinked.has(String(v.id))));
   // Still this customer's, still that day: every pin below is taken from these rows.
@@ -97,7 +95,7 @@ async function offerFor(service, caller, conn = db) {
   if (stops.length < going.length || stops.length < 2 || !canMoveTogether(stops, rows) || !callerMayMove(stops, caller)) return null;
   const customer = await conn('customers').where({ id: service.customer_id }).first();
   return {
-    day, stops, saidNo, others: stops.filter((r) => !own(r)),
+    day, stops, others: stops.filter((r) => !own(r)),
     staying: unfinished.length - stops.length,
     addresses: new Map(going.map((v) => [String(v.id), addressOf(v, customer)])),
   };
@@ -205,8 +203,8 @@ function movingOrder(stops, landings, isSameDay) {
 
 // Did the office unlink this stop since the sheet was read? Asked with the visit's row locked, never under the day's own lock:
 // setLink (linked-day-jobs.js) holds that one while its insert waits for the visit's row.
-async function unlinkedSince(trx, row, saidNo) {
-  if (saidNo.has(String(row.id)) || !require('./linked-day-jobs').linkedJobsLive()) return false;
+async function unlinkedSince(trx, row) {
+  if (!require('./linked-day-jobs').linkedJobsLive()) return false;
   return Boolean(await trx('linked_day_choices').where({ scheduled_service_id: row.id, service_date: dateOnlyString(row.scheduled_date), linked: false }).first('linked'));
 }
 
@@ -220,7 +218,7 @@ async function sameAddress(trx, row, address) {
 
 // Runs inside the move, under its locks: a stop that went to another account or was unlinked by the office since the sheet was
 // read stays, and so does one whose plan, home or service changed, that the office must review first, or that its technician started, unless it is the stop that was tapped.
-const asShownGuard = (row, { tapped, saidNo, address }) => async ({ trx }) => {
+const asShownGuard = (row, { tapped, address }) => async ({ trx }) => {
   const now = await trx('scheduled_services').where({ id: row.id }).forUpdate().first();
   const [problem] = [
     now?.customer_id !== row.customer_id && 'this stop is on another account now',
@@ -228,7 +226,7 @@ const asShownGuard = (row, { tapped, saidNo, address }) => async ({ trx }) => {
     (jobOf(now || {}) !== jobOf(row) || !await sameAddress(trx, row, address)) && 'this stop\'s home or service changed',
     !tapped && !notStarted(now || {}) && 'this stop is under way',
     !require('./day-visits').toldToCustomer(now || {}) && 'the office has not reviewed this stop',
-    await unlinkedSince(trx, row, saidNo) && 'the office unlinked this stop',
+    await unlinkedSince(trx, row) && 'the office unlinked this stop',
   ].filter(Boolean);
   if (problem) throw Object.assign(new Error(`Cannot reschedule: ${problem}`), { statusCode: 409, isOperational: true });
 };
@@ -465,9 +463,9 @@ async function realWarnings(results, stops) {
 async function commitCustomerDay({ service, target, reasonCode, notifyCustomer, note, shownStops, ...args }) {
   const plan = await planMove({ service, target, reasonCode, notifyCustomer, note, shownStops, ...args });
   if (!plan.ok) return plan;
-  const { offer: { stops, day, saidNo, addresses }, date, landings, oneText } = plan;
+  const { offer: { stops, day, addresses }, date, landings, oneText } = plan;
   const { results, qualityDates, failure } = await moveStops(movingOrder(stops, landings, date === day), (row) => ({
-    ...args, reasonCode, technicianId: row.technician_id, target: { date, window: landings.get(String(row.id)) }, pinned: { tapped: row.id === service.id, saidNo, address: addresses.get(String(row.id)) },
+    ...args, reasonCode, technicianId: row.technician_id, target: { date, window: landings.get(String(row.id)) }, pinned: { tapped: row.id === service.id, address: addresses.get(String(row.id)) },
     notifyCustomer: notifyCustomer && !oneText, customerNote: row.id === service.id ? note : null,
   }));
   if (!failure && date !== day) await carryLinkChoices(service, stops, date);

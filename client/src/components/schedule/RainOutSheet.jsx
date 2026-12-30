@@ -729,7 +729,8 @@ export default function RainOutSheet({ service, initialReason, onClose, onDone, 
       }
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [selectedDate, selectedStart, selectedEnd, service.id, reason]);
+    // The day's stops as last read: other stops or hours need the new times checked again.
+  }, [selectedDate, selectedStart, selectedEnd, service.id, reason, options?.customerDay]);
   // Advisory availability strip for the landing day in play — the custom
   // picker's date, asked only while that picker is open.
   // On a rest-of-route move the hint advises the tapped visit only; that's

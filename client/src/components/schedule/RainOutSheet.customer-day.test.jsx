@@ -191,6 +191,27 @@ describe('RainOutSheet: all of this customer\'s stops', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The new times could not be checked.');
   });
 
+  it('the new times are checked again when the day itself is read again', async () => {
+    let newer;
+    const listed = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith('/rain-out/target-check')) return Promise.resolve(json({ conflicts: [], customerDay: LANDING }));
+      if (String(url).endsWith('/rain-out-options')) return new Promise((resolve) => { newer = () => listed(url, init).then(resolve); });
+      return listed(url, init);
+    });
+    const checks = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/target-check')).length;
+    await open();
+    fireEvent.click(theirStops());
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'weather_lightning' } });
+    await waitFor(() => expect(newer).toBeTypeOf('function'));
+    // The check for this reason is in before the newer day arrives.
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    const before = checks();
+    options.customerDay = { stops: [STOPS[0], { ...STOPS[1], start: '13:00', end: '14:00' }], staying: 0 };
+    await newer();
+    await waitFor(() => expect(checks()).toBe(before + 1));
+  });
+
   it('says whose later visits could not move', async () => {
     commitAnswer = json({ movedCount: 2, failedCount: 0, plansStayed: ['visit-2'], results: STOPS.map(({ id }) => ({ id, ok: true, smsSent: true })) });
     await open();

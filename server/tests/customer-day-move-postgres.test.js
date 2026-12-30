@@ -777,6 +777,27 @@ postgres('Quick Move moves one customer\'s whole day with one text (real Postgre
     expect(found.linked).toEqual(new Set(f.stops.map((v) => v.id)));
   });
 
+  test('a job the office unlinked stays also when it bills on its own', async () => {
+    const f = await fixture();
+    const left = await payerVisit(f, today);
+    await db('linked_day_choices').insert({ scheduled_service_id: left.id, service_date: today, linked: false });
+    const [found] = await require('../services/linked-day-jobs').loadDays(db, [today], f.customerId);
+    expect(found.jobs.find((job) => job.id === left.id)).toMatchObject({ choice: false, billsAlone: expect.any(String) });
+    expect((await offered(f, f.stops[0])).stops.map((s) => s.id)).toEqual(f.stops.map((v) => v.id));
+  });
+
+  test('the day text was edited to leave the link out: each stop sends its own text', async () => {
+    const f = await fixture();
+    const row = () => db('sms_templates').where({ template_key: 'rain_out_moved_day_v2' });
+    const { body: before } = await row().first('body');
+    await row().update({ body: before.replace('{link_clause}', '') });
+    try {
+      expect((await checked(f, day(4), '09:00')).customerDay.oneText).toBeFalsy();
+      await move(f, f.stops[0], body(f.stops, day(4), '09:00'));
+      expect(texts()).toHaveLength(3);
+    } finally { await row().update({ body: before }); }
+  });
+
   test('the 72-hour and 24-hour reminders follow the new day, for every stop', async () => {
     const f = await fixture();
     for (const stop of f.stops) {
@@ -813,7 +834,7 @@ postgres('Quick Move moves one customer\'s whole day with one text (real Postgre
     expect(await flags(untold)).toEqual([false, false, false]);
   });
 
-  test.each([['undelivered', false], ['failed', false], ['delivered', true]])('the moved text comes back %s: are the other stops\' reminders still closed?', async (status, stillClosed) => {
+  test.each([['undelivered', false], ['failed', false], ['delivered', true]])('the moved text comes back %s: are the stops\' reminders still closed?', async (status, stillClosed) => {
     jest.setSystemTime(parseETDateTime(`${today}T13:00`));
     const f = await fixture();
     const at = new Date();
@@ -821,18 +842,18 @@ postgres('Quick Move moves one customer\'s whole day with one text (real Postgre
     await logged(f, texts()[0], at);
     const { provider_message_id: sid } = await db('messaging_audit_log').where({ customer_id: f.customerId }).first('provider_message_id');
     await db('sms_log').insert({ direction: 'outbound', from_phone: 'x', to_phone: 'x', twilio_sid: sid, status });
-    await db('appointment_reminders').insert(f.stops.slice(1).map((stop, i) => ({
-      scheduled_service_id: stop.id, customer_id: f.customerId, appointment_time: parseETDateTime(`${day(1)}T${['10:00', '12:00'][i]}`),
+    await db('appointment_reminders').insert(f.stops.map((stop, i) => ({
+      scheduled_service_id: stop.id, customer_id: f.customerId, appointment_time: parseETDateTime(`${day(1)}T${['09:00', '10:00', '12:00'][i]}`),
       service_type: stop.service_type, source: 'test', confirmation_sent: true, reminder_24h_sent: true, reminder_24h_sent_at: at,
     })));
     const { reopenLostDays } = require('../services/reminder-day');
     const closed = () => db('appointment_reminders').where({ customer_id: f.customerId }).pluck('reminder_24h_sent');
     await reopenLostDays(new Date(at.getTime() + 15 * 60000));
-    expect(await closed()).toEqual([stillClosed, stillClosed]);
+    expect(await closed()).toEqual([stillClosed, stillClosed, stillClosed]);
     // Their own reminder goes out an hour later: the next pass leaves it alone.
     await db('appointment_reminders').where({ customer_id: f.customerId }).update({ reminder_24h_sent: true, reminder_24h_sent_at: new Date(at.getTime() + 60 * 60000) });
     await reopenLostDays(new Date(at.getTime() + 75 * 60000));
-    expect(await closed()).toEqual([true, true]);
+    expect(await closed()).toEqual([true, true, true]);
   });
 
   test('the first stop goes to another account after the text: the others get their reminder back', async () => {

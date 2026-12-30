@@ -394,10 +394,13 @@ function aboutStops(service, stops, dayText) {
   return { ...service, service_type: require('./service-phrase').countedServices(stops), dayText: dayText || { link: previewLink() } };
 }
 
-// Is the moved text the one that carries that link? The older texts behind it (gate off, no row) have no place for it.
+// Is the moved text the one that carries that link? The older texts behind it (gate off, no row) have no place for it, and
+// the text that promises only the day may be edited without it.
 async function movedTextLinksDay() {
   const snap = await v3TemplateSnapshot();
-  return Boolean(snap) && snap.state !== 'absent';
+  if (!snap || snap.state === 'absent') return false;
+  const dayRow = await db('sms_templates').where({ template_key: DAY_MOVED_TEMPLATE_KEY }).first('body');
+  return !dayRow?.body || dayRow.body.includes('{link_clause}');
 }
 
 // `stops`: how many stops that one text would be about.
