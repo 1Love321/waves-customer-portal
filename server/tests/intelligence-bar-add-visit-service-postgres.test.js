@@ -182,6 +182,7 @@ postgres('add_visit_service on real Postgres', () => {
       () => db('services').where({ id: nest.id }).update({ is_active: false }),
       (v) => db('customers').where({ id: v.customerId }).update({ city: 'Example Moved City' }),
       (v) => db('scheduled_services').where({ id: v.id }).update({ pending_setup_fee: 50 }),
+      (v) => db('scheduled_services').insert({ id: randomUUID(), customer_id: v.customerId, scheduled_date: '2099-04-02', service_id: nest.id, service_type: nest.name, status: 'pending', estimated_price: 95 }),
       // Edited in place: the visit's own row and the number of lines stay the same.
       (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
     ];
@@ -235,6 +236,13 @@ postgres('add_visit_service on real Postgres', () => {
     const byName = await run(v, { service_id: undefined, service_name: retired.name });
     expect(byName).toMatchObject({ code: 'service_not_found' });
     expect(byName.error).not.toMatch(/Close names/);
+  });
+
+  test('a service the accepted estimate already put in the price is refused by name, and the others are named on the card', async () => {
+    const mix = (names) => booked({ notes: `Gate is open\nAccepted service mix: ${names}.\nCall first` });
+    expect(words(await run(await mix('General Pest Control, Flea Treatment')))).toMatch(/Its price already covers, from the accepted estimate: General Pest Control, Flea Treatment\. Check .* is not one of these/);
+    expect(await run(await mix(`General Pest Control, ${nest.name}`))).toMatchObject({ code: 'service_already_on_visit' });
+    expect(words(await run(await booked()))).not.toMatch(/accepted estimate/);
   });
 
   test('a warning the Schedule save gives is passed on', async () => {
