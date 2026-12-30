@@ -39,16 +39,23 @@ async function splitTrucks(conn = db) {
   return startedAt && { trucks, startedAt };
 }
 
-/** Refuses one number for the whole company while the stock is split: it names no truck. */
+/** Refuses a change to the whole company's stock while it is split: it names no truck. */
 async function refuseTotal(conn = db) {
   if (!await splitTrucks(conn)) return;
-  throw Object.assign(new Error('Two trucks are in use. Count it on a truck, in the stock form.'), { statusCode: 409, code: 'count_a_truck', isOperational: true });
+  throw Object.assign(new Error('Two trucks are in use. Change it for one truck, in the stock form.'), { statusCode: 409, code: 'count_a_truck', isOperational: true });
 }
 
-/** Restocks since the start that name no technician and were not undone, oldest first. */
-function unnamedRestocks(conn, startedAt, productIds = null) {
+/**
+ * Restocks since the start that name no truck and were not undone, oldest first: no technician, or one who has had no truck
+ * since (nothing used, counted or moved to them). A driver who left did have one, so their old deliveries are not asked about.
+ */
+function unnamedRestocks(conn, { trucks, startedAt }, productIds = null) {
+  const hadTruck = conn('product_inventory_movements').whereIn('movement_type', ['usage', 'truck_count', 'tech_transfer'])
+    .where('created_at', '>=', startedAt).whereNotNull('technician_id').select('technician_id');
   return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
-    .where({ 'm.movement_type': 'restock', 'p.active': true }).whereNull('m.technician_id').where('m.created_at', '>', startedAt)
+    .where({ 'm.movement_type': 'restock', 'p.active': true }).where('m.created_at', '>', startedAt)
+    .where((q) => q.whereNull('m.technician_id')
+      .orWhere((named) => named.whereNotIn('m.technician_id', trucks.map((truck) => truck.technicianId)).whereNotIn('m.technician_id', hadTruck)))
     .modify((q) => { if (productIds) q.whereIn('m.product_id', productIds); })
     .whereRaw("NOT EXISTS (SELECT 1 FROM product_inventory_movements u WHERE u.product_id = m.product_id AND u.metadata->>'undoOfMovementId' = m.id::text)")
     .orderBy('m.created_at').select('m.id', 'm.product_id', 'm.quantity', 'm.unit', 'p.name', 'p.inventory_unit');
@@ -90,7 +97,7 @@ async function splitOf(products, conn = db) {
   if (!split) return new Map();
   const { trucks, startedAt } = split;
   const amounts = await truckStock.amountsSinceStart({ technicianIds: trucks.map((truck) => truck.technicianId), products, startedAt }, conn);
-  const restocks = await unnamedRestocks(conn, startedAt, products.map((product) => product.id));
+  const restocks = await unnamedRestocks(conn, split, products.map((product) => product.id));
   const byTruck = new Map(amounts.map((row) => [`${row.technicianId}:${row.productId}`, row]));
   return new Map(products.map((product) => [product.id, splitOne(product, split, byTruck, restocks.filter((row) => row.product_id === product.id))]));
 }

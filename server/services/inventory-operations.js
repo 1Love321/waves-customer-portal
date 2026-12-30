@@ -32,6 +32,7 @@ const { findLiveRestockRequest } = require('./procurement/live-restock-request')
 const { AUTO_REORDER_SOURCE } = require('./procurement/auto-reorder');
 const { validCalendarDate } = require('../utils/datetime-et');
 const { restockMeta } = require('./inventory-restock-queue');
+const { TRAPS_RETURNED_SOURCE } = require('./trap-stock-usage');
 
 // The office alert a pest, lawn or tree & shrub visit raises for a product it took below zero
 // (complete-scheduled-service.js notifyOfficeOfStockShortfalls) is keyed by product.
@@ -299,14 +300,16 @@ function adjustmentPreview(product, input, options) {
   return { ...preview, _version: versionFor(product, preview) };
 }
 
-// With two trucks in use a count is of one of them (truck-split-changes.js names it), whoever sends it.
-async function refuseCompanyCount(conn, input, options) {
-  if (input.setTotal !== undefined && !options.extraMetadata?.truckId) await require('./truck-split').refuseTotal(conn);
+// With two trucks in use a count, a loss or a correction is for one of them (truck-split-changes.js names it), whoever sends it.
+// A restock may come first and be asked about after. A visit putting traps back is never held up.
+async function refuseCompanyWide(conn, { movementType }, { technicianId, source }) {
+  if (movementType === 'restock' || technicianId || source === TRAPS_RETURNED_SOURCE) return;
+  await require('./truck-split').refuseTotal(conn);
 }
 
 async function previewStockAdjustment(productId, raw, options = {}) {
   const input = validated(adjustmentSchema, raw);
-  await refuseCompanyCount(db, input, options);
+  await refuseCompanyWide(db, input, options);
   return adjustmentPreview(await loadProduct(productId), input, options);
 }
 
@@ -389,7 +392,7 @@ async function adjustStock(productId, raw, options = {}) {
     const product = await loadProduct(productId, trx, true);
     const replay = await savedAdjustment(trx, product, idempotencyKey && { idempotencyKey, idempotencyDigest: digest });
     if (replay) return replay;
-    await refuseCompanyCount(trx, input, options);
+    await refuseCompanyWide(trx, input, options);
     const preview = adjustmentPreview(product, input, options);
     assertVersion(preview._version, options.expectedVersion);
     const plan = adjustmentPlan(product, input, options);
@@ -421,7 +424,7 @@ async function adjustStock(productId, raw, options = {}) {
 
 /**
  * Admin-only attribution of an existing restock movement to a technician (or
- * clearing to null). Locks and updates ONLY product_inventory_movements.technician_id;
+ * clearing to null). Locks the product, updates ONLY product_inventory_movements.technician_id;
  * NEVER mutates products_catalog.inventory_on_hand.
  */
 async function attributeMovementTechnician(movementId, technicianId, options = {}) {

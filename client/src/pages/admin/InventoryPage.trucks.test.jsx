@@ -150,13 +150,19 @@ describe('Movement History', () => {
   const restock = (over) => ({ id: 'm1', movementType: 'restock', quantity: 78, unit: 'fl_oz', stockBefore: 70, stockAfter: 148, createdAt: '2027-03-02T12:00:00.000Z', ...over });
 
   it('asks which truck a restock went to, and saves the answer', async () => {
-    movements = [restock(), restock({ id: 'm0', createdAt: '2027-02-01T12:00:00.000Z' })];
+    movements = [restock({ needsTruck: true }), restock({ id: 'm0', createdAt: '2027-02-01T12:00:00.000Z' })];
     const showToast = await openProduct();
     const [picker, ...rest] = (await screen.findAllByRole('option', { name: 'Which truck?' })).map((option) => option.closest('select'));
     expect(rest).toEqual([]); // the one from before the second truck is not asked about
     fireEvent.change(picker, { target: { value: 'alex' } });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Truck saved'));
     expect(sent('/movements/m1/technician')).toEqual([{ technicianId: 'alex' }]);
+  });
+
+  it('asks again when the technician named has no truck', async () => {
+    movements = [restock({ needsTruck: true, technicianId: 'kim', technicianName: 'Kim Sample' })];
+    await openProduct();
+    expect((await screen.findByRole('option', { name: 'Which truck?' })).closest('select')).toHaveValue('');
   });
 
   it('names both ends of a move', async () => {

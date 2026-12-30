@@ -2463,7 +2463,7 @@ router.get('/:productId/movements', async (req, res, next) => {
 
     // A delivery still waiting for its truck is always in the list, however old: until it has one, a count is refused.
     const split = await truckSplit.splitTrucks();
-    const unnamed = split ? (await truckSplit.unnamedRestocks(db, split.startedAt, [product.id])).map((restock) => restock.id) : [];
+    const unnamed = split ? (await truckSplit.unnamedRestocks(db, split, [product.id])).map((restock) => restock.id) : [];
     const newest = db('product_inventory_movements').where({ product_id: product.id }).orderBy('created_at', 'desc')
       .limit(Math.min(parseInt(req.query.limit || '100'), 250)).select('id');
     const rows = await db('product_inventory_movements as pim')
@@ -2494,6 +2494,7 @@ router.get('/:productId/movements', async (req, res, next) => {
         customerName: `${r.first_name || ''} ${r.last_name || ''}`.trim() || null,
         technicianId: r.technician_id,
         technicianName: r.technician_name || null,
+        needsTruck: unnamed.includes(r.id),
         movementType: r.movement_type,
         quantity: numberOrNull(r.quantity),
         unit: r.unit,
