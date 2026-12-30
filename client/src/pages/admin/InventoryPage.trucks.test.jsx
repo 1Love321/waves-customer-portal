@@ -78,7 +78,7 @@ describe('a new product', () => {
     fetch.mockImplementation(async (url, opts) => (String(url).includes('/inventory?') ? response({ products: [], total: 0 }) : answer(url, opts)));
     render(<MemoryRouter><IntelligenceBarPageDataProvider><ProductsTab stats={{ onTrucks }} canAuthor showAddForm setShowAddForm={() => {}} showToast={() => {}} /></IntelligenceBarPageDataProvider></MemoryRouter>);
     await waitFor(() => expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields));
-    await waitFor(() => expect(screen.getByLabelText(/^Low at/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText(onTrucks ? /^Total low at/ : /^Low at/)).toBeInTheDocument());
     expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields);
   });
 });
