@@ -30,6 +30,8 @@ async function startTrucks(conn = db) {
     const first = await firstToUseStock(trx, await workingTrucks(trx));
     const products = await trx('products_catalog').whereNotNull('inventory_unit').whereRaw('inventory_on_hand <> 0')
       .orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
+    // Nothing in stock at all: one row still marks the start, so the first delivery is asked about.
+    if (!products.length) products.push(...await trx('products_catalog').where('inventory_on_hand', 0).whereNotNull('inventory_unit').orderBy('id').limit(1).select('id', 'inventory_unit', 'inventory_on_hand'));
     if (!products.length) return false;
     await trx('product_inventory_movements').insert(products.map((product) => ({
       product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
@@ -67,25 +69,30 @@ const lockProduct = async (trx, id) => {
   return product;
 };
 
+// What a count leaves of a gap no truck explains: what it finds on this truck, or finds missing, comes out of it.
+const gapLeft = (gap, change) => (gap > 0 ? Math.max(0, gap - Math.max(0, change)) : Math.min(0, gap - Math.min(0, change)));
+
 // A count of one truck. The other trucks are left alone and the company total becomes what the trucks hold together.
 async function countTruck(trx, { product, input, truck, options }) {
-  const { trucks, waiting, leftBehind } = (await splitOf([product], trx)).get(product.id);
+  const { trucks, waiting, loose } = (await splitOf([product], trx)).get(product.id);
   if (waiting) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
+  const saveCount = (counted) => truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: counted, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
-  const others = rest.map((other) => other.raw);
-  // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too: until then this count
-  // settles nothing (`truckChange`), so a visit done before it still comes off the total (inventory-count-guard.js).
-  const untold = others.includes(null);
-  // What a driver who left had is still on a truck: found on this one, or in the total until the others are counted (the form's preview says the same).
-  const found = Math.max(0, input.setTotal - (trucks.find((one) => one.technicianId === truck.technicianId).raw || 0));
-  const onNoTruck = rest.some((other) => other.assumed) ? Math.max(0, leftBehind - found) : 0;
-  const total = untold ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal + onNoTruck);
+  // Another truck's amount cannot be told: the total stays as it is until that truck is counted too.
+  if (rest.some((other) => other.raw == null)) {
+    const id = await saveCount(product);
+    return { success: true, product, movement: await trx('product_inventory_movements').where({ id }).first() };
+  }
+  // The gap stays in the total until every truck is counted, as any of them can hold it (truckStock.jsx shows the same before saving).
+  const { raw } = trucks.find((one) => one.technicianId === truck.technicianId);
+  const gap = rest.every((other) => other.settled) ? 0 : gapLeft(loose, input.setTotal - (raw || 0));
+  const total = rest.reduce((sum, other) => sum + other.raw, input.setTotal + gap);
   // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
-  const otherTrucksCountedAt = untold ? {} : Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
+  const otherTrucksCountedAt = Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
   const saved = await operations.adjustStock(product.id, { ...input, setTotal: Math.max(0, round4(total)) }, {
-    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString(), ...(untold && { truckChange: true }) },
+    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString() },
   });
-  await truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: saved.product, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
+  await saveCount(saved.product);
   return saved;
 }
 

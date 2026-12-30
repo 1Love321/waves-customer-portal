@@ -57,6 +57,9 @@ export function TruckFields({ trucks, draft, setDraft }) {
 const round = (n) => Number(n.toFixed(4));
 const step = (name, before, after) => <span key={name}>{name} {before ?? "?"} → <strong>{after ?? "?"}</strong></span>;
 
+// The gap no truck explains stays in the total until every truck is counted (truck-split-changes.js countTruck).
+const gapLeft = (gap, change) => (gap > 0 ? Math.max(0, gap - Math.max(0, change)) : Math.min(0, gap - Math.min(0, change)));
+
 // Before and after for what a draft changes, in the unit staff read. `after`: works out one amount's new value.
 function truckSteps({ product, draft, after }) {
   const shown = (amount) => (amount == null ? null : shownStock(product, amount).amount);
@@ -72,8 +75,7 @@ function truckSteps({ product, draft, after }) {
   const total = shown(product.inventoryOnHand) ?? 0;
   const rest = trucks.filter((one) => one !== truck);
   const others = rest.map((one) => shown(one.raw));
-  // Stock a driver who left had: found on this truck, or in the total until the others are counted (truck-split-changes.js countTruck).
-  const left = rest.some((one) => one.assumed) ? Math.max(0, shown(product.truckStock.leftBehind || 0) - Math.max(0, typed - (shown(truck.raw) || 0))) : 0;
+  const left = rest.every((one) => one.settled) ? 0 : gapLeft(shown(product.truckStock.loose || 0), typed - (shown(truck.raw) || 0));
   const counted = others.includes(null) ? total : round(others.reduce((sum, amount) => sum + amount, typed + left));
   return [step(truck.name, shown(truck.raw), after(shown(truck.raw))), step("Total", total, draft.movementType === "count" ? Math.max(0, counted) : after(total))];
 }

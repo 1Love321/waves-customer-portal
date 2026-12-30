@@ -47,10 +47,10 @@ async function refuseTotal(conn = db) {
 
 /**
  * Restocks since the start that name no truck and were not undone, oldest first: no technician, or one who has had no truck
- * since (nothing used, counted or moved to them). A driver who left did have one, so their old deliveries are not asked about.
+ * since (nothing counted there or moved to them). A driver who left did have one, so their old deliveries are not asked about.
  */
 function unnamedRestocks(conn, { trucks, startedAt }, productIds = null) {
-  const hadTruck = conn('product_inventory_movements').whereIn('movement_type', ['usage', 'truck_count', 'tech_transfer'])
+  const hadTruck = conn('product_inventory_movements').whereIn('movement_type', ['truck_count', 'tech_transfer'])
     .where('created_at', '>=', startedAt).whereNotNull('technician_id').select('technician_id');
   return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
     .where({ 'm.movement_type': 'restock' }).where('m.created_at', '>', startedAt)
@@ -73,32 +73,34 @@ async function allCountedAt(productId, conn = db) {
   return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));
 }
 
-// The products someone had since the start who holds no truck now.
-const leftByDrivers = async (conn, { trucks, startedAt }, productIds) => new Set(await conn('product_inventory_movements')
-  .whereIn('product_id', productIds).where('created_at', '>=', startedAt).whereNotNull('technician_id')
-  .whereNotIn('technician_id', trucks.map((truck) => truck.technicianId)).distinct().pluck('product_id'));
+// Product id -> when its stock last changed for no truck in use: a driver who left, or a change that named nobody.
+async function lastLoose(conn, { trucks, startedAt }, productIds) {
+  const rows = await conn('product_inventory_movements').whereIn('product_id', productIds).where('created_at', '>=', startedAt)
+    .where((q) => q.whereNull('technician_id').orWhereNotIn('technician_id', trucks.map((truck) => truck.technicianId)))
+    .groupBy('product_id').select('product_id').max('created_at as at');
+  return new Map(rows.map((row) => [row.product_id, row.at]));
+}
 
-function splitOne(product, { trucks, startedAt: since }, { amounts, restocks, left }) {
+function splitOne(product, { trucks, startedAt: since }, { amounts, restocks, looseAt }) {
   const held = trucks.map(({ technicianId, name }) => {
-    const { amount: known, countedAt, assumed } = amounts.get(`${technicianId}:${product.id}`) || {};
+    const { amount: known, countedAt } = amounts.get(`${technicianId}:${product.id}`) || {};
     const raw = product.inventory_unit ? known ?? null : 0;
-    return { technicianId, name, countedAt, assumed, raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
+    return { technicianId, name, countedAt, settled: Boolean(looseAt && countedAt > looseAt), raw, amount: raw == null ? null : Math.max(0, raw), countIt: raw == null || raw < -TOLERANCE };
   });
   const parts = [...held.map((truck) => truck.raw), ...restocks.map((row) => convertInventoryQuantity(Number(row.quantity), row.unit, product.inventory_unit))];
   const unnamed = round4(parts.slice(held.length).reduce((sum, part) => sum + (part || 0), 0));
   // A product with no company number yet counts as none, so what a truck has of it shows.
-  const difference = !parts.includes(null) ? round4(Number(product.inventory_on_hand ?? 0) - parts.reduce((sum, part) => sum + part, 0)) : 0;
-  return { trucks: held, since, waiting: restocks.length, unnamed, difference: Math.abs(difference) > TOLERANCE ? difference : 0,
-    leftBehind: left && difference > TOLERANCE ? difference : 0 };
+  const gap = !parts.includes(null) ? round4(Number(product.inventory_on_hand ?? 0) - parts.reduce((sum, part) => sum + part, 0)) : 0;
+  const difference = Math.abs(gap) > TOLERANCE ? gap : 0;
+  return { trucks: held, since, waiting: restocks.length, unnamed, difference, loose: looseAt ? difference : 0 };
 }
 
 /**
- * Map(product id -> { trucks: [{ technicianId, name, countedAt, assumed, amount, raw, countIt }], since, waiting, unnamed, difference,
- * leftBehind }), empty while there is one truck. For the office only: it names every truck.
- *   assumed     nobody counted it on this truck, so it began at none
+ * Map(product id -> { trucks: [{ technicianId, name, countedAt, settled, amount, raw, countIt }], since, waiting, unnamed, difference,
+ * loose }), empty while there is one truck. For the office only: it names every truck.
  *   amount      what to show; `raw` goes below zero when more was used than the truck held
  *   waiting     how many restocks have no truck named, `unnamed` what they add up to
- *   leftBehind  the difference, when a driver who left had this product
+ *   loose       the difference, when stock changed for no truck in use; `settled`: this truck was counted since
  * `products`: products_catalog rows { id, name, inventory_unit, inventory_on_hand }.
  */
 async function splitOf(products, conn = db) {
@@ -107,10 +109,10 @@ async function splitOf(products, conn = db) {
   const { trucks, startedAt } = split;
   const amounts = await truckStock.amountsSinceStart({ technicianIds: trucks.map((truck) => truck.technicianId), products, startedAt }, conn);
   const restocks = await unnamedRestocks(conn, split, products.map((product) => product.id));
-  const left = await leftByDrivers(conn, split, products.map((product) => product.id));
+  const looseAt = await lastLoose(conn, split, products.map((product) => product.id));
   const byTruck = new Map(amounts.map((row) => [`${row.technicianId}:${row.productId}`, row]));
   return new Map(products.map((product) => [product.id, splitOne(product, split,
-    { amounts: byTruck, restocks: restocks.filter((row) => row.product_id === product.id), left: left.has(product.id) })]));
+    { amounts: byTruck, restocks: restocks.filter((row) => row.product_id === product.id), looseAt: looseAt.get(product.id) })]));
 }
 
 module.exports = { workingTrucks, splitTrucks, refuseTotal, unnamedRestocks, allCountedAt, splitOf };
