@@ -96,7 +96,7 @@ import '../../styles/tech-workflow.css';
 import { useDraftRows, useDraftState } from '../../hooks/useSheetDraft';
 import { reentryProductsOf } from '../../lib/fast-complete-wrap-up';
 
-const NP_BLACKOUT_TEXT = 'N/P blackout warning (Jun 1–Sep 30) — recorded on visit';
+const NP_BLACKOUT_TEXT = 'N/P blackout warning (Jun 1–Sep 30), recorded on visit';
 // The server's jointMosquitoAccount flag: this account also has mosquito service
 // (the T&S protocol asks for a scale / sooty mold / mite check at every visit).
 const JOINT_MOSQUITO_NOTICE = 'This account also has mosquito service. Check for scale, sooty mold and mites; photo any find.';
