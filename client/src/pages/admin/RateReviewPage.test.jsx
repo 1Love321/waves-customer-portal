@@ -262,7 +262,7 @@ describe("RateReviewPage", () => {
     expect(screen.getByLabelText("Proposed per application for Fixture Fournier")).toHaveValue(130.5);
   });
 
-  it("the Include checkbox toggles green ↔ skipped through one PUT", async () => {
+  it("the Include switch toggles green ↔ skipped through one PUT", async () => {
     await renderLoaded();
     fireEvent.click(screen.getByLabelText("Include Fixture Whitfield"));
     await screen.findByText("Fixture Whitfield skipped this cycle.");
