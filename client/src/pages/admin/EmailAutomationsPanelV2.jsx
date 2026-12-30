@@ -37,6 +37,7 @@ import { SearchInput } from "../../components/ui/SearchInput";
 import { renderWithDidYouMean } from "../../components/admin/DidYouMean";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ActionFeedback, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter, Button, Card, Checkbox, Field, Input, Select, Switch, Textarea, UiSurface, cn } from "../../components/ui";
+import { requestReason } from "../../lib/requestReason";
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
@@ -49,7 +50,7 @@ function adminFetch(path, options = {}) {
     ...options,
   }).then(async (r) => {
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data?.error || `HTTP ${r.status}`);
+    if (!r.ok) throw new Error(requestReason(data?.error, r.status, options.method));
     return data;
   });
 }
