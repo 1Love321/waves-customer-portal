@@ -234,6 +234,9 @@ function BulkNotices({ bulkAction, bulkDate, bulkConflicts, bulkCancelPlanNotice
   );
 }
 
+// The button names the chosen action, so it never says Apply when it cancels visits.
+const BULK_LABELS = { reassign: 'Reassign', reschedule: 'Reschedule', cancel: 'Cancel visits', mark_prepaid: 'Mark prepaid' };
+
 function BulkBar({ count, busy, listReady, onApply, onClear, fields, notices }) {
   const { bulkAction, setBulkAction, setBulkWaiveCardHoldFee, setBulkNotify, bulkDate, bulkPrepaidAmount } = fields;
   const missingValue = (bulkAction === 'reschedule' && !bulkDate) || (bulkAction === 'mark_prepaid' && !bulkPrepaidAmount);
@@ -253,11 +256,11 @@ function BulkBar({ count, busy, listReady, onApply, onClear, fields, notices }) 
       <BulkActionFields {...fields} />
       {bulkAction && (
         <Button density="comfortable" variant="primary" className="min-h-11" onClick={onApply} disabled={busy || !listReady || missingValue}>
-          {busy ? 'Applying…' : 'Apply'}
+          {busy ? 'Working…' : BULK_LABELS[bulkAction]}
         </Button>
       )}
       <div className="flex-1" />
-      <Button density="comfortable" variant="ghost" onClick={onClear}>Clear</Button>
+      <Button density="comfortable" variant="ghost" onClick={onClear}>Deselect</Button>
       <BulkNotices {...notices} />
     </div>
   );
