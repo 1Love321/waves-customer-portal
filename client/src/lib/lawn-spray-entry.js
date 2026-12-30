@@ -86,7 +86,7 @@ const isSame = (sizes) => {
 function ownMix(tank) {
   const gallons = latest(tank.filter(saidGallons)) || NO_SIZE;
   const area = latest(tank.filter((row) => has(row.treatedSqft))) || NO_SIZE;
-  return tank.map((row) => ({ ...row, ownMix: true, tankEntry: 'mix', typedAmount: !!row.amountEntered, sprayedGallons: gallons.sprayedGallons, gallonsOther: gallons.gallonsOther, treatedSqft: area.treatedSqft }));
+  return tank.map((row) => ({ ...row, ownMix: true, tankEntry: 'mix', typedAmount: !!row.amountEntered && !row.amountCarried, sprayedGallons: gallons.sprayedGallons, gallonsOther: gallons.gallonsOther, treatedSqft: area.treatedSqft }));
 }
 
 function amountSize(leads, strengths) {
@@ -101,7 +101,7 @@ function settleTank(tank, strengths) {
   if (tank.some((row) => row.ownMix)) return ownMix(tank);
   // An amount with no rate on file says nothing of the others: it stands by itself.
   const leads = tank.filter((row) => entryKind(row) && (entryKind(row) !== 'amount' || strengths.get(row)));
-  if (!leads.length) return tank;
+  if (!leads.length) return tank.map((row) => (entryKind(row) ? { ...row, tankEntry: 'amount', typedAmount: true } : row));
   const last = latest(leads);
   const newest = leads.filter((row) => (row.enteredSeq || 0) === (last.enteredSeq || 0));
   const lead = newest.find(sizeEntered) || last;
@@ -154,7 +154,8 @@ export function tankGallons(row, asEntered) {
   return gallons && gallons !== asEntered ? rounded(gallons, 100) : gallons;
 }
 
-const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
+/** Whether the square feet are more than the lawn has. */
+export const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
 
 /**
  * The square feet that go on the record for what was put down. Worked-out feet always come to exactly the normal rate, so any past the
@@ -185,15 +186,21 @@ export function entryRecord(row) {
   };
 }
 
-/** The change that lets a tank's amounts and gallons be entered apart, starting at what each box shows; or puts the tank back to one answer. */
+/**
+ * The change that lets a tank's amounts and gallons be entered apart, or puts the tank back to one answer. The amounts start at what
+ * their boxes show, still as worked out (`amountCarried`); worked-out gallons do not, so none are recorded as sprayed.
+ */
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
-    const amount = has(shown.totalAmount) ? { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true } : {};
-    return { ownMix: true, ...amount, sprayedGallons: gallons ? rounded(gallons, 100) : '', gallonsOther: false, treatedSqft: sqft?.value || '' };
+    const amount = has(shown.totalAmount) ? { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount } : {};
+    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: gallons ?? '' }), treatedSqft: sqft?.value || '' };
   }
-  const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || '';
-  return { ownMix: false, entered, ...(strong && { totalAmount: '', amountPicked: false }), ...(entered === 'gallons' && { treatedSqft: '' }) };
+  const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (has(shown.totalAmount) ? 'amount' : '');
+  return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };
 }
+
+/** A row of a draft from before the last entry won: an amount and a size it was given apart stay as they were. */
+export const fromDraft = (row) => (!row.entered && row.amountEntered && (has(row.treatedSqft) || saidGallons(row)) ? { ...row, ownMix: true } : row);
 
 /** The product that keeps a tank's size when the one its amount was entered on (`gone`) leaves it, or null. A surfactant only when it is alone. */
 export function heirOf(rows, gone) {

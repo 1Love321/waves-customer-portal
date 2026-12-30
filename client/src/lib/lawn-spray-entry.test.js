@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { entryRecord, recordedSqft, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+import { entryRecord, fromDraft, recordedSqft, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
 
 const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
 
@@ -44,6 +44,18 @@ describe('working out the other two', () => {
     expect(one({ entered: 'gallons', sprayedGallons: 3, waterKnown: false }).treatedSqft).toBe('');
     expect(entryRecord(one({ entered: 'amount', totalAmount: '1.5', amountEntered: true, waterKnown: false }))).toEqual({ entered: 'amount', typed: ['amount'], estimatedSqft: 1500 });
     expect(one({ entered: 'amount', totalAmount: '1.5' }, null).areaWorked).toBeUndefined();
+  });
+
+  test('an amount with no rate on file is kept as entered, and no size is made up for it', () => {
+    const [kept, mate] = withEntries([row('A', 'herbicide', { entered: 'amount', enteredSeq: 1, totalAmount: '3', amountEntered: true }), row('B', 'herbicide')], () => null);
+    expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: ['amount'] });
+    expect(mate.tankEntry).toBeUndefined();
+  });
+
+  test('an older draft with an amount and a size entered apart keeps both', () => {
+    const old = row('A', 'herbicide', { ...water, totalAmount: '8', amountEntered: true, treatedSqft: '1500' });
+    expect(one(fromDraft(old))).toMatchObject({ totalAmount: '8', treatedSqft: '1500', tankEntry: 'mix' });
+    for (const plain of [{ ...old, entered: 'amount' }, { ...old, treatedSqft: '' }, { ...old, amountEntered: false }]) expect(fromDraft(plain)).toBe(plain);
   });
 
   test('two amounts said for one tank that disagree on its size are a mix of their own, with no square feet', () => {

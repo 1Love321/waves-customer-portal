@@ -1670,7 +1670,7 @@ describe('the submit body', () => {
     expect(JSON.stringify(body)).not.toMatch(/watering/i);
     expect(body.products).toEqual([
       { productId: P_TALAK, applicationMethod: 'broadcast_spray', totalAmount: 6.4, amountUnit: 'fl_oz', rate: 1.07, rateUnit: 'fl_oz', applicationArea: 'Front yard, Back yard, Side yards', areaValue: 6000, areaUnit: 'sqft', targets: [] },
-      { productId: P_IRON, applicationMethod: 'spot_treatment', totalAmount: 2, amountUnit: 'fl_oz', applicationArea: 'Front yard, Back yard, Side yards', targets: [] },
+      { productId: P_IRON, applicationMethod: 'spot_treatment', totalAmount: 2, amountUnit: 'fl_oz', applicationArea: 'Front yard, Back yard, Side yards', sprayEntry: { entered: 'amount', typed: ['amount'] }, targets: [] },
     ]);
     expect(body).not.toHaveProperty('lawnProtocolCompletion');
   });
@@ -2694,6 +2694,30 @@ describe('weed spots and the spot area', () => {
       await analyzeAndComplete();
       expect(sentProduct(P_BLIND)).toMatchObject({ totalAmount: 3, areaValue: null, sprayEntry: { entered: 'mix', typed: ['amount', 'gallons'], gallons: 2 } });
       expect(sentProduct(P_BLIND).sprayEntry.estimatedSqft).toBeUndefined();
+    });
+
+    test('Different mix: an amount that is cleared stays empty, and gallons nobody entered do not come along', async () => {
+      await joined();
+      typeAmount('Blind Herbicide', '3');
+      fireEvent.click(screen.getByRole('switch', { name: /^Different mix/ }));
+      const group = () => within(screen.getByRole('group', { name: /^Gallons sprayed/ }));
+      expect(group().queryAllByRole('button', { pressed: true })).toEqual([]);
+      fireEvent.click(group().getByRole('button', { name: '4' }));
+      typeAmount('Blind Herbicide', '');
+      expect([cardAmount('Blind Herbicide'), cert()]).toEqual(['How much?', '1.5 fl oz']);
+      await analyzeAndComplete();
+      // The other product's amount came along as it was worked out: it is recorded, and not as typed.
+      expect(sentProduct(P_CERT)).toMatchObject({ totalAmount: 1.5, sprayEntry: { entered: 'mix', typed: ['gallons'], gallons: 4 } });
+    });
+
+    test('an amount past the whole lawn: every product of the tank shows the rate the lawn got, and none sends its normal one', async () => {
+      await joined();
+      typeAmount('Blind Herbicide', '8');
+      productCard('Cert Herbicide');
+      expect(within(amountBlock('Blind Herbicide')).getByText('1.6 fl oz per 1,000 sq ft on 5,000')).toBeTruthy();
+      expect(within(amountBlock('Cert Herbicide')).getByText('0.8 fl oz per 1,000 sq ft on 5,000')).toBeTruthy();
+      await analyzeAndComplete();
+      for (const id of [P_BLIND, P_CERT]) { expect(sentProduct(id).areaValue).toBe(5000); expect(sentProduct(id).rate).toBeUndefined(); }
     });
 
     test('Different mix taken off puts the tank back to one answer, its gallons', async () => {

@@ -149,7 +149,7 @@ import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
 import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
 import { inSharedWater, surfactantOf, takesSurfactant, withSurfactantMethod } from '../../lib/lawn-product-tabs';
-import { entryRecord, heirOf, ownMixPatch, recordedSqft, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, isOverLawn, ownMixPatch, recordedSqft, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
@@ -1044,7 +1044,7 @@ function atTreatedSize(row, lawnSqft, wholeLawn) {
 
 // The gallons entered for a tank as each whole-lawn spray's amount, at the tank's water. An amount the technician entered stands.
 const withTankGallons = (rows) => rows.map((row) => {
-  if (row.spotRule || row.amountEntered || !(row.sprayedGallons || row.gallonsOther)) return row;
+  if (row.spotRule || row.tankEntry === 'mix' || row.amountEntered || !(row.sprayedGallons || row.gallonsOther)) return row;
   const { sprayedGallons, gallonsOther } = row;
   // A surfactant is a share of the tank, worked out from its gallons (derivedSurfactantAmount).
   if (surfactantSpotPlan(row)) return { ...row, totalAmount: '', fromPlan: false, rateChanged: true };
@@ -1060,14 +1060,16 @@ function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
   const strengths = new Map(spotted(mixed).map((row) => [row.productId, strengthOf(row)]));
   const entered = withEntries(mixed, (row) => strengths.get(row.productId));
   const sized = withLawnGallons(withTankGallons(spotted(entered.map((row) => atTreatedSize(row, lawnSqft, wholeLawn)))), lawnSqft);
-  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft)));
+  // Past the whole lawn it went down at more than its rate: the amount and the lawn's own square feet say how much.
+  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (row.areaWorked && isOverLawn(row, lawnSqft) ? { ...row, derivedRate: null, rateChanged: true } : row));
 }
 
 // A row as the sheet reads, checks and sends it: its figured amount in place
 // of an empty box. The tech's own entry and the plan's quantity pass through.
 function withDerivedAmount(row, lawnSqft) {
   const byGallons = isGallonSpot(row);
-  if (row.amountEntered) return row;
+  // In a mix of its own nothing is worked out: an amount that is cleared stays empty.
+  if (row.amountEntered || row.tankEntry === 'mix') return row;
   const derived = byGallons ? gallonsDose(row) : derivedAmount(row, lawnSqft);
   return derived ? { ...row, totalAmount: derived.amount, amountUnit: derived.unit, derivedNote: derived.note, derivedRate: derived.rate } : row;
 }
@@ -1132,7 +1134,7 @@ function useProductRows(ctx, catalog, initialDraft = null) {
       // A program row needs its plan item again: the program rate and the water it goes down in work out the amount.
       buildAddedRow: (product, saved) => productRow(product, { added: true, planned: ((saved.fromProtocol || saved.weedGroup) && programItemOf(ctx, product)) || null, guided: saved.guided, spotRules, visitId }),
       touchedSet: touched.current,
-    });
+    }).map(fromDraft);
   });
   const setRows = useCallback((change) => saveRows((prev) => stampEntries(prev, change(prev))), []);
   const updateRow = useCallback((productId, patch) => {
@@ -1155,7 +1157,7 @@ function useProductRows(ctx, catalog, initialDraft = null) {
         // rate no longer describes the row.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromPlan: false, rateChanged: true, amountByHand: true } : {}),
         // The tech typed (or dictated) this row's amount: the one amount a spot-rule row keeps.
-        ...('totalAmount' in patch ? { amountFilled: '', amountEntered: patch.totalAmount !== '' && patch.totalAmount != null } : {}),
+        ...('totalAmount' in patch ? { amountFilled: '', amountCarried: !!patch.amountCarried, amountEntered: patch.totalAmount !== '' && patch.totalAmount != null } : {}),
       };
     }));
   }, [setRows, spotRules]);

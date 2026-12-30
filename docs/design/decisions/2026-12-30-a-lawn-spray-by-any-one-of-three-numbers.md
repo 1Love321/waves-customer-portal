@@ -5,7 +5,7 @@
 **Context:** Owner, 2026-12-30: yes to the whole job. At 1 fl oz and 2 gallons per 1,000 sq ft, 1.5 fl oz, 3 gallons and 1,500 sq ft are the same answer. Before this, picking gallons cleared the square feet and the visit was saved as the whole lawn.
 
 - **Worked-out square feet** read "about 1,500" and can be typed over. They come from the water rate or the product rate on file. With neither, the box stays empty: the usual 2 gallons per 1,000 is never used for an area.
-- **Different mix** is a switch on each tank: amounts and gallons are entered apart, and no square feet are worked out. A granule has the same switch, named **Different rate**.
+- **Different mix** is a switch on each tank: amounts and gallons are entered apart, and no square feet are worked out. The amounts start at what was showing; gallons nobody entered do not come along. A granule has the same switch, named **Different rate**.
 - **More than the lawn** warns and never blocks. The record holds the lawn's own size, so the rate reads as high as it was.
 - **On the record:** what was typed and what was worked out are beside the visit (`structured_notes.lawnSprayEntries`), with no new column. A whole-lawn spray's or a granule's worked-out feet are its `area_value`; a spot spray's are only in the notes. Worked-out gallons are never saved as sprayed.
 - **Who reads an estimate:** never the customer, on the report or in its wording. The protocol check does not count it as proof of the right rate, the re-service sheet does not start from it, and the state export says "Area Estimated".
