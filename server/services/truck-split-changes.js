@@ -10,7 +10,7 @@ const { workingTrucks, splitTrucks, splitOf } = require('./truck-split');
 
 const START_LOCK = 'truck-split:start';
 const round4 = (n) => Number(Number(n).toFixed(4));
-const refuse = (message, statusCode = 400, code = 'invalid_truck') => Object.assign(new Error(message), { statusCode, code, isOperational: true });
+const refuse = (message, statusCode, code) => Object.assign(new Error(message), { statusCode, code, isOperational: true });
 
 async function firstToUseStock(conn, trucks) {
   const row = await conn('product_inventory_movements').where({ movement_type: 'usage' })
@@ -26,6 +26,7 @@ async function startTrucks(conn = db) {
   if ((await workingTrucks(conn)).length < 2 || await truckStock.trucksStartedAt(conn)) return false;
   return conn.transaction(async (trx) => {
     await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [START_LOCK]);
+    await operations.lockCatalogCreate(trx); // a product being added with stock is in the start, or refused
     if (await truckStock.trucksStartedAt(trx)) return false;
     const trucks = await workingTrucks(trx);
     const first = await firstToUseStock(trx, trucks);
@@ -94,7 +95,7 @@ async function countTruck(trx, { product, input, truck, options }) {
   // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
   const otherTrucksCountedAt = Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
   const saved = await operations.adjustStock(product.id, { ...input, setTotal: round4(total) }, {
-    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, otherTrucksCountedAt, countedAt: new Date().toISOString() },
+    ...options, extraMetadata: { ...options.extraMetadata, truckId: truck.truckId, truckQuantity: input.setTotal, ...(!gap && { roster: truckStock.rosterOf(trucks) }), otherTrucksCountedAt, countedAt: new Date().toISOString() },
   });
   await saveCount(saved.product);
   return saved;
@@ -108,7 +109,7 @@ async function adjustForOffice(productId, { technicianId, ...input }, options = 
     if (!split && technicianId) throw trucksChanged();
     if (!split) return operations.adjustStock(productId, input, { ...options, trx });
     const truck = split.trucks.find((row) => row.technicianId === technicianId);
-    if (!truck) throw refuse('Pick a truck.');
+    if (!truck) throw trucksChanged(); // or the form was opened before the second truck
     const product = await lockProduct(trx, productId);
     const key = operations.idempotencyOf({ ...input, technicianId }, options);
     const replay = await operations.savedAdjustment(trx, product, key);
@@ -126,7 +127,7 @@ async function moveBetweenTrucks(productId, input, options = {}) {
     const split = await lockedSplit(trx);
     if (!split && await truckStock.trucksStartedAt(trx)) throw trucksChanged();
     const working = (id) => split.trucks.some((truck) => truck.technicianId === id);
-    if (split && !(working(input.fromTechnicianId) && working(input.toTechnicianId))) throw refuse('Pick both trucks.');
+    if (split && !(working(input.fromTechnicianId) && working(input.toTechnicianId))) throw trucksChanged();
     const key = operations.idempotencyOf(input, options);
     const replay = await operations.savedAdjustment(trx, await lockProduct(trx, productId), key);
     return replay || operations.recordGarageTechTransfer(productId, input, { ...options, trx, extraMetadata: key });

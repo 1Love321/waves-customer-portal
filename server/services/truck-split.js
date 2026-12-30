@@ -78,7 +78,7 @@ async function reconciled(productId, conn) {
 async function allCountedAt(productId, conn = db) {
   const counts = await recentCounts(conn, productId);
   if (!counts.length) return null;
-  const split = counts.some((count) => count.trucks) ? await splitTrucks(conn) : null;
+  const split = await splitTrucks(conn);
   if (split && !await reconciled(productId, conn)) return null;
   const newest = (split ? split.trucks.map((truck) => truck.technicianId) : [null]).map((technicianId) => countFor(counts, technicianId));
   return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));

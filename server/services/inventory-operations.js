@@ -791,6 +791,7 @@ async function createCatalogProduct(fields, options = {}) {
     }).returning('*');
 
     if (initialStock != null) {
+      await require('./truck-split').refuseTotal(trx);
       await trx('product_inventory_movements').insert({
         product_id: inserted.id,
         movement_type: 'correction',

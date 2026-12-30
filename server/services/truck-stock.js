@@ -42,9 +42,12 @@ function changeOf(move, technicianId) {
 // Use the company total never lost, because an earlier count had it already (inventory-count-guard.js stockHoldFor).
 const inCountBefore = (move, at) => Boolean(move.metadata?.stockUnchanged) && new Date(move.metadata.countedAt) <= at;
 
+// A row's own time to the microsecond, in milliseconds: a Date cannot tell two rows of one millisecond apart.
+const at = (conn) => conn.raw('extract(epoch from m.created_at) * 1000 as at');
+
 // The count already has a visit done before it, even when that visit is closed out afterwards. The start of a second truck
 // is no count: it took over the company's number, which such a visit still has to come off, unless it never came off that.
-const isAfter = (move, count) => move.created_at > count.created_at && !inCountBefore(move, count.created_at)
+const isAfter = (move, count) => Number(move.at) > Number(count.at) && !inCountBefore(move, count.created_at)
   && !(isCounted(count) && move.scheduled_service_id && usedBeforeCount({ scheduledService: move, serviceRecord: move }, { countedAt: count.created_at }));
 
 // Below zero when more was used than the truck was known to hold.
@@ -62,7 +65,7 @@ function latestCounts(conn, technicianIds, { productIds, since } = {}) {
     .where({ 'm.movement_type': 'truck_count' }).whereIn('m.technician_id', technicianIds)
     .modify((q) => { if (productIds) q.whereIn('m.product_id', productIds); if (since) q.where('m.created_at', '>=', since); })
     .distinctOn('m.technician_id', 'm.product_id').orderBy(['m.technician_id', 'm.product_id', { column: 'm.created_at', order: 'desc' }])
-    .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', 'm.metadata', 'p.name', 'p.inventory_unit', 'p.active');
+    .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', at(conn), 'm.metadata', 'p.name', 'p.inventory_unit', 'p.active');
 }
 
 // `fromStart`: what the truck began with, and nothing came in since.
@@ -79,13 +82,26 @@ async function trucksStartedAt(conn = db) {
   return row?.at || null;
 }
 
-// One row per technician and product, counted or not: a truck nobody counted held none when the second truck started.
+// Counts that left nothing unexplained (truck-split-changes.js), newest first: a technician with no truck then held none.
+const fullCounts = (conn, productIds, since) => conn('product_inventory_movements as m').where({ 'm.movement_type': 'correction' }).whereIn('m.product_id', productIds)
+  .where('m.created_at', '>=', since).whereRaw("m.metadata->'roster' IS NOT NULL").orderBy('m.created_at', 'desc').select('m.product_id', 'm.created_at', at(conn), 'm.metadata');
+
+// One row per technician and product, counted or not. A truck nobody counted held none when the second truck started, or, for a
+// technician who was away since, at the last full count.
 async function startedCounts(conn, technicianIds, products, startedAt) {
-  const counted = await latestCounts(conn, technicianIds, { productIds: products.map((product) => product.id), since: startedAt });
+  const productIds = products.map((product) => product.id);
+  const full = await fullCounts(conn, productIds, startedAt);
+  const start = { created_at: startedAt, at: startedAt.getTime() };
+  const away = (technicianId, productId) => full.find((row) => row.product_id === productId && !row.metadata.roster.includes(technicianId)) || start;
+  const counted = (await latestCounts(conn, technicianIds, { productIds, since: startedAt }))
+    .filter((row) => Number(row.at) >= Number(away(row.technician_id, row.product_id).at));
   const key = (technicianId, productId) => `${technicianId}:${productId}`;
   const have = new Map(counted.map((row) => [key(row.technician_id, row.product_id), row]));
-  return products.flatMap((product) => technicianIds.map((technicianId) => have.get(key(technicianId, product.id))
-    || { technician_id: technicianId, product_id: product.id, quantity: 0, unit: product.inventory_unit, created_at: startedAt, name: product.name, inventory_unit: product.inventory_unit }));
+  return products.flatMap((product) => technicianIds.map((technicianId) => {
+    const { created_at, at: time } = away(technicianId, product.id);
+    return have.get(key(technicianId, product.id))
+      || { technician_id: technicianId, product_id: product.id, quantity: 0, unit: product.inventory_unit, created_at, at: time, name: product.name, inventory_unit: product.inventory_unit };
+  }));
 }
 
 /**
@@ -110,7 +126,7 @@ function movesSince(conn, counts) {
     .where('m.created_at', '>=', new Date(Math.min(...counts.map((count) => count.created_at.getTime()))))
     .whereRaw("m.metadata->>'undoOfMovementId' IS NULL")
     .whereRaw("NOT EXISTS (SELECT 1 FROM product_inventory_movements u WHERE u.product_id = m.product_id AND u.metadata->>'undoOfMovementId' = m.id::text)")
-    .select('m.product_id', 'm.technician_id', 'm.movement_type', 'm.quantity', 'm.unit', 'm.metadata', 'm.created_at', 'm.scheduled_service_id',
+    .select('m.product_id', 'm.technician_id', 'm.movement_type', 'm.quantity', 'm.unit', 'm.metadata', 'm.created_at', at(conn), 'm.scheduled_service_id',
       'ss.arrived_at', 'ss.check_in_time', 'ss.actual_start_time', 'ss.scheduled_date', 'sr.started_at', 'sr.service_date');
 }
 
