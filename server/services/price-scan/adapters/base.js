@@ -20,6 +20,7 @@ const {
   quantityToOz,
   verifyMatch,
   epaKey,
+  isOurProduct,
   otherSizeOffers,
   withOtherPacks,
 } = require('../extract');
@@ -440,13 +441,13 @@ function shortSearchQuery(product) {
 //   UNBUYABLE   verified but out of stock / backorder (compare drops it, so any buyable
 //               match must beat it, even one found later)
 //   UNVERIFIED  a priced page that did not confirm (a precise 'unverified' skip)
-const CANDIDATE_TIER = Object.freeze({ IDEAL: 0, BUYABLE: 1, UNBUYABLE: 2, UNVERIFIED: 3, NONE: 4 });
+const CANDIDATE_TIER = Object.freeze({ IDEAL: 0, BUYABLE: 1, UNBUYABLE: 2, OTHER_SIZES: 3, UNVERIFIED: 4, NONE: 5 });
 function candidateTier(cand, product) {
   const verdict = verifyMatch(
     { name: cand.name, text: cand.text, quantity: cand.quantity, competingOffers: cand.competing_same_size },
     product,
   );
-  if (!verdict.matched) return CANDIDATE_TIER.UNVERIFIED;
+  if (!verdict.matched) return isOurProduct(cand, product) ? CANDIDATE_TIER.OTHER_SIZES : CANDIDATE_TIER.UNVERIFIED;
   if (isUnavailable(cand)) return CANDIDATE_TIER.UNBUYABLE;
   const epaOk = !(product && product.epaReg) || verdict.signals.epa;
   return epaOk ? CANDIDATE_TIER.IDEAL : CANDIDATE_TIER.BUYABLE;
@@ -668,7 +669,7 @@ function makeAdapter(config) {
     // been the real match), so we must not let a priced-but-unverified page report a
     // clean 'unverified' — that reads as "found it, no match here, don't retry" when the
     // truth is "a fetch failed, retry". Only a verified match suppresses the error.
-    if (bestTier >= CANDIDATE_TIER.UNVERIFIED && candidateError) throw candidateError;
+    if (bestTier >= CANDIDATE_TIER.OTHER_SIZES && candidateError) throw candidateError;
     // A verified match wins; else the best priced page is a precise 'unverified' skip
     // (we did reach a page, it just didn't confirm).
     return best;

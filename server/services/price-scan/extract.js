@@ -487,15 +487,16 @@ function pickVariantOffer(variants, opts = {}) {
 const sizedVariants = ({ variants, optionCardTexts }) => (Array.isArray(variants) && variants.length ? variants : variantsFromOptionCards(optionCardTexts));
 
 // The same page's offers in every other pack size, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
-// smaller pack is worth keeping too.
+// smaller pack is worth keeping too. Only the same size is one size here: 24 oz and 25 oz are two packs.
+const SAME_PACK = 0.005;
 function otherSizeOffers(variants, targetOz) {
-  const isSame = (a, b) => Math.abs(a - b) / b <= 0.05;
+  const isSame = (a, b) => Math.abs(a - b) / b <= SAME_PACK;
   const sizes = [];
   for (const { size } of variants || []) {
     const oz = quantityToOz(extractSizeToken(normalizeSizeLabel(size)));
     if (oz && ![targetOz, ...sizes].some((known) => known && isSame(oz, known))) sizes.push(oz);
   }
-  return sizes.map((oz) => pickVariantOffer(variants, { targetOz: oz })).filter(Boolean);
+  return sizes.map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
 }
 
 // A page's candidate with its other packs beside it. A page without our size still gives its other packs: it is then no match itself.
@@ -878,6 +879,9 @@ function isSameProduct({ name, text, competing_same_size: competingOffers }, pro
   return verifyMatch({ name, text, competingOffers, quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched;
 }
 
+// A page that is our product and only lacks our size: its other packs are worth keeping.
+const isOurProduct = (page, product) => ((page && page.other_packs) || []).some((pack) => isSameProduct(pack, product));
+
 module.exports = {
   AVAILABILITY,
   mapAvailability,
@@ -901,6 +905,7 @@ module.exports = {
   tokenOverlap,
   verifyMatch,
   isSameProduct,
+  isOurProduct,
   namesConflict,
   epaKey,
 };

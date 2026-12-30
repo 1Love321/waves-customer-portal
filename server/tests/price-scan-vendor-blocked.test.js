@@ -342,9 +342,9 @@ describe('candidateTier: one ranking for a scraped candidate', () => {
   test('a priced page at another size does not confirm: UNVERIFIED', () => {
     expect(candidateTier(page({ name: 'Termidor SC Termiticide/Insecticide - 20 oz', quantity: '20 oz' }), product)).toBe(CANDIDATE_TIER.UNVERIFIED);
   });
-  test('lower is better: IDEAL < BUYABLE < UNBUYABLE < UNVERIFIED < NONE', () => {
+  test('lower is better: IDEAL < BUYABLE < UNBUYABLE < OTHER_SIZES < UNVERIFIED < NONE', () => {
     const t = CANDIDATE_TIER;
-    expect([t.IDEAL, t.BUYABLE, t.UNBUYABLE, t.UNVERIFIED, t.NONE]).toEqual([0, 1, 2, 3, 4]);
+    expect([t.IDEAL, t.BUYABLE, t.UNBUYABLE, t.OTHER_SIZES, t.UNVERIFIED, t.NONE]).toEqual([0, 1, 2, 3, 4, 5]);
   });
 });
 
@@ -364,5 +364,16 @@ describe('a page that lists several pack sizes', () => {
   test('gives the others when it does not have our size, and nothing when it lists no size', async () => {
     expect(packsOf(await read(sizes, '55 gal'))).toHaveLength(3);
     expect(await read([], '1 gal')).toBeNull();
+  });
+  test('sizes a little apart stay two packs: 25 oz can cost less per ounce than 24 oz', async () => {
+    const found = await read([{ size: '24 oz', price: 24 }, { size: '25 oz', price: 24.5 }], '1 gal');
+    expect(found.other_packs.map((pack) => pack.quantity)).toEqual(['24 oz', '25 oz']);
+  });
+  test('a page of our product without our size ranks above another product', () => {
+    const { candidateTier, CANDIDATE_TIER } = require('../services/price-scan/adapters/base');
+    const product = { productName: 'Zorvex TC Insecticide', quantity: '1 gal' };
+    const page = (name) => ({ name, quantity: '2.5 Gallon', price: 180, other_packs: [{ name, quantity: '2.5 Gallon', price: 180 }] });
+    expect(candidateTier(page('Zorvex TC Insecticide'), product)).toBe(CANDIDATE_TIER.OTHER_SIZES);
+    expect(candidateTier(page('Quilbar Fungicide'), product)).toBe(CANDIDATE_TIER.UNVERIFIED);
   });
 });

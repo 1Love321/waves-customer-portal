@@ -8,7 +8,7 @@
 // reliable than scraping the DOM, so this adapter searches (/search?q=), picks the best
 // product link, then reads .js and size-matches via the shared pickVariantOffer.
 const { searchQuery, selectSearchCandidates, targetOzOf, vendorIds } = require('./base');
-const { pickVariantOffer, otherSizeOffers, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct } = require('../extract');
+const { pickVariantOffer, otherSizeOffers, withOtherPacks, extractSizeToken, verifyMatch, isSameProduct, isOurProduct } = require('../extract');
 const { isUnavailable } = require('../compare');
 // Approved storefront hosts — the weekly scan navigates the server browser to this origin,
 // so the adapter MUST anchor the actual hostname to the allowlist before navigating. Shared
@@ -237,7 +237,6 @@ function fallbackCandidate(data, productUrl, ctx) {
 }
 
 // Of two pages without our size, the one that is our product: its other packs are worth keeping. Else the first.
-const isOurProduct = (page, product) => ((page && page.other_packs) || []).some((pack) => isSameProduct(pack, product));
 const betterFallback = (kept, page, product) => (!kept || (!isOurProduct(kept, product) && isOurProduct(page, product)) ? page : kept);
 
 // Tier of a size-matched candidate: 0 = failed verification, 1 = verified but unbuyable,
