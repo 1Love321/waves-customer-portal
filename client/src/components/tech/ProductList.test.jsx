@@ -46,7 +46,7 @@ describe('ProductList', () => {
     screen.getByRole('button', { name: 'Didn’t use' }).focus();
     dropProduct('Alpha SC');
     expect(isOnVisit('Alpha SC')).toBe(false);
-    expect(document.activeElement).toBe(within(line).getByRole('button', { name: 'Alpha SC — not used' }));
+    expect(document.activeElement).toBe(within(line).getByRole('button', { name: 'Alpha SC, not used' }));
     fireEvent.click(document.activeElement);
     expect(isOnVisit('Alpha SC')).toBe(true);
     expect(screen.getByText('Alpha SC fields')).toBeTruthy();

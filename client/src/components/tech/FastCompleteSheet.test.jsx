@@ -63,11 +63,11 @@ describe('FastCompleteSheet', () => {
     const request = makeRequest();
     render(<FastCompleteSheet service={SERVICE} request={request} onClose={() => {}} />);
 
-    await screen.findByRole('button', { name: 'Taurus SC — How much?' });
+    await screen.findByRole('button', { name: 'Taurus SC, How much?' });
     sprayBothTanks();
-    expect(screen.getByRole('button', { name: 'Taurus SC — ¾ gal · 0.3 fl oz' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus — 2 gal · 1.25 fl oz' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant — 2 gal · 0.13 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC, ¾ gal · 0.3 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO Crosscheck Plus, 2 gal · 1.25 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'LESCO 90/10 Nonionic Surfactant, 2 gal · 0.13 fl oz' })).toBeTruthy();
   });
 
   test('A tap strikes a product through instead of removing it; tapping it again restores it', async () => {
@@ -77,7 +77,7 @@ describe('FastCompleteSheet', () => {
     expect(isOnVisit('Taurus SC')).toBe(true);
     dropProduct('Taurus SC');
     // Still rendered: struck through, not gone.
-    fireEvent.click(screen.getByRole('button', { name: 'Taurus SC — not used' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Taurus SC, not used' }));
     expect(isOnVisit('Taurus SC')).toBe(true);
   });
 

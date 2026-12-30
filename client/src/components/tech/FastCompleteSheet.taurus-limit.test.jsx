@@ -71,7 +71,7 @@ describe('FastCompleteSheet Taurus yearly limit', () => {
     const threeLow = { high: 0, low: 3, count: 3, eligible: true, eligibleHigh: false, year: 2026 };
     await open(threeLow);
     typeGallons('Taurus SC', '8');
-    expect(screen.getByRole('button', { name: 'Taurus SC — 8 gal · 3.2 fl oz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Taurus SC, 8 gal · 3.2 fl oz' })).toBeTruthy();
     expect(screen.queryByText(/yearly (Taurus )?limit/)).toBeNull();
   });
 

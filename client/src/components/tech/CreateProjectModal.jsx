@@ -260,11 +260,11 @@ async function deliverHeldInvoice(call, ask) {
 function chemistryNote(key, chemistry) {
   const notes = {
     ok: {
-      concentration_pct: 'Auto-filled with the label’s standard pre-construction dilution — overtype to record a different labeled rate.',
+      concentration_pct: 'Auto-filled with the label’s standard pre-construction dilution. Overtype to record a different labeled rate.',
     },
     not_applicable: {
       product_name: chemistry?.note,
-      concentration_pct: 'Not applicable for this product — kept blank on the certificate.',
+      concentration_pct: 'Not applicable for this product, kept blank on the certificate.',
     },
   };
   return notes[chemistry?.status]?.[key];
@@ -1546,7 +1546,7 @@ export default function CreateProjectModal({
       const notes = String(suggested.previous_treatment_notes || '').trim();
       const evidence = String(suggested.previous_treatment_evidence || '').trim();
       if (!notes && !evidence) {
-        setTreatmentExtract({ status: 'done', message: 'No treatment details could be read from that photo — verify on site.' });
+        setTreatmentExtract({ status: 'done', message: 'No treatment details could be read from that photo. Verify on site.' });
         return;
       }
       // The tech explicitly asked to read THIS photo, so a readable sticker
@@ -1606,7 +1606,7 @@ export default function CreateProjectModal({
         status: 'done',
         message: [
           evidenceUpgraded ? 'Evidence of previous treatment changed to "Yes" based on the photo.' : '',
-          'Extracted from photo — verify before filing.',
+          'Extracted from photo. Verify before filing.',
           ...reviewNotes,
         ].filter(Boolean).join(' '),
       });
@@ -1625,7 +1625,7 @@ export default function CreateProjectModal({
     // close the modal, silently discarding the AI-read treatment details
     // (Codex P2 on #2748) — the save is a moment behind the photo anyway.
     if (treatmentExtract.status === 'working') {
-      return 'Photo extraction is still running — it fills the Previous Treatment fields when it finishes.';
+      return 'Photo extraction is still running. It fills the Previous Treatment fields when it finishes.';
     }
     if (projectType === WDO_PROJECT_TYPE) {
       const contradiction = wdoSectionTwoContradictionClient(findings);

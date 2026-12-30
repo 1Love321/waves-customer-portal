@@ -66,12 +66,12 @@ it('counts one with the first tap on its tile, more with +1, and a tap on the ti
     return <ProductSlides rows={materials.tiles.rows}>{materials.tiles.lines(false)}</ProductSlides>;
   }
   render(<Row />);
-  tap('Glue boards — not used');
+  tap('Glue boards, not used');
   expect(sent()).toEqual({ materialsUsed: [{ productId: 'boards', amount: 1 }] });
   tap('1 more: Glue boards');
   tap('1 more: Glue boards');
   expect(sent()).toEqual({ materialsUsed: [{ productId: 'boards', amount: 3 }] });
-  tap('Glue boards — 3');
+  tap('Glue boards, 3');
   expect(sent()).toEqual({});
   expect(screen.queryByRole('button', { name: '1 more: Glue boards' })).toBeNull();
 });

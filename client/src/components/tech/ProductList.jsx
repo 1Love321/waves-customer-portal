@@ -98,7 +98,7 @@ function ProductLine({ row, look, id, open, locked, detail, notice, suggested, e
     <div role="group" aria-label={row.name} className="tech-product-line">
       <ProductTileButton
         tileRef={tileRef} detail={detail} off={!active} {...look} editing={open} disabled={locked}
-        ariaProps={{ 'aria-expanded': open, 'aria-controls': open ? id : undefined, 'aria-label': active ? undefined : `${row.name} — ${suggested ? detail : 'not used'}` }}
+        ariaProps={{ 'aria-expanded': open, 'aria-controls': open ? id : undefined, 'aria-label': active ? undefined : `${row.name}, ${suggested ? detail : 'not used'}` }}
         onClick={onTap}
       />
       {(active || suggested) && notice}
