@@ -8,7 +8,7 @@ import useVisiblePageRefresh from "../../../hooks/useVisiblePageRefresh";
 import { formatETDateTime } from "../../../lib/timezone";
 import { adminFetch } from "../../../utils/admin-fetch";
 
-const when = (iso) => formatETDateTime(new Date(iso), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+export const when = (iso) => formatETDateTime(new Date(iso), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export function useAgentChecks() {
   const read = useKeptRead("agents:checks", () => adminFetch("/admin/agents/checks"), { anyWidth: true });
