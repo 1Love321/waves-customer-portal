@@ -641,13 +641,20 @@ function resolveEffectiveCustomerForScope(intake, opts) {
 function technicianNote(intake, note) {
   const written = clientNote(note);
   const stored = intake.client_scope ? intake.estimate?.notes : '';
-  return stored && clientNote(stored) === written ? stored : written;
+  if (!stored) return written;
+  if (clientNote(stored) === written) return stored;
+  return written;
 }
 
 function savedNote(intake, raw, isAdmin) {
   if (isAdmin) return String(raw.notes || '');
   const written = technicianNote(intake, raw.notes);
-  return clientEstimates.keptOfficeNote(intake, written) || written;
+  const kept = clientEstimates.keptOfficeNote(intake, written);
+  if (kept) return kept;
+  // The page holds the first part of a long note, so saving a change to it would lose the rest.
+  const stored = String((intake.client_scope && intake.estimate?.notes) || '').trim();
+  if (written !== stored && stored.length > clientNote(stored).length) throw new WalkupError(409, 'The note on this estimate is long. Ask the office to change it.', 'OFFICE_NOTE');
+  return written;
 }
 
 function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
@@ -801,9 +808,17 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
   return { ...saved, dryRun };
 }
 
+// The office can move the visit to another home while the page is open, and the page's sizes are for the first one.
+function assertSameHome(intake, body) {
+  const shown = body?.address || body?.estimateData?.inputs?.address;
+  if (!intake.client_scope || !shown || require('./estimate-walkthrough-snapshot').sameHome(shown, intake.submitted_address)) return;
+  throw new WalkupError(409, 'The address on this visit changed. Open it again before saving.', 'ADDRESS_CHANGED');
+}
+
 async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now, persistence }) {
   // Never answered with the other estimate: the page would take it for the quote on its screen, and send it.
   if (intake.client_scope && intake.estimate_id) throw new WalkupError(409, 'This visit already has an estimate. Open it from the visit.', 'ESTIMATE_EXISTS');
+  assertSameHome(intake, body);
   if (intake.estimate_id) {
     const existing = await trx('estimates').where({ id: intake.estimate_id }).whereNull('archived_at').first();
     if (existing) return { estimate: existing, reused: true, dryRun: false };

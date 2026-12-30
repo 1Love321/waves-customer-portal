@@ -84,7 +84,8 @@ async function isListDiscount(database, data) {
   const inputs = isObj(data.inputs) ? data.inputs : {};
   if (!inputs.manualDiscountPreset || inputs.manualDiscountPreset === '__custom__') return false;
   const { resolveCatalogDiscount } = require('./pricing-engine/tech-catalog-discount');
-  const row = await resolveCatalogDiscount(database, inputs.manualDiscountPreset, { byTechnician: false })
+  // Read as the technician: one they may not give is refused at their save, so it is the office's price.
+  const row = await resolveCatalogDiscount(database, inputs.manualDiscountPreset)
     .catch((err) => { if (err.failClosed) return null; throw err; });
   const stored = require('./estimate-manual-discount-replay').storedManualDiscountCandidates(data).filter((discount) => Number(discount?.value) > 0);
   const same = (type, value) => type === row.type && Number(value) === row.value;
@@ -97,7 +98,8 @@ const EARLIER_SEND = ['tech_send_uncertain', 'tech_send_not_sent'];
 // The walk-up intake behind an estimate (its consent and send limit still hold) and what the technician tool held it for.
 async function sendRecords(database, estimate, who) {
   if (!estimate) return {};
-  const intake = await database('tech_walkup_intakes').where({ estimate_id: estimate.id }).orderBy('created_at', 'desc').first('id', 'technician_id', 'typed_by_tech', 'send_count');
+  const intake = await database('tech_walkup_intakes').where({ estimate_id: estimate.id }).orderBy('created_at', 'desc').first('id', 'technician_id', 'typed_by_tech', 'send_count', 'revoked_at');
+  if (intake?.revoked_at) throw refuse(404, 'Estimate not found.', 'NOT_FOUND');
   const tool = await database('tech_estimates').where({ estimate_id: estimate.id }).first('office_first_reasons');
   const Raises = require('./tech-estimate-price-raises');
   const raised = tool && Raises.recurringOrInstallRaiseMap(Raises.appliedRaisesFromEstimate(estimate));
@@ -152,11 +154,12 @@ function officeSetPrice(data, fromList) {
   const options = { ...data.engineRequest?.options };
   const engineInputs = { ...data.engineInputs }; // an AI draft keeps its price here
   // What the engine worked out, and the website's own record of its setup fee, are not prices the office typed.
-  const kept = { ...data, result: undefined, engineResult: undefined, setupFeeQuote: undefined, inputs, engineInputs, engineRequest: { ...data.engineRequest, options } };
+  const kept = { ...data, result: undefined, engineResult: undefined, setupFeeQuote: undefined, inputs, engineInputs, summary: { ...data.summary }, engineRequest: { ...data.engineRequest, options } };
   if (fromList) {
     for (const key of Object.keys(inputs)) if (key.startsWith('manualDiscount')) delete inputs[key];
     delete options.manualDiscount;
     delete engineInputs.manualDiscount;
+    delete kept.summary.manualDiscount;
   }
   if (require('./returning-setup-fee-waiver').returningSetupFeeWaiverOf(data)) delete kept.operatorPriceAdjustment;
   const { findActiveOperatorPriceAdjustment } = require('./pricing-engine/operator-price-adjustments');
@@ -367,7 +370,10 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
   });
   const answer = sendAnswer(reply);
   if ((!answer.sent || answer.uncertain) && !answer.replayed) {
-    await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate: scope.estimate, technician, channels: answer.channels }), scope.estimate_id);
+    // The office takes it from here, so the phone does not send it again. The bell reads the row as this send left it.
+    const [estimate] = await database('estimates').where({ id: scope.estimate_id })
+      .update({ last_send_error: EARLIER_SEND[answer.uncertain ? 0 : 1] }).returning('*');
+    await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate, technician, channels: answer.channels }), scope.estimate_id);
   }
   return answer;
 }

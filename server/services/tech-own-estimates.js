@@ -48,6 +48,7 @@ async function listOwnEstimates(technicianId, { now = new Date() } = {}) {
     .leftJoin('tech_estimates as t', (join) => join.on('t.estimate_id', 'e.id').andOnVal('t.technician_id', technicianId))
     .whereNull('e.archived_at')
     .whereRaw("e.source IS DISTINCT FROM 'one_tap_purchase'") // a customer's own checkout in progress
+    .whereNotExists(db('tech_walkup_intakes').whereRaw('estimate_id = e.id').whereNotNull('revoked_at').select(db.raw('1')))
     .where((own) => own.whereNotNull('w.id').orWhereNotNull('t.estimate_id').orWhereIn('e.customer_id', routeCustomers())
       // Started on a visit. A walk-up quote is theirs through its intake, until that is revoked.
       .orWhere((made) => made.where('e.created_by_technician_id', technicianId).whereNotExists(db('tech_walkup_intakes').whereRaw('estimate_id = e.id').select(db.raw('1')))))

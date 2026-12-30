@@ -50,12 +50,13 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   });
   beforeEach(async () => {
     process.env.GATE_WALKUP_TECH_ESTIMATE = 'true';
+    process.env.GATE_TECH_ESTIMATE_DISCOUNTS = 'true';
     jest.clearAllMocks();
     trx = await database.transaction();
     require('../models/db').connection = trx;
     mockStaff = await technician();
   });
-  afterEach(async () => { delete process.env.GATE_WALKUP_TECH_ESTIMATE; if (trx) await trx.rollback(); });
+  afterEach(async () => { delete process.env.GATE_WALKUP_TECH_ESTIMATE; delete process.env.GATE_TECH_ESTIMATE_DISCOUNTS; if (trx) await trx.rollback(); });
   afterAll(async () => {
     if (server) await new Promise((resolve) => { server.close(resolve); });
     await database?.destroy();
@@ -84,6 +85,12 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
       customer_email: 'route@example.invalid', address: ADDRESS, monthly_total: 59, pricing_authority: 'SERVER', estimate_data: JSON.stringify(quote()), ...fields,
     }).returning('*'))[0];
   }
+  const walkup = (taker, customerId) => ({
+    id: randomUUID(), technician_id: taker.id, customer_id: customerId, customer_was_created: true, had_existing_customer_match: false,
+    submitted_first_name: 'Route', submitted_last_name: 'Sample', submitted_email: 'route@example.invalid', submitted_address: ADDRESS,
+    consent_phone_normalized: '+19415550142', submitted_phone_raw: '9415550142', consent_at: new Date(), consent_text_version: 'v', consent_text: 't',
+    expires_at: new Date(Date.now() + 86400000), idempotency_key: randomUUID(),
+  });
   async function call(path, method = 'GET', body = undefined) {
     const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
@@ -206,6 +213,29 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     delivered.mockResolvedValueOnce({ sent: false, channels: { sms: { ok: false, error: 'blocked' } } });
     expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: false });
     expect(mockBell.ringSendFailed).toHaveBeenCalledWith(expect.objectContaining({ channels: { sms: { ok: false, error: 'blocked' } } }));
+    // The office has it now, so a second try from the phone does not go.
+    delivered.mockClear();
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ code: 'OFFICE_SENDS' });
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  test('a send that went by text but may not have by email tells the office about that send', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    const wentAt = new Date();
+    delivered.mockImplementationOnce(async () => {
+      await trx('estimates').where({ id: est.id }).update({ status: 'sent', sent_at: wentAt });
+      return { sent: true, channels: { sms: { ok: true }, email: { ok: false, uncertain: true } } };
+    });
+    await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) });
+    expect(mockBell.ringSendFailed.mock.calls.map(([bell]) => bell.estimate.sent_at)).toEqual([wentAt]);
+  });
+
+  test('a revoked walk-up quote is not listed and does not open', async () => {
+    const { customerId } = await client(mockStaff);
+    const est = await officeEstimate(customerId);
+    await trx('tech_walkup_intakes').insert({ ...walkup(mockStaff, customerId), estimate_id: est.id, revoked_at: new Date() });
+    expect((await call('/mine')).body).toEqual([]);
+    expect((await call(`/intakes/estimate-${est.id}`)).status).toBe(404);
   });
 
   test.each([
@@ -239,12 +269,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     const est = await officeEstimate(customerId);
     const taker = await technician();
     const intake = (fields) => trx('tech_walkup_intakes').where({ estimate_id: est.id }).update(fields);
-    await trx('tech_walkup_intakes').insert({
-      id: randomUUID(), technician_id: taker.id, estimate_id: est.id, customer_id: customerId, customer_was_created: true, had_existing_customer_match: false,
-      submitted_first_name: 'Route', submitted_last_name: 'Sample', submitted_email: 'route@example.invalid', submitted_address: ADDRESS,
-      consent_phone_normalized: '+19415550142', submitted_phone_raw: '9415550142', consent_at: new Date(), consent_text_version: 'v', consent_text: 't', typed_by_tech: true,
-      expires_at: new Date(Date.now() - 86400000), idempotency_key: randomUUID(),
-    });
+    await trx('tech_walkup_intakes').insert({ ...walkup(taker, customerId), estimate_id: est.id, typed_by_tech: true, expires_at: new Date(Date.now() - 86400000) });
     const scopeId = `estimate-${est.id}`;
     expect((await call(`/intakes/${scopeId}`)).body).toMatchObject({ smsAllowed: false, maxSends: 3 });
     const expectedEditVersion = await versionOf(est.id);
@@ -288,6 +313,27 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(saved.status).toBe(200);
     const row = await stored(est.id);
     expect([row.notes, row.estimate_data.inputs.notes]).toEqual([notes, notes]);
+
+    const changed = `Gate on the right. ${notes.slice(18)}`;
+    Object.assign(next.inputs, { notes: changed });
+    const refused = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), notes: changed, estimateData: next });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'OFFICE_NOTE' } });
+    expect((await stored(est.id)).notes).toBe(notes);
+  });
+
+  test("a long hidden office note does not stop a technician's save", async () => {
+    const notes = `Office: ${'dog bites. '.repeat(150)}`.trim();
+    const est = await officeEstimate((await client(mockStaff)).customerId, { notes });
+    const saved = await call(`/intakes/estimate-${est.id}/estimates/${est.id}`, 'PUT', { expectedEditVersion: await versionOf(est.id), notes: '', estimateData: quote(2600) });
+    expect(saved.status).toBe(200);
+    expect((await stored(est.id)).notes).toBe(notes);
+  });
+
+  test('a first save stops when the office moved the visit to another home', async () => {
+    const { customerId, visit } = await client(mockStaff);
+    await trx('customers').where({ id: customerId }).update({ address_line1: '99 Other Street' });
+    expect(await call(`/intakes/visit-${visit.id}/estimates`, 'POST', { estimateData: quote() })).toMatchObject({ status: 409, body: { code: 'ADDRESS_CHANGED' } });
+    expect(await trx('estimates').where({ customer_id: customerId })).toEqual([]);
   });
 
   test('an older price is saved once before it goes, and one the customer has goes to the office', async () => {
@@ -371,15 +417,19 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     Object.assign(data.inputs, { manualDiscountPreset: 'military', manualDiscountType: 'PERCENT', manualDiscountValue: String(Number(row.amount)), manualDiscountInternalReason: 'office only' });
     data.engineRequest.options.manualDiscount = discount;
     data.result = { manualDiscount: discount, totals: { manualDiscount: discount } };
+    data.summary = { manualDiscount: discount }; // the office builder saves a copy here
     const { customerId } = await client(mockStaff);
     const listed = await officeEstimate(customerId, { estimate_data: JSON.stringify(data) });
     const source = await call(`/intakes/estimate-${listed.id}/estimates/${listed.id}/edit-source`);
     expect(source.body.editable).toBe(true);
     expect(JSON.stringify(source.body)).not.toContain('office only');
+    delete process.env.GATE_TECH_ESTIMATE_DISCOUNTS;
+    expect((await call(`/intakes/estimate-${listed.id}/estimates/${listed.id}/edit-source`)).body.editable).not.toBe(true);
+    process.env.GATE_TECH_ESTIMATE_DISCOUNTS = 'true';
 
     const changed = structuredClone(data);
     changed.inputs.manualDiscountValue = '15';
-    for (const spot of [changed.engineRequest.options, changed.result, changed.result.totals]) spot.manualDiscount.value = 15;
+    for (const spot of [changed.engineRequest.options, changed.result, changed.result.totals, changed.summary]) spot.manualDiscount.value = 15;
     const adjusted = await officeEstimate(customerId, { estimate_data: JSON.stringify(changed) });
     expect((await call(`/intakes/estimate-${adjusted.id}`)).body.readOnly.reason).toBe('The office set this price. Ask them to change it.');
     expect(await call(`/intakes/estimate-${adjusted.id}/estimates/${adjusted.id}`, 'PUT', { expectedEditVersion: await versionOf(adjusted.id), estimateData: quote() }))
