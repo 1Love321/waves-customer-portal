@@ -557,6 +557,7 @@ const RODENT_PROCEDURE_ONLY_KEYS = new Set([
   'rodent_sanitation_heavy', 'rodent_dead_animal_removal', 'rodent_dead_animal_sanitation', 'rodent_trapping_sanitation', 'rodent_trapping_exclusion_sanitation',
 ]);
 const NONCHEMICAL_FIELD_KEYS = new Set(['mud_dauber_removal', 'area_addon_web_sweep', 'wildlife_trapping']);
+const LAWN_JOB_KEYS = new Set(['plugging', 'lawn_soil_test']);
 const BILLING_ONLY_KEYS = new Set(['waveguard_membership', 'rodent_guarantee']);
 const BILLING_ONLY_NOTE = 'Plan or warranty item — no field protocol';
 const noProtocolNote = (category, serviceKey) => (
@@ -574,6 +575,7 @@ const NONCHEMICAL_FIELD_NOTE = 'Field procedure: steps only, no products on this
 function procedureOnlySpec(category, serviceKey) {
   if (category === 'inspection' && INSPECTION_PROCEDURE_ONLY[serviceKey]) return INSPECTION_PROCEDURE_ONLY[serviceKey];
   if (category === 'rodent' && RODENT_PROCEDURE_ONLY_KEYS.has(serviceKey)) return ['rodent', PROCEDURE_ONLY_NOTE];
+  if (LAWN_JOB_KEYS.has(serviceKey)) return ['lawn_jobs', NONCHEMICAL_FIELD_NOTE];
   if (NONCHEMICAL_FIELD_KEYS.has(serviceKey)) return ['field_nonchemical', NONCHEMICAL_FIELD_NOTE];
   return [];
 }
@@ -1675,7 +1677,7 @@ async function resolveVisitProducts({ facts, protocols, catalog, dbh = db, deps 
       source: `Published protocol · version ${structured.version}`,
       title: structured.window.title,
       objective: structured.window.goal || null,
-      visitNotes: [...procedureLines(plan.protocol?.objective), ...fertilizerSafetyNotes(structured.products, gate)],
+      visitNotes: stepNotes(plan.protocol, gate),
       steps: (structured.window.requiredTasks || []).map(task => String(task).replace(/_/g, ' ')),
       conditional: [],
       notes: structured.operatingSentence ? [structured.operatingSentence] : [],
@@ -1896,13 +1898,15 @@ function resolveProtocolLines(serviceType, scheduledDate, protocols, catalog, { 
 
 // Hide template costs without dropping restrictions elsewhere in the same
 // line (for example, an add-on-only scope beside a minimum office price).
-// The full fertilizer safety block for an N visit (a window with a gated spreader row), as one note.
-function fertilizerSafetyNotes(rows, propertyGate = {}) {
-  const rules = fertilizerSafetyRules(rows, {
-    municipality: propertyGate.municipality,
-    county: propertyGate.county,
-  });
-  return rules.length ? [`Fertilizer safety: ${rules.join(' ')}`] : [];
+// The step's own notes, then the full fertilizer safety block for a feeding visit (a window with a gated spreader row), as one note. A step
+// that is an inspection only (July off the 12-visit plan) has no such block, whatever its shared window holds.
+function stepNotes(protocol, propertyGate) {
+  const { structured, objective, base = [] } = protocol;
+  const visitNotes = procedureLines(objective);
+  if (base.length && base.every((item) => item.scope === 'INSPECTION_ONLY')) return visitNotes;
+  const rules = fertilizerSafetyRules(structured.products, { municipality: propertyGate.municipality, county: propertyGate.county });
+  if (rules.length) visitNotes.push(`Fertilizer safety: ${rules.join(' ')}`);
+  return visitNotes;
 }
 
 function procedureLines(text) {

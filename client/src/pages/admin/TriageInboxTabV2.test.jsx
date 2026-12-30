@@ -765,7 +765,7 @@ describe('FamilyEvidence — family account suggestions', () => {
   });
   it('says so when more accounts share the name than the card lists', () => {
     render(<FamilyEvidence payload={{ ...payload, more_accounts: true }} />);
-    expect(screen.getByText(/more accounts share this name — search by name/)).toBeInTheDocument();
+    expect(screen.getByText(/more accounts share this name, search by name/)).toBeInTheDocument();
   });
   it('opens the server-resolved survivor for a merged candidate', () => {
     render(<FamilyEvidence payload={payload} openCustomerIds={[B, A]} />);
@@ -916,7 +916,7 @@ describe('ConfirmEvidence — house-number conflict', () => {
       on_file_address: { address_line1: '1260 Example Street' },
     }} />);
     expect(screen.getByText('Caller said:')).toBeInTheDocument();
-    expect(screen.getByText('1240 Example Street — validated as 1250 Example Street')).toBeInTheDocument();
+    expect(screen.getByText('1240 Example Street, validated as 1250 Example Street')).toBeInTheDocument();
   });
 });
 
@@ -1423,7 +1423,7 @@ describe('call_prepay_choice card', () => {
     load();
     render(<TriageInboxTabV2 isAdmin />);
     const el = (await screen.findByText('Pat Sampleton')).closest('.py-4');
-    expect(within(el).getByText('Caller chose annual prepay — accept the estimate')).toBeInTheDocument();
+    expect(within(el).getByText('Caller chose annual prepay: accept the estimate')).toBeInTheDocument();
     expect(within(el).getByText(/Quarterly Pest Control Service · quarterly · 4 visits a year/)).toBeInTheDocument();
     expect(within(el).getByText(/\$472 \(a draft; it is not sent\)/)).toBeInTheDocument();
     expect(within(el).queryByRole('button', { name: /^accept$/i })).toBeNull();

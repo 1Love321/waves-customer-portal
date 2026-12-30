@@ -9,8 +9,11 @@ import LawnCard from "./LawnCard";
 import MosquitoCard from "./MosquitoCard";
 import PalmInjectionCard from "./PalmInjectionCard";
 import PestCard from "./PestCard";
+import PluggingCard from "./PluggingCard";
 import PretreatCard from "./PretreatCard";
 import RoachCard from "./RoachCard";
+import RodentSealCard from "./RodentSealCard";
+import SoilTestCard from "./SoilTestCard";
 import TermiteBaitCard from "./TermiteBaitCard";
 import TermiteFoamCard from "./TermiteFoamCard";
 import TermiteInspectionCard from "./TermiteInspectionCard";
@@ -33,9 +36,12 @@ const CARDS = {
   trenching: TrenchingCard,
   mosquito: MosquitoCard,
   beeWasp: BeeWaspCard,
+  rodentSeal: RodentSealCard,
   boraCare: BoraCareCard,
   termiteInspection: TermiteInspectionCard,
   wdo: WdoCard,
+  plugging: PluggingCard,
+  soilTest: SoilTestCard,
   assessment: AssessmentCard,
 };
 

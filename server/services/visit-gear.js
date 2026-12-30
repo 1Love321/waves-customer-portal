@@ -63,6 +63,14 @@ const GEAR = {
   hardware_cloth: { name: 'Wire mesh (hardware cloth), 1/4 in', machine: 'Salmut hardware cloth, 1/4 in mesh' },
   wall_sealant: { name: 'DAP Concrete sealant, walls', machine: 'DAP Concrete sealant, gray (tube)' },
   metal_sealant: { name: 'ASI 502 silicone, metal', machine: 'ASI 502 silicone sealant (10.2 oz)' },
+  sheet_metal: { name: 'Sheet metal flashing', machine: 'galvanized-sheet-metal-flashing' },
+  mortar: { name: 'Mortar mix, tile eaves', machine: 'mortar-mix-bag' },
+  hex_screws: { name: 'Stainless hex screws', machine: 'stainless-hex-head-self-drilling-screws' },
+  seal_washers: { name: 'Rubber-backed washers', machine: 'rubber-backed-sealing-washers' },
+  concrete_screws: { name: 'Concrete screws, 3/16 in', machine: 'bobibbi-3-16-x-1-1-4-in-concrete-screws' },
+  impact_driver: { name: 'Impact driver', machine: 'milwaukee-m18-impact-driver' },
+  nut_driver: { name: 'Magnetic nut driver', machine: 'milwaukee-magnetic-nut-driver' },
+  caulk_gun: { name: 'Caulk gun', machine: 'caulk-gun-red' },
   steel_wool: { name: 'Steel wool', machine: 'Rhodes American steel wool, grade #2' },
   tin_snips: { name: 'Tin snips', machine: 'Craftsman tin snips' },
   headlamp: { name: 'Milwaukee light', machine: 'Milwaukee M18 Rover work light' },
@@ -106,6 +114,13 @@ const GEAR = {
   bulb_duster: { name: 'Bulb duster', machine: 'B&G Bulb Dust-R hand duster' },
   soil_injector: { name: 'Soil injector', machine: 'FlowZone soil injector kit' },
   bucket: { name: 'Measured bucket', machine: 'epackagesupply-5-gal-bucket-with-screw-on-lid' },
+  // Lawn plugging (lawn-job-cards.js). The plugger cuts a 3 in hole and the plugs are 3 in.
+  grass_plugs: { name: 'Grass plugs', machine: 'Sod Pods St. Augustine Floratam Grass Plugs (64-count)' },
+  sod_plugger: { name: 'Sod plugger', machine: 'Dolibest sod plugger' },
+  bow_rake: { name: 'Bow rake', machine: 'DIIG bow rake 63 in, 17 tines' },
+  // A soil sample goes in a bucket that never held a product, so not the measured one.
+  clean_bucket: { name: 'Clean plastic bucket', machine: 'epackagesupply-5-gal-bucket-with-screw-on-lid' },
+  label_marker: { name: 'Marker', machine: 'permanent-marker' },
   injector: { name: 'Air injector', machine: 'Arborjet QUIK-jet Air' },
 };
 
@@ -118,7 +133,9 @@ const TRAPS = ['rat_traps', 'peanut_butter', ...LIGHT_AND_GLOVES];
 const COVER = ['hardware_cloth', 'wall_sealant', 'metal_sealant'];
 // Steel wool, and no copper mesh (owner 2026-12-28).
 const SEAL = ['steel_wool', ...COVER];
-const EXCLUDE = [...SEAL, 'tin_snips', 'driver', 'marker', 'safety_glasses', ...LIGHT_AND_GLOVES];
+// What the sealing card's Bring step lists (rodent-seal-card.js): to seal, to fasten, the tools and what to wear.
+const SEAL_CARD_GEAR = [...SEAL, 'sheet_metal', 'mortar', 'hex_screws', 'seal_washers', 'concrete_screws', 'impact_driver', 'nut_driver', 'station_drill', 'caulk_gun', 'tin_snips', 'tape_measure', 'ladder', 'flashlight', ...LIGHT_AND_GLOVES, 'safety_glasses'];
+const EXCLUDE = [...SEAL_CARD_GEAR, 'marker'];
 const CLEAN = ['bleach', 'respirator', 'safety_glasses', ...LIGHT_AND_GLOVES];
 // Every roach visit mixes Antapex or may (owner 2026-12-27: the cup, the Vulcan gloves and the respirator). The labels ask for gloves
 // and eye protection, so the glasses carry no "Optional"; the respirator inside is our own rule.
@@ -152,6 +169,9 @@ const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_fla
 
 // What the Bring step lists on the WDO card (wdo-card.js) and the termite inspection card (termite-inspection-card.js).
 const WDO_CARD_GEAR = ['flashlight', 'screwdriver', 'headlamp', 'ladder', 'gloves', 'wdo_notice'];
+// What the Bring step lists on the plugging card and the soil test card (lawn-job-cards.js).
+const PLUGGING_CARD_GEAR = ['grass_plugs', 'sod_plugger', 'bow_rake', 'tape_measure', 'marking_flags'];
+const SOIL_TEST_CARD_GEAR = ['soil_probe', 'clean_bucket', 'label_marker'];
 // What the Waves Assessment card's Bring step lists (assessment-card.js). No light, hand lens or gloves: it is a sales visit (owner 2026-12-30).
 const ASSESSMENT_CARD_GEAR = ['ipad'];
 
@@ -192,6 +212,7 @@ const VISIT_GEAR = {
   'termite/1': { keys: WDO_CARD_GEAR }, 'termite/3': { keys: ['trenching_spade', 'tape_measure', 'marking_flags', 'treatment_sticker', 'nitrile_gloves_14', 'safety_glasses', 'spill_kit'] },
   'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'treatment_sticker'] },
   'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: WDO_CARD_GEAR, skip: ['moisture_meter'] },
+  'lawn_jobs/1': { keys: PLUGGING_CARD_GEAR }, 'lawn_jobs/2': { keys: SOIL_TEST_CARD_GEAR },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
 const SPRAYER_GEAR = { bg_1_gal: 'bg_sprayer', flowzone_4_gal: 'backpack_sprayer', mist_blower_3_7_gal: 'mist_blower' };
@@ -313,6 +334,7 @@ const CARD_GEAR = {
   palm_injection: PALM_CARD_GEAR,
   bed_bug: BED_BUG_CARD_GEAR,
   cockroach: ROACH_CARD_GEAR,
+  rodent: { 3: SEAL_CARD_GEAR, 6: SEAL_CARD_GEAR },
   termite: { 3: ['backpack_sprayer', 'nitrile_gloves_14'], 4: ['foam_drill_kit'], 5: ['bg_sprayer', 'nitrile_gloves_14'] },
 };
 
@@ -327,4 +349,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return shown.filter(({ key, steps }) => ((roach && !onCard.length) || steps || pictured.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, ASSESSMENT_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, ASSESSMENT_CARD_GEAR, PLUGGING_CARD_GEAR, SOIL_TEST_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR, SEAL_CARD_GEAR };

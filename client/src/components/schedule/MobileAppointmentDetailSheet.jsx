@@ -146,7 +146,7 @@ function PrepaidNote({ seriesCtx, service, amount }) {
       <div className="mt-3 rounded-sm border border-hairline border-zinc-200 bg-zinc-50" style={{ padding: '10px 14px' }}>
         <div className="flex items-center justify-between gap-3">
           <div className="text-zinc-900 font-bold" style={{ fontSize: 14 }}>
-            Paid in full — visit {seriesCtx.visitNumber || '?'} of {seriesCtx.totalVisitsInSeries}
+            Paid in full, visit {seriesCtx.visitNumber || '?'} of {seriesCtx.totalVisitsInSeries}
           </div>
           <span
             className="inline-flex items-center rounded-xs font-bold"
@@ -168,7 +168,7 @@ function PrepaidNote({ seriesCtx, service, amount }) {
   return (
     <div className="text-ink-secondary text-center mt-2" style={{ fontSize: 14 }}>
       Prepaid ${amount.toFixed(2)}
-      {service.prepaidMethod ? ` via ${service.prepaidMethod.replace(/_/g, ' ')}` : ''} — no charge needed
+      {service.prepaidMethod ? ` via ${service.prepaidMethod.replace(/_/g, ' ')}` : ''}. No charge needed
     </div>
   );
 }
@@ -817,13 +817,13 @@ export default function MobileAppointmentDetailSheet({
         </div>}
         {coveredByMembership && !isPrepaid && (
           <div className="text-ink-secondary text-center mt-2" style={{ fontSize: 14 }}>
-            Covered by WaveGuard {tierLabel(tier)} — no charge needed
+            Covered by WaveGuard {tierLabel(tier)}. No charge needed
           </div>
         )}
         {!coveredByMembership && !isPrepaid && siblingCoverage && !siblingCoverage.collectible && (
           <div className="text-ink-secondary text-center mt-2" style={{ fontSize: 14 }}>
             Covered by invoice {siblingCoveredInvoice.invoiceNumber || 'on file'}
-            {siblingCoveredInvoice.siblingServiceType ? ` on the ${siblingCoveredInvoice.siblingServiceType} visit` : ''} — no charge needed
+            {siblingCoveredInvoice.siblingServiceType ? ` on the ${siblingCoveredInvoice.siblingServiceType} visit` : ''}. No charge needed
           </div>
         )}
         {/* codex round-7 P1: a covered_sibling_invoice prediction whose
@@ -848,7 +848,7 @@ export default function MobileAppointmentDetailSheet({
         )}
         {!coveredByMembership && !isPrepaid && siblingNeedsReview && (
           <div className="text-center mt-2" style={{ fontSize: 14, color: 'var(--waves-tint-warn-ink, var(--tech-warn-text, #92400e))' }}>
-            Combined-trip invoice needs review — resolve on Customer 360 before charging
+            Combined-trip invoice needs review. Resolve on Customer 360 before charging
           </div>
         )}
         {isPrepaid && <PrepaidNote seriesCtx={seriesCtx} service={service} amount={prepaidAmt} />}

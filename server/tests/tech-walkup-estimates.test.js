@@ -1030,7 +1030,7 @@ describe('CARBON RETHINK: direct office persistence & send reuse (all 7 required
         result: { recurring: { grandTotal: 145 }, enginePrice: 160, priceOverrideReason: 'secret' },
         summary: { manualDiscount: null, serviceSpecificDiscounts: [] },
         engineRequest: {
-          profile: { homeSqFt: 2350, lotSqFt: 9200, stories: 1, estimatedTurfSf: 5100, turfSource: 'manatee_aerial_pixel' },
+          profile: { homeSqFt: 2350, lotSqFt: 9200, stories: 1, estimatedTurfSf: 5100, turfSource: 'manatee_aerial_pixel', countyPhotoLawn: { turfSf: 3200 } },
           selectedServices: ['PEST', 'LAWN'],
           options: { pestFreq: 4, lawnFreq: 9, grassType: 'st_augustine' },
         },
@@ -1080,6 +1080,8 @@ describe('CARBON RETHINK: direct office persistence & send reuse (all 7 required
       estimatedTurfSf: 5100,
       turfSource: 'manatee_aerial_pixel',
     });
+    // GATE_COUNTY_PHOTO_LAWN is off here, so a reading saved while it was on stays hidden.
+    expect(JSON.stringify(reopened)).not.toContain('countyPhotoLawn');
     expect(reopened.customer).toBeNull();
   });
 });
