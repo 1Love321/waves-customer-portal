@@ -78,7 +78,7 @@ function billsPayer(visit, customer) {
 const TYPES = new Set([...STREET_SPLIT_SUFFIXES, 'bend', 'crescent', 'isle', 'square', 'view']);
 const FULL_TYPES = new Set(['street', 'st', 'avenue', 'ave', 'road', 'rd', 'drive', 'dr', 'boulevard', 'blvd', 'lane', 'ln', 'court', 'ct', 'circle', 'cir',
   'way', 'place', 'pl', 'terrace', 'ter', 'trail', 'trl', 'parkway', 'pkwy', 'highway', 'hwy', 'loop', 'lp']);
-const ACCESS_WORD = /\b(code|combo|pin|keypad|lockbox|passcode|password)\b/i;
+const ACCESS_WORD = /\b(code|combo|pin|keypad|lockbox|passcode|password|in|on|at|by|under|behind|through|inside|outside|enter|use|rear)\b/i;
 const DIRECTION = /^(n|s|e|w|ne|nw|se|sw|north|south|east|west)\.?$/i;
 function isPlainStreet(street) {
   const [, road] = street.match(/^\d+[A-Z]?\s+(.+)$/i) || [];
@@ -99,13 +99,13 @@ function isPlainStreet(street) {
 function refusalOf({ visit, customer, payer, facts, payerId, to }) {
   if (!payer || String(payer.id) !== String(payerId)) return `${NOT_TOLD}: who pays changed while you were booking.`;
   const day = dateOnlyString(visit.scheduled_date);
-  if (day < etDateString() || (facts.until && sameDayWindowElapsed(day, facts.until))) return `${NOT_TOLD}: its time has passed.`;
+  if (day < etDateString() || sameDayWindowElapsed(day, visit.window_end || visit.window_start)) return `${NOT_TOLD}: its time has passed.`;
   if (!billsPayer(visit, customer)) return `${NOT_TOLD}: no bill will go to them.`;
   if (!facts.service || !isPlainStreet(facts.street)) return `${NOT_TOLD}: check the address and service name.`;
   return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
 }
 
-// What is said and to whom, as one hash. `until` stands for the arrival time, because whether it is said can change until it goes.
+// What is said and to whom, as one hash. `start` stands for the arrival time, because whether it is said can change until it goes.
 function wordsOf({ visit, customer, channel, to, facts: { arrival: _said, ...fixed } }) {
   return crypto.createHash('sha256').update(JSON.stringify([channel, to, customer.id, dateOnlyString(visit.scheduled_date), fixed])).digest('hex');
 }
@@ -195,7 +195,7 @@ async function factsOf({ visit, customer }, conn = db) {
     date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
       .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
     arrival: await customerHasTime(conn, visit) ? arrivalText(start) : '',
-    until: arrivalWindowRange(start)?.split('-')[1] || '', // not said: when the arrival time is over
+    start, // not said as such: `arrival` says it, when it may
     home, // not said: tells two units of one street address apart
   };
 }
