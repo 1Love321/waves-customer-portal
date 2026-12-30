@@ -45,9 +45,10 @@ function forStaffRole(req, body) {
 const clearable = (req, body) => (body.commitments
   ? { ...body, commitments: body.commitments.map((c) => ({ ...c, owner_only: Boolean(c.owner_only) && !ibFullAccess(req) })) } : body);
 // Estimates belong to the office, so a technician login gets no quote (promise-quotes.js).
-const withQuotes = (req, rows) => (req.techRole === 'admin' ? require('../services/promise-quotes').withPromiseQuotes(db, rows) : rows);
+const withQuotes = async (req, body) => (body.commitments && req.techRole === 'admin'
+  ? { ...body, commitments: await require('../services/promise-quotes').withPromiseQuotes(db, body.commitments) } : body);
 async function promisesForLogin(req, asRead) {
-  const body = clearable(req, asRead);
+  const body = clearable(req, await withQuotes(req, asRead));
   if (!readsAllMessages(req)) return forStaffRole(req, body);
   const row = (c) => (c?.email_id ? redactTechnicianCallWords(c) : c);
   if (body.commitment) return { ...body, commitment: row(body.commitment) };
@@ -636,7 +637,7 @@ router.get('/commitments/open', readCommitmentSearch, async (req, res, next) => 
     const hasMore = rows.length > pageLimit;
     const cards = require('../services/callback-cards');
     res.json(await promisesForLogin(req, {
-      commitments: await withQuotes(req, await cards.decorateCallbackRows(db, hasMore ? rows.slice(0, pageLimit) : rows)),
+      commitments: await cards.decorateCallbackRows(db, hasMore ? rows.slice(0, pageLimit) : rows),
       has_more: hasMore,
       next_offset: hasMore ? pageOffset + pageLimit : null,
       overdue_implicit_days: OVERDUE_IMPLICIT_DAYS,

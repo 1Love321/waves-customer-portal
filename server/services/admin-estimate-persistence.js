@@ -3975,8 +3975,8 @@ function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   // expired all the same: the public route serves the expired page off the
   // timestamp, so a revise would report saved while the customer's link keeps
   // showing nothing new. Same verdict as status='expired'.
-  const expiresAt = estimate?.expires_at ? new Date(estimate.expires_at) : null;
-  if (expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt <= now && !pastDateStaysEditable(estimate)) {
+  // (No date, or one that is not a date, compares false.)
+  if (new Date(estimate?.expires_at || NaN) <= now && !pastDateStaysEditable(estimate)) {
     return { message: 'This estimate has passed its expiration date and can no longer be edited. Extend it first, then edit.', statusCode: 409 };
   }
   return null;
