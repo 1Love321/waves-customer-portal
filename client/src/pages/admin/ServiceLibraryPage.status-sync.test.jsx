@@ -128,7 +128,7 @@ describe("ServiceLibraryPage status sync", () => {
     fireEvent.click(screen.getByRole("button", { name: /Active/ }));
     await waitFor(() => expect(rows[0].is_active).toBe(false));
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Active" })).not.toBeChecked(),
     );
 
     const payload = await renameAndSave();
@@ -143,7 +143,7 @@ describe("ServiceLibraryPage status sync", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Restore service" }));
     await waitFor(() => expect(rows[0].is_archived).toBe(false));
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Active" })).toBeChecked(),
     );
 
     const payload = await renameAndSave();
@@ -156,8 +156,8 @@ describe("ServiceLibraryPage status sync", () => {
   it("has no Active box on an archived service, keeps its booking editable, and Restore switches it on", async () => {
     stubCatalog({ ...base, is_active: false, is_archived: true, booking_enabled: true });
     await openService();
-    const booking = await screen.findByRole("checkbox", { name: "Booking Enabled" });
-    expect(screen.queryByRole("checkbox", { name: "Active" })).not.toBeInTheDocument();
+    const booking = await screen.findByRole("switch", { name: "Booking Enabled" });
+    expect(screen.queryByRole("switch", { name: "Active" })).not.toBeInTheDocument();
 
     fireEvent.click(booking);
     await tap("Save");
@@ -165,7 +165,7 @@ describe("ServiceLibraryPage status sync", () => {
 
     await tap("Restore service");
     await waitFor(() => expect(puts.at(-1)).toEqual({ is_archived: false, is_active: true }));
-    expect(await screen.findByRole("checkbox", { name: "Active" })).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "Active" })).toBeChecked();
     expect(rows[0]).toMatchObject({ is_archived: false, is_active: true, booking_enabled: false });
   });
 
@@ -187,7 +187,7 @@ describe("ServiceLibraryPage status sync", () => {
     await waitFor(() =>
       expect(screen.getByRole("spinbutton", { name: "Price" })).toHaveValue(55),
     );
-    expect(screen.getByRole("checkbox", { name: "Requires License" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Requires License" })).toBeChecked();
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(base.name);
     expect(puts).toEqual([]);
 
@@ -203,7 +203,7 @@ describe("ServiceLibraryPage status sync", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Active/ }));
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Active" })).not.toBeChecked(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts).toEqual([{ is_active: false }, { name: "Renamed Service" }]));
@@ -299,7 +299,7 @@ describe("ServiceLibraryPage status sync", () => {
     );
     await tap(/Active/);
     expect(await screen.findByText(/Service catalog unavailable: Down/)).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).not.toBeChecked();
     await tap(/○ Inactive/);
     expect(puts).toEqual([{ is_active: false }, { is_active: true }]);
   });
@@ -522,7 +522,7 @@ describe("ServiceLibraryPage status sync", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Load the latest" }));
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Active" })).not.toBeChecked(),
     );
   });
 
@@ -552,7 +552,7 @@ describe("ServiceLibraryPage status sync", () => {
   it("sends a closeout rule only when it was really changed", async () => {
     stubCatalog({ ...base, requires_customer_notice: false, closeout_requirements_source: "inferred_v1" });
     await openService();
-    const notice = screen.getByRole("checkbox", { name: "Customer notice" });
+    const notice = screen.getByRole("switch", { name: "Customer notice" });
     fireEvent.click(notice);
     fireEvent.click(notice);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -561,38 +561,38 @@ describe("ServiceLibraryPage status sync", () => {
     await waitFor(() => expect(puts).toEqual([{ requires_customer_notice: true }]));
   });
 
-  it("still sends is_active when the form checkbox is changed", async () => {
+  it("still sends is_active when the form switch is changed", async () => {
     stubCatalog(base);
     await openService();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Active" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Active" }));
 
     const payload = await renameAndSave();
     expect(payload.is_active).toBe(false);
     expect(payload).not.toHaveProperty("is_archived");
   });
 
-  it("keeps a checkbox edit when the header status changes underneath", async () => {
+  it("keeps a switch edit when the header status changes underneath", async () => {
     stubCatalog(base);
     await openService();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Active" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Active" }));
     fireEvent.click(screen.getByRole("button", { name: /Active/ }));
     await waitFor(() => expect(rows[0].is_active).toBe(false));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Active" }));
-    expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Active" }));
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
 
     const payload = await renameAndSave();
     expect(payload.is_active).toBe(true);
   });
 
-  it("keeps a checkbox change made after a save, before the list has reloaded", async () => {
+  it("keeps a switch change made after a save, before the list has reloaded", async () => {
     stubCatalog(base);
     await openService();
     const requests = holdRequests();
     await typeNameAndSave("Renamed Service");
     await requests[0].release();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Active" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Active" }));
     await requests[1].release();
-    expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).not.toBeChecked();
 
     await tap("Save");
     await requests[2].release();
