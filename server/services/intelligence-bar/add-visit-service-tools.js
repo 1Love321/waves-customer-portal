@@ -212,7 +212,7 @@ async function totalFor(visit, body, cents) {
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
   // An old line with a catalog key and no catalog id can lose that key when the save writes it back.
-  const kept = !visit.addons.some((a) => a.service_key_snapshot && !a.service_id) && visit.addons.every((a) => toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
+  const kept = visit.addons.every((a) => (a.service_id || !a.service_key_snapshot) && toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
   const rise = toCents(total) - toCents(row.estimated_price);
