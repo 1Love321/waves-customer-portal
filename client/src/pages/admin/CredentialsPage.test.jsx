@@ -125,8 +125,9 @@ describe('CredentialsPage', () => {
     await openRow();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByLabelText(/Slug/)).not.toBeInTheDocument();
-    expect(within(dialog).getByText('sample_pest_license')).toBeInTheDocument();
+    const slug = within(dialog).getByLabelText(/^Slug/);
+    expect(slug).toBeDisabled();
+    expect(slug).toHaveValue('sample_pest_license');
     fireEvent.change(within(dialog).getByLabelText(/Display name/), { target: { value: 'Renamed license' } });
     fireEvent.change(within(dialog).getByLabelText(/Website order/), { target: { value: '0' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
