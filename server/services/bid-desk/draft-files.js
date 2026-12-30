@@ -98,7 +98,6 @@ const richText = (node) => kids(node).filter((child) => nameOf(child) !== 'rPh')
 // below are Excel's own; a workbook's custom ones are read from its code ("m/d/yyyy", "0.0%").
 const DATE_FORMATS = new Set([14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 const TIME_FORMATS = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47]);
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function kindOf(id, code) {
   if (code === undefined) {
@@ -123,7 +122,7 @@ function dateText(value, from1904) {
   const days = Math.floor(value);
   const time = new Date(Math.round((value - days) * 24 * 60) * 60 * 1000).toISOString().slice(11, 16);
   if (!days && !from1904) return time;
-  const day = new Date(Date.UTC(1904, 0, 1) + (from1904 ? days : days - 1462 + (days < 60 ? 1 : 0)) * DAY_MS).toISOString().slice(0, 10);
+  const day = new Date(Date.UTC(1904, 0, 1 + (from1904 ? days : days - 1462 + (days < 60 ? 1 : 0)))).toISOString().slice(0, 10);
   return time === '00:00' ? day : `${day} ${time}`;
 }
 
