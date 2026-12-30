@@ -446,6 +446,18 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '30', rateUnit: 'g/gal' });
   });
 
+  test('Undo brings back a different mix as entered, and its usual strength', () => {
+    const product = { name: 'Atticus Antapex WSG', default_rate: '10-30', default_unit: 'g/gal' };
+    const fresh = { productId: 'antapex', name: product.name, product, dimension: 'weight', active: true, totalAmount: '', amountUnit: 'g', mixRate: '10', rateInput: null };
+    const body = oneTapVisitCompletionBody({
+      form: { note: '' }, rows: [{ ...fresh, ownMix: true, totalAmount: '45', rateInput: '', amountTyped: true, sprayedGallons: 2 }], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {},
+      recordedApplication: () => ({ applicationMethod: 'spot_treatment' }), followsVisitMethod: () => true,
+    });
+    const [back] = hydrateProductRowsFromUndo([fresh], { ...body, autoGenerateReport: true });
+    expect(back).toMatchObject({ ownMix: true, totalAmount: '45', amountTyped: true, sprayedGallons: 2, mixRate: '10' });
+    expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '22.5', rateUnit: 'g/gal' });
+  });
+
   // A product whose usual strength differs by where it is sprayed.
   const SUSPEND = { productId: 'suspend', name: 'Suspend SC', dimension: 'volume', active: true, totalAmount: '1', amountUnit: 'fl_oz', amountTyped: true, rateInput: '' };
   const strengthOf = (method) => ({ rate: method === 'perimeter_spray' ? '0.5' : '0.25', rateUnit: 'fl_oz/gal' });

@@ -45,9 +45,31 @@ describe('one tank by its amount or its gallons', () => {
     expect(read(tapped)).toEqual([[1, 1, 1], [4, 1, 1]]);
     const more = apply(tapped, amountPatches(tapped, tapped[0], METHOD, '3'));
     expect(read(more)).toEqual([[3, 1, 1], [4, 1, 1]]);
-    expect(more.map((row) => shownStrength(row, METHOD))).toEqual([{ rate: '', rateUnit: '' }, { rate: '', rateUnit: '' }]);
+    expect(more.map((row) => shownStrength(row, METHOD))).toEqual([{ rate: '3', rateUnit: 'fl_oz/gal' }, { rate: '4', rateUnit: 'fl_oz/gal' }]);
+    expect(own.map((row) => shownStrength(row, METHOD))).toEqual([{ rate: '', rateUnit: '' }, { rate: '', rateUnit: '' }]);
     expect(read(apply(more, ownMixPatches(more, more[0], METHOD)))).toEqual([[0.5, 1, 1], [2, 1, 1]]);
   });
+});
+
+test('a product back in a tank follows its mix, whichever way that was switched while it was off', () => {
+  const rows = [spray('A', 0.5, { sprayedGallons: 2, totalAmount: '1' }), spray('B', 2, { active: false, ownMix: true, rateInput: '', totalAmount: '9' })];
+  const back = apply(rows, onOffPatches(rows, rows[1], METHOD));
+  expect(back[1]).toMatchObject({ active: true, ownMix: false, rateInput: '2', sprayedGallons: 2 });
+  expect(Number(back[1].totalAmount)).toBe(4);
+});
+
+test('a surfactant taken off stays off when a different Crosscheck mix is changed, and comes back in it', () => {
+  const house = (productId, name, extra) => ({ productId, name, product: { name }, methodInput: 'perimeter_spray', dimension: 'liquid', amountUnit: 'fl_oz', plannedGallons: 2, active: true, totalAmount: '1.25', ...extra });
+  const rows = [house('c', 'LESCO Crosscheck Plus', { ownMix: true }), house('s', 'LESCO 90/10 Nonionic Surfactant', { active: false, totalAmount: '0.125' })];
+  const tapped = tankGallonsPatches(rows, rows[0], { amount: 0.625, unit: 'fl_oz' }, { sprayedGallons: 1, gallonsOther: false });
+  expect(Object.keys(tapped)).toEqual(['c']);
+  const next = apply(rows, tapped);
+  expect(onOffPatches(next, next[1], 'perimeter_spray').s).toMatchObject({ active: true, ownMix: true, sprayedGallons: 1 });
+});
+
+test('a stronger Taurus mix of its own records how strong it was', () => {
+  const taurus = spray('Taurus SC', 0.4, { sharedTank: false, ownMix: true, totalAmount: '0.8', amountTyped: true, sprayedGallons: 1 });
+  expect(shownStrength(taurus, 'perimeter_spray')).toEqual({ rate: '0.8', rateUnit: 'fl_oz/gal' });
 });
 
 test('no strength on file, or more Taurus than the house tank takes: no gallons are worked out', () => {

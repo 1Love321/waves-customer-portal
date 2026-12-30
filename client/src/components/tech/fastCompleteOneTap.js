@@ -75,7 +75,9 @@ export function initialReportFormFromUndo(service, defaultCustomerHome) {
 const restoredTyping = (row, saved, rate) => (rate === '' && !gallonsOf(saved) ? typedPatch(row, String(saved.totalAmount ?? '')) : { amountTyped: false });
 
 // Gallons worked out from another product's amount, and a mix of its own.
-const restoredEntry = (entry) => ({ ownMix: entry?.entered === 'mix', workedGallons: (entry?.typed?.length === 0 && entry.gallons) || null });
+const isOwnMix = (saved) => saved.sprayEntry?.entered === 'mix';
+const restoredEntry = (entry) => (entry?.entered === 'mix' ? { ownMix: true, workedGallons: null, amountTyped: !!entry.typed?.includes('amount') }
+  : { ownMix: false, workedGallons: (entry?.typed?.length === 0 && entry.gallons) || null });
 
 function patchRestoredProductRow(row, saved, meta = null) {
   // mixRate: the strength picked on the line, which an amount typed after it leaves with no rate box of its own.
@@ -92,7 +94,7 @@ function patchRestoredProductRow(row, saved, meta = null) {
     sprayedGallons: gallons ?? '',
     gallonsOther: gallons != null && !GALLON_CHOICES.some(([value]) => value === gallons),
     // With gallons, the rate sent is also the strength for any picked next.
-    mixRate: gallons ? rateInput ?? mixRate : mixRate,
+    mixRate: gallons && !isOwnMix(saved) ? rateInput ?? mixRate : mixRate,
     ...(rateInput != null ? { rateInput: String(rateInput) } : {}),
     ...(methodInput ? { methodInput } : {}),
     ...restoredTyping(row, saved, rateInput),
