@@ -8,6 +8,7 @@
 import shortForm from '../../../shared/mosquito-short-form.json';
 import { submittedAmount } from './measure-units';
 import { hasAmount } from './fast-complete-products';
+import { gallonsRecord } from './amount-gallons';
 import { GALLON_CHOICES, gallonsOf } from './lawn-weed-gallons';
 import { OTHER_DAY, REPORTED, clausesOf, namesStated, placeClauses, reportLines, sentencesOf } from './termite-short-form';
 
@@ -52,7 +53,7 @@ const plannedTank = (mixRate, gallons) => ({ plannedGallons: gallons, totalAmoun
 export function yardPatches(rows, yardSqft, mix) {
   const gallons = tankGallons(yardSqft, mix);
   return Object.fromEntries(rows.filter((row) => row.kind === 'tank').map((row) => [
-    row.productId, gallonsOf(row) || row.amountTyped ? { plannedGallons: gallons } : plannedTank(Number(row.mixRate), gallons),
+    row.productId, gallonsOf(row) || row.amountTyped || row.workedGallons || row.ownMix ? { plannedGallons: gallons } : plannedTank(Number(row.mixRate), gallons),
   ]));
 }
 
@@ -188,11 +189,12 @@ const joined = (values) => values.join(', ');
 // Gallons worked out from the yard are a plan; only the ones the technician tapped were measured.
 function tankRecord(row, yardSqft) {
   if (row.kind !== 'tank') return {};
-  const gallons = gallonsOf(row);
+  const each = { amount: Number(row.mixRate), unit: 'fl_oz' };
+  const isPlan = !gallonsOf(row) && !row.amountTyped && !row.workedGallons && !row.ownMix;
   return {
-    ...(row.amountTyped ? {} : { rate: Number(row.mixRate), rateUnit: 'fl_oz/gal' }),
-    ...(gallons ? { sprayedGallons: gallons } : {}),
-    ...(yardSqft && !gallons && !row.amountTyped ? { areaValue: yardSqft, areaUnit: 'sqft' } : {}),
+    ...(row.amountTyped || row.ownMix ? {} : { rate: Number(row.mixRate), rateUnit: 'fl_oz/gal' }),
+    ...gallonsRecord(row, each),
+    ...(yardSqft && isPlan ? { areaValue: yardSqft, areaUnit: 'sqft' } : {}),
   };
 }
 

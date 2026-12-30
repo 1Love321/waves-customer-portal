@@ -98,7 +98,7 @@ export function tankRateOf(product, { visitId, serviceLine, method, dimension })
  * from last time, stands until then.
  */
 export function atSprayedGallons(row) {
-  const dose = row.gallonRate && row.totalAmount === '' ? gallonsDose(row) : null;
+  const dose = row.gallonRate && !row.ownMix && row.totalAmount === '' ? gallonsDose(row) : null;
   return dose ? { ...row, totalAmount: dose.amount, amountUnit: dose.unit } : row;
 }
 
@@ -129,6 +129,7 @@ export function gallonsPatch(row, each, patch) {
     gallonsOther: !!row.gallonsOther,
     ...patch,
     amountTyped: false,
+    workedGallons: null,
     mixRate: String(each.amount),
     totalAmount: amount ? String(amount) : '',
     amountUnit: unit,

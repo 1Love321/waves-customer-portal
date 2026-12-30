@@ -73,7 +73,6 @@ import useModalFocus from '../../hooks/useModalFocus';
 import usePriorTrapsSet, { needsTrapCountOutRoster } from '../../hooks/usePriorTrapsSet';
 import useLockBodyScroll from '../../hooks/useLockBodyScroll';
 import { shownFeetByStop } from '../../lib/pest-tanks';
-import { gallonsOf } from '../../lib/lawn-weed-gallons';
 import { atMixedRate, mixFor, pestBandNote, sprayersFor } from '../../lib/spray-gallons';
 import { isPestDefaultMixVisit, pestDefaultMixSelections } from '../../lib/pest-default-mix';
 import { HOUSE_FL_OZ_PER_GAL, applyTaurusYearlyLimit, isFlOzPerGal, isHouseTaurusAmount, isTaurusProduct, productEpaRegNumber, taurusYearlyNote, taurusYearlyOf } from '../../lib/taurus-yearly-limit';
@@ -94,7 +93,7 @@ import {
   sizedForMethod, withOutsideSpray,
 } from '../../lib/fast-complete-dosage';
 import {
-  ProductSizingBadge, ProductSizingControls, SprayGallons, TankGallons, plannedAmountText, rowAmountText, TopchoiceLimitNotice, autoSizedRateUnit, autofillContextFrom, dosageCtxFor, mergeRowPatch, normalizeRowAmountPatch, sizingUiFor,
+  ProductSizingBadge, ProductSizingControls, SprayGallons, SprayOwnMix, TankGallons, plannedAmountText, rowAmountText, TopchoiceLimitNotice, autoSizedRateUnit, autofillContextFrom, dosageCtxFor, mergeRowPatch, normalizeRowAmountPatch, sizingUiFor,
 } from './FastCompleteProductSizing';
 import { listsProducts, onPestLines, protocolRows } from '../../lib/protocol-sheet-rows';
 import { recapVisitIdentity } from '../../hooks/useServiceRecapDraft';
@@ -123,7 +122,8 @@ import ProductsHead from './ProductsHead';
 import ProductList from './ProductList';
 import { useVisitMaterials } from './VisitMaterials';
 import PestProductLines from './PestProductLines';
-import { blankRows, inOneUnit, insideSprayRows, pestTankOf, shownStrength, tapPatches } from '../../lib/pest-sheet-rows';
+import { gallonsRecord } from '../../lib/amount-gallons';
+import { blankRows, eachGallon, inOneUnit, insideSprayRows, pestTankOf, shownStrength, tapPatches } from '../../lib/pest-sheet-rows';
 import AreaAddOnAmounts from './AreaAddOnAmounts';
 import ValueRow from './ValueRow';
 import { addOnRowsHold, seedAddOnRows } from '../../lib/area-addon-report-rows';
@@ -481,7 +481,7 @@ function completionBody(form, rows, { visitIdentity, ratingAllowed, tipsAvailabl
         totalAmount,
         amountUnit,
         applicationArea,
-        ...(gallonsOf(row) ? { sprayedGallons: gallonsOf(row) } : {}),
+        ...gallonsRecord(row, eachGallon(row, applicationMethod)),
         ...(Number(rate) > 0 && rateUnit ? { rate: Number(rate), rateUnit } : {}),
         // Linear feet are optional (owner 2026-10-22): an empty box sends no length, never 0.
         ...(applicationMethod === 'perimeter_spray' ? { areaValue: Number(form.linearFt) > 0 ? Number(form.linearFt) : null, areaUnit: 'linear_ft' } : {}),
@@ -1447,7 +1447,7 @@ function reportCompletionBody({
         ...application,
         totalAmount,
         amountUnit,
-        ...(gallonsOf(row) ? { sprayedGallons: gallonsOf(row) } : {}),
+        ...gallonsRecord(row, eachGallon(row, application.applicationMethod)),
         ...(application.applicationMethod === 'perimeter_spray' ? { areaValue: perimeterFeet, areaUnit: 'linear_ft' } : {}),
       };
     }),
@@ -3137,6 +3137,7 @@ function AddedProductEditor({ id, row, method, stickyPicks, locked, quickAmounts
       )}
       <SprayGallons row={row} method={rowMethod(row, method)} locked={locked} onChange={onChange} />
       <AmountEntry id={amountId} inputRef={amountRef} row={row} locked={locked} quickAmounts={quickAmounts} suggestedDose={suggestedDose} onChange={onChange} />
+      <SprayOwnMix row={row} method={rowMethod(row, method)} locked={locked} onChange={onChange} />
       <RowMethodPicker row={row} method={method} sticky={stickyPicks} locked={locked} onChange={onChange} />
       <div className="tech-product-editor-actions">
         <Button type="button" variant="ghost" className="tech-visit-action tech-product-remove" disabled={locked} onClick={onRemove}>Remove</Button>

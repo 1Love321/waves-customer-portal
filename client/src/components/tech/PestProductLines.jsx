@@ -8,10 +8,10 @@ import { FieldSwitch } from './FieldSwitch';
 import { houseMixKey } from '../../lib/fast-complete-dosage';
 import { hasAmount } from '../../lib/fast-complete-products';
 import { isChemicalAreaAddOnKey } from '../../lib/areaAddOns';
-import { typedPatch } from '../../lib/fast-complete-voice-plan';
+import { amountPatches, gallonsShown, onOffPatches, ownMixPatches, pickerRow, strengthPatches, tankGallonsPatches } from '../../lib/amount-gallons';
 import { fieldName } from '../../lib/field-names';
 import { PEST_TABS, boxedSurfactant, isOut, openingTab, pestCards, rowTab, stockWords, surfactantText } from '../../lib/pest-product-tabs';
-import { crosscheckWarning, eachGallon, gallonChoicesOf, gallonsPatches, levelPatches, pestAmountText, pestTankOf, rateText, sharesGallons, tapPatches, unitName, visitFeet } from '../../lib/pest-sheet-rows';
+import { crosscheckWarning, eachGallon, gallonChoicesOf, pestAmountText, rateText, sharesGallons, unitName, visitFeet } from '../../lib/pest-sheet-rows';
 import { needsLabel } from '../../lib/spray-gallons';
 import AmountTile, { useAmountTap } from './AmountTile';
 import { ProductWarning } from '../ProductWarnings';
@@ -21,6 +21,7 @@ import useIsMobile from '../../hooks/useIsMobile';
 import { Tab, TabList, TabPanel, Tabs } from '../ui';
 import { AmountEntry, Chip } from './FastCompleteParts';
 import GallonsPicker from './GallonsPicker';
+import { OwnMix } from './LawnProductTabs';
 import SlideRow from './SlideRow';
 
 const ON = { active: true, waiting: false };
@@ -37,14 +38,14 @@ function OneAmount({ row, justAdded, ...rest }) {
 }
 
 // How strong the tank is mixed: each button says what goes in a gallon (owner 2026-12-28).
-function LevelPicker({ row, rows, each, locked, onScale }) {
+function LevelPicker({ row, rows, each, method, locked, onScale }) {
   const id = useId();
   return (
     <div role="group" aria-labelledby={id} className="tech-spot-area">
       <p id={id} className="tech-product-editor-label tech-weed-ask">Mix per gallon</p>
       <SlideRow>
         {row.levels.map((amount, level) => (
-          <Chip key={amount} label={`${amount} ${unitName(row, each.unit)}`} pressed={each.amount === amount} disabled={locked} onClick={() => onScale(levelPatches(rows, row, level))} />
+          <Chip key={amount} label={`${amount} ${unitName(row, each.unit)}`} pressed={each.amount === amount} disabled={locked} onClick={() => onScale(strengthPatches(rows, row, level, method))} />
         ))}
       </SlideRow>
     </div>
@@ -55,45 +56,46 @@ function LevelPicker({ row, rows, each, locked, onScale }) {
 const askedNames = (rows, row) => (row.sharedTank ? rows.filter((item) => item.sharedTank && (item.active || item.waiting)) : [row]).map((item) => fieldName(item.name)).join(', ');
 
 // What the surfactant box put in the Crosscheck tank. Its amount can be corrected with the tank's (`open`).
-function SurfactantAmount({ row, open, locked, onRow }) {
+function SurfactantAmount({ row, rows, open, locked, onScale }) {
   const id = useId();
   const text = surfactantText(row);
-  if (row.active && (open || row.amountTyped)) {
+  if (row.active && (open || row.amountTyped || row.ownMix)) {
     return (
       <div role="group" aria-label={`Amount of ${row.name}`}>
         <p className="tech-product-editor-label">Surfactant</p>
-        <AmountEntry id={id} row={row} locked={locked} oneUnit onChange={({ totalAmount }) => onRow(row.productId, { ...typedPatch(row, totalAmount), ...ON })} />
+        <AmountEntry id={id} row={row} locked={locked} oneUnit onChange={({ totalAmount }) => onScale(amountPatches(rows, row, 'perimeter_spray', totalAmount))} />
       </div>
     );
   }
   return text ? <p className="tech-tank-surfactant">Surfactant <strong>{text}</strong></p> : null;
 }
 
-// The exact amount of a spray, once it is asked for or was typed.
-function SprayAmount({ row, open, locked, onChange }) {
+// The amount of a spray: the gallons work it out, and it them.
+function SprayAmount({ row, rows, method, locked, onScale }) {
   const id = useId();
-  if (!open && !row.amountTyped) return null;
-  return <AmountEntry id={id} row={row} locked={locked} oneUnit onChange={({ totalAmount }) => onChange(typedPatch(row, totalAmount))} />;
+  return <AmountEntry id={id} row={row} locked={locked} oneUnit onChange={({ totalAmount }) => onScale(amountPatches(rows, row, method, totalAmount))} />;
 }
 
-// A spray: its rate and its gallons. On a phone the question names the product, and Other opens its exact amount.
-function SprayLine({ row, rows, each, editing, locked, onChange, onScale }) {
+// A spray: its rate, its gallons and its amount. On a phone the question names the product.
+function SprayLine({ row, rows, each, method, locked, onScale }) {
   const phone = useSlides();
-  const amount = <SprayAmount row={row} open={phone ? row.gallonsOther : editing} locked={locked} onChange={onChange} />;
+  const amount = <SprayAmount row={row} rows={rows} method={method} locked={locked} onScale={onScale} />;
   if (sharesGallons(rows, row)) {
     return <><p className="tech-visit-muted">{phone && `${fieldName(row.name)}: `}{rateText(row, each)}</p>{amount}</>;
   }
   const line = [!row.levels?.includes(each.amount) && rateText(row, each), row.sizeText].filter(Boolean).join(' · ');
+  const options = gallonChoicesOf(rows, row);
   const asked = phone ? { ask: `Gallons sprayed: ${askedNames(rows, row)}`, hint: line } : { ask: 'Gallons sprayed' };
   return (
     <>
       {!phone && line && <p className="tech-visit-muted">{line}</p>}
-      {row.levels && <LevelPicker row={row} rows={rows} each={each} locked={locked} onScale={onScale} />}
+      {row.levels && <LevelPicker row={row} rows={rows} each={each} method={method} locked={locked} onScale={onScale} />}
       <GallonsPicker
-        row={row} {...asked} options={gallonChoicesOf(rows, row)} planned={row.plannedGallons || null} showPlan locked={locked}
-        onChange={(patch) => onScale(gallonsPatches(rows, row, each, patch))}
+        row={pickerRow(row, each, options)} {...asked} options={options} planned={row.plannedGallons || null} showPlan locked={locked}
+        onChange={(patch) => onScale(tankGallonsPatches(rows, row, each, patch))}
       />
       {amount}
+      <OwnMix label="Different mix" name={`Different mix: ${askedNames(rows, row)}`} checked={!!row.ownMix} locked={locked} onChange={() => onScale(ownMixPatches(rows, row, method))} />
     </>
   );
 }
@@ -103,9 +105,9 @@ const doseLeft = (row, dose) => (dose && Number(row.totalAmount) === Number(dose
 
 const sharedLabel = (row) => (row.sharedTank ? 'Same tank' : 'With Crosscheck');
 
-function lineDetail(rows, row, shown) {
+function lineDetail(rows, row, shown, each) {
   if (!shown) return 'Not used';
-  return !hasAmount(row) && sharesGallons(rows, row) ? sharedLabel(row) : pestAmountText(row);
+  return !hasAmount(row) && sharesGallons(rows, row) ? sharedLabel(row) : pestAmountText({ ...row, plannedGallons: gallonsShown(row, each, gallonChoicesOf(rows, row)) || (row.ownMix ? null : row.plannedGallons) });
 }
 
 const NOT_USED = { off: true, added: false };
@@ -125,14 +127,14 @@ function PestProductLine({ row, rows, method, waits, locked, warning, how, card 
   const each = eachGallon(row, method);
   const shown = row.active || waits;
   const change = (patch) => onRow(row.productId, { ...patch, ...ON });
-  const { groupRef, editing, tap, shut } = useAmountTap();
+  const { groupRef, tap, shut } = useAmountTap();
   const measured = shown && !isChemicalAreaAddOnKey(row.lane);
   return (
     <div ref={groupRef} role="group" aria-label={row.name} className="tech-product-line">
       <AmountTile
-        productId={row.productId} row={row} detail={lineDetail(rows, row, shown)} {...(shown ? { added: row.active } : NOT_USED)} disabled={locked} said={card.said}
+        productId={row.productId} row={row} detail={lineDetail(rows, row, shown, each)} {...(shown ? { added: row.active } : NOT_USED)} disabled={locked} said={card.said}
         ariaProps={{ 'aria-pressed': row.active, 'aria-label': shown ? undefined : `${row.name} — not used` }}
-        onClick={card.onTap || (() => { shut(); onScale(tapPatches(rows, row)); })}
+        onClick={card.onTap || (() => { shut(); onScale(onOffPatches(rows, row, method)); })}
         onAmount={measured ? tap : undefined}
       >
         {card.extras}
@@ -142,7 +144,7 @@ function PestProductLine({ row, rows, method, waits, locked, warning, how, card 
         <div className="tech-product-line-editor">
           {!each && <SlideName name={row.name} />}
           {!each && row.rateNote && <p className="tech-visit-muted">{row.rateNote}</p>}
-          {each ? <SprayLine row={row} rows={rows} each={each} editing={editing} locked={locked} onChange={change} onScale={onScale} /> : <OneAmount row={row} locked={locked} onChange={change} {...amount} />}
+          {each ? <SprayLine row={row} rows={rows} each={each} method={method} locked={locked} onScale={onScale} /> : <OneAmount row={row} locked={locked} onChange={change} {...amount} />}
           {card.under}
           {how}
         </div>
@@ -153,7 +155,7 @@ function PestProductLine({ row, rows, method, waits, locked, warning, how, card 
 }
 
 // The phone's tabs of cards. A product the technician adds opens its own tab and comes into view.
-function PestTabs({ rows, catalog, picks, request, editingId, materials, locked, onAdd, onRow, onScale, line, warningsOf }) {
+function PestTabs({ rows, catalog, picks, request, editingId, materials, locked, onAdd, onScale, line, warningsOf }) {
   const [{ tab, showId }, show] = useState(() => ({ tab: openingTab(rows), showId: null }));
   useEffect(() => {
     const added = rows.find((row) => row.added && row.productId === editingId);
@@ -172,10 +174,10 @@ function PestTabs({ rows, catalog, picks, request, editingId, materials, locked,
       extras: (
         <>
           {isOut(row) && <QuickOrderButton productId={row.productId} name={fieldName(row.name)} quick={quick} />}
-          {mixed && <div className="tech-product-card-box"><FieldSwitch aria-label="Surfactant" checked={boxed.active} disabled={locked} onChange={() => onScale(tapPatches(rows, boxed))} /><span>Surfactant</span></div>}
+          {mixed && <div className="tech-product-card-box"><FieldSwitch aria-label="Surfactant" checked={boxed.active} disabled={locked} onChange={() => onScale(onOffPatches(rows, boxed, 'perimeter_spray'))} /><span>Surfactant</span></div>}
         </>
       ),
-      under: mixed ? <SurfactantAmount row={boxed} open={row.gallonsOther} locked={locked} onRow={onRow} /> : null,
+      under: mixed ? <SurfactantAmount row={boxed} rows={rows} open={row.gallonsOther} locked={locked} onScale={onScale} /> : null,
     };
   };
   const draw = (row) => line(row, cardOf(row));
@@ -214,7 +216,7 @@ export default function PestProductLines({ rows, dosageCtx, editingId, methodOf,
   );
   if (phone && browse) {
     const warningsOf = (row) => <LineWarnings key={row.productId} row={row} method={methodOf(row)} each={eachGallon(row, methodOf(row))} warning={overOf(row)} />;
-    return <PestTabs rows={rows} editingId={editingId} materials={materials} locked={rest.locked} onRow={rest.onRow} onScale={rest.onScale} line={line} warningsOf={warningsOf} {...browse} />;
+    return <PestTabs rows={rows} editingId={editingId} materials={materials} locked={rest.locked} onScale={rest.onScale} line={line} warningsOf={warningsOf} {...browse} />;
   }
   return (
     <ProductSlides rows={materials ? [...rows, ...materials.rows] : rows}>

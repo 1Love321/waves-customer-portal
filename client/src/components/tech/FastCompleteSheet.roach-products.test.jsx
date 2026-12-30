@@ -130,13 +130,15 @@ describe('a German roach cleanout', () => {
     expect(visitPicks(id, 'pest')).toEqual([]);
   });
 
-  test('a typed amount stays when the level changes', async () => {
+  test('a typed amount stays when the level changes, and its gallons are worked out again', async () => {
     await openVisit('german');
     tapGallons(ANTAPEX, '1');
     fireEvent.change(amountIn(productLine(ANTAPEX)), { target: { value: '25' } });
-    tapIn(ANTAPEX, '30 g');
-    shows(ANTAPEX, '25 g');
-    expect(isMixed('30 g')).toBe(true);
+    shows(ANTAPEX, '2½ gal · 25 g');
+    tapIn(ANTAPEX, '20 g');
+    shows(ANTAPEX, '1¼ gal · 25 g');
+    shows(GENTROL, '1¼ gal · 1.25 fl oz');
+    expect(isMixed('20 g')).toBe(true);
   });
 
   test('a product taken off stays off when the gallons change, and takes the tank\'s gallons when it comes back', async () => {

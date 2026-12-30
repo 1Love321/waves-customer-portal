@@ -3,7 +3,8 @@
 
 import { submittedAmount } from '../../lib/measure-units';
 import { GALLON_CHOICES, gallonsOf } from '../../lib/lawn-weed-gallons';
-import { isEnteredAmount } from '../../lib/pest-sheet-rows';
+import { eachGallon, isEnteredAmount } from '../../lib/pest-sheet-rows';
+import { gallonsRecord } from '../../lib/amount-gallons';
 import { typedPatch } from '../../lib/fast-complete-voice-plan';
 import { heldByAsks } from './FastCompleteReserviceAsks';
 import { customerHomeWriterLabel, photoCaptionsOf } from './FastCompleteReport';
@@ -73,6 +74,9 @@ export function initialReportFormFromUndo(service, defaultCustomerHome) {
 // A rate left empty on purpose and no gallons: the amount was typed, so nothing worked out for the home comes back beside it.
 const restoredTyping = (row, saved, rate) => (rate === '' && !gallonsOf(saved) ? typedPatch(row, String(saved.totalAmount ?? '')) : { amountTyped: false });
 
+// Gallons worked out from another product's amount, and a mix of its own.
+const restoredEntry = (entry) => ({ ownMix: entry?.entered === 'mix', workedGallons: (entry?.typed?.length === 0 && entry.gallons) || null });
+
 function patchRestoredProductRow(row, saved, meta = null) {
   // mixRate: the strength picked on the line, which an amount typed after it leaves with no rate box of its own.
   const { methodInput, rateInput, mixRate = row.mixRate } = meta || { methodInput: saved.applicationMethod };
@@ -92,6 +96,7 @@ function patchRestoredProductRow(row, saved, meta = null) {
     ...(rateInput != null ? { rateInput: String(rateInput) } : {}),
     ...(methodInput ? { methodInput } : {}),
     ...restoredTyping(row, saved, rateInput),
+    ...restoredEntry(saved.sprayEntry),
   };
 }
 
@@ -121,7 +126,7 @@ export function hydrateProductRowsFromUndo(rows, draft, catalogProducts = [], bu
 }
 
 // An amount typed, or given by a note on a pest line, comes back from Undo as a typed one: no rate box, the strength its line shows.
-const sentRateInput = (row) => row.rateInput ?? (isEnteredAmount(row) && !gallonsOf(row) ? '' : null);
+const sentRateInput = (row) => row.rateInput ?? (row.ownMix || (isEnteredAmount(row) && !gallonsOf(row)) ? '' : null);
 
 // The strength for each place the note may say it was sprayed. An entered amount keeps what its line showed, even none: the tank was already mixed.
 function ratesByMethod(row, application, rowRate) {
@@ -151,7 +156,7 @@ export function oneTapVisitCompletionBody({
         ...application,
         totalAmount,
         amountUnit,
-        ...(gallonsOf(row) ? { sprayedGallons: gallonsOf(row) } : {}),
+        ...gallonsRecord(row, eachGallon(row, application.applicationMethod)),
         ...(application.applicationMethod === 'perimeter_spray' ? { areaValue: perimeterFeet, areaUnit: 'linear_ft' } : {}),
       };
     }),

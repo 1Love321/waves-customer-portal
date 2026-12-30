@@ -58,10 +58,10 @@ test('a tab counts what is picked in it, and a product just added opens its own 
   expect(cards()).toContain('Taurus');
 });
 
-test('Other opens the exact amount of a spray and of the surfactant in its tank', () => {
+test('a spray shows its amount; Other opens the surfactant\'s in its tank', () => {
   render(sheet({ rows: [ROWS[0], { ...ROWS[1], gallonsOther: true }, ROWS[2]] }));
   expect(within(screen.getByRole('group', { name: CROSS.name })).getAllByLabelText('How much?')).toHaveLength(2);
-  expect(within(screen.getByRole('group', { name: TAURUS.name })).queryByLabelText('How much?')).toBeNull();
+  expect(within(screen.getByRole('group', { name: TAURUS.name })).getAllByLabelText('How much?')).toHaveLength(1);
 });
 
 test('on a computer the visit’s products stay a list, with no tabs', () => {

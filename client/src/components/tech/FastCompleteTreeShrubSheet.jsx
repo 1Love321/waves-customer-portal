@@ -86,9 +86,9 @@ import { withPestCheck } from '../../lib/tree-shrub-pest-check';
 import { evaluateNeonicCap } from '../../lib/tree-shrub-neonic-cap';
 import { isGranularPalmFertilizer, suggestedTreeShrubDose } from '../../lib/fast-complete-dosage';
 import { inUsageUnit, spotAmountText } from '../../lib/lawn-sheet-rows';
-import { gallonsOf } from '../../lib/lawn-weed-gallons';
 import { atSprayedGallons, sprayAsk, tankRateOf } from '../../lib/spray-gallons';
 import SprayGallons from './SprayGallons';
+import { gallonsRecord, gallonsShown } from '../../lib/amount-gallons';
 import { OwnMix, SqftTreated } from './LawnProductTabs';
 import { bedRate, bedSqftBox, bedStrength, stampedBed, workedBed } from '../../lib/bed-feed-entry';
 import { entryRecord, mixOff, mixOn } from '../../lib/lawn-spray-entry';
@@ -544,7 +544,7 @@ function completionBody({ form, rows, photos, preview, previewCurrent, ctx, tipF
     products: active.map((row) => {
       const { totalAmount, amountUnit } = submittedAmount(row.totalAmount, row.amountUnit);
       // The treated square feet (numeric, in sq ft) let the server hold a 13-0-13 row to the county cap.
-      return { productId: row.productId, applicationMethod: row.method, totalAmount, amountUnit, applicationArea: '', targets: [], ...(row.gallonRate && gallonsOf(row) ? { sprayedGallons: gallonsOf(row) } : {}), ...bedAreaSent(row) };
+      return { productId: row.productId, applicationMethod: row.method, totalAmount, amountUnit, applicationArea: '', targets: [], ...(row.gallonRate ? gallonsRecord(row, row.gallonRate) : {}), ...bedAreaSent(row) };
     }),
     structuredFindings: {
       type: 'tree_shrub',
@@ -983,7 +983,7 @@ function ProductsSection({ ctx, products, form, setField, neonicLines, locked, o
 // (ProductNotices) and can still be selected, so the technician is never
 // blocked from recording what was applied.
 function tileDetail(row) {
-  if (row.active && row.gallonRate) return spotAmountText(inUsageUnit(row));
+  if (row.active && row.gallonRate) return spotAmountText(inUsageUnit(row), gallonsShown(row, row.gallonRate));
   if (row.active) return hasAmount(row) ? amountText(row.totalAmount, row.amountUnit) : 'How much?';
   return 'Tap if applied';
 }

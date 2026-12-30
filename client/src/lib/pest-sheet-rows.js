@@ -51,7 +51,7 @@ export function eachGallon(row, method) {
 
 // Taurus, Navigator and Termidor SC above the house tank: the yearly label count reads such an amount as the stronger mix, so no
 // strength is filled in for it: not the line's, nor any default.
-const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
+export const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
 
 /** An amount the technician typed, or a note gave on one of these lines (`saidOnLine`). */
 export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLine && row.amountFilled));
@@ -61,6 +61,7 @@ export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLi
  * line shows none, a rate was entered, or the amount is the sheet's own.
  */
 export function shownStrength(row, method) {
+  if (row.ownMix) return { rate: '', rateUnit: '' };
   if (!isEnteredAmount(row) || !hasAmount(row) || Number(row.rateInput) > 0 || houseMixKey(row.name) === 'surfactant' || !SPRAY_METHODS.has(method)) return null;
   if (isOverHouseTank(row)) return { rate: '', rateUnit: '' };
   const each = eachGallon(row, method);
@@ -114,7 +115,7 @@ export const pestTankOf = (rows, row) => ['taurus', 'crosscheck'].find((tank) =>
 
 const ON = { active: true, waiting: false };
 // The products of a roach visit's one tank that are on the visit, or still wait for its gallons.
-const tankMates = (rows, row) => (row.sharedTank ? rows.filter((item) => item.sharedTank && (item.active || item.waiting)) : []);
+export const tankMates = (rows, row) => (row.sharedTank ? rows.filter((item) => item.sharedTank && (item.active || item.waiting)) : []);
 const ownGallons = (row, patch) => gallonsPatch(row, eachGallon(row, row.methodInput), patch);
 
 /** What tapped gallons change: this product, and everything mixed in the same tank. */
