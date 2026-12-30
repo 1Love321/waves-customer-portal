@@ -228,9 +228,9 @@ function LeadOwedPromises({ leadId, end }) {
       ))}
       {rows.length > LEAD_OWED_LIMIT && (
         <div className="text-ink-secondary text-ui-body">
-          More promises are owed on this lead —{" "}
+          More promises are owed on this lead. Open the{" "}
           <AdminLink href="/admin/communications#tab=owed" className="text-zinc-900">
-            open the Owed tab
+            Owed tab
           </AdminLink>{" "}
           for the full queue.
         </div>

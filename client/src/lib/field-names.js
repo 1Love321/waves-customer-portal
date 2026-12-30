@@ -40,6 +40,7 @@ export const FIELD_NAMES = {
   "LESCO Crosscheck Plus": "Crosscheck",
   "LESCO Dimension 0.21% 18-0-10 50% PolyPlus OPTI45 MOP Pre-Emergent Plus Fertilizer": "Dimension 18-0-10",
   "LESCO Elite 0-0-28 AM 7.5% Fe 6.5% Mn 9% S Turfgrass Granular Fertilizer": "Elite 0-0-28",
+  "LESCO Elite 0-0-50 AM 18% S SOP Turfgrass Granular Fertilizer": "Elite 0-0-50",
   "LESCO Green Flo Phyte Plus 0-0-26 + Micros Liquid Fertilizer": "Phyte Plus 0-0-26",
   "LESCO K-Flow 0-0-25 17% S Turfgrass Liquid Fertilizer": "K-Flow 0-0-25",
   "LESCO Manicure 6FL Contact Fungicide": "Manicure 6FL",

@@ -4,7 +4,7 @@
 
 **Context:** Owner, 2026-12-30, from screenshots of a visit: "for the arena today, I didn't put 29.7 grams. I put 1,500 square feet. How do I put that in there?" and "the list should be an easier way to navigate and less messy". He saw drawings and said yes to them.
 
-- **Square feet.** "The lawn square foot needs to go away. That should only be for the fertilizer section." So Lawn (sq ft) is with the fertilizers. Every other section asks "Sq ft treated" and works out the gallons and the amount from it. Picking gallons clears it, because gallons say nothing of the size. The customer's report is unchanged.
+- **Square feet.** "The lawn square foot needs to go away. That should only be for the fertilizer section." So Lawn (sq ft) is with the fertilizers. Every other section asks "Sq ft treated" and works out the gallons and the amount from it. The customer's report is unchanged. (Picking gallons used to clear it; now [any one of the three works out the others](2026-12-30-a-lawn-spray-by-any-one-of-three-numbers.md).)
 - **Sections.** Micronutrients, soil products and dyes are not fertilizers or weed killers, so each has its own. They still share their old tank: a micronutrient goes in with the liquid feed and a dye with the weed killers.
 - **Lists.** This month's products come first, then what is in stock, A to Z. Weed killers are under the kind of weed: Broadleaf, Grass, Pre-emergent, Sedge ("It's not sedges. It should just be sedge"). One that kills the lawn is under Non-selective.
 - **Not in stock** is folded. It now has the products nobody has counted, so the generics can be found.

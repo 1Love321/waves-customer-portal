@@ -562,8 +562,9 @@ function programRateFor(item, programRows) {
   if (row.gates?.concentration) {
     const concentrationPct = parseConcentrationPct(row.gates.concentration);
     if (concentrationPct == null) return water;
-    const carrierGalPer1000 = Number(row.carrierGalPer1000) > 0 ? Number(row.carrierGalPer1000) : 2;
-    return { concentrationPct, carrierGalPer1000 };
+    // Nobody's rate: the usual water, which says nothing of how far the gallons went (`carrierAssumed`).
+    if (!(Number(row.carrierGalPer1000) > 0)) return { concentrationPct, carrierGalPer1000: 2, carrierAssumed: true };
+    return { concentrationPct, carrierGalPer1000: Number(row.carrierGalPer1000) };
   }
   // The plan's own spot rate first: it carries Tetrino's raised rate, the stored row does not.
   const rate = Number(item.spot?.ratePer1000 || row.ratePer1000);

@@ -80,6 +80,10 @@ const STEP_CARDS = {
     attach: ({ entries, visitId, conn }) => require('./lawn-card').attachLawnCard(entries, visitId, conn),
     withCard: (sop, conn, visitId) => require('./lawn-card').withLawnCard(sop, conn, visitId),
   },
+  rodentSeal: {
+    attach: ({ procedures, visitId, conn }) => require('./rodent-seal-card').attachSealCards(procedures, visitId, conn),
+    withCard: (sop, conn, visitId) => require('./rodent-seal-card').withSealCard(sop, conn, visitId),
+  },
   baitStations: {
     attach: ({ procedures, visitId, conn }) => require('./termite-bait-card').attachBaitCards(procedures, visitId, conn),
     withCard: (sop, conn, visitId) => require('./termite-bait-card').withBaitCard(sop, conn, visitId),
