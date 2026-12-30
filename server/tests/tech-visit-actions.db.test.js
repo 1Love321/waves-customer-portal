@@ -10,6 +10,7 @@ jest.mock('../models/db', () => {
 });
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 
+const { testPhone } = require('./helpers/test-phone');
 const { randomUUID } = require('node:crypto');
 const db = require('../models/db');
 const { etDateString } = require('../utils/datetime-et');
@@ -30,7 +31,7 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     db.connection = trx;
     for (const id of [TECH, OTHER]) await trx('technicians').insert({ id, name: `Zz ${id.slice(0, 6)}`, email: `${id}@example.invalid`, role: 'technician', employment_status: 'active', active: true, can_manage_billing: true });
     const visitFor = async (technician_id) => {
-      const [customer] = await trx('customers').insert({ first_name: 'Zed', last_name: 'Quibble', phone: `+1941555${String(Math.random()).slice(2, 6)}`, address_line1: '1 First St', city: 'Bradenton', state: 'FL', zip: '34202' }).returning('*');
+      const [customer] = await trx('customers').insert({ first_name: 'Zed', last_name: 'Quibble', phone: testPhone(), address_line1: '1 First St', city: 'Bradenton', state: 'FL', zip: '34202' }).returning('*');
       return (await trx('scheduled_services').insert({ customer_id: customer.id, technician_id, scheduled_date: etDateString(), window_start: '10:00', service_type: 'Pest Control', status: 'confirmed', estimated_price: 149 }).returning('*'))[0];
     };
     mine = await visitFor(TECH); theirs = await visitFor(OTHER);
