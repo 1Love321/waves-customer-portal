@@ -591,6 +591,7 @@ function CommercialProposalEditor() {
               ...keptRule(li),
               // Server-owned identity of the mosquito misting system: kept through the editor so a save cannot drop it.
               ...(li.service ? { service: li.service } : {}),
+              family: li.family,
               ...(li.originalRequestedService ? { originalRequestedService: li.originalRequestedService } : {}),
               ...(li.quoteRequired === true ? { quoteRequired: true } : {}),
             })),
@@ -883,6 +884,7 @@ function CommercialProposalEditor() {
       if (monthlyLines.length && !monetaryInstallBlocked) {
         const lineItems = monthlyLines.map((line) => ({
           ...emptyLine(taxUnderUse(line.taxable === true)),
+          family: line.family,
           description: line.description,
           unitPrice: line.unitPrice ?? '',
           needsPrice: line.needsPrice,
@@ -966,8 +968,10 @@ function CommercialProposalEditor() {
     }));
 
   const addLine = (bi) => mutateBuilding(bi, (b) => ({ ...b, lineItems: [...b.lineItems, emptyLine(taxUnderUse(familyRule('other')))] }));
-  const removeLine = (bi, li) =>
+  const removeLine = (bi, li) => {
     mutateBuilding(bi, (b) => ({ ...b, lineItems: b.lineItems.filter((_, i) => i !== li) }));
+    pruneResponsibilities([buildings[bi].lineItems[li]], buildings.flatMap((b, i) => b.lineItems.filter((_, j) => i !== bi || j !== li)));
+  };
   const addBuilding = () => { markBuildingsEdit(); setBuildings((prev) => [...prev, emptyBuilding(prev.length, taxUnderUse(familyRule('other')))]); };
   const duplicateBuilding = (bi) => {
     markBuildingsEdit();
@@ -986,23 +990,25 @@ function CommercialProposalEditor() {
       return [...prev.slice(0, bi + 1), copy, ...prev.slice(bi + 1)];
     });
   };
-  const removeBuilding = (bi) => { markBuildingsEdit(); setBuildings((prev) => prev.filter((_, i) => i !== bi)); };
-  // Removing a program also prunes ITS family's GENERATED responsibility
+  const removeBuilding = (bi) => {
+    markBuildingsEdit();
+    setBuildings((prev) => prev.filter((_, i) => i !== bi));
+    pruneResponsibilities(buildings[bi].lineItems, buildings.filter((_, i) => i !== bi).flatMap((b) => b.lineItems));
+  };
+  // Removing a program or a generated line also prunes ITS family's GENERATED responsibility
   // lines — a pest+lawn draft that loses the lawn program must not save
   // mowing/watering/re-entry obligations for a service the agreement no
   // longer carries (codex 1A-ii r12). Exact-line matching against the
   // generated registry only: lines shared by a remaining program family
   // stay, and hand-authored/edited lines are never in the registry so
   // pruning cannot touch them.
-  const removeProgram = (idx) => {
-    markEdit();
-    const removed = programsState[idx];
-    const next = programsState.filter((_, i) => i !== idx);
-    setProgramsState(next);
-    const byFamily = generatedRespByFamilyRef.current;
-    const removedLines = (byFamily && removed && byFamily[removed.service]) || [];
-    if (!removedLines.length) return;
-    const remainingFamilies = new Set(next.map((p) => p.service));
+  const pruneResponsibilities = (removed, remaining) => {
+    const familyOf = (row) => row.family || row.service;
+    const byFamily = generatedRespByFamilyRef.current || {};
+    const remainingFamilies = new Set(remaining.map(familyOf));
+    const gone = removed.map(familyOf).filter((family) => byFamily[family] && !remainingFamilies.has(family));
+    if (!gone.length) return;
+    const removedLines = gone.flatMap((family) => byFamily[family]);
     const keep = new Set(Object.entries(byFamily)
       .filter(([family]) => remainingFamilies.has(family))
       .flatMap(([, lines]) => lines));
@@ -1011,10 +1017,14 @@ function CommercialProposalEditor() {
       .join('\n'));
     // Persisted provenance follows the agreement: the last program of a
     // family leaving drops its provenance entry (codex 1A-ii r15).
-    if (!remainingFamilies.has(removed.service)) {
-      const { [removed.service]: _gone, ...rest } = byFamily;
-      generatedRespByFamilyRef.current = Object.keys(rest).length ? rest : null;
-    }
+    const rest = Object.entries(byFamily).filter(([family]) => !gone.includes(family));
+    generatedRespByFamilyRef.current = rest.length ? Object.fromEntries(rest) : null;
+  };
+  const removeProgram = (idx) => {
+    markEdit();
+    const next = programsState.filter((_, i) => i !== idx);
+    setProgramsState(next);
+    pruneResponsibilities([programsState[idx]], next);
   };
 
   // Changing a program's FAMILY must not keep the old family's generated
@@ -1325,6 +1335,7 @@ function CommercialProposalEditor() {
             frequency: l.frequency,
             taxable: l.taxable === true,
             ...(l.service ? { service: l.service } : {}),
+            family: l.family,
             ...(l.originalRequestedService ? { originalRequestedService: l.originalRequestedService } : {}),
             ...(l.quoteRequired === true ? { quoteRequired: true } : {}),
           })),

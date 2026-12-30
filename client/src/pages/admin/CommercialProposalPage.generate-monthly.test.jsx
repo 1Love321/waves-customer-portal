@@ -23,8 +23,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
-const generate = async (monthlyLines, warnings = []) => {
-  draft = { monthlyLines, programs: null, correctiveWork: null, warnings };
+const generate = async (monthlyLines, warnings = [], more = {}) => {
+  draft = { monthlyLines, programs: null, correctiveWork: null, warnings, ...more };
   render(<MemoryRouter initialEntries={['/estimates/synthetic-proposal/proposal']}><Routes><Route path="/estimates/:estimateId/proposal" element={<CommercialProposalPage />} /></Routes></MemoryRouter>);
   await screen.findByDisplayValue('Synthetic proposal');
   fireEvent.click(screen.getByRole('button', { name: 'Generate from estimate' }));
@@ -56,4 +56,17 @@ it('lines someone already wrote are never replaced', async () => {
   await generate([{ ...line, unitPrice: 141.11 }]);
   await screen.findByText('Nothing was generated: this proposal already has line items. Clear them first.');
   expect(screen.getByDisplayValue('My own line')).toBeInTheDocument();
+});
+
+it('removing a service also removes the customer duties that came with it', async () => {
+  await generate([{ ...line, family: 'lawn', unitPrice: 100 }, { ...line, family: 'pest', description: 'Commercial Pest: 12 applications per year.', unitPrice: 200 }], [], {
+    customerResponsibilities: ['Keep irrigation running', 'Provide access'], responsibilitiesByFamily: { lawn: ['Keep irrigation running', 'Provide access'], pest: ['Provide access'] },
+  });
+  await screen.findByDisplayValue(line.description);
+  expect(screen.getByLabelText('Customer responsibilities')).toHaveValue('Keep irrigation running\nProvide access');
+  fireEvent.click(screen.getAllByRole('button', { name: /remove line/i })[0]);
+  expect(screen.getByLabelText('Customer responsibilities')).toHaveValue('Provide access');
+  save();
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0].proposal.buildings[0].lineItems).toEqual([expect.objectContaining({ family: 'pest', unitPrice: 200 })]);
 });

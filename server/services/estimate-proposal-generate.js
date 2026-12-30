@@ -328,7 +328,8 @@ function buildFamilyRegistry(taxabilityMap = null) {
 function businessTaxRulesFor(proposal, taxabilityMap = null) {
   const rules = {};
   const add = (row, oneTime) => {
-    if (row?.id && row.service) rules[row.id] = commercialTaxableDefault(row.service, undefined, { taxabilityMap, oneTime });
+    const key = row?.service || row?.family;
+    if (row?.id && key) rules[row.id] = commercialTaxableDefault(key, undefined, { taxabilityMap, oneTime });
   };
   for (const work of proposal?.correctiveWork || []) add(work, true);
   for (const building of proposal?.buildings || []) {
@@ -1509,7 +1510,7 @@ async function deriveProposalDraft(estimate = {}, { database } = {}) {
   return {
     propertyScope: derivePropertyScope(estimateData),
     programs: out.programs,
-    monthlyLines: out.monthlyLines.map(({ description, unitPrice, taxable, needsPrice }) => ({ description, unitPrice, taxable, needsPrice })),
+    monthlyLines: out.monthlyLines.map(({ service, description, unitPrice, taxable, needsPrice }) => ({ family: service, description, unitPrice, taxable, needsPrice })),
     correctiveWork: out.correctiveWork,
     customerResponsibilities: deriveResponsibilities(recurring),
     // Family → generated lines, so the builder can prune a deleted

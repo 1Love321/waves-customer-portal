@@ -1039,8 +1039,12 @@ describe('commercial plans become monthly lines', () => {
     expect(draft.programs).toBeNull();
     expect(draft.monthlyLines).toEqual([{
       description: 'Commercial Lawn: 8 applications per year. Not included: Mowing, edging and trimming; Irrigation repair or adjustment; Sod replacement and landscaping; Tree and palm care.',
-      unitPrice: 141.11, taxable: false, needsPrice: false,
+      family: 'lawn', unitPrice: 141.11, taxable: false, needsPrice: false,
     }]);
+    // Saved and loaded again, the line keeps its own tax rule: lawn work stays untaxed when the building use changes.
+    const { normalizeProposal } = require('../services/estimate-proposal');
+    const saved = normalizeProposal({ estimate_data: { proposal: { enabled: true, buildings: [{ name: 'A', lineItems: [{ ...draft.monthlyLines[0], id: 'line-1' }] }] } } });
+    expect(businessTaxRulesFor(saved)).toEqual({ 'line-1': false });
     expect(draft.customerResponsibilities.length).toBeGreaterThan(0);
   });
 
