@@ -193,7 +193,8 @@ function restrictedInFlorida(data) {
 const LINK_SOURCES = [
   (page) => page.$$eval('a[href*="/products/"]', (els) => [...new Set(els.map((e) => e.getAttribute('href')).filter(Boolean))]),
   async (page, origin, q, timeout) => {
-    await open(page, `${origin}/search/suggest.json?q=${encodeURIComponent(q)}&resources%5Btype%5D=product&resources%5Blimit%5D=10`, timeout);
+    const res = await open(page, `${origin}/search/suggest.json?q=${encodeURIComponent(q)}&resources%5Btype%5D=product&resources%5Blimit%5D=10`, timeout);
+    if (res && typeof res.status === 'function' && res.status() === 404) throw new Error('suggest.json HTTP 404'); // a failed search, not "no match"
     const txt = await page.evaluate(() => (document.body ? document.body.innerText : ''));
     return handlesFromSuggest(JSON.parse(txt)).map((h) => `/products/${h}`);
   },
