@@ -370,8 +370,12 @@ const SIZE_UNIT_RE = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?(?:\\s*\\/\\s*\\d+)?)\\s
 // parsePackSize (which only knows alpha/space units) can resolve it.
 const cleanUnit = (u) => String(u).replace(/\./g, '').replace(/\s+/g, ' ').trim();
 const cleanNum = (n) => String(n).replace(/[\s,]/g, '');
+// Two ways stores write a size that would read as another one: ".226 oz" (not 226 oz) and "1 oz/box of 10" (ten, not one).
+const POINT_FIRST_RE = /(^|[\s(:-])\.(?=\d)/g;
+const BOX_OF_RE = new RegExp(`(?:(\\d+)\\s+(?=\\d+\\s*\\/))?(\\d[\\d,]*(?:\\.\\d+)?(?:\\s*\\/\\s*\\d+)?)\\s*(${SIZE_UNITS})s?\\s*\\/\\s*(?:box|case|pack)\\s+of\\s+(\\d+)\\b`, 'i');
+const plainSizes = (text) => String(text || '').replace(POINT_FIRST_RE, (_, lead) => `${lead}0.`).replace(BOX_OF_RE, (_, whole, amount, unit, count) => `${count} x ${Number(whole || 0) + numericAmount(amount)} ${unit}`);
 function extractSizeToken(text) {
-  const s = String(text || '');
+  const s = plainSizes(text);
   const mp = s.match(MULTIPACK_RE);
   if (mp) return `${cleanNum(mp[1])} x ${cleanNum(mp[2])} ${cleanUnit(mp[3])}`.trim();
   const cm = s.match(CONTAINER_MULTIPACK_RE);
