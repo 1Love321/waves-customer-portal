@@ -9,7 +9,7 @@ import { useIntelligenceBarActions } from "../../hooks/useIntelligenceBarPageDat
 import { shownStock, storedStock } from "../../lib/bait-blocks";
 import { formatETDate } from "../../lib/timezone";
 import { readStock, stockInOunces } from "../../lib/dry-ounces";
-import { RestockTruck, TruckPreview, TruckSelect, trucksOf } from "./truckStock";
+import { RestockTruck, TruckFields, TruckPreview, trucksOf } from "./truckStock";
 import { DetailSection, LoadRetry, adminFetch, unitText } from "./inventoryCompactHelpers";
 
 // One key per draft: the server applies a draft once, so a repeat send (a
@@ -101,17 +101,18 @@ function useStockDraft({ product, showToast, onSaved }) {
   return { draft, setDraft, saving, save };
 }
 
+function formWording(type, onTrucks) {
+  if (type === "count") return { amount: onTrucks ? "Counted on the truck" : "Counted total", button: "Save count" };
+  return { amount: "Amount", button: type === "move" ? "Move" : "Apply Adjustment" };
+}
+
 function StockAdjustment({ product, showToast, onSaved }) {
   const { draft, setDraft, saving, save } = useStockDraft({ product, showToast, onSaved });
   const set = (field) => (e) => setDraft((d) => ({ ...d, [field]: e.target.value }));
   const { amount: onHand, unit: stockUnit } = shownStock(product, product.inventoryOnHand);
-  const isCount = draft.movementType === "count";
-  const isMove = draft.movementType === "move";
   const trucks = trucksOf(product);
   const after = trucks.length ? null : stockAfter(onHand, draft);
-  // With two trucks there is one way to go, so the other end fills itself in.
-  const pickEnd = (field, other) => (technicianId) => setDraft((d) => ({
-    ...d, [field]: technicianId, [other]: trucks.length === 2 ? trucks.find((truck) => truck.technicianId !== technicianId).technicianId : d[other] }));
+  const wording = formWording(draft.movementType, trucks.length > 0);
   return (
     <DetailSection title="Manual Adjustment">
       <fieldset disabled={saving} className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
@@ -124,13 +125,11 @@ function StockAdjustment({ product, showToast, onSaved }) {
             {trucks.length > 0 && <option value="move">Move to another truck</option>}
           </Select>
         </Field>
-        {isMove && <TruckSelect label="From" trucks={trucks} value={draft.technicianId} onChange={pickEnd("technicianId", "toTechnicianId")} />}
-        {isMove && <TruckSelect label="To" trucks={trucks} value={draft.toTechnicianId} onChange={pickEnd("toTechnicianId", "technicianId")} />}
-        {!isMove && trucks.length > 0 && <TruckSelect trucks={trucks} value={draft.technicianId} onChange={(technicianId) => setDraft((d) => ({ ...d, technicianId }))} />}
+        <TruckFields trucks={trucks} draft={draft} setDraft={setDraft} />
         {/* The server takes the product's own stock unit and refuses any other,
             so a unit is asked for only when the product has none yet. An iPhone
             decimal pad has no minus key, and a correction can be negative. */}
-        <Field label={`${isCount ? (trucks.length ? "Counted on the truck" : "Counted total") : "Amount"}${stockUnit ? ` (${unitText(stockUnit)})` : ""}`} className={stockUnit ? "col-span-full" : ""}>
+        <Field label={`${wording.amount}${stockUnit ? ` (${unitText(stockUnit)})` : ""}`} className={stockUnit ? "col-span-full" : ""}>
           <Input value={draft.quantity} onChange={set("quantity")} type="number" step="0.0001"
             inputMode={draft.movementType === "correction" ? undefined : "decimal"} />
         </Field>
@@ -142,12 +141,16 @@ function StockAdjustment({ product, showToast, onSaved }) {
           </div>
         )}
         <TruckPreview product={product} draft={draft} after={(before) => stockAfter(before, draft)} />
-        {!isMove && <Field label="Lot number"><Input value={draft.lotNumber} onChange={set("lotNumber")} /></Field>}
-        {!isMove && <Field label="Reason"><Input value={draft.reason} onChange={set("reason")} /></Field>}
-        {!isMove && <Field label="Note" className="col-span-full"><Input value={draft.note} onChange={set("note")} /></Field>}
+        {draft.movementType !== "move" && (
+          <>
+            <Field label="Lot number"><Input value={draft.lotNumber} onChange={set("lotNumber")} /></Field>
+            <Field label="Reason"><Input value={draft.reason} onChange={set("reason")} /></Field>
+            <Field label="Note" className="col-span-full"><Input value={draft.note} onChange={set("note")} /></Field>
+          </>
+        )}
       </fieldset>
       <Button onClick={save} variant="primary" className="w-full" disabled={saving}>
-        {saving ? "Applying…" : { count: "Save count", move: "Move" }[draft.movementType] || "Apply Adjustment"}
+        {saving ? "Applying…" : wording.button}
       </Button>
     </DetailSection>
   );

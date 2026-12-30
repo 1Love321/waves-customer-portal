@@ -29,7 +29,7 @@ export function TruckLines({ product }) {
   ));
 }
 
-export function TruckSelect({ label = "Truck", trucks, value, onChange, prompt = "Pick a truck", disabled }) {
+function TruckSelect({ label = "Truck", trucks, value, onChange, prompt = "Pick a truck", disabled }) {
   return (
     <Field label={label} className="col-span-full">
       <Select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
@@ -37,6 +37,20 @@ export function TruckSelect({ label = "Truck", trucks, value, onChange, prompt =
         {trucks.map(({ technicianId, name }) => <option key={technicianId} value={technicianId}>{name}</option>)}
       </Select>
     </Field>
+  );
+}
+
+/** The stock form's truck, or both ends of a move. With two trucks there is one way to go, so the other end fills itself in. */
+export function TruckFields({ trucks, draft, setDraft }) {
+  if (!trucks.length) return null;
+  if (draft.movementType !== "move") return <TruckSelect trucks={trucks} value={draft.technicianId} onChange={(technicianId) => setDraft((d) => ({ ...d, technicianId }))} />;
+  const pick = (field, other) => (technicianId) => setDraft((d) => ({
+    ...d, [field]: technicianId, [other]: trucks.length === 2 ? trucks.find((truck) => truck.technicianId !== technicianId).technicianId : d[other] }));
+  return (
+    <>
+      <TruckSelect label="From" trucks={trucks} value={draft.technicianId} onChange={pick("technicianId", "toTechnicianId")} />
+      <TruckSelect label="To" trucks={trucks} value={draft.toTechnicianId} onChange={pick("toTechnicianId", "technicianId")} />
+    </>
   );
 }
 
