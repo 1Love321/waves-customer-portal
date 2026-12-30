@@ -173,6 +173,10 @@
         },
         "notes": "N rate: 0 lb N. K rate: 0.5 lb K. Spreader visit. 12-visit plan only: one potassium feeding, 1.0 lb per 1,000 sq ft (the label's lower rate). It has no N or P, so it is legal from June 1 through September 30, North Port included. Rotary spreader only, on dry grass, not when heavy rain is expected; water it in soon after (0.25 in within 24 hours). A spot treated with a product that must stay dry (Advion bait, weed, caterpillar) keeps its own dry time first. Fertilizer safety: deflector on, 10 ft water band kept, no fertilizing under a storm or tropical watch or warning, hard surfaces swept back onto the lawn.",
         "cadenceVariants": {
+          "4": {
+            "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
+            "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."
+          },
           "6": {
             "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
             "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."
@@ -406,6 +410,10 @@
         },
         "notes": "N rate: 0 lb N. K rate: 0.5 lb K. Spreader visit. 12-visit plan only: one potassium feeding, 1.0 lb per 1,000 sq ft (the label's lower rate). It has no N or P, so it is legal from June 1 through September 30, North Port included. Rotary spreader only, on dry grass, not when heavy rain is expected; water it in soon after (0.25 in within 24 hours). A spot treated with a product that must stay dry (Advion bait, weed, caterpillar) keeps its own dry time first. Fertilizer safety: deflector on, 10 ft water band kept, no fertilizing under a storm or tropical watch or warning, hard surfaces swept back onto the lawn.",
         "cadenceVariants": {
+          "4": {
+            "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
+            "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."
+          },
           "6": {
             "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
             "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."
@@ -657,6 +665,10 @@
         },
         "notes": "N rate: 0 lb N. K rate: 0.5 lb K. Spreader visit. 12-visit plan only: one potassium feeding, 1.0 lb per 1,000 sq ft (the label's lower rate). It has no N or P, so it is legal from June 1 through September 30, North Port included. Rotary spreader only, on dry grass, not when heavy rain is expected; water it in soon after (0.25 in within 24 hours). A spot treated with a product that must stay dry (Advion bait, weed, caterpillar) keeps its own dry time first. Fertilizer safety: deflector on, 10 ft water band kept, no fertilizing under a storm or tropical watch or warning, hard surfaces swept back onto the lawn.",
         "cadenceVariants": {
+          "4": {
+            "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
+            "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."
+          },
           "6": {
             "primary": "Scout visit: inspect the whole lawn and treat spots only, no whole-lawn tool",
             "notes": "N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30."

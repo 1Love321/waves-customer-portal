@@ -1673,8 +1673,9 @@ async function resolveVisitProducts({ facts, protocols, catalog, dbh = db, deps 
       name: structured.name,
       ...procedureIdentity(gate.trackKey, null, gate.visit, gate.month),
       source: `Published protocol · version ${structured.version}`,
-      ...stepHeading(plan.protocol, gate),
+      title: structured.window.title,
       objective: structured.window.goal || null,
+      visitNotes: stepNotes(plan.protocol, gate),
       steps: (structured.window.requiredTasks || []).map(task => String(task).replace(/_/g, ' ')),
       conditional: [],
       notes: structured.operatingSentence ? [structured.operatingSentence] : [],
@@ -1895,16 +1896,15 @@ function resolveProtocolLines(serviceType, scheduledDate, protocols, catalog, { 
 
 // Hide template costs without dropping restrictions elsewhere in the same
 // line (for example, an add-on-only scope beside a minimum office price).
-// The procedure's title and notes: the step's own notes, then the full fertilizer safety block for a feeding visit (a window with a gated
-// spreader row), as one note. A step that is an inspection only (July off the 12-visit plan) has neither the block nor the feeding's title,
-// whatever its shared window holds.
-function stepHeading(protocol, propertyGate) {
+// The step's own notes, then the full fertilizer safety block for a feeding visit (a window with a gated spreader row), as one note. A step
+// that is an inspection only (July off the 12-visit plan) has no such block, whatever its shared window holds.
+function stepNotes(protocol, propertyGate) {
   const { structured, objective, base = [] } = protocol;
   const visitNotes = procedureLines(objective);
-  if (base.length && base.every((item) => item.scope === 'INSPECTION_ONLY')) return { title: 'Inspect and spot', visitNotes };
+  if (base.length && base.every((item) => item.scope === 'INSPECTION_ONLY')) return visitNotes;
   const rules = fertilizerSafetyRules(structured.products, { municipality: propertyGate.municipality, county: propertyGate.county });
   if (rules.length) visitNotes.push(`Fertilizer safety: ${rules.join(' ')}`);
-  return { title: structured.window.title, visitNotes };
+  return visitNotes;
 }
 
 function procedureLines(text) {

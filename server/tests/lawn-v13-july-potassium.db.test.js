@@ -28,7 +28,7 @@ const SKIP = !process.env.DATABASE_URL;
     expect([before.window.production_mode, before.bags]).toEqual(['scout_or_premium_route', []]);
     await migration.up(trx);
     const { window, rows, spots, bags } = await julyOf(track);
-    expect(window).toMatchObject({ visit_type: 'granular_production_plus_spots', production_mode: 'spreader_plus_spot_backpack', title: 'July Potassium Feeding (spreader)' });
+    expect(window).toMatchObject({ visit_type: 'granular_production_plus_spots', production_mode: 'spreader_plus_spot_backpack', title: 'July Lawn Visit' });
     expect(window.required_tasks).toEqual([...before.window.required_tasks, 'blackout_zero_np']);
     expect(rows[0].id).toBe(bags[0].id);
     expect(bags).toHaveLength(1);

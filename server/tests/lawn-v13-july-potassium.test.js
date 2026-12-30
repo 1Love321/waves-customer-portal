@@ -30,7 +30,7 @@ describe.each(TRACKS)('%s', (track) => {
     for (const words of [/Spreader visit/, /no N or P/, /deflector on/, /10 ft water band kept/, /storm or tropical watch/, /swept back onto the lawn/, /water it in soon after/]) expect(visit.notes).toMatch(words);
   });
 
-  test.each([9, 6])('a %i-visit July visit keeps the scout step: no whole-lawn product and no potassium target', async (perYear) => {
+  test.each([9, 6, 4])('a %i-visit July visit keeps the scout step: no whole-lawn product and no potassium target', async (perYear) => {
     const { visit } = await planVisit(track, '2027-07-14', null, perYear);
     expect([visit.primary, visit.notes]).toEqual([SCOUT, 'N rate: 0 lb N. No whole-lawn tool this month. No N or P from June 1 through September 30.']);
     expect(visit.secondary).toBe(julyOf(track).secondary);
@@ -50,14 +50,14 @@ test('the July row\'s 1 lb beats the catalog\'s 2 lb, and the spreader is set fo
   expect(spreaderSetting({ names: [PRODUCT], lbPer1000: ROW.rate_per_1000 }).setting).toBe(7);
 });
 
-test('a visit whose plan is not on file is told the July of the 6 and 9-visit plans has no whole-lawn product, never to use the scout words as a product', () => {
+test('a visit whose plan is not on file is told the July of the shorter plans has no whole-lawn product, never to use the scout words as a product', () => {
   const { visit, unknownCadence } = visitForCadence(julyOf('bermuda'), null);
   expect(visit.primary).toContain(PRODUCT);
-  expect(unknownCadenceWarning(unknownCadence).message).toBe("This visit's lawn plan (applications a year) is not on file, so the plan keeps the 12x step. On a 6x or 9x plan, this visit has no whole-lawn product.");
+  expect(unknownCadenceWarning(unknownCadence).message).toBe("This visit's lawn plan (applications a year) is not on file, so the plan keeps the 12x step. On a 4x or 6x or 9x plan, this visit has no whole-lawn product.");
 });
 
 test('visit times: July is a spreader visit on the monthly plan and a sprayer visit on every other plan', () => {
-  expect(lawnVisitMethod({ recurring_pattern: 'monthly', scheduled_date: '2027-07-14' })).toBe('granular');
+  for (const recurring_pattern of ['monthly', 'monthly_nth_weekday']) expect(lawnVisitMethod({ recurring_pattern, scheduled_date: '2027-07-14' })).toBe('granular');
   expect(lawnVisitMethod({ recurring_pattern: 'lawn_rounds_9', scheduled_date: '2027-07-13' })).toBe('spray');
   for (const recurring_pattern of ['every_6_weeks', 'bimonthly', null]) expect(lawnVisitMethod({ recurring_pattern, scheduled_date: '2027-07-14' })).toBe('spray');
 });
