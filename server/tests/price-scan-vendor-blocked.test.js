@@ -390,6 +390,15 @@ describe('a page that lists several pack sizes', () => {
       const product = { productName: 'Zorvex TC Insecticide', quantity: '1 gal', epaReg: '1234-56' };
       expect(found.other_packs.filter((pack) => isSameProduct(pack, product))).toEqual([]);
     });
+    test('a cheaper product in the same size does not push ours out', async () => {
+      const found = await read([], '1 gal', page(offer('Zorvex TC Insecticide 2.5 gal', 180), offer('Quilbar Fungicide 2.5 gal', 20)));
+      expect(found.other_packs.map((pack) => pack.price)).toEqual([180, 20]);
+    });
+    test('a lone offer without a name takes the size of its product', async () => {
+      const lone = [JSON.stringify({ '@type': 'Product', name: 'Zorvex TC Insecticide 2.5 gal', offers: { '@type': 'Offer', price: 180, priceCurrency: 'USD' } })];
+      const found = await read([], '1 gal', lone);
+      expect(found.other_packs.map((pack) => [pack.quantity, pack.price])).toEqual([['2.5 gal', 180]]);
+    });
     test('a "from" price never stands for a size', async () => {
       const from = { '@type': 'AggregateOffer', name: 'Zorvex TC Insecticide 2.5 gal', lowPrice: 15, priceCurrency: 'USD' };
       const found = await read([], '1 gal', page(offer('Zorvex TC Insecticide 1 gal', 90), offer('Zorvex TC Insecticide 2.5 gal', 180), from));

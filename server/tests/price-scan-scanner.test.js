@@ -234,6 +234,12 @@ describe('the other pack sizes of a page', () => {
     expect(result.verified.map((one) => one.quantity)).toEqual(['1 gallon']);
     expect(result.opportunity.isOpportunity).toBe(false);
   });
+  test('are one per size: ours, in stock, at the lowest price', async () => {
+    const ours = pack('Zorvex TC Insecticide 2.5 gal', '2.5 gal', 180);
+    const others = [pack('Quilbar Fungicide 2.5 gal', '2.5 gal', 20), { ...ours, price: 150, availability: 'out_of_stock' }, { ...ours, price: 190 }, ours];
+    const result = await run({ ...pack('Zorvex TC Insecticide', '1 gallon', 95), other_packs: others });
+    expect(result.otherPacks).toEqual([ours]);
+  });
   test('are not kept when the page is another product', async () => {
     const other = pack('Quilbar Fungicide', '2.5 gallon', 100);
     expect((await run({ ...other, other_packs: [other] })).otherPacks).toEqual([]);
