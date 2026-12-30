@@ -275,12 +275,12 @@ describe("service catalog", () => {
     expect(address()).toBe("?service=new");
     fireEvent.change(nameBox(), { target: { value: "Flea Visit" } });
     // The server sets a new service's closeout rules, so the new form has none to show.
-    expect(screen.queryByRole("checkbox", { name: "Customer notice" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Customer notice" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create Service" }));
 
     await waitFor(() => expect(address()).toBe("?service=new-id"));
     expect(nameBox()).toHaveValue("Flea Visit");
-    expect(screen.getByRole("checkbox", { name: "Customer notice" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Customer notice" })).toBeInTheDocument();
     expect(posts.map((post) => post.name)).toEqual(["Flea Visit"]);
     expect(posts[0]).toMatchObject({
       category: "pest_control",
