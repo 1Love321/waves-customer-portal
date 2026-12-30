@@ -517,12 +517,12 @@ export default function EstimateSendDialog({ request, onClose }) {
         </DialogBody>
         {/* Beside the buttons, so a failure or a result is never scrolled out of sight. */}
         <div className="max-h-[40%] shrink-0 space-y-2 overflow-y-auto border-t border-hairline border-zinc-200 px-5 py-3 empty:hidden">
-          {[preview?.smsBlockReason, preview?.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
           {error && <ActionFeedback error>{error}</ActionFeedback>}
+          {[preview?.smsBlockReason, preview?.pdfWarning, stale ? "This offer changed since the editor loaded. Reopen it and review the current version." : blocked && preview.blockReason].filter(Boolean).map((text) => <ActionFeedback key={text} error>{text}</ActionFeedback>)}
           {previewError && <ActionFeedback error>{previewError}<div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => setPreviewRetryKey((k) => k + 1)}>Retry</Button></div></ActionFeedback>}
           {outcome && <EstimateSendOutcome outcome={outcome} preview={preview} />}
         </div>
-        {preview && <DialogFooter className="[&>button]:min-w-[88px] max-md:[&>button]:flex-1">
+        {preview && <DialogFooter className="[&>button]:min-w-[88px] max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>button]:!flex-1 max-md:[&>button]:!min-w-max">
             {!outcome && <Button loading={busy} disabled={!method || busy || previewLoading || !previewReady || blocked || stale || smsBlocked || (notice && !acknowledged)} onClick={send}>{busy ? sendingLabel.current : submitLabel}</Button>}
             {preview.customerUrl && <Button onClick={async () => { try { await navigator.clipboard.writeText(preview.customerUrl); setCopied(true); } catch { setError("Copy failed. Open the saved preview to access the link."); } }}>{copied ? "Copied" : "Copy"}</Button>}
             <Button variant="ghost" disabled={busy} onClick={() => onClose(closeResult())}>{outcome ? "Done" : "Cancel"}</Button>
