@@ -28,13 +28,18 @@ function typedAmount(value) {
   return Math.round(amount * 100) / 100;
 }
 
+const categoryName = async (trx, expense) => (await trx('expense_categories').where({ id: expense.category_id }).first('name'))?.name;
+
 // The category's usual deductible follows a new amount. One set by hand stays, never above the charge.
-function amountChange(expense, categoryName, value) {
+// `before` is the charge as it was; a category picked in the same save is on the row by now.
+async function changeAmount(trx, before, value) {
   const amount = typedAmount(value);
-  const booked = expense.tax_deductible_amount;
-  if (booked == null) return { amount };
-  const usual = Number(booked) === usualDeductible(categoryName, expense);
-  return { amount, tax_deductible_amount: usual ? usualDeductible(categoryName, { ...expense, amount }) : Math.min(Number(booked), amount) };
+  const row = trx('expenses').where({ id: before.id });
+  const booked = before.tax_deductible_amount;
+  if (booked == null) return row.update({ amount });
+  const usual = Number(booked) === usualDeductible(await categoryName(trx, before), before);
+  const now = await row.clone().first('category_id', 'notes');
+  return row.update({ amount, tax_deductible_amount: usual ? usualDeductible(await categoryName(trx, now), { ...now, amount }) : Math.min(Number(booked), amount) });
 }
 
 function wordChanges({ description, vendorName }) {
@@ -51,6 +56,9 @@ function wordChanges({ description, vendorName }) {
 async function dateChange(trx, expense, value) {
   const period = taxPeriodFor(value);
   if (!period) throw stop(400, 'Enter a real date');
+  // The books correct a posted amount or category by themselves, never a date.
+  const posted = await trx('gl_journal_entries').where({ source_type: 'expense', source_id: String(expense.id), status: 'posted' }).whereNull('reversed_by_entry_id').first('id');
+  if (posted) throw stop(409, 'This charge is in the books under its old date. Delete it, then add it again with the right date.');
   for (const day of [period.date, dateOnlyString(expense.expense_date)].sort()) await assertOpenBooks(trx, day);
   return { expense_date: period.date, tax_year: period.tax_year, quarter: period.quarter };
 }
@@ -81,12 +89,9 @@ const updateExpense = (conn, id, body, actorId) => changeExpense(conn, id, 'upda
   const update = { ...wordChanges(body), updated_at: new Date() };
   if (expenseDate === undefined) await assertOpenBooks(trx, expense.expense_date);
   else Object.assign(update, await dateChange(trx, expense, expenseDate));
-  if (amount !== undefined) {
-    const category = await trx('expense_categories').where({ id: expense.category_id }).first('name');
-    Object.assign(update, amountChange(expense, category?.name, amount));
-  }
   await trx('expenses').where({ id }).update(update);
   if (categoryId !== undefined) await moveExpense(trx, id, categoryId);
+  if (amount !== undefined) await changeAmount(trx, expense, amount);
 });
 
 const deleteExpense = (conn, id, actorId) => changeExpense(conn, id, 'delete', actorId, async (trx, expense, lines) => {

@@ -33,7 +33,6 @@ describeOrSkip('edit and delete on Taxes', () => {
     await db('tax_ledger_rules').where({ note: NAME }).del();
     await db('bank_transactions').where({ source_file: NAME }).del();
     await db('expenses').where({ notes: NAME }).del();
-    await db('gl_periods').where({ period_month: '2024-02' }).del();
   });
   afterAll(async () => {
     await new Promise((r) => server.close(r));
@@ -49,6 +48,11 @@ describeOrSkip('edit and delete on Taxes', () => {
 
   describe('expenses', () => {
     let meals; let insurance;
+    let undo = [];
+    afterEach(async () => {
+      for (const step of undo) await step();
+      undo = [];
+    });
     beforeAll(async () => {
       [meals, insurance] = await Promise.all([db('expense_categories').where('name', 'ilike', '%meals%').first(), db('expense_categories').where('name', 'ilike', '%insurance%').first()]);
     });
@@ -85,6 +89,27 @@ describeOrSkip('edit and delete on Taxes', () => {
       expect((await saved(id)).slice(2, 4)).toEqual(['60.00', '60.00']);
     });
 
+    test('a deductible set by hand stays when the amount and category change together', async () => {
+      const id = await add({ tax_deductible_amount: 30 });
+      expect((await call('PATCH', `/expenses/${id}`, { amount: 60, categoryId: insurance.id }))[0]).toBe(200);
+      expect((await saved(id)).slice(2, 4)).toEqual(['60.00', '30.00']);
+    });
+
+    test('a charge already in the books keeps its date, and takes a new amount', async () => {
+      const id = await add();
+      const { postJournalEntry } = require('../services/accounting/ledger');
+      const accounts = await db('gl_accounts').limit(2).select('id');
+      await postJournalEntry({
+        entryDate: '2024-05-10', sourceType: 'expense', sourceId: id, idempotencyKey: `${NAME} ${id}`, memo: NAME,
+        lines: [{ accountId: accounts[0].id, debitCents: 10000, creditCents: 0 }, { accountId: accounts[1].id, debitCents: 0, creditCents: 10000 }],
+      });
+      undo.push(() => db('gl_journal_entries').where({ source_id: id }).del());
+      const [status, { error }] = await call('PATCH', `/expenses/${id}`, { amount: 90, expenseDate: '2024-06-10' });
+      expect([status, error]).toEqual([409, 'This charge is in the books under its old date. Delete it, then add it again with the right date.']);
+      expect((await saved(id)).slice(2, 5)).toEqual(['100.00', '50.00', '2024-05-10']);
+      expect((await call('PATCH', `/expenses/${id}`, { amount: 90 }))[0]).toBe(200);
+    });
+
     test('a bank charge keeps its amount and date, takes new words, and Delete frees its bank line', async () => {
       const id = await add();
       await bankLine({ matched_expense_id: id });
@@ -107,12 +132,14 @@ describeOrSkip('edit and delete on Taxes', () => {
     });
 
     test('a closed month refuses an edit, a delete and a date moved into it', async () => {
-      await db('gl_periods').insert({ period_month: '2024-02', status: 'locked' });
-      const inside = await add({ expense_date: '2024-02-10' });
+      // A month no real charge is in, so a developer's own closed months are never touched.
+      const [closed] = await db('gl_periods').insert({ period_month: '1999-02', status: 'locked' }).returning('id');
+      undo.push(() => db('gl_periods').where({ id: closed.id }).del());
+      const inside = await add({ expense_date: '1999-02-10' });
       const outside = await add();
       expect(await call('PATCH', `/expenses/${inside}`, { description: 'x' })).toEqual([409, { error: 'That month is closed, so its charges cannot change' }]);
       expect((await call('DELETE', `/expenses/${inside}`))[0]).toBe(409);
-      expect((await call('PATCH', `/expenses/${outside}`, { expenseDate: '2024-02-11' }))[0]).toBe(409);
+      expect((await call('PATCH', `/expenses/${outside}`, { expenseDate: '1999-02-11' }))[0]).toBe(409);
       expect((await saved(outside))[4]).toBe('2024-05-10');
     });
 
