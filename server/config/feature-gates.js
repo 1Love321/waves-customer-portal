@@ -3234,20 +3234,18 @@ const gates = {
   // Kill switch: unset GATE_ROUTE_TIERS.
   routeTiers: gateEnvValue('GATE_ROUTE_TIERS'),
 
-  // ROUTE-TIERS nightly intra-day reorder pass (tier 3 band, 72h–7d): 4:20am
-  // cron that rewrites route_order per tech-day when savings clear the floor.
-  // Separate kill switch from routeTiers — either half can run alone. Explicit
-  // opt-in in every environment (it writes scheduled_services.route_order and
-  // can call the Google Routes API, so it must never auto-run in dev).
-  // Double-gated behind cronJobs. Kill switch: unset GATE_ROUTE_REORDER.
+  // Half of the switch, with GATE_ROUTE_REORDER_REPAIR, for the hourly visit-pin repair (geocoder-service-locations.js)
+  // and the stop-order repair after a schedule change (scheduling/quality-after-change.js). Turning it off stops both.
+  // The 4:20 AM reorder it was named for is retired (#8697): GATE_DAY_REPLAN plans the days now. Explicit opt-in in
+  // every environment. Kill switch: unset GATE_ROUTE_REORDER.
   routeReorder: gateEnvValue('GATE_ROUTE_REORDER'),
 
-  // WINDOW-FIT FALLBACK inside the nightly reorder pass: when Google's
+  // WINDOW-FIT FALLBACK of the route optimizer (route-reorder.js): when Google's
   // distance-optimal order fails the window chronology/feasibility guards,
   // compute the best LEGAL order in-process (backbone of promised windows +
   // exhaustive/greedy interleaving, same 805 m floor, same fenced write)
-  // instead of skipping the day. Nested inside GATE_ROUTE_REORDER — it only
-  // ever runs from that pass. Explicit opt-in in every environment; OFF =
+  // instead of skipping the day. Used by Optimize on Schedule and the
+  // route-order-cleanup script. Explicit opt-in in every environment; OFF =
   // the pre-fallback skip, byte for byte. Read at CALL time via
   // gateEnvValue (flip needs no redeploy). Kill switch: unset
   // GATE_ROUTE_REORDER_WINDOW_FIT.
@@ -3265,26 +3263,13 @@ const gates = {
   // an existing verified pin stays protected after the UI is disabled.
   geocodeReview: gateEnvValue('GATE_GEOCODE_REVIEW'),
 
-  // Nightly reorder pass only: on an unfrozen tech-day whose stored
+  // The route-order-cleanup script only: on an unfrozen tech-day whose stored
   // route_order is incomplete (a null or a duplicate position), write any
   // strictly shorter promise-safe order instead of requiring the 805 m floor.
-  // Complete orders keep the floor. Nested inside GATE_ROUTE_REORDER, read at
+  // Complete orders keep the floor. Read at
   // call time. Explicit opt-in in every environment. No customer messages.
   // Kill switch: unset GATE_ROUTE_REORDER_COMPLETE_ORDER.
   routeReorderCompleteOrder: gateEnvValue('GATE_ROUTE_REORDER_COMPLETE_ORDER'),
-
-  // Stale-order canonicalization (nightly pass + the route-order-cleanup
-  // script): on an unfrozen tech-day whose stored route_order is stale (a
-  // null/duplicate position, a numeric gap, or a later promise numbered
-  // ahead of an earlier one — staleOrderReasons in route-reorder-window-fit.js),
-  // the comparison baseline becomes the promised-window order instead of the
-  // stale stored order, and a day Google can't even run (coordless, too few
-  // geocoded stops) still gets that baseline written. Non-stale days and
-  // gate-off are byte-for-byte the pre-existing behavior. Nested inside
-  // GATE_ROUTE_REORDER for the nightly pass; the cleanup script also honors
-  // opts.canonicalizeStale directly. Read at call time. No customer messages.
-  // Kill switch: unset GATE_ROUTE_REORDER_STALE_ORDER.
-  routeReorderStaleOrder: gateEnvValue('GATE_ROUTE_REORDER_STALE_ORDER'),
 
   // Planned route measurements and candidate-specific gap checks in the
   // existing Intelligence Bar. Read-only and explicitly opt-in everywhere.
@@ -7221,6 +7206,8 @@ function logGateStatus() {
 // RETIRED names stay out entirely: they must not be re-enabled from the bar
 // (glass: the theme gates were removed).
 const RETIRED = new Set([
+  // Read only by the nightly route reorder, retired in #8697.
+  'GATE_ROUTE_REORDER_STALE_ORDER',
   'GATE_ESTIMATE_GLASS',
   'GATE_EMAIL_GLASS',
   'GATE_REPORT_GLASS',
@@ -7269,6 +7256,13 @@ const NON_TRUE_MODE_GATES = Object.freeze({
   GATE_SERVICE_LINE_MAP: { values: new Set(['off', 'false', 'shadow', 'live']) },
   GATE_PROMISE_RECORD_EVIDENCE: { values: new Set(['off', 'false', 'shadow', 'true']) },
   GATE_PREPAY_MINT_PRICE_HOLD: { values: new Set(['off', 'false', 'shadow', 'true']) },
+  // 'charge' also charges the saved card or bank account (autopayHoldTimeoutMode).
+  GATE_AUTOPAY_HOLD_TIMEOUT: { values: new Set(['off', 'false', 'shadow', 'true', 'charge']) },
+  GATE_LSA_GAP_FILL: { values: new Set(['off', 'false', 'shadow', 'true', 'restore']), caseSensitive: true },
+  // 'true' is not a mode here: the reader takes only shadow | live, so it reads as off.
+  GATE_CALL_MOVE_AGENT: { values: new Set(['off', 'false', 'shadow', 'live']) },
+  GATE_ESTIMATE_ACCEPTANCE_TERMS: { values: new Set(['off', 'false', 'true', 'required']), caseSensitive: true },
+  GATE_SMS_PROMPT_AUTOPROMOTE: { values: new Set(['off', 'false', 'observe', 'true']) },
   // A version number, not a word (smsVoiceProfilePinVersion's own rule).
   GATE_SMS_VOICE_PROFILE_PIN: { integer: true },
 });
