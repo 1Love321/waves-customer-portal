@@ -184,13 +184,13 @@ function Paper({ document, version, rendered }) {
     <FieldDocumentBody className="staff-document-reader-body">
       <FieldMasthead variant="staff" />
       <FieldTitle
-        eyebrow={`${document.staff_kind} · v${version.version_number} · ${hash ? 'Issued' : 'Draft — not issued'}`}
+        eyebrow={`${document.staff_kind} · v${version.version_number} · ${hash ? 'Issued' : 'Draft, not issued'}`}
         title={rendered.title}
         subtitle={`Owner role: ${rendered.metadata.owner_role || 'Unassigned'} · Next review: ${reviewLabel(rendered.metadata.review_on)}`}
         reference={`Effective: ${dateLabel(version.effective_at)} (Eastern)`}
       />
       <RenderedSections document={document} rendered={rendered} />
-      <FieldFooter label={hash ? `SHA-256: ${hash}` : 'Draft — no issued hash'} />
+      <FieldFooter label={hash ? `SHA-256: ${hash}` : 'Draft, no issued hash'} />
     </FieldDocumentBody>
   );
 }

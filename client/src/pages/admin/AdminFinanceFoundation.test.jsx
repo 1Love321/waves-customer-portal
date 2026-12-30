@@ -705,9 +705,9 @@ describe("Finance workflow preservation", () => {
     overrides.set("POST /api/admin/tax/bank-import/plaid/rows/row-open/bank-change", () => response({ success: true }));
     open(TaxPage);
     await taxSection("Expenses", "Import");
-    expect(await screen.findByText(/The bank changed this to \$12\.34 debit on 2026-09-06 — unlink to apply it\./)).toBeInTheDocument();
+    expect(await screen.findByText(/The bank changed this to \$12\.34 debit on 2026-09-06\. Unlink to apply it\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Changed by bank (2)" })).toBeInTheDocument();
-    expect(screen.getByText(/\$8\.00 debit on 2026-09-04 — edit the expense created from this row to match, then dismiss\./)).toBeInTheDocument();
+    expect(screen.getByText(/\$8\.00 debit on 2026-09-04\. Edit the expense created from this row to match, then dismiss\./)).toBeInTheDocument();
     const apply = screen.getAllByRole("button", { name: "Apply bank's change" });
     expect(apply).toHaveLength(1); // only the unlinked row
     // the unlinked row still holds the pre-correction values: the server
@@ -876,7 +876,7 @@ describe("Finance workflow preservation", () => {
     try {
       open(TaxPage);
       expect(await screen.findByText(/The bank no longer shares Checking ••0001/)).toHaveTextContent(
-        "No new account was shared. Synced: 0 new. The bank no longer shares Checking ••0001, so no new transactions arrive for it — click Add accounts again and tick it.",
+        "No new account was shared. Synced: 0 new. The bank no longer shares Checking ••0001, so no new transactions arrive for it. Click Add accounts again and tick it.",
       );
       expect(create.mock.calls[0][0].token).toBe("link-sandbox-3");
       expect(requests.some((r) => r.key.endsWith("/reconnected"))).toBe(false);

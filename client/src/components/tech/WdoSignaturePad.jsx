@@ -223,7 +223,7 @@ export default function WdoSignaturePad({ projectId, signature, defaultSignerNam
       <UiSurface density="touch" className={BOX}>
         <h3 className="m-0 text-16 font-semibold">Licensee signature</h3>
         {stale ? (
-          <p className="m-0 text-alert-fg">{signed}, but the report changed after signing — clear &amp; re-sign before it can be sent.</p>
+          <p className="m-0 text-alert-fg">{signed}, but the report changed after signing. Clear &amp; re-sign before it can be sent.</p>
         ) : (
           <p className="m-0">✓ {signed}</p>
         )}
