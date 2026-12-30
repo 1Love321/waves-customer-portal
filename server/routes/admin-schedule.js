@@ -8062,9 +8062,8 @@ router.get('/', async (req, res, next) => {
     // the previous stop, instead of booking order. Nothing is written to the
     // DB and no stop is physically reordered here — `enriched` (and every
     // response field built from it) keeps its DB-query order; only the new
-    // `displayOrder` field is added, in place, on the SAME objects `enriched`
-    // holds.
-    await attachLinkedJobs(enriched); // first: linked jobs at one home sit together
+    // `displayOrder` field is added, in place. Linked jobs first: at one home they sit together.
+    await attachLinkedJobs(enriched);
     Object.values(byTech).forEach((tech) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(tech.services));
 
     // Pre-fetch reminder/block/start-point inputs BEFORE the final auth recheck
@@ -8607,8 +8606,7 @@ router.get('/week', async (req, res, next) => {
       });
     }
 
-    // Same display-only order as the day feed, per tech per day, so week mode and day mode agree. Coordinates come from the
-    // raw rows.
+    // The day feed's display-only order, per tech per day. Coordinates come from the raw rows.
     await attachLinkedJobs(days.flatMap((day) => day.services));
     days.forEach((day) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices));
 
