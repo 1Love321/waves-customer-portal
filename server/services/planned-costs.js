@@ -53,6 +53,7 @@ function priceStep(step, products, rows) {
   return {
     per1000: priced.reduce((total, { cost }) => total + (cost || 0), 0),
     ids: new Set(priced.map(({ id }) => id)),
+    products: priced,
     missing: priced.filter(({ cost }) => cost == null).map(({ name }) => name),
   };
 }
@@ -130,7 +131,7 @@ async function quotedLawn(db, { booked, visitsPerYear, sizes }) {
     steps.push({ ...program.steps.get(stepKey(recipe)), month });
   }
   return {
-    months: steps.map(({ month, per1000, missing }) => ({ month, cents: missing.length ? null : Math.round((per1000 * sizes.lawn) / 10) })),
+    months: steps.map(({ month, per1000, products, missing }) => ({ month, products, cents: missing.length ? null : Math.round((per1000 * sizes.lawn) / 10) })),
     ids: [...new Set(steps.flatMap(({ ids }) => [...ids]))].filter(Boolean),
     missing: [...new Set(steps.flatMap(({ missing }) => missing))],
     list: `lawn program ${LAWN_V13_VERSION}, whole-lawn products only`,
