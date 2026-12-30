@@ -1,6 +1,6 @@
 // admin-ui-standard: v1
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Field, Input } from '../ui';
+import { Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Field, Input, SwitchRow } from '../ui';
 import { etDatetimeLocalToISO, etDatetimeLocalValue } from '../../lib/timezone';
 
 // How a promise ends, asked the same way on every screen (server/services/promise-endings.js):
@@ -32,7 +32,7 @@ function MoveForm({ due, onMove }) {
     <form onSubmit={submit}>
       <DialogBody className="grid gap-3">
         <Field label="New date"><Input type="datetime-local" required value={at} onChange={(e) => setAt(e.target.value)} /></Field>
-        <Checkbox id="promise-customer-told" label="Customer told" checked={told} onChange={(e) => setTold(e.target.checked)} />
+        <SwitchRow label="Customer told" checked={told} onChange={setTold} />
       </DialogBody>
       <DialogFooter><Button type="submit" disabled={!at || !told}>Move</Button></DialogFooter>
     </form>

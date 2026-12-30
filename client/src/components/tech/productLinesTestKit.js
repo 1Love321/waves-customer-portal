@@ -97,7 +97,7 @@ export function productCard(name) {
 }
 const cardTile = (name) => within(productCard(name)).getAllByRole('button')[0];
 export const tapCard = (name) => fireEvent.click(cardTile(name));
-export const surfactantBox = (name) => within(productCard(name)).queryByRole('checkbox');
+export const surfactantBox = (name) => within(productCard(name)).queryByRole('switch');
 /** Whether the lawn visit has the product: its card is picked. */
 export const onLawnVisit = (name) => !!productCard(name) && cardTile(name).getAttribute('aria-pressed') === 'true';
 /** What a picked card says went down: "6.4 fl oz", or "How much?". */
