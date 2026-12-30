@@ -1602,8 +1602,8 @@ async function buildEstimateSendPreview(estimate, { attachPdf = false } = {}) {
   let email = null;
   const delivery = await deliveryEmailLibrary(proposalMode, updated, yardFindingWant);
   const library = delivery.library;
-  // Standard first-send delivery defaults to link-only (attachPdf = false) so
-  // customers click through to see pricing. Operators can opt in via attachPdf.
+  // The Review and send window asks for the PDF on every email (owner 2026-12-30);
+  // a caller that does not ask gets the link only.
   const canAttachPdf = !proposalMode
     && !!String(estimate.customer_email || '').trim()
     && await emailPdfCopy().canAttachDeliveryPdf(estimate);
@@ -2476,7 +2476,7 @@ async function sendEstimateHandler(req, res, next) {
     }
     if (attachPdf && !String(estimate.customer_email || '').trim()) {
       return res.status(400).json({
-        error: 'Estimate PDF copy requires a customer email address. Add an email or uncheck "Attach estimate PDF copy".',
+        error: 'Estimate PDF copy requires a customer email address. Add an email, or send by text only.',
         code: 'PDF_REQUIRES_EMAIL',
       });
     }
@@ -2617,7 +2617,7 @@ async function sendEstimateHandler(req, res, next) {
       if (scheduleOutcome.pdfUnavailable) {
         return res.status(422).json({
           code: 'ESTIMATE_PDF_FAILED',
-          error: 'Could not attach the estimate PDF copy (this estimate may be in a multi-property group or PDF generation is disabled). Uncheck "Attach estimate PDF copy".',
+          error: 'Could not attach the estimate PDF. Nothing was sent.',
         });
       }
       if (scheduleOutcome.productDocsRequiresEmail) {
@@ -3872,7 +3872,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
     if (!outboundEmail || !freshEmail) {
       await releaseGroupSiblingClaims(claimedGroupSiblings, { restoreUpdatedAt: true });
       throw Object.assign(
-        new Error('Estimate PDF copy requires a customer email address. Add an email or uncheck "Attach estimate PDF copy".'),
+        new Error('Estimate PDF copy requires a customer email address. Add an email, or send by text only.'),
         { statusCode: 400, code: 'PDF_REQUIRES_EMAIL' },
       );
     }
@@ -3888,7 +3888,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
     if (preBuiltDeliveryPdf.requiredFailed) {
       await releaseGroupSiblingClaims(claimedGroupSiblings, { restoreUpdatedAt: true });
       throw Object.assign(
-        new Error('Could not generate the estimate PDF copy. Uncheck "Attach estimate PDF copy" or try again.'),
+        new Error('Could not make the estimate PDF. Nothing was sent.'),
         { statusCode: 422, code: 'ESTIMATE_PDF_FAILED' },
       );
     }

@@ -1,8 +1,6 @@
 // admin-ui-standard: v1
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ActionFeedback, Button, CloseButton, SwitchRow, Field, Input, Select, UiSurface } from "../ui";
-import useModalFocus from "../../hooks/useModalFocus";
+import { ActionFeedback, Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, SwitchRow, Field, Input, Select, UiSurface } from "../ui";
 import { etDatetimeLocalToISO } from "../../lib/timezone";
 import { formatPhone } from "../../lib/formatPhone";
 import { isCleanSend } from "../../lib/estimateSendOutcome";
@@ -65,7 +63,7 @@ function EstimateSmsField({ defaultSms, value, edited, locked, onChange, onReset
         <textarea
           id="estimate-send-sms-text"
           aria-label="Text message"
-          rows={4}
+          rows={6}
           maxLength={CUSTOM_SMS_MAX_LENGTH}
           disabled={locked}
           value={value}
@@ -142,6 +140,9 @@ function isPreDispatchRejection(status, data) {
   return status === 409 && data?.code !== "SEND_OUTCOME_UNCERTAIN";
 }
 
+// What the next try does differently, after the server's own words.
+const NEXT_TRY = { ESTIMATE_PDF_FAILED: "Send again to go without it." };
+
 function classifySendResponse(response, parsed, isRetry) {
   const { data } = parsed;
   if (response.ok && !parsed.ok) {
@@ -150,9 +151,10 @@ function classifySendResponse(response, parsed, isRetry) {
   if (!response.ok && !isRetry && parsed.ok && isPreDispatchRejection(response.status, data)) {
     return {
       kind: "unlock",
-      error: data.error || "Send could not be started. Review the details and try again.",
+      error: [data.error || "Send could not be started. Review the details and try again.", NEXT_TRY[data.code]].filter(Boolean).join(" "),
       clearProductDocs: response.status === 403 && data.code === "PRODUCT_DOCS_DISABLED",
       reloadPreview: data.code === "PHOTO_ASSESSMENT_NOT_READY",
+      pdfFailed: data.code === "ESTIMATE_PDF_FAILED",
       clearServiceGuide: response.status === 403 && data.code === "SERVICE_GUIDE_DISABLED",
     };
   }
@@ -274,7 +276,7 @@ function OnsiteTreatTodayToggle({ preview, scheduledAt, locked, checked, onChang
 function PhotoAssessmentToggle({ offer, locked, checked, onChange }) {
   if (!offer) return null;
   return (
-    <SwitchRow label="Show the photo assessment on the estimate page" detail={`${offer.label}. Added when you confirm the send, not when you copy the link.`} disabled={locked} checked={checked} onChange={onChange}>
+    <SwitchRow label="Send with the photo assessment" detail={offer.label} disabled={locked} checked={checked} onChange={onChange}>
       <a className="inline-flex items-center min-h-11 text-14 text-ink-primary underline u-focus-ring" href={`/admin/lawn-assessments?open=${offer.type}:${offer.id}`} target="_blank" rel="noopener noreferrer">Review assessment</a>
     </SwitchRow>
   );
@@ -291,9 +293,10 @@ function ServiceGuideAttachmentSection({ ccOffered, preview, locked, attachServi
     return null;
   }
   const guides = preview.availableServiceGuides;
+  const guideName = guides.length === 1 ? `the ${guides[0].label} Guide` : "a service guide";
   return (
     <div className="space-y-2">
-      <SwitchRow label={guides.length === 1 ? `Attach ${guides[0].label} Guide` : "Attach a service guide"} detail="PDF, no price" disabled={locked} checked={!!attachServiceGuideKey} onChange={(on) => onToggle(on, guides[0].key)} />
+      <SwitchRow label={preview.canAttachPdf ? `Replace the estimate PDF with ${guideName}` : `Attach ${guideName}`} disabled={locked} checked={!!attachServiceGuideKey} onChange={(on) => onToggle(on, guides[0].key)} />
       {attachServiceGuideKey && guides.length > 1 && (
         <Select aria-label="Select Service Guide PDF" disabled={locked} value={attachServiceGuideKey} onChange={(e) => onSelect(e.target.value)}>
           {guides.map((g) => <option key={g.key} value={g.key}>{g.label} Guide</option>)}
@@ -327,10 +330,14 @@ export default function EstimateSendDialog({ request, onClose }) {
   const [previewReady, setPreviewReady] = useState(false);
   const [previewRetryKey, setPreviewRetryKey] = useState(0); const [syncedEdit, setSyncedEdit] = useState(null);
   const [pickedMethod, setPickedMethod] = useState(""); const method = chosenChannel(pickedMethod, preview, request.allowedChannels);
-  const [attachPdf, setAttachPdf] = useState(false);
+  const [pdfFailed, setPdfFailed] = useState(false);
   const [attachServiceGuideKey, setAttachServiceGuideKey] = useState("");
   const [selectedProductDocs, setSelectedProductDocs] = useState([]);
-  const effectiveAttachPdf = attachPdf && method !== "sms";
+  // The estimate PDF goes on every email (owner 2026-12-30). A service guide takes its place, because a first
+  // email carries one PDF; and when the PDF could not be made, the next try goes without it.
+  const attachPdf = !attachServiceGuideKey && !pdfFailed;
+  // An estimate that cannot carry a PDF reads the same either way, so changing channel never reloads it.
+  const previewWithPdf = preview && !preview.canAttachPdf ? true : attachPdf && method !== "sms";
   const [scheduledAt, setScheduledAt] = useState("");
   const [offerTreatToday, setOfferTreatToday] = useState(false); const [showPhotoAssessment, setShowPhotoAssessment] = useState(true);
   const [ccInput, setCcInput] = useState("");
@@ -345,14 +352,14 @@ export default function EstimateSendDialog({ request, onClose }) {
   const attempt = useRef(null);
   const sendingLabel = useRef("");
   const closeResult = () => outcome || closeDialogFallback(attempt.current, syncedEdit, request.id);
-  const dialogRef = useModalFocus(true, () => { if (!inFlight.current) onClose(closeResult()); });
+  const requestClose = () => { if (!inFlight.current) onClose(closeResult()); };
 
   useEffect(() => {
     const controller = new AbortController();
     const opts = { headers: headers(), signal: controller.signal };
     setPreviewLoading(true);
     setPreviewReady(false);
-    const req = effectiveAttachPdf
+    const req = previewWithPdf
       ? fetch(`${API_BASE}/admin/estimates/${request.id}/send-preview?attachPdf=1`, opts)
       : fetch(`${API_BASE}/admin/estimates/${request.id}/send-preview`, opts);
     req
@@ -379,7 +386,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         }
       });
     return () => controller.abort();
-  }, [request.id, effectiveAttachPdf, previewRetryKey]);
+  }, [request.id, previewWithPdf, previewRetryKey]);
 
   async function send() {
     if (inFlight.current || previewLoading || !previewReady || !method || outcome) return;
@@ -426,6 +433,7 @@ export default function EstimateSendDialog({ request, onClose }) {
         attempt.current = null;
         if (verdict.clearProductDocs) setSelectedProductDocs([]);
         if (verdict.clearServiceGuide) setAttachServiceGuideKey("");
+        setPdfFailed((failed) => failed || verdict.pdfFailed);
         if (verdict.reloadPreview) setPreviewRetryKey((k) => k + 1);
         setError(verdict.error);
         return;
@@ -451,13 +459,11 @@ export default function EstimateSendDialog({ request, onClose }) {
   const notice = [request.warning, preview?.requiresEngineReview ? preview.blockReason : "", preview?.uncertainAttempt ? "An earlier send has an uncertain outcome. Check the conversation and email delivery records; another send could duplicate it." : ""].filter(Boolean).join(" ");
   const needsAcknowledgment = !!notice;
   const submitLabel = attempt.current ? "Retry" : scheduledAt ? "Schedule" : "Send";
-  return createPortal(
-    <UiSurface density="comfortable" onClick={(event) => event.stopPropagation()} className="ui-dialog fixed inset-0 z-[120] bg-black/40 flex items-center justify-center px-3 sm:px-6 pt-[calc(12px+env(safe-area-inset-top,0px))] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
-      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="estimate-send-title" className="w-full max-w-2xl max-h-full overflow-y-auto bg-white text-ink-primary rounded-sm shadow-xl p-5 sm:p-6 text-16">
-        <div className="flex items-start justify-between gap-4">
-          <h2 id="estimate-send-title" className="ui-dialog-title text-18 font-medium">Review and send</h2>
-          <CloseButton disabled={busy} onClick={() => onClose(closeResult())} />
-        </div>
+  return (
+    <UiSurface density="comfortable">
+      <Dialog open onClose={requestClose} size="lg">
+        <DialogHeader onClose={requestClose} closeDisabled={busy}><DialogTitle>Review and send</DialogTitle></DialogHeader>
+        <DialogBody className="text-16 text-ink-primary">
         {!preview && !error && <ActionFeedback className="py-6">Loading saved recipient and message…</ActionFeedback>}
         {error && <ActionFeedback error className="my-4">
           {error}
@@ -465,8 +471,8 @@ export default function EstimateSendDialog({ request, onClose }) {
             <div className="mt-2"><Button className="w-full sm:w-auto" onClick={() => { setError(""); setPreviewRetryKey((k) => k + 1); }}>Retry</Button></div>
           )}
         </ActionFeedback>}
-        {preview && <div className="space-y-5 mt-5">
-          <div className="border-b border-zinc-200 pb-4 break-words">
+        {preview && <div className="space-y-4">
+          <div className="border-b border-zinc-200 pb-2 break-words">
             <p className="font-medium">{preview.customerName || "Unnamed recipient"}</p>
             <p className="text-14 text-ink-secondary">{preview.address || "No service address"}</p>
             <a className="inline-flex items-center min-h-11 text-ink-primary underline u-focus-ring" href={preview.previewPath} target="_blank" rel="noopener noreferrer">Preview</a>
@@ -495,28 +501,27 @@ export default function EstimateSendDialog({ request, onClose }) {
           <Field label="Send later"><Input aria-label="Send later in Eastern time" type="datetime-local" disabled={locked} value={scheduledAt} onChange={(e) => { setScheduledAt(e.target.value); if (e.target.value) setOfferTreatToday(false); }} /></Field>
           <OnsiteTreatTodayToggle preview={preview} scheduledAt={scheduledAt} locked={locked} checked={offerTreatToday} onChange={(next) => { setOfferTreatToday(next); setError(""); }} />
           <PhotoAssessmentToggle offer={preview.photoAssessmentOffer} locked={locked} checked={showPhotoAssessment} onChange={(next) => { setShowPhotoAssessment(next); setError(""); }} />
-          {ccOffered && preview.canAttachPdf && <SwitchRow label="Attach the estimate" detail="PDF, shows price" disabled={locked} checked={attachPdf} onChange={(on) => { setAttachPdf(on); if (on) setAttachServiceGuideKey(""); setError(""); }} />}
           <ServiceGuideAttachmentSection
             ccOffered={ccOffered}
             preview={preview}
             locked={locked}
             attachServiceGuideKey={attachServiceGuideKey}
-            onToggle={(checked, firstKey) => { if (checked) { setAttachPdf(false); setAttachServiceGuideKey(firstKey); } else { setAttachServiceGuideKey(""); } setError(""); }}
+            onToggle={(checked, firstKey) => { setAttachServiceGuideKey(checked ? firstKey : ""); setError(""); }}
             onSelect={(val) => { setAttachServiceGuideKey(val); setError(""); }}
           />
-          {ccOffered && preview.proposalMode && <p className="text-14 text-ink-secondary">Proposal PDF attaches automatically.</p>}
           {ccOffered && <ProductDocsPicker estimateId={request.id} disabled={locked} selected={selectedProductDocs} onChange={(next) => { setSelectedProductDocs(next); setError(""); }} />}
           {ccOffered && <Field label="CC"><Input aria-label="CC" type="text" inputMode="email" autoComplete="off" disabled={locked} placeholder="name@example.com, second@example.com" value={ccInput} onChange={(e) => { setCcInput(e.target.value); setError(""); }} /></Field>}
           {preview.satellitePalmCount != null && <Field label="Palms you counted on the aerial photo" help="The satellite count can be too high. Count a clump or a multi-trunk palm as one palm." required><Input type="text" inputMode="numeric" autoComplete="off" disabled={locked} value={palmCount} onChange={(e) => { setPalmCount(e.target.value.replace(/\D/g, "").slice(0, 4)); setError(""); }} /></Field>}
           {needsAcknowledgment && <SwitchRow label={`${notice} I reviewed this warning and authorize this send.`} disabled={locked} checked={acknowledged} onChange={setAcknowledged} />}
           {outcome && <EstimateSendOutcome outcome={outcome} preview={preview} />}
-          <div className="u-scroll-strip flex gap-2 border-t border-zinc-200 pt-4 [&>*]:shrink-0 max-md:portrait:pb-[140px] max-md:grid-flow-col max-md:auto-cols-fr max-md:[&:not(:has(>button:nth-child(3)))]:!grid max-md:[&>button]:!whitespace-normal">
+        </div>}
+        </DialogBody>
+        {preview && <DialogFooter className="[&>button]:min-w-[88px] max-md:[&>button]:flex-1">
             {!outcome && <Button loading={busy} disabled={!method || busy || previewLoading || !previewReady || blocked || stale || smsBlocked || (needsAcknowledgment && !acknowledged)} onClick={send}>{busy ? sendingLabel.current : submitLabel}</Button>}
             {preview.customerUrl && <Button onClick={async () => { try { await navigator.clipboard.writeText(preview.customerUrl); setCopied(true); } catch { setError("Copy failed. Open the saved preview to access the link."); } }}>{copied ? "Copied" : "Copy"}</Button>}
             <Button variant="ghost" disabled={busy} onClick={() => onClose(closeResult())}>{outcome ? "Done" : "Cancel"}</Button>
-          </div>
-        </div>}
-      </section>
-    </UiSurface>, document.body,
+        </DialogFooter>}
+      </Dialog>
+    </UiSurface>
   );
 }
