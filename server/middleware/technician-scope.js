@@ -45,6 +45,9 @@ const TECHNICIAN_ALLOW_LIST = [
   // routes under it carry their own requireAdmin.
   { bucket: 'session', methods: READ, pattern: /^\/api\/admin\/feature-flags$/ },
 
+  // Their own iPhone's glasses pass (owner 2026-12-30); the router reads and ends only the caller's own.
+  { bucket: 'session', methods: ANY, pattern: /^\/api\/admin\/glasses\/(pass|passes|passes\/[^/]+|last)$/ },
+
   // Own schedule and visits (the routers scope to the assigned technician).
   { bucket: 'own-visits', methods: ANY, pattern: /^\/api\/admin\/schedule(\/.*)?$/ },
   { bucket: 'own-visits', methods: ANY, pattern: /^\/api\/admin\/dispatch(\/.*)?$/ },
