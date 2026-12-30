@@ -40,6 +40,21 @@ test('equipment, vehicles and products are on it, with their field names', () =>
   expect(find({ ...actor, areasOff: ['equipment'] }, { words: 'equipment' }).changes.filter((row) => row.endpoint.includes('equipment'))).toEqual([]);
 });
 
+test('a blocked time and a hand-typed trip list the names their save reads, and a bid draft that takes files is not on it', () => {
+  const row = (key) => listed.find((one) => `${one.method} ${one.endpoint}` === key);
+  const source = (file) => require('fs').readFileSync(require.resolve(file), 'utf8');
+  const block = [...source('../routes/admin-schedule-blocks').matchAll(/req\.body\?\.(\w+)/g)].map((match) => match[1]).sort();
+  expect(row('PUT /admin/schedule/blocks/:id').fields).toEqual(block);
+  expect(row('POST /admin/schedule/blocks').fields).toEqual(block);
+  const trip = source('../services/tax-trips').match(/function tripRow\(\{([^}]*)\}/)[1].split(',').map((name) => name.trim()).sort();
+  expect(row('PATCH /admin/tax/mileage/:id').fields).toEqual(trip);
+  expect(row('POST /admin/bid-desk/:id/draft')).toBeUndefined();
+  const bid = source('../routes/admin-bid-desk');
+  const asked = (schema) => [...bid.match(new RegExp(`const ${schema} = Joi\\.object\\(\\{([\\s\\S]*?)\\}\\)\\.unknown`))[1].matchAll(/(\w+): Joi/g)].map((match) => match[1]).sort();
+  expect(row('PATCH /admin/bid-desk/:id/draft/answer').fields).toEqual(asked('answerSchema'));
+  expect(row('POST /admin/bid-desk/:id/draft/approve').fields).toEqual(asked('approveSchema'));
+});
+
 test('a save the server answered, a refusal and an answer that never came are three different things', async () => {
   expect(await add()).toEqual({ changed: true, answer: { equipment: { id: 'e1' } } });
   answers(409, { error: 'Taken. Bearer secret-session' });
