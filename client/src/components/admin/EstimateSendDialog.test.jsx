@@ -369,6 +369,23 @@ describe('saved estimate send confirmation',()=>{
   expect(JSON.parse(fetcher.mock.calls.find(([,o])=>o?.method==='POST')[1].body).groupVersions).toEqual({a:'v1'});
  });
 
+ it('after an assessment refusal still sends the grouped properties staff reviewed, with this estimate as it is now',async()=>{
+  let posts=0;
+  const fetcher=vi.fn((url,opts)=>{
+   if(opts?.method==='POST'){posts++;return json(posts===1?{code:'PHOTO_ASSESSMENT_NOT_READY',error:'The assessment is not ready.'}:{code:'ESTIMATE_REVIEW_STALE',error:'A property on this estimate changed.'},409);}
+   return json({...preview,canAttachPdf:true,groupVersions:posts?{[preview.id]:'own-2',b:'v2',c:'v1'}:{[preview.id]:'own-1',b:'v1'}});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  await sendBy('Email');
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await screen.findByText('The assessment is not ready.');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await screen.findByText('A property on this estimate changed.');
+  expect(JSON.parse(fetcher.mock.calls.filter(([,o])=>o?.method==='POST')[1][1].body).groupVersions).toEqual({[preview.id]:'own-2',b:'v1'});
+ });
+
  it('goes without the PDF after a lost response when the retry says the PDF could not be made',async()=>{
   const answers=[()=>Promise.reject(new Error('Connection lost')),()=>json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422),()=>json({sent:true,channels:{email:{ok:true,real:true}}})];
   const fetcher=vi.fn((url,opts)=>opts?.method==='POST'?answers.shift()():json({...preview,canAttachPdf:true}));
