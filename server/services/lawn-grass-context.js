@@ -67,9 +67,16 @@ function normalizeGrassType(raw) {
   return null;
 }
 
-// The grass a new quote may price from. A text that names Bahia and something else too ("Bahia / Zoysia") is a mixed lawn, which no track
-// prices, so the office scopes it, as the pricer itself parks it.
-const quotedGrassType = (raw) => (isBahiaGrass(raw) && !isPlainBahiaName(raw) ? 'mixed' : normalizeGrassType(raw));
+// The one grass an older lawn text names, for a new quote. A text that names Bahia and something else too ("Bahia / Zoysia") is a mixed lawn:
+// no track prices it, so the office scopes it.
+const singleGrassType = (raw) => (isBahiaGrass(raw) && !isPlainBahiaName(raw) ? 'mixed' : normalizeGrassType(raw));
+
+// The same for a plan, where a grass with a program of its own is the lawn and Bahia its patches ("St. Augustine with Bahia patches").
+// "Bahia / Paspalum" stays a mixed lawn, and its weed killers wait.
+function plannedGrassType(raw) {
+  const grass = normalizeGrassType(raw);
+  return grass === 'bahia' ? singleGrassType(raw) : grass;
+}
 
 // A profile's track, except an old Bahia code ('D') beside a grass somebody recorded: the recorded grass outranks it, "unknown" included.
 const profileTrackKey = (profile) => (profile?.grass_type && isBahiaGrass(profile.track_key) ? null : profile?.track_key);
@@ -164,7 +171,8 @@ async function loadCustomerGrassContext(customerId, knex = db, { strict = false 
 }
 
 module.exports = {
-  quotedGrassType,
+  singleGrassType,
+  plannedGrassType,
   profileTrackKey,
   GRASS_TYPE_LABELS,
   GRASS_SOURCE,

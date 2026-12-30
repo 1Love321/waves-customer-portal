@@ -229,6 +229,12 @@ describe('gate off is byte-identical for the readers', () => {
     });
   });
 
+  test.each(['Bahia / Paspalum', 'mixed with Bahia patches'])('gate on: older text "%s" is a mixed lawn, so its weed killers wait', (text) => {
+    withGate('true', () => {
+      expect(engine.selectProtocolVisit(null, new Date(Date.UTC(2026, 1, 15, 16)), text)).toMatchObject({ trackKey: 'st_augustine', herbicideTurfHold: true });
+    });
+  });
+
   test('gate off: conflicting recorded fields resolve as before (the explicit track key wins)', () => {
     withGate(undefined, () => {
       const got = engine.selectProtocolVisit({ grass_type: 'bahia', track_key: 'st_augustine' }, new Date(Date.UTC(2026, 1, 15, 16)));

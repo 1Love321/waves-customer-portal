@@ -513,6 +513,12 @@ async function loadSecondaryPropertyGrass(customerId, verifiedPropertyId, knex) 
   return row?.lawn_type ? buildResolvedProfile(null, row.lawn_type) : { grassType: null, otherGrasses: [] };
 }
 
+// The older lawn text of the customer's own home: the property's own, then the customer's.
+async function homeLawnText(customerId, propertyId, knex) {
+  const home = propertyId ? await knex('customer_properties').where({ id: propertyId, customer_id: customerId }).first('lawn_type') : null;
+  return home?.lawn_type || (await knex('customers').where({ id: customerId }).first('lawn_type'))?.lawn_type || null;
+}
+
 async function readVisitGrassProfile(svc, knex, strict) {
   const { matched, verifiedPropertyId } = await resolveVerifiedProfilePropertyId(svc, knex);
   if (!matched) return { grassType: null, otherGrasses: [] };
@@ -522,10 +528,7 @@ async function readVisitGrassProfile(svc, knex, strict) {
   const found = await require('./customer-pricing-ai').loadTurfProfile(knex, svc.customer_id, { strict: true });
   const profile = normalizeProfileObject(found);
   const hasProfileGrass = Boolean(normalizeGrassType(profile?.grass_type) || normalizeGrassType(profile?.track_key));
-  const legacyRow = hasProfileGrass || typeof knex !== 'function'
-    ? null
-    : await knex('customers').where({ id: svc.customer_id }).first('lawn_type');
-  return buildResolvedProfile(profile, legacyRow?.lawn_type || null);
+  return buildResolvedProfile(profile, hasProfileGrass || typeof knex !== 'function' ? null : await homeLawnText(svc.customer_id, verifiedPropertyId, knex));
 }
 
 // `strict`: a read that failed throws, so it is not taken for a lawn with no grass on file.

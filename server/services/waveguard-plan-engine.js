@@ -8,7 +8,7 @@ const logger = require('./logger');
 const { V13_TROUBLE_N_TARGETS, FUNGUS_NITROGEN_NOTE_KEY, RECLAIMED_N_FRACTION, RECLAIMED_NITROGEN_NOTE_KEY } = require('../config/lawn-v13-nitrogen-targets');
 const { V13_TROUBLE_PRODUCT_SWAPS, PRODUCT_SWAP_NOTE_KEY, swapOnlyRule } = require('../config/lawn-v13-trouble-product-swaps');
 const { TETRINO_BACKUP_TRIGGER, V13_CHINCH_TETRINO, CHINCH_TETRINO_NOTE_KEY, CHINCH_TETRINO_NOTE } = require('../config/lawn-v13-chinch-rate');
-const { normalizeGrassType, profileTrackKey, resolveTrackKey } = require('./lawn-grass-context');
+const { normalizeGrassType, profileTrackKey, plannedGrassType, resolveTrackKey } = require('./lawn-grass-context');
 const { etDateString, etParts, parseETDateTime } = require('../utils/datetime-et');
 const { summarizeLedgerRows } = require('./nutrient-ledger');
 const { LAWN_ROUNDS_9, roundSpotMonth } = require('./lawn-rounds');
@@ -1747,11 +1747,11 @@ function selectProtocolVisit(profile, serviceDate, legacyGrass = null, { month: 
   const { profileRecorded, recorded } = recordedGrassFacts(profile, legacyGrass);
   const month = MONTH_ABBR[(assignedMonth || etParts(serviceDate).month) - 1];
   const recordedTrack = plannedLawnTrack(resolveTrackKey(profileTrackKey(profile), normalizeGrassType(profile?.grass_type))
-    || (!profileRecorded && resolveTrackKey(null, normalizeGrassType(legacyGrass))));
+    || (!profileRecorded && resolveTrackKey(null, plannedGrassType(legacyGrass))));
   const anyGrassTrack = !recordedTrack && recorded ? lawnV13AnyGrassTrack() : null;
   const trackKey = recordedTrack
     // GATE_LAWN_V13: a recorded grass with no track of its own (mixed, unknown,
-    // free text) runs the one v13 program instead of blocking the visit.
+    // free text, Bahia named with another grass) runs the one v13 program instead of blocking the visit.
     || anyGrassTrack
     || (recorded || requireKnownGrass ? null : 'st_augustine');
   const track = trackKey ? lawnProtocols()?.[trackKey] : null;
