@@ -14,7 +14,7 @@
 - A technician is sent only their own truck's amount and low state: product list, Order, Forecast. The company total less their own would give away the other truck's.
 - The Monday list checks each technician against their own truck, and says what the other truck can spare before it says buy.
 - A count, loss or correction for the whole company is refused while there are two trucks, in Edit, New product and Ask Waves: it names no truck.
-- When a truck gets a new driver, what the last driver had shows in red as on no truck. It stays in the total until every truck has been counted, so counting one truck never writes it off.
+- When a truck gets a new driver, what the last driver had shows in red as on no truck. What a count finds on a truck comes out of it, and the rest stays in the total until every truck has been counted.
 - Finishing a visit never waits on a truck's count. It follows the same rules as before.
 - A truck page lists what was counted, moved or bought, and what today's visits use. The company's whole list at the start would bury them.
 

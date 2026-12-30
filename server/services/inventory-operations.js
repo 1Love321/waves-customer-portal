@@ -301,9 +301,9 @@ function adjustmentPreview(product, input, options) {
 }
 
 // With two trucks in use a count, a loss or a correction is for one of them (truck-split-changes.js names it), whoever sends it.
-// A restock may come first and be asked about after. A visit putting traps back is never held up.
-async function refuseCompanyWide(conn, { movementType }, { technicianId, source }) {
-  if (movementType === 'restock' || technicianId || source === TRAPS_RETURNED_SOURCE) return;
+// A restock may come first and be asked about after. A visit putting traps back is never held up, and an undone restock never was on a truck.
+async function refuseCompanyWide(conn, { movementType }, { technicianId, source, extraMetadata }) {
+  if (movementType === 'restock' || technicianId || source === TRAPS_RETURNED_SOURCE || extraMetadata?.undoOfMovementId) return;
   await require('./truck-split').refuseTotal(conn);
 }
 

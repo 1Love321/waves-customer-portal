@@ -67,20 +67,16 @@ const lockProduct = async (trx, id) => {
   return product;
 };
 
-// Someone who had this product since the start holds no truck now. What they had shows as on no truck, and stays in the total
-// until every truck is counted: the truck they left still carries it.
-const driverLeft = (trx, product, { trucks, since }) => trx('product_inventory_movements').where({ product_id: product.id })
-  .where('created_at', '>=', since).whereNotNull('technician_id').whereNotIn('technician_id', trucks.map((truck) => truck.technicianId)).first('id');
-
 // A count of one truck. The other trucks are left alone and the company total becomes what the trucks hold together.
 async function countTruck(trx, { product, input, truck, options }) {
-  const split = (await splitOf([product], trx)).get(product.id);
-  const { trucks, waiting, difference } = split;
+  const { trucks, waiting, leftBehind } = (await splitOf([product], trx)).get(product.id);
   if (waiting) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
   const others = rest.map((other) => other.raw);
   // A truck whose own amount cannot be told leaves the total as it is until that truck is counted too.
-  const onNoTruck = difference > 0 && rest.some((other) => other.assumed) && await driverLeft(trx, product, split) ? difference : 0;
+  // What a driver who left had is still on a truck: found on this one, or in the total until the others are counted (the form's preview says the same).
+  const found = Math.max(0, input.setTotal - (trucks.find((one) => one.technicianId === truck.technicianId).raw || 0));
+  const onNoTruck = rest.some((other) => other.assumed) ? Math.max(0, leftBehind - found) : 0;
   const total = others.includes(null) ? Number(product.inventory_on_hand) : others.reduce((sum, amount) => sum + amount, input.setTotal + onNoTruck);
   // The total takes their counts in, so a visit done before one of them and closed later is not taken off it again.
   const otherTrucksCountedAt = others.includes(null) ? {} : Object.fromEntries(rest.filter((other) => other.countedAt).map((other) => [other.technicianId, other.countedAt]));
