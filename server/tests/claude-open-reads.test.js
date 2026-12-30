@@ -51,6 +51,32 @@ test('AI spend, models and draft scores are open; the price pull is not', () => 
   expect(isPlainRead({ signals: ['outside_service:llm-cost', 'write:insert'], unresolved: [] })).toBe(false);
 });
 
+describe('screens read to the end by hand (scripts/claude-read-by-hand.json)', () => {
+  const byHand = require('../../scripts/claude-read-by-hand.json');
+  const rows = Object.entries(byHand);
+
+  test('no row passes a write, an outside service or a new customer link, and each says why', () => {
+    const passed = rows.flatMap(([, { seen }]) => seen).filter(item => !item.includes('#'));
+    expect(passed.filter(item => !/^(signed_url:|write:transaction$|no_json_response$)/.test(item))).toEqual([]);
+    expect(rows.filter(([, { why }]) => !why)).toEqual([]);
+  });
+
+  test('anything new on such a screen shuts it, and its pass is for that screen only', () => {
+    const [endpoint, { seen }] = rows.find(([, row]) => row.seen.includes('write:transaction'));
+    const verdict = { signals: seen.filter(item => !item.includes('#')), unresolved: seen.filter(item => item.includes('#')) };
+    expect(isPlainRead(verdict, endpoint)).toBe(true);
+    expect(isPlainRead(verdict, '/admin/another-screen')).toBe(false);
+    for (const signal of ['write:insert', 'write:raw_sql', 'outside_service:twilio']) expect(isPlainRead({ ...verdict, signals: [...verdict.signals, signal] }, endpoint)).toBe(false);
+    expect(isPlainRead({ ...verdict, unresolved: [...verdict.unresolved, 'services/x.js#mystery'] }, endpoint)).toBe(false);
+  });
+});
+
+test('a raw UPDATE and an advisory lock read as writes; a try-lock that changes nothing does not', () => {
+  const { SQL_WRITE_RE } = require('../../scripts/build-ib-admin-read-catalog');
+  for (const sql of ['UPDATE newsletter_subscribers SET x = 1', 'select pg_advisory_xact_lock(1)', 'update public.leads set a = 1']) expect(sql).toMatch(SQL_WRITE_RE);
+  for (const sql of ['SELECT pg_try_advisory_xact_lock(1)', 'select updated_at from leads', 'select last_update from leads']) expect(sql).not.toMatch(SQL_WRITE_RE);
+});
+
 test('sign-in, credential and file paths are never listed', () => {
   expect(extra.length).toBeGreaterThan(200);
   expect(listed.filter(entry => rules.denyReason(entry.endpoint))).toEqual([]);

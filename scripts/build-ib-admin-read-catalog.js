@@ -523,7 +523,7 @@ const LINK_BUILDER_RE = /(pay|portal|estimate|unsubscribe|review|report|invoice|
 const MINT_RE = /^(mint|generate|create|issue|sign|make)[A-Za-z]*(token|link)s?$/i;
 const COLUMN_TEXT_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_*][A-Za-z0-9_]*)*(\s+as\s+[A-Za-z_][A-Za-z0-9_]*)?$/i;
 const SIGNING_RE = /(signed(url|link|view|photo|read|get)|presign|view_?urls?$|evidence_?url|sign_?(url|link)|temporary_?url|download_?url)/i;
-const SQL_WRITE_RE = /\b(insert\s+into|update\s+\w|delete\s+from|truncate|alter\s+table|drop\s+table|create\s+table|create\s+index|nextval|setval|pg_advisory|for\s+update|on\s+conflict|refresh\s+materialized)\b/i;
+const SQL_WRITE_RE = /\b(insert\s+into|update\s+[\w.]+|delete\s+from|truncate|alter\s+table|drop\s+table|create\s+table|create\s+index|nextval|setval|pg_advisory\w*|for\s+update|on\s+conflict|refresh\s+materialized)\b/i;
 const RESPONSE_BINARY = new Set(['sendFile', 'download', 'redirect', 'write', 'pipe', 'attachment', 'cookie', 'clearCookie', 'sendStatus', 'type', 'format']);
 const JSON_RESPONSE = new Set(['json', 'send', 'jsonp']);
 
@@ -1488,4 +1488,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { walk, routeFunctions, resolveArg, followedSources, blockedFor, matchRoutes, nameParams, uniqueParamNames, censusGets, labelFor, validateReviewedRow, resetCaches, appLevelMiddleware, appLabel, origins, touchedFiles, buildCatalog, serialize, routeTable, routerRoutes, judgeRoute, endpointFingerprint, checkReview, routeKey, loadReviewed, OUT_FILE, REVIEWED_FILE };
+module.exports = { SQL_WRITE_RE, walk, routeFunctions, resolveArg, followedSources, blockedFor, matchRoutes, nameParams, uniqueParamNames, censusGets, labelFor, validateReviewedRow, resetCaches, appLevelMiddleware, appLabel, origins, touchedFiles, buildCatalog, serialize, routeTable, routerRoutes, judgeRoute, endpointFingerprint, checkReview, routeKey, loadReviewed, OUT_FILE, REVIEWED_FILE };
