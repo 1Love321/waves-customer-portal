@@ -466,7 +466,7 @@ async function createWalkupIntake({ database = db, technician, body, now = () =>
 }
 
 // `onRoute`: the caller has read that this customer is on the technician's route, so whose intake it is and its 24 hours do not matter.
-async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin = false, now = () => new Date(), forUpdate = false, onRoute = false }) {
+async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin, now = () => new Date(), forUpdate = false, onRoute }) {
   if (clientEstimates.isClientScopeId(intakeId)) {
     return clientEstimates.loadClientScope({ database, scopeId: intakeId, technicianId, isAdmin, forUpdate });
   }
