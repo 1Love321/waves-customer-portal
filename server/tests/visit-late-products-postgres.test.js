@@ -422,10 +422,11 @@ postgres('products saved on a finished visit', () => {
     expect(await standing()).toEqual([]);
     await save(f, { products: [{ id, productId, totalAmount: 6, amountUnit: 'each' }] });
     expect((await standing()).map((row) => num(row.quantity))).toEqual([6]);
+    await save(f, { products: [{ id, productId, totalAmount: 7, amountUnit: 'each' }] });
     const shelf = await stock(f, 'first');
     await mockPg('products_catalog').where({ id: productId }).update({ inventory_unit: 'fl_oz', inventory_on_hand: 50 });
     await save(f, { products: [{ id, productId, totalAmount: 4, amountUnit: 'fl_oz' }] });
-    expect([shelf, await stock(f, 'first')]).toEqual([6, 50]);
+    expect([shelf, await stock(f, 'first')]).toEqual([12, 50]);
     expect((await standing()).map((row) => num(row.quantity))).toEqual([4]);
     await save(f, { removed: [id] });
     expect(await standing()).toEqual([]);
@@ -620,6 +621,24 @@ postgres('products saved on a finished visit', () => {
     await save(f, { removed: [late.id] });
     await save(f, { products: [line(f, 'late', 4)] });
     expect((await reported()).sort()).toEqual([f.productIds.first, f.productIds.late].sort());
+  });
+
+  test("a visit with no record of its own never reads or changes another visit's", async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const { id: _id, track_view_token: _track, reschedule_token: _move, prep_token: _prep, ...visit } = await mockPg('scheduled_services').where({ id: f.serviceId }).first();
+    const other = randomUUID();
+    await mockPg('scheduled_services').insert({ ...visit, id: other });
+    // The first visit was cancelled after it was finished: the other is now the only finished one of that day.
+    await mockPg('scheduled_services').where({ id: f.serviceId }).update({ status: 'cancelled' });
+    try {
+      const { resolveServiceRecord } = require('../services/job-costing');
+      const found = await resolveServiceRecord(mockPg, await mockPg('scheduled_services').where({ id: other }).first(), { scheduled_service_id: true });
+      expect([found.record?.id, found.ambiguous]).toEqual([(await record(f)).id, false]);
+      expect(await readLateProducts(other)).toMatchObject({ eligible: false });
+    } finally {
+      await mockPg('scheduled_services').where({ id: other }).del();
+    }
   });
 
   test("another technician's visit is refused with nothing written", async () => {

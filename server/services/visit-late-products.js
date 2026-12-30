@@ -64,6 +64,9 @@ async function linesOf(conn, recordId) {
   });
 }
 
+// A record found by customer and day may be another visit's: only one that is this visit's, or no visit's, is read or changed here.
+const isOwnRecord = (record, serviceId) => [undefined, null, serviceId].includes(record?.scheduled_service_id);
+
 // The finished visit, its one record and its lines. `lock` takes the rows in the house order (docs/lock-order.md).
 async function loadVisit(conn, serviceId, { lock = false } = {}) {
   const found = await conn('scheduled_services').where({ id: serviceId }).first('customer_id');
@@ -74,7 +77,7 @@ async function loadVisit(conn, serviceId, { lock = false } = {}) {
   const svc = await (lock ? visit.forUpdate() : visit).first();
   const { resolveServiceRecord } = require('./job-costing');
   const resolved = await resolveServiceRecord(conn, svc, { scheduled_service_id: true });
-  let record = resolved.ambiguous ? null : resolved.record;
+  let record = !resolved.ambiguous && isOwnRecord(resolved.record, svc.id) ? resolved.record : null;
   if (record && lock) record = await conn('service_records').where({ id: record.id }).forUpdate().first();
   const service = svc.service_id ? await conn('services').where({ id: svc.service_id }).first('category') : null;
   const line = lineOf(svc, record, service?.category);
@@ -223,11 +226,16 @@ async function standingMovements(trx, row) {
   return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (!row.id && metadata.source === AUTOMATIC));
 }
 
+const RECOUNTED = { stockUnchanged: 'unit_changed_since' };
+
 // Puts back exactly what the line's movements took, and marks them undone, so their cost goes too. A product counted in another kind of
 // unit now was counted again since: its shelf is left alone, for the line's new movement too (`stockHold`).
 async function undoStock(trx, { svc, record, actor }, row) {
   const movements = await standingMovements(trx, row);
-  if (!movements.length) return { ids: [] };
+  // Once held for that, held for good: what this visit used was in that count.
+  const recounted = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
+    .whereRaw("metadata->>'stockUnchanged' = ?", [RECOUNTED.stockUnchanged]).first('id');
+  if (!movements.length) return { ids: [], stockHold: recounted ? RECOUNTED : null };
   const { stockHoldFor } = require('./inventory-count-guard');
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
@@ -237,7 +245,7 @@ async function undoStock(trx, { svc, record, actor }, row) {
     const took = Number(movement.stock_before) - Number(movement.stock_after);
     return hold || stock == null || !took ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz });
   });
-  const stockHold = each.includes(null) ? { stockUnchanged: 'unit_changed_since' } : null;
+  const stockHold = recounted || each.includes(null) ? RECOUNTED : null;
   const backs = stockHold ? each.map(() => 0) : each;
   for (const [index, movement] of movements.entries()) {
     const back = backs[index];
@@ -444,15 +452,15 @@ async function withSharedLimits(trx, visit, ctx, plan) {
   return { ...plan, edited: [...plan.edited, ...siblings].map((edit) => ({ ...edit, wasOver: over.get(edit.row.id) })) };
 }
 
-// The lawn closeout's own warnings, judged on every line the visit has now. They go to the office and stop nothing.
-async function lawnFindings(trx, svc, lines) {
+// The closeout's own warnings (the bermuda removal step's on any visit), judged on every line the visit has now. They go to the office and stop nothing.
+async function closeoutFindings(trx, { svc, line }, lines) {
   const removal = require('./lawn-bermuda-removal');
   const office = completion();
   const kinds = { pair: office.bermudaPairFinding, config: office.bermudaConfigFinding, limit: office.bermudaStepFinding };
   const area = await removal.bermudaAreaViolation(trx, lines, { serviceId: svc.id });
   const found = await removal.enforceStepLimitsInTransaction(trx, lines, { serviceId: svc.id });
   const prohibited = require('./lawn-prohibited-products');
-  const blocks = await prohibited.lawnCloseoutProhibitedBlocks(trx, svc, lines);
+  const blocks = line === 'lawn' ? await prohibited.lawnCloseoutProhibitedBlocks(trx, svc, lines) : [];
   return [...blocks.map(prohibited.lawnProhibitedProductFinding), ...(area ? [office.bermudaAreaFinding(area)] : []), ...(found || []).map(({ kind, message }) => kinds[kind](message))];
 }
 
@@ -479,7 +487,7 @@ async function writeChanges(trx, visit, sent, saveKey) {
   await settleShelf(trx, ctx);
   if (made.length) await saveRecord(trx, { ...visit, actor }, made, saveKey);
   const now = savedLines({ rows: await linesOf(trx, record.id), record });
-  return { changes: made, findings: [...ctx.findings, ...(made.length && visit.line === 'lawn' ? await lawnFindings(trx, visit.svc, now) : [])] };
+  return { changes: made, findings: [...ctx.findings, ...(made.length ? await closeoutFindings(trx, visit, now) : [])] };
 }
 
 // With no product recorded yet: the lawn and the address the visit was finished at, as its completion and its report keep them.
