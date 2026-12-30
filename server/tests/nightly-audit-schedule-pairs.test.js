@@ -59,7 +59,7 @@ describe('two or more customers in one hour', () => {
     }
   });
 
-  test('the newest placement counts: a technician pick, an unlogged edit and a customer move, but not a longer visit', async () => {
+  test('the newest placement counts: a technician pick, an unlogged edit and a customer or technician move, and a longer visit', async () => {
     const night = move('B', 'auto_dispatch', after);
     const later = '2026-12-29T15:00:00Z';
     const says = async (tables) => (await emailFor(pair, tables)).text;
@@ -70,7 +70,9 @@ describe('two or more customers in one hour', () => {
     expect(await says({ reschedule_log: [night], scheduled_services: [{ id: 'B', date_exception: true, date_exception_at: later, date_exception_source: 'customer' }] }))
       .toContain('(customer, Tue Dec 29)');
     const longer = move('B', 'admin', later, { original_date: '2027-01-12', original_window: '13:00-14:00', new_window: '13:00-14:30' });
-    expect(await says({ reschedule_log: [night, longer] })).toContain('(night tool, Mon Dec 28)');
+    expect(await says({ reschedule_log: [night, longer] })).toContain('(saved by a person, Tue Dec 29)');
+    expect(await says({ reschedule_log: [move('B', 'tech', later)] })).toContain('(technician, Tue Dec 29)');
+    expect(await says({ reschedule_log: [move('B', 'system', later)] })).toContain('(another change, Tue Dec 29)');
   });
 
   test('an office edit with no log row after the night move is not the night tool\'s fault', async () => {
@@ -151,6 +153,14 @@ describe('one home on two days', () => {
     for (const other of [lawn('b', '2027-01-03'), lawn('b', '2027-01-18'), lawn('b', '2027-01-05', { property_id: 'p2' }), lawn('b', '2027-01-05', { customer_id: 'c2' })]) {
       expect(findSplitDays([pest, other])).toEqual([]);
     }
+  });
+
+  test('a partial address that fits two homes is paired with neither, in any order', () => {
+    const at = (id, date, unit, zip, over) => visit(id, date, { property_id: null, service_address_line1: '100 Sample Way', service_address_line2: unit, service_address_city: 'Parrish', service_address_zip: zip, ...over });
+    const [north, south] = [at('a', '2027-01-03', '', '34219'), at('b', '2027-01-05', '', '34202')];
+    const partial = at('c', '2027-01-10', '', null, { service_type: 'Monthly Lawn Care Service' });
+    expect(findSplitDays([north, partial])).toHaveLength(1);
+    for (const order of [[north, south, partial], [south, partial, north], [partial, north, south]]) expect(findSplitDays(order)).toEqual([]);
   });
 
   test('visits that must be apart are left out', () => {

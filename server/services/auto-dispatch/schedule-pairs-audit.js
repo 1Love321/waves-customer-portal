@@ -12,7 +12,7 @@ const { isReService } = require('../re-service');
 const { etDateString, addETDays, formatETTime, parseETDateTime } = require('../../utils/datetime-et');
 const { diffDateOnlyDays } = require('../../utils/date-only');
 const { toDateStr } = require('./dates');
-const { samePlace } = require('./current-conflict');
+const { withHomeKeys } = require('../day-replan/same-home');
 const { classifyServiceCategory } = require('./service-category');
 const { isPackageFollowupVisit } = require('./package-followup-guard');
 const { fmtShortDate } = require('./nightly-audit-phase1');
@@ -24,7 +24,10 @@ const ONE_PER_HOUR_SINCE = new Date('2026-12-24T08:26:00-05:00');
 const SPLIT_HORIZON_DAYS = 45;
 const SPLIT_MAX_DAYS_APART = 14;
 const SPLIT_MAX_LINES = 15;
-const PLACED_BY = { night: 'night tool', office: 'office', customer: 'customer', person: 'saved by a person', none: 'no record' };
+const PLACED_BY = {
+  night: 'night tool', office: 'office', technician: 'technician', customer: 'customer', person: 'saved by a person', other: 'another change', none: 'no record',
+};
+const STAFF_INITIATORS = { admin: 'office', admin_ib: 'office', admin_bulk: 'office', operator: 'office', tech: 'technician' };
 
 const ms = (value) => (value ? new Date(value).getTime() : null);
 const byId = (rows, key) => new Map(rows.map((r) => [String(r[key]), r]));
@@ -52,11 +55,12 @@ function sharedHoursOf(scheduledStops, todayEt) {
 
 function placerKind(initiator) {
   if (NIGHT_PLACERS.has(String(initiator))) return 'night';
-  return CUSTOMER_INITIATORS.has(String(initiator)) ? 'customer' : 'office';
+  return CUSTOMER_INITIATORS.has(String(initiator)) ? 'customer' : (STAFF_INITIATORS[initiator] || 'other');
 }
 
 const clockTimes = (window) => (String(window || '').match(/\d{1,2}:\d{2}/g) || []).join('-');
-// A longer or shorter visit in the same place on the calendar: nobody put it there with that edit.
+// A longer or shorter visit at the same start. It can also have changed the technician, which the log does not say, so the
+// visit reads as saved by a person then, as the hold rule reads it (eligibility.js wasSavedByPerson).
 const isLengthEdit = (r) => toDateStr(r.original_date) === toDateStr(r.new_date) && Boolean(r.new_window)
   && startOf(r.original_window) === startOf(r.new_window) && clockTimes(r.original_window) !== clockTimes(r.new_window);
 
@@ -64,6 +68,7 @@ function loggedPlacement(visit, newest) {
   if (!newest) return { by: 'none', at: ms(visit.created_at) };
   // The visit left that slot by an edit with no log row: the office's, at an unknown time.
   if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) return { by: 'office', at: null };
+  if (isLengthEdit(newest)) return { by: 'person', at: ms(newest.created_at) };
   return { by: customerRequested(newest) ? 'customer' : placerKind(newest.initiated_by), at: ms(newest.created_at) };
 }
 
@@ -85,7 +90,7 @@ const technicianChangedSince = (visit, nightTech, since) => Boolean(nightTech?.n
 
 /** Who put the visit in the hour it holds now: { by: a PLACED_BY key, at: ms or null when unknown }. */
 function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
-  const newest = moves.find((r) => !isLengthEdit(r));
+  const [newest] = moves;
   const placed = stampedPlacement(stamp, ms((newest || visit).created_at)) || loggedPlacement(visit, newest);
   if (placed.at == null) return placed;
   const pickedAt = ms(techPick?.created_at);
@@ -189,17 +194,10 @@ function mustBeApart(a, b) {
     || (isMosquito(a) && isMosquito(b));
 }
 
+// One home by the day re-plan's own rule. A visit whose address fits two homes is in none.
 function homesOf(visits) {
-  const homes = [];
-  for (const customerVisits of groupBy(visits, (v) => String(v.customer_id)).values()) {
-    const own = [];
-    for (const v of customerVisits) {
-      const home = own.find((h) => h.every((o) => samePlace(o, v)));
-      if (home) home.push(v); else own.push([v]);
-    }
-    homes.push(...own);
-  }
-  return homes;
+  const keyed = withHomeKeys(visits.map((visit) => ({ visit })), visits.map((row) => [{ row }])).filter((k) => k.homeKey);
+  return [...groupBy(keyed, (k) => k.homeKey).values()].map((home) => home.map((k) => k.visit));
 }
 
 function splitDaysOfHome(home) {
