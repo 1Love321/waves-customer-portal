@@ -25,6 +25,7 @@ const { DUPLICATE_KINDS } = require('./duplicate-bell-kinds');
 const { STUCK_MESSAGE_KINDS } = require('./stuck-message-bell-kinds');
 const { PAYER_UNCONFIRMED_KIND } = require('./booking-payer');
 const { FAILING_CODE_KIND } = require('./gate-code-results');
+const { SITEONE_READY_KIND } = require('./procurement/siteone-ready');
 const { INTERNAL_TEST_CUSTOMERS } = require('./internal-test-customers');
 const { quoteCustomerLeftSql } = require('./customer-stages');
 const { etDateString, addETDays, dateOnlyString } = require('../utils/datetime-et');
@@ -372,6 +373,7 @@ const KINDS = [
   // Rare, and each one is money not being collected: always by name, so no backlog.
   { prefix: 'bank-approval-ended:', category: 'billing', load: loadEndedBankApprovals, done: 'Auto Pay was switched on or off since, or they are no longer a customer' },
   FAILING_CODE_KIND,
+  SITEONE_READY_KIND,
   PAYER_UNCONFIRMED_KIND,
   ...DISPATCH_ALERT_KINDS,
   ...DUPLICATE_KINDS,

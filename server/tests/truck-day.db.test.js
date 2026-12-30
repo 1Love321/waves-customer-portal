@@ -186,6 +186,71 @@ postgres('truck day', () => {
     expect(await stores()).toEqual([`SiteOne ${tag}`, `Tractor Supply ${tag}`]);
   });
 
+  describe('an order SiteOne said is ready', () => {
+    const hours = (n) => new Date(now.getTime() + n * 60 * 60 * 1000);
+    const readyEmail = (number, at) => insert('emails', {
+      gmail_id: randomUUID(), gmail_thread_id: randomUUID(), from_address: 'customersupport@ec.siteone.com', subject: `Your SiteOne order #${number} is ready to go.`, received_at: at,
+      authentication_results: 'mx.google.com; dkim=pass header.i=@ec.siteone.com',
+    });
+    async function bought(at, { by = 'portal', store = 'SiteOne' } = {}) {
+      const vendorId = await insert('vendors', { name: store, website: 'store.example.com', active: true });
+      const productId = await insert('products_catalog', { name: `Synthetic ${randomUUID()}`, display_name: 'Synthetic Granules', active: true, category: 'Synthetic', inventory_unit: 'lb', container_size: '50 lb' });
+      const metadata = by === 'hand' ? { lastManualAction: { action: 'mark_ordered', recordedAt: at.toISOString() } } : {};
+      const requestId = await insert('product_restock_requests', { product_id: productId, status: 'ordered', source: 'cart_order', requested_quantity: 100, unit: 'lb', metadata: JSON.stringify(metadata) });
+      const ledger = by === 'hand' ? { status: 'failed', placed_at: null } : { status: 'placed', placed_at: at };
+      await insert('vendor_orders', { restock_request_id: requestId, vendor_id: vendorId, adapter: store.toLowerCase(), ...ledger });
+      return productId;
+    }
+    const pickups = async () => (await truckDay({ technicianId: sam, conn: trx, now })).pickups;
+    const plain = { name: 'SiteOne', website: 'https://store.example.com', stopKey: 'siteone:238', branch: 'Lakewood Ranch' };
+    const collect = (number, at = now) => require('../services/procurement/siteone-ready').pickUp({ number, technicianId: sam, now: at, conn: trx });
+
+    beforeEach(async () => {
+      await trx('emails').where({ from_address: 'customersupport@ec.siteone.com' }).delete();
+      await trx('vendor_orders').whereIn('restock_request_id', trx('product_restock_requests').where({ status: 'ordered' }).select('id')).delete();
+      await trx('product_restock_requests').where({ status: 'ordered' }).delete();
+      await trx('vendors').whereRaw("lower(trim(name)) IN ('siteone', 'home depot')").update({ name: trx.raw("name || ' ' || id::text") });
+    });
+
+    test('has a card of its own instead of its store, which does not come back once it was picked up', async () => {
+      const productId = await bought(hours(-5));
+      await bought(hours(-4), { store: 'Home Depot' });
+      const hardware = { name: 'Home Depot', website: 'https://store.example.com' };
+      expect(await pickups()).toEqual([hardware, plain]);
+      await readyEmail('M900000001', hours(-2));
+      expect(await pickups()).toEqual([
+        { name: 'SiteOne', stopKey: 'siteone:238', branch: 'Lakewood Ranch', ready: { number: 'M900000001', by: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), products: [{ productId, name: 'Synthetic Granules', amountText: '2 × 50 lb' }] } },
+        hardware,
+      ]);
+      await collect('M900000001');
+      expect(await pickups()).toEqual([hardware]);
+    });
+
+    test('two at one branch are two cards, and what else is bought there is not named beside them', async () => {
+      await bought(hours(-1), { by: 'hand' });
+      await readyEmail('M900000001', hours(-6));
+      await readyEmail('M900000002', hours(-5));
+      expect((await pickups()).map((store) => store.ready?.number || store.name)).toEqual(['M900000001', 'M900000002']);
+      await collect('M900000001');
+      await collect('M900000002');
+      expect(await pickups()).toEqual([plain]); // bought after both were ready, so it is neither
+    });
+
+    test('bought by hand, it is the order that was ready after it, picked up with it', async () => {
+      await bought(hours(-6), { by: 'hand' });
+      await readyEmail('M900000001', hours(-5));
+      await collect('M900000001');
+      expect(await pickups()).toEqual([]);
+    });
+
+    test('emails that cannot be read leave the store as it was', async () => {
+      await bought(hours(-5));
+      const read = jest.spyOn(require('../services/procurement/siteone-ready'), 'readyOrders').mockRejectedValue(new Error('no emails'));
+      expect(await pickups()).toEqual([plain]);
+      read.mockRestore();
+    });
+  });
+
   test('a later day has its own visits, without the gas and pickups of the next route; a past day is the next route', async () => {
     const later = etDateString(addETDays(now, 3));
     await visit(sam, { neighborhoodId: await community() });
