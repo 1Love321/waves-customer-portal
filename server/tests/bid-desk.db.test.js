@@ -1079,6 +1079,55 @@ describeDb('Bid Desk (PostgreSQL)', () => {
     });
   });
 
+  describe('a notice whose title does not name our work', () => {
+    const notice = (title) => storeEmail({
+      from_address: 'procurement-notifications@opengov.com', from_name: 'OpenGov Procurement', subject: `Sample County has invited you to: ${title}`,
+      body_text: `Sample County has invited you to the following opportunity:\n${title}\nView Opportunity`,
+      authentication_results: 'mx.google.com; dkim=pass header.i=@opengov.com; spf=pass smtp.mailfrom=opengov.com; dmarc=pass header.from=opengov.com',
+    });
+    test('is listed as Check with no alert, and closes itself after 14 days', async () => {
+      const { bidId, created } = await service.ingestEmail(await notice('Facility Maintenance Services'));
+      expect(created).toBe(true);
+      expect(await mockPg('bid_opportunities').where({ id: bidId }).first()).toMatchObject({ trade_unclear: true, status: 'new', source: 'gov_email', project_title: 'Facility Maintenance Services' });
+      expect((await mockPg('bid_opportunity_emails').where({ bid_id: bidId }).first()).alert_kind).toBeNull();
+      expect(raiseAdminAlert).not.toHaveBeenCalled();
+      await mockPg('bid_opportunities').where({ id: bidId }).update({ created_at: new Date(NOW.getTime() - 15 * DAY) });
+      await service.closeLapsedBids({ now: NOW });
+      expect(await mockPg('bid_opportunities').where({ id: bidId }).first()).toMatchObject({ status: 'no_bid', decision_note: 'Closed by itself: 14 days passed with no decision.' });
+    });
+    test('is left out when it plainly names another trade, and in old mail', async () => {
+      expect(await service.ingestEmail(await notice('Roofing Replacement'))).toEqual({ skipped: 'outside_trade' });
+      expect(await service.ingestEmail(await notice('Facility Maintenance Services'), { historical: true })).toEqual({ skipped: 'outside_trade' });
+    });
+    test('a title that names our work rings as before', async () => {
+      const { bidId } = await service.ingestEmail(await notice('Pest Control Services'));
+      expect((await mockPg('bid_opportunities').where({ id: bidId }).first()).trade_unclear).toBe(false);
+      expect(raiseAdminAlert).toHaveBeenCalled();
+    });
+  });
+
+  describe('the bid sites', () => {
+    const sites = async () => Object.fromEntries((await (await fetch(`${baseUrl}/api/admin/bid-desk/sites`)).json()).sites.map((site) => [site.key, site]));
+    test('mail from a site means we are signed up; a county office counts only its purchasing mail', async () => {
+      await mockPg('emails').whereRaw("from_address ~* '(opengov|demandstar|charlottecountyfl|punta|beaconbid)'").update({ from_address: 'other@fixture.example' });
+      const ago = (days) => new Date(Date.now() - days * DAY);
+      await storeEmail({ from_address: 'OpenGov <notify@opengov.com>', subject: 'Welcome', received_at: ago(3) });
+      await storeEmail({ from_address: 'support@demandstar.com', subject: 'Welcome', received_at: ago(120) });
+      await storeEmail({ from_address: 'permits@charlottecountyfl.gov', subject: 'Your permit', received_at: ago(3) });
+      await storeEmail({ from_address: 'someone@notopengov.example', subject: 'Beacon Bid', received_at: ago(1) });
+      const before = await sites();
+      expect(before.opengov).toMatchObject({ signedUp: true, quiet: false, name: 'OpenGov', logo: '/brands/opengov.png' });
+      expect(before.openbids).toMatchObject({ signedUp: true, quiet: true });
+      expect([before.charlotte.signedUp, before.beacon.signedUp, before.punta_gorda.signedUp]).toEqual([false, false, false]);
+      await storeEmail({ from_address: 'permits@charlottecountyfl.gov', subject: 'Vendor registration received', received_at: ago(2) });
+      expect((await sites()).charlotte.signedUp).toBe(true);
+    });
+    test('every site has its logo file', () => {
+      const { SITES } = require('../services/bid-desk/sites');
+      for (const { logo } of SITES) expect(require('fs').existsSync(require('path').join(__dirname, '../../client/public/brands', logo))).toBe(true);
+    });
+  });
+
   describe('not our work', () => {
     const NOTE = 'Not our work: mowing, edging or trimming (owner 2026-10-29).';
     const CC_AUTH = 'mx.google.com; dkim=permerror (no key for signature) header.i=@charlottecountyfl.gov header.s=s1; spf=pass (google.com: domain of bounces+1-2@em1.charlottecountyfl.gov designates 192.0.2.1 as permitted sender) smtp.mailfrom="bounces+1-2@em1.charlottecountyfl.gov"; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=charlottecountyfl.gov';

@@ -18,10 +18,11 @@ const db = require('../../models/db');
 const logger = require('../logger');
 const { detectBidEmail, parseBidEmail, classifyKind, passesGmailSpam, mfmpUnreadCloseLine } = require('./detector');
 const { etDateString } = require('../../utils/datetime-et');
-const { attachPatch, reminderDue, datesDue, lapsedBid, OPEN_STATUSES, AUTO_CLOSE_NOTE, LAPSED_AFTER_MS, LAPSED_FLAGGED_AFTER_MS, notOurWork, NOT_OUR_WORK_NOTE } = require('./rules');
+const { attachPatch, reminderDue, datesDue, lapsedBid, OPEN_STATUSES, AUTO_CLOSE_NOTE, LAPSED_AFTER_MS, LAPSED_FLAGGED_AFTER_MS, UNCLEAR_AFTER_MS, notOurWork, NOT_OUR_WORK_NOTE } = require('./rules');
 const alerts = require('./alerts');
 const { closeDoneAlerts } = require('./close-alerts');
 const { remindUndecidedBids } = require('./undecided-alert');
+const { tradesOf } = require('./trades');
 const { shortDateET } = require('../admin-alert-names');
 const { hasAlignedAuth, hasStrictDmarcPass } = require('../email/inbox-hygiene');
 const { domainFromAddress } = require('../email/spam-blocker');
@@ -85,7 +86,7 @@ function isSpam(email) {
 const BID_COLUMNS = [
   'id', 'source', 'buyer_name', 'buyer_email', 'gc_or_agency', 'project_title', 'package_name', 'solicitation_number', 'location',
   'due_at', 'due_source_line', 'due_confirmed', 'job_walk_at', 'questions_due_at', 'status', 'decision_note',
-  'historical', 'needs_date_confirmation', 'first_email_id', 'gmail_thread_id', 'external_url', 'source_active', 'created_at', 'updated_at',
+  'historical', 'needs_date_confirmation', 'first_email_id', 'gmail_thread_id', 'external_url', 'source_active', 'trade_unclear', 'created_at', 'updated_at',
 ];
 
 // The columns the checklist adds to a bid.
@@ -218,8 +219,12 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
   const quiet = manual || historical;
   if (!manual && isSpam(email)) return { skipped: 'spam' };
   const detected = manual ? { bid: true, source: 'manual' } : await detectWithThread(email);
-  if (!detected.bid) return { skipped: detected.reason };
+  const maybeOurs = !historical && detected.reason === 'outside_trade';
+  if (!detected.bid && !maybeOurs) return { skipped: detected.reason };
   const parsed = parseBidEmail(email);
+  // An agency's notice whose title names neither our work nor plainly another trade may hold pest work: it is listed as
+  // Check, with no alert.
+  if (maybeOurs && tradesOf(parsed).includes('other')) return { skipped: detected.reason };
   const kind = detected.reason === 'thread' ? detected.kind : parsed.kind;
 
   // Filing commits on its own. The notification is delivered after the commit (deliverOwedAlert), and an owed one
@@ -267,7 +272,8 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
     const declined = !manual
       && notOurWork([parsed.project_title, parsed.package_name].filter(Boolean).join(' ') || email.subject);
     const [bid] = await trx('bid_opportunities').insert({
-      source: detected.source,
+      source: detected.source || 'gov_email',
+      trade_unclear: maybeOurs,
       buyer_name: parsed.buyer_name,
       buyer_email: parsed.buyer_email,
       gc_or_agency: parsed.gc_or_agency,
@@ -288,7 +294,7 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
       gmail_thread_id: email.gmail_thread_id || null,
       group_key: parsed.group_key,
     }).returning(BID_COLUMNS);
-    const alertKind = quiet || declined ? null : 'new';
+    const alertKind = quiet || declined || maybeOurs ? null : 'new';
     const [link] = await trx('bid_opportunity_emails')
       .insert({ bid_id: bid.id, email_id: email.id, kind, received_at: email.received_at, alert_kind: alertKind })
       .returning(['id']);
@@ -599,10 +605,11 @@ async function closeLapsedBids({ now = new Date() } = {}) {
   const flaggedBefore = new Date(now.getTime() - LAPSED_FLAGGED_AFTER_MS);
   // The same rule as lapsedBid, so rows it would refuse cannot fill the limit.
   const candidates = await db('bid_opportunities')
-    .where({ status: 'new' }).whereNull('submitted_at').whereNotNull('due_at')
+    .where({ status: 'new' }).whereNull('submitted_at')
     .where((q) => q.whereNull('decision_note').orWhereRaw('decision_note NOT LIKE ?', [`${AUTO_CLOSE_NOTE}%`]))
     .where((q) => q.where((w) => w.where('needs_date_confirmation', false).where('due_at', '<', lapsedBefore))
-      .orWhere('due_at', '<', flaggedBefore))
+      .orWhere('due_at', '<', flaggedBefore)
+      .orWhere((w) => w.where('trade_unclear', true).whereNull('due_at').where('created_at', '<', new Date(now.getTime() - UNCLEAR_AFTER_MS))))
     .orderBy('due_at').limit(REMINDER_LIMIT).select('id');
   let closed = 0;
   for (const { id } of candidates) {
@@ -613,7 +620,7 @@ async function closeLapsedBids({ now = new Date() } = {}) {
         const after = {
           ...before,
           status: 'no_bid',
-          decision_note: `${AUTO_CLOSE_NOTE}: the due date (${shortDateET(before.due_at)}) passed with no decision.`,
+          decision_note: `${AUTO_CLOSE_NOTE}: ${before.due_at ? `the due date (${shortDateET(before.due_at)}) passed` : '14 days passed'} with no decision.`,
         };
         // clock_timestamp(), not now(): the version the page fences a date save on must move.
         await trx('bid_opportunities').where({ id }).update({
@@ -711,5 +718,5 @@ async function markEmailAsBid(emailId) {
 }
 
 module.exports = {
-  ingestEmail, runBidDeskTick, sendDueReminders, sendDateReminders, closeLapsedBids, deliverOwedAlerts, deliverOwedBidAlert, runBackfill, markEmailAsBid, BID_COLUMNS, BID_CHECKLIST_COLUMNS, columnsFor, EMAIL_COLUMNS, WATERMARK_KEY,
+  ingestEmail, runBidDeskTick, sendDueReminders, sendDateReminders, closeLapsedBids, deliverOwedAlerts, deliverOwedBidAlert, runBackfill, markEmailAsBid, NOT_SPAM_SQL, BID_COLUMNS, BID_CHECKLIST_COLUMNS, columnsFor, EMAIL_COLUMNS, WATERMARK_KEY,
 };
