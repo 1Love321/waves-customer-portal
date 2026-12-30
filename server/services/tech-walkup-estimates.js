@@ -33,6 +33,7 @@ const {
   resolveLeadCityAndLocation,
   createLeadCustomer,
 } = require('./lead-webhook-intake');
+const clientEstimates = require('./tech-client-estimates');
 const { ringExistingMatchAlert, ringSendFailedAlert } = require('./tech-walkup-alerts');
 const {
   assertNoOperatorPriceAdjustments,
@@ -465,6 +466,9 @@ async function createWalkupIntake({ database = db, technician, body, now = () =>
 }
 
 async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin = false, now = () => new Date(), forUpdate = false }) {
+  if (clientEstimates.isClientScopeId(intakeId)) {
+    return clientEstimates.loadClientScope({ database, scopeId: intakeId, technicianId, isAdmin, forUpdate });
+  }
   if (typeof intakeId !== 'string' || !UUID_RE.test(intakeId)) {
     throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
   }
@@ -497,6 +501,7 @@ function intakeContactSnapshot(intake) {
 
 async function resolveIntakeCustomerBinding(intake, database = db) {
   if (!intake?.customer_id) return { effectiveCustomerId: null, identityConflict: false };
+  if (intake.client_scope) return { effectiveCustomerId: intake.customer_id, identityConflict: false };
   const target = await database('customers').where({ id: intake.customer_id }).whereNull('deleted_at').first();
   if (!target || !consentedPhoneMatches(target.phone, intake.consent_phone_normalized)) {
     return { effectiveCustomerId: null, identityConflict: true };
@@ -536,6 +541,7 @@ function presentScopedIntake(intake, { canRaiseEstimatePrices = false } = {}) {
     firstSentAt: intake.first_sent_at || null,
     expiresAt: intake.expires_at,
     canRaiseEstimatePrices,
+    ...(intake.client_scope ? clientEstimates.presentClientScope(intake, canRaiseEstimatePrices) : {}),
   };
 }
 
@@ -586,7 +592,7 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
         ...rawOpts,
         address: intake.submitted_address,
         existingCustomerId: effectiveCustomerId || undefined,
-        propertyId: null,
+        propertyId: intake.property_id || null,
         moveId: undefined,
         moveEstimateId: undefined,
         groupWithEstimateId: undefined,
@@ -606,8 +612,8 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
       customerPhone: intake.consent_phone_normalized,
       customerEmail: intake.submitted_email || '',
       address: intake.submitted_address,
-      propertyId: null,
-      billByInvoice: false,
+      propertyId: intake.property_id || null,
+      billByInvoice: intake.bill_by_invoice === true,
       notes: isAdmin ? (ed.inputs.notes || '') : clientNote(ed.inputs.notes),
     };
   }
@@ -628,6 +634,11 @@ function resolveEffectiveCustomerForScope(intake, opts) {
   return intake.customer_id ?? null;
 }
 
+function savedNote(intake, raw, isAdmin) {
+  if (isAdmin) return String(raw.notes || '');
+  return clientNote(raw.notes) || clientEstimates.keptOfficeNote(intake, raw);
+}
+
 function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
   const { isAdmin = false, leadIdForCreate = undefined, isRevise = false } = opts;
   const effectiveCustomerId = resolveEffectiveCustomerForScope(intake, opts);
@@ -640,7 +651,7 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     clientDraftId: _cd, confirmAddress: _ca,
     ...rest
   } = raw;
-  const draftField = !isRevise && intake.id ? { clientDraftId: walkupDraftEstimateId(intake.id) } : {};
+  const draftField = !isRevise && intake.id ? { clientDraftId: walkupDraftEstimateId(intake.draft_seed || intake.id) } : {};
   const adminConfirmField = isAdmin && raw.confirmAddress === true ? { confirmAddress: true } : {};
   return {
     ...rest,
@@ -652,12 +663,15 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     customerPhone: intake.consent_phone_normalized,
     customerEmail: intake.submitted_email || '',
     address: intake.submitted_address,
-    propertyId: null,
-    billByInvoice: false,
-    notes: isAdmin ? String(raw.notes || '') : clientNote(raw.notes),
-    estimateData: scopeEstimateDataToIntake(raw.estimateData, intake, {
-      isAdmin, leadIdForCreate, isRevise, effectiveCustomerId,
-    }),
+    propertyId: intake.property_id || null,
+    billByInvoice: intake.bill_by_invoice === true,
+    notes: savedNote(intake, raw, isAdmin),
+    estimateData: {
+      ...scopeEstimateDataToIntake(raw.estimateData, intake, {
+        isAdmin, leadIdForCreate, isRevise, effectiveCustomerId,
+      }),
+      ...clientEstimates.visitLink(intake),
+    },
   };
 }
 
@@ -705,10 +719,11 @@ function intakeEarnsCreatorCredit(intake) {
 async function assertOwnedWalkupEstimateResult(trx, intake, saved) {
   const est = saved?.estimate;
   if (!est?.id) return;
-  const expectedId = walkupDraftEstimateId(intake.id);
+  const expectedId = walkupDraftEstimateId(intake.draft_seed || intake.id);
   if (String(est.id) !== expectedId) {
     throw new WalkupError(409, 'Walk-up save resolved to an unrelated estimate draft.', 'UNRELATED_DRAFT_REUSE');
   }
+  if (intake.client_scope) return;
   const otherIntake = await trx('tech_walkup_intakes')
     .where({ estimate_id: est.id })
     .whereNotIn('id', [intake.id])
@@ -744,6 +759,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
+  if (intake.client_scope) clientEstimates.assertClientEditable(intake, isAdmin);
   const dryRun = body?.dryRun === true;
   const binding = await resolveIntakeCustomerBinding(intake, trx);
   const scopedBody = buildScopedEstimateBody(intake, body, {
@@ -766,6 +782,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
     waiveSetupFeeAllowed: false,
     priceRaiseAllowed: isAdmin,
   });
+  if (intake.client_scope) clientEstimates.assertLiveRevisionAllowed(intake, saved.estimate, isAdmin);
   if (!dryRun && intakeEarnsCreatorCredit(intake) && saved.estimate?.id) {
     await creditCreator(trx, saved.estimate, { technicianId: intake.technician_id, now });
   }
@@ -798,7 +815,7 @@ async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now
     });
   }
   await assertOwnedWalkupEstimateResult(trx, intake, saved);
-  if (saved.estimate?.id) {
+  if (saved.estimate?.id && !intake.client_scope) {
     await trx('tech_walkup_intakes')
       .where({ id: intake.id })
       .update({ estimate_id: saved.estimate.id, updated_at: now() });
@@ -904,10 +921,11 @@ function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVe
     sealSpotPrice: require('./pricing-engine/seal-spot-price').savedSealSpotPrice(estimate),
     billByInvoice: false,
     satelliteUrl: estimate.satellite_url || null,
-    inputs,
+    inputs: intake.client_scope && !isAdmin ? clientEstimates.inputsForTechnician(inputs) : inputs,
     result: cleanResult,
     engineRequest: inputs ? rawReq : null,
     engineProfile,
+    ...(intake.client_scope ? { draftRequestedServices: require('./estimate-draft-requested-services').draftRequestedServicesFromEstimate(estimate, estData, inputs) } : {}),
     addressUnverified: formatAddressUnverifiedForEditSource(estData),
     customer: null,
   };
@@ -923,7 +941,10 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');
   const estData = parseStoredEstimateJson(estimate.estimate_data);
-  const block = persistence.estimateReviseBlock(estimate, estData, now());
+  const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(estimate) : null;
+  const block = persistence.estimateReviseBlock(estimate, estData, now()) || (officeBlock && { message: officeBlock });
+  // Nothing opens in the builder, so the office's own inputs and prices stay on the server.
+  if (block && intake.client_scope) return { id: estimate.id, status: estimate.status, editable: false, blockReason: block.message, editVersion: persistence.estimateEditVersion(estimate) };
   return buildScopedEditSourcePayload({
     intake,
     estimate,
@@ -1254,6 +1275,9 @@ async function sendWalkupEstimate(opts) {
   const { database, intakeId, technician, isAdmin, channel, body, now, sendEstimate } = normalizeWalkupSendArgs(opts);
   const at = now();
   const attemptKey = resolveWalkupAttemptKey(body);
+  if (clientEstimates.isClientScopeId(intakeId)) {
+    return clientEstimates.sendClientEstimate({ database, scopeId: intakeId, technician, isAdmin, channel, attemptKey, body, sendEstimate });
+  }
   const reserved = await reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at });
   const { executeEstimateSend } = require('../routes/admin-estimates');
   const extraSendOptions = {

@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EstimateToolViewV2 from '../admin/EstimateToolViewV2';
-import { ActionFeedback, Button, Checkbox, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
+import { ActionFeedback, Button, Card, Checkbox, Dialog, DialogBody, DialogHeader, DialogTitle, UiSurface } from '../../components/ui';
 import { getAdminAuthToken } from '../../lib/adminAuth';
 import { TECHNICIAN_HOME } from '../../lib/fieldView';
+import { priceOf, stateOf } from './TechEstimatesPage';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -79,7 +80,8 @@ function shouldDropAttemptKeyOnError(err) {
 }
 
 function buildSendChoices(intake) {
-  const remaining = Math.max(0, Number(intake.maxSends || 3) - Number(intake.sendCount || 0));
+  // A client's own estimate has no walk-up limit (maxSends null).
+  const remaining = intake.maxSends === null ? 1 : Math.max(0, Number(intake.maxSends || 3) - Number(intake.sendCount || 0));
   const canSms = intake.smsAllowed === true && intake.typedByTech !== true && remaining > 0;
   const canEmail = intake.emailAllowed === true && remaining > 0;
   const choices = [];
@@ -99,7 +101,7 @@ function WalkupSendButtons({ intake, sending, disabled = false, onSend }) {
     );
   }
   if (choices.length === 0) {
-    return <ActionFeedback error>No send channel is available for this intake.</ActionFeedback>;
+    return <ActionFeedback error>{intake.clientEstimate ? 'No mobile number or email on this estimate.' : 'No send channel is available for this intake.'}</ActionFeedback>;
   }
   if (choices.length === 3) {
     const [primary, ...pair] = choices;
@@ -204,7 +206,7 @@ function WalkupSendDialog({ open, intake, estimateId = '', warning = '', expecte
           <div className="text-[var(--text-secondary)]">{intake.address}</div>
           {intake.phone && <div className="text-[var(--text-secondary)]">Mobile: {intake.phone}</div>}
           {intake.email && <div className="text-[var(--text-secondary)]">Email: {intake.email}</div>}
-          <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>
+          {intake.maxSends !== null && <div className="text-[var(--text-secondary)]">Sends used: {intake.sendCount} of {intake.maxSends}</div>}
         </div>
         {intake.typedByTech && (
           <ActionFeedback>
@@ -264,6 +266,30 @@ function useWalkupIntakeLoader(intakeId) {
   return { intake, setIntake, initialEditEstimateId, loading, error, loadIntake };
 }
 
+// An estimate the technician may not edit (the office set its price, or the customer has answered): what it is, the
+// customer's page, and Send while it can still go.
+function ReadOnlyClientEstimate({ intake, onSend }) {
+  const { readOnly } = intake;
+  const preview = () => window.open(`/estimate/${encodeURIComponent(readOnly.token)}?adminPreview=1`, '_blank', 'noopener,noreferrer');
+  return (
+    <div className="p-4 space-y-3">
+      <h1 className="text-20 font-semibold text-ink-primary">Estimate</h1>
+      <Card className="p-4 space-y-3">
+        <div>
+          <div className="text-16 font-semibold text-ink-primary [overflow-wrap:anywhere]">{intake.customerName}</div>
+          <div className="mt-1 text-14 text-ink-primary">{[stateOf(readOnly), priceOf(readOnly)].filter(Boolean).join(' · ')}</div>
+          <div className="mt-1 text-14 text-ink-secondary">{intake.address}</div>
+        </div>
+        <ActionFeedback>{readOnly.reason}</ActionFeedback>
+        <div className="flex gap-2">
+          {readOnly.token && <Button className="flex-1" onClick={preview}>Preview</Button>}
+          {readOnly.canSend && <Button className="flex-1" onClick={onSend}>Send</Button>}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function TechWalkupEstimatePage() {
   const { intakeId } = useParams();
   const navigate = useNavigate();
@@ -311,9 +337,14 @@ export default function TechWalkupEstimatePage() {
     );
   }
 
+  const readOnlyView = intake.readOnly && (
+    <ReadOnlyClientEstimate intake={intake}
+      onSend={() => { void openWalkupSend(intake.estimateId, { expectedEditVersion: intake.readOnly.editVersion }).then((sent) => { if (sent) void loadIntake(); }); }} />
+  );
+
   return (
     <UiSurface>
-      <EstimateToolViewV2
+      {readOnlyView || <EstimateToolViewV2
         key={intake.intakeId}
         sayIt
         initialAddress={intake.address}
@@ -328,7 +359,7 @@ export default function TechWalkupEstimatePage() {
           }
         }}
         onBack={() => navigate(TECHNICIAN_HOME)}
-      />
+      />}
       <WalkupSendDialog
         open={sendModal.open}
         intake={intake}

@@ -39,6 +39,9 @@ function whyFor(detailed) {
   const changed = FACT_ORDER.find((fact) => detailed.includes(`changed_fact:${fact}`));
   if (changed) return `The technician changed ${FACT_WORDS[changed]}, so it ${WAITS}`;
   if (detailed.includes('one_time_over_limit')) return `A one-time job over ${limitText()} ${WAITS}`;
+  if (detailed.includes('termite')) return `A termite quote ${WAITS}`;
+  if (detailed.includes('commercial')) return `A commercial quote ${WAITS}`;
+  if (detailed.includes('grouped')) return `An estimate for more than one home ${WAITS}`;
   if (detailed.includes('engine_review')) return 'The price needs your check before it goes.';
   return 'This may be a current customer, so check who it is before it goes.';
 }
@@ -49,6 +52,9 @@ function detailFor(detailed) {
     if (fact) return `the technician changed ${FACT_WORDS[fact] || 'a measured fact'}`;
     return {
       one_time_over_limit: `a one-time job is over ${limitText()}`,
+      termite: 'it is a termite quote',
+      commercial: 'it is a commercial quote',
+      grouped: 'it covers more than one home',
       engine_review: 'the price engine flagged a line for review',
       member_address: 'the address matches a customer who is not linked to this estimate',
       phone_matches_customer: 'the phone number matches a current customer',

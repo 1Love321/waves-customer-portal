@@ -81,6 +81,28 @@ describe('TechWalkupEstimatePage', () => {
     expect(screen.getByRole('button', { name: 'Send by email' })).toBeInTheDocument();
   });
 
+  it("shows a client's estimate the technician may not edit, and sends the version it shows", async () => {
+    const intake = {
+      intakeId: 'estimate-est-9', estimateId: 'est-9', clientEstimate: true, customerName: 'Route Sample', phone: '(941) 555-0142', email: '',
+      address: '12 Sample Way, Bradenton, FL 34205', typedByTech: false, smsAllowed: true, emailAllowed: false, sendCount: 0, maxSends: null,
+      readOnly: { reason: 'The office set this price. Ask them to change it.', token: 'tok', editVersion: 'ver-9', canSend: true, status: 'draft', createdAt: '2026-12-29T15:00:00Z', monthlyTotal: 59 },
+    };
+    const fetchMock = vi.fn(async (url, init) => ({ ok: true, json: async () => (init?.method === 'POST' ? { ok: true, sent: true, channels: { sms: { ok: true } } } : intake) }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderAt('estimate-est-9');
+    expect(await screen.findByText('The office set this price. Ask them to change it.')).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-estimator')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.queryByText(/Sends used/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send by text' }));
+    await waitFor(() => expect(screen.getByText('Estimate sent.')).toBeInTheDocument());
+    const [url, init] = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
+    expect(url).toContain('/intakes/estimate-est-9/send');
+    expect(JSON.parse(init.body)).toMatchObject({ channel: 'sms', expectedEditVersion: 'ver-9' });
+  });
+
   it('surfaces STOP email fallback notice and forwards idempotencyKey and expectedEditVersion', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({

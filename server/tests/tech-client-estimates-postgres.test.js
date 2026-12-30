@@ -1,0 +1,257 @@
+// Real migrated PostgreSQL, synthetic records, rolled back after every test. A technician opens, finishes and sends the
+// estimates of customers on their route, whoever made them, and nobody else's (owner 2026-12-30).
+const SKIP = !process.env.DATABASE_URL;
+const postgres = SKIP ? describe.skip : describe;
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
+jest.mock('../models/db', () => {
+  const db = (...args) => db.connection(...args);
+  db.raw = (...args) => db.connection.raw(...args);
+  db.transaction = (...args) => db.connection.transaction(...args);
+  Object.defineProperty(db, 'fn', { get: () => db.connection.fn });
+  return db;
+});
+let mockStaff;
+jest.mock('../middleware/admin-auth', () => ({
+  adminAuthenticate: (req, _res, next) => { Object.assign(req, { technician: mockStaff, technicianId: mockStaff.id, techRole: mockStaff.role }); next(); },
+  requireTechOrAdmin: (_req, _res, next) => next(),
+  requireAdmin: (_req, res) => res.status(403).json({ error: 'Admin access required' }),
+}));
+const mockBell = { ringOfficeFirst: jest.fn(async () => {}), ringSendFailed: jest.fn(async () => {}) };
+jest.mock('../services/tech-estimate-office-bell', () => mockBell);
+
+const { randomUUID } = require('node:crypto');
+const express = require('express');
+const { etDateString, addETDays } = require('../utils/datetime-et');
+
+jest.setTimeout(120000);
+
+const ADDRESS = '12 Sample Way, Bradenton, FL 34205';
+const quote = (homeSqFt = 2000, selectedServices = ['PEST']) => ({
+  engineRequest: { profile: { homeSqFt, lotSqFt: 8000, stories: 1, propertyType: 'Single Family' }, selectedServices, options: {} },
+  inputs: { address: ADDRESS, homeSqFt: String(homeSqFt), svcPest: true },
+});
+
+postgres("a technician's clients' estimates against migrated PostgreSQL", () => {
+  let database;
+  let trx;
+  let server;
+  let base;
+
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL);
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('Use a disposable local or CI database');
+    database = require('knex')({ client: 'pg', connection: process.env.DATABASE_URL, pool: { min: 0, max: 4 } });
+    const app = express();
+    app.use(express.json());
+    app.use('/e', require('../routes/tech-walkup-estimates'));
+    app.use((err, _req, res, _next) => res.status(500).json({ error: err.message }));
+    server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    base = `http://127.0.0.1:${server.address().port}/e`;
+  });
+  beforeEach(async () => {
+    process.env.GATE_WALKUP_TECH_ESTIMATE = 'true';
+    jest.clearAllMocks();
+    trx = await database.transaction();
+    require('../models/db').connection = trx;
+    mockStaff = await technician();
+  });
+  afterEach(async () => { delete process.env.GATE_WALKUP_TECH_ESTIMATE; if (trx) await trx.rollback(); });
+  afterAll(async () => {
+    if (server) await new Promise((resolve) => { server.close(resolve); });
+    await database?.destroy();
+  });
+
+  async function technician(fields = {}) {
+    const id = randomUUID();
+    return (await trx('technicians').insert({ id, name: 'Synthetic Tech', email: `${id}@example.invalid`, role: 'technician', active: true, can_create_estimates: true, ...fields }).returning('*'))[0];
+  }
+  async function client(tech, visit = {}) {
+    const id = randomUUID();
+    await trx('customers').insert({
+      id, first_name: 'Route', last_name: 'Sample', phone: '+19415550142', email: 'route@example.invalid',
+      address_line1: '12 Sample Way', city: 'Bradenton', state: 'FL', zip: '34205',
+    });
+    const [row] = await trx('scheduled_services').insert({
+      id: randomUUID(), customer_id: id, technician_id: tech.id, scheduled_date: etDateString(new Date()),
+      service_type: 'Waves Assessment', status: 'confirmed', ...visit,
+    }).returning('*');
+    return { customerId: id, visit: row };
+  }
+  async function officeEstimate(customerId, fields = {}) {
+    const id = randomUUID();
+    return (await trx('estimates').insert({
+      id, token: `fixture-${id}`, status: 'draft', customer_id: customerId, customer_name: 'Route Sample', customer_phone: '+19415550142',
+      customer_email: 'route@example.invalid', address: ADDRESS, monthly_total: 59, pricing_authority: 'SERVER', estimate_data: JSON.stringify(quote()), ...fields,
+    }).returning('*'))[0];
+  }
+  async function call(path, method = 'GET', body = undefined) {
+    const res = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  }
+  const stored = (id) => trx('estimates').where({ id }).first();
+  const versionOf = async (id) => require('../services/admin-estimate-persistence').estimateEditVersion(await stored(id));
+  const delivered = jest.fn(async () => ({ sent: true, channels: { sms: { ok: true } } }));
+  async function send(scopeId, extra = {}) {
+    return require('../services/tech-walkup-estimates').sendWalkupEstimate({
+      intakeId: scopeId, technician: mockStaff, isAdmin: false, channel: 'sms',
+      body: { idempotencyKey: randomUUID(), ...extra }, sendEstimate: delivered,
+    });
+  }
+
+  test('opens, finishes and keeps an estimate the office made for a customer on their route', async () => {
+    const { customerId } = await client(mockStaff);
+    const est = await officeEstimate(customerId, { notes: 'Office: dog bites', bill_by_invoice: true });
+    const scope = `/intakes/estimate-${est.id}`;
+
+    const opened = await call(scope);
+    expect(opened).toMatchObject({ status: 200, body: { estimateId: est.id, customerName: 'Route Sample', address: ADDRESS, maxSends: null } });
+    expect(opened.body.readOnly).toBeUndefined();
+    const source = await call(`${scope}/estimates/${est.id}/edit-source`);
+    expect(source.body).toMatchObject({ editable: true, notes: '' });
+    expect(JSON.stringify(source.body)).not.toContain('dog bites');
+
+    const saved = await call(`${scope}/estimates/${est.id}`, 'PUT', { expectedEditVersion: source.body.editVersion, estimateData: quote(2600) });
+    expect(saved).toMatchObject({ status: 200, body: { id: est.id, pricingAuthority: 'SERVER' } });
+    // The customer, the office's note and how it bills are as the office left them.
+    expect(await stored(est.id)).toMatchObject({ customer_id: customerId, address: ADDRESS, notes: 'Office: dog bites', bill_by_invoice: true });
+  });
+
+  test("another technician's customer is refused by id, by save, by visit and by send", async () => {
+    const other = await technician();
+    const { customerId, visit } = await client(other);
+    const est = await officeEstimate(customerId);
+    const scope = `/intakes/estimate-${est.id}`;
+    const version = await versionOf(est.id);
+
+    expect((await call('/mine')).body).toEqual([]);
+    expect((await call(scope)).status).toBe(404);
+    expect((await call(`${scope}/estimates/${est.id}/edit-source`)).status).toBe(404);
+    expect((await call(`${scope}/calculate-estimate`, 'POST', quote().engineRequest)).status).toBe(404);
+    expect((await call(`${scope}/estimates/${est.id}`, 'PUT', { estimateData: quote(2600) })).status).toBe(404);
+    expect((await call(`/intakes/visit-${visit.id}`)).status).toBe(404);
+    expect((await call(`/intakes/visit-${visit.id}/estimates`, 'POST', { estimateData: quote() })).status).toBe(404);
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: version })).rejects.toMatchObject({ status: 404 });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(await versionOf(est.id)).toBe(version);
+  });
+
+  test('a customer whose last visit was over a week ago is off the route', async () => {
+    const { customerId } = await client(mockStaff, { scheduled_date: etDateString(addETDays(new Date(), -9)), status: 'completed' });
+    const est = await officeEstimate(customerId);
+    expect((await call(`/intakes/estimate-${est.id}`)).status).toBe(404);
+  });
+
+  test('an estimate of theirs does not open another estimate in the same scope', async () => {
+    const mine = await officeEstimate((await client(mockStaff)).customerId);
+    const theirs = await officeEstimate((await client(await technician())).customerId);
+    expect((await call(`/intakes/estimate-${mine.id}/estimates/${theirs.id}/edit-source`)).status).toBe(404);
+    expect((await call(`/intakes/estimate-${mine.id}/estimates/${theirs.id}`, 'PUT', { estimateData: quote() })).status).toBe(404);
+  });
+
+  test('starts one estimate for their assessment visit, and that visit then shows it', async () => {
+    const { customerId, visit } = await client(mockStaff);
+    const scope = `/intakes/visit-${visit.id}`;
+    expect((await call(scope)).body).toMatchObject({ estimateId: null, address: ADDRESS, phone: '+19415550142' });
+
+    const created = await call(`${scope}/estimates`, 'POST', { estimateData: quote() });
+    expect(created).toMatchObject({ status: 200, body: { status: 'draft', pricingAuthority: 'SERVER' } });
+    const again = await call(`${scope}/estimates`, 'POST', { estimateData: quote() });
+    expect(again.body.id).toBe(created.body.id);
+    expect((await stored(created.body.id)).customer_id).toBe(customerId);
+
+    const { assessmentEstimateSummary } = require('../services/assessment-estimate-summary');
+    expect(await assessmentEstimateSummary(visit, { conn: trx })).toMatchObject({ state: 'found', estimate: { id: created.body.id } });
+    expect((await call(scope)).body.estimateId).toBe(created.body.id);
+    const source = await call(`${scope}/estimates/${created.body.id}/edit-source`);
+    const saved = await call(`${scope}/estimates/${created.body.id}`, 'PUT', { expectedEditVersion: source.body.editVersion, estimateData: quote(2600) });
+    expect(saved.status).toBe(200);
+    // Editing keeps it on the visit.
+    expect((await call(scope)).body.estimateId).toBe(created.body.id);
+  });
+
+  test("a colleague's visit to a shared customer starts nothing", async () => {
+    const { customerId } = await client(mockStaff);
+    const colleague = await technician();
+    const [visit] = await trx('scheduled_services').insert({
+      id: randomUUID(), customer_id: customerId, technician_id: colleague.id, scheduled_date: etDateString(new Date()),
+      service_type: 'Waves Assessment', status: 'confirmed',
+    }).returning('*');
+    expect((await call(`/intakes/visit-${visit.id}`)).status).toBe(404);
+    expect((await call(`/intakes/visit-${visit.id}/estimates`, 'POST', { estimateData: quote() })).status).toBe(404);
+  });
+
+  test('a visit that is not an assessment starts nothing', async () => {
+    const { visit } = await client(mockStaff, { service_type: 'Quarterly Pest Control' });
+    expect((await call(`/intakes/visit-${visit.id}`)).status).toBe(404);
+  });
+
+  test('sends the version they reviewed, once', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    const scopeId = `estimate-${est.id}`;
+    await expect(send(scopeId, { expectedEditVersion: 'old' })).rejects.toMatchObject({ code: 'ESTIMATE_REVIEW_STALE' });
+    await expect(send(scopeId)).rejects.toMatchObject({ code: 'ESTIMATE_REVIEW_STALE' });
+    expect(delivered).not.toHaveBeenCalled();
+
+    expect(await send(scopeId, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: true, maxSends: null });
+    expect(delivered).toHaveBeenCalledTimes(1);
+    expect(delivered.mock.calls[0][2]).toMatchObject({ techEstimateSend: {} });
+    expect(mockBell.ringSendFailed).not.toHaveBeenCalled();
+  });
+
+  test('a send that does not go rings the office', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    delivered.mockResolvedValueOnce({ sent: false, channels: { sms: { ok: false, error: 'blocked' } } });
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: false });
+    expect(mockBell.ringSendFailed).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a one-time total over $1,000', { onetime_total: 1000.01 }, 'one_time_over_limit'],
+    ['a termite quote', { estimate_data: JSON.stringify({ engineRequest: { selectedServices: ['TRENCHING'] }, inputs: { svcTrenching: true } }) }, 'termite'],
+    ['a commercial quote', { estimate_data: JSON.stringify({ ...quote(), isCommercial: true }) }, 'commercial'],
+    ['a quote for several homes', { estimate_group_id: randomUUID() }, 'grouped'],
+  ])('%s goes to the office instead of the customer', async (_label, fields, reason) => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, fields);
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).rejects.toMatchObject({ status: 409, code: 'OFFICE_SENDS' });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(mockBell.ringOfficeFirst).toHaveBeenCalledWith(expect.objectContaining({ detailed: expect.arrayContaining([reason]) }));
+  });
+
+  test('exactly $1,000 one time is still theirs to send', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { onetime_total: 1000 });
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion: await versionOf(est.id) })).toMatchObject({ sent: true });
+  });
+
+  test('a sent estimate cannot be edited into one the office must check', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { status: 'sent', sent_at: new Date(), expires_at: new Date(Date.now() + 5 * 86400000) });
+    const scope = `/intakes/estimate-${est.id}/estimates/${est.id}`;
+    const before = await versionOf(est.id);
+    const termite = quote(2000, ['PEST', 'TERMITE_BAIT']);
+    termite.inputs.svcTermiteBait = true;
+    const refused = await call(scope, 'PUT', { estimateData: termite });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'OFFICE_EDITS' } });
+    expect(await versionOf(est.id)).toBe(before);
+    expect((await call(scope, 'PUT', { estimateData: quote(2600) })).status).toBe(200);
+  });
+
+  test('a price the office set is shown and sent, never saved over', async () => {
+    const data = quote();
+    data.firstVisitDiscount = { amount: 25, internalReason: 'neighbor of the owner' };
+    const est = await officeEstimate((await client(mockStaff)).customerId, { estimate_data: JSON.stringify(data) });
+    const scope = `/intakes/estimate-${est.id}`;
+    const opened = await call(scope);
+    expect(opened.body.readOnly).toMatchObject({ reason: 'The office set this price. Ask them to change it.', canSend: true, monthlyTotal: 59 });
+    const source = await call(`${scope}/estimates/${est.id}/edit-source`);
+    expect(source.body).toMatchObject({ editable: false });
+    expect(JSON.stringify([opened.body, source.body])).not.toContain('neighbor');
+    expect(await call(`${scope}/estimates/${est.id}`, 'PUT', { estimateData: quote() })).toMatchObject({ status: 409, body: { code: 'OFFICE_EDITS' } });
+    expect(await send(`estimate-${est.id}`, { expectedEditVersion: opened.body.readOnly.editVersion })).toMatchObject({ sent: true });
+  });
+
+  test('an accepted estimate can be looked at, not edited or sent', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId, { status: 'accepted', accepted_at: new Date(), price_locked_at: new Date() });
+    const opened = await call(`/intakes/estimate-${est.id}`);
+    expect(opened.body.readOnly).toMatchObject({ canSend: false, status: 'accepted' });
+    await expect(send(`estimate-${est.id}`, { expectedEditVersion: opened.body.readOnly.editVersion })).rejects.toMatchObject({ code: 'ESTIMATE_NOT_SENDABLE' });
+  });
+});

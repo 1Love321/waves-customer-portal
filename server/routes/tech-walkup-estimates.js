@@ -159,7 +159,7 @@ function scopeCalculateEstimateBody(intake, rawBody = {}, { isAdmin = false, eff
       ...rawOptions,
       address: intake.submitted_address,
       existingCustomerId: customerIdForEngine || undefined,
-      propertyId: null,
+      propertyId: intake.property_id || null,
       moveId: undefined,
       moveEstimateId: undefined,
       groupWithEstimateId: undefined,
