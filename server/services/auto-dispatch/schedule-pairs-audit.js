@@ -60,8 +60,7 @@ const clockTimes = (window) => (String(window || '').match(/\d{1,2}:\d{2}/g) || 
 const isLengthEdit = (r) => toDateStr(r.original_date) === toDateStr(r.new_date) && Boolean(r.new_window)
   && startOf(r.original_window) === startOf(r.new_window) && clockTimes(r.original_window) !== clockTimes(r.new_window);
 
-function loggedPlacement(visit, moves) {
-  const newest = moves.find((r) => !isLengthEdit(r));
+function loggedPlacement(visit, newest) {
   if (!newest) return { by: 'none', at: ms(visit.created_at) };
   // The visit left that slot by an edit with no log row: the office's, at an unknown time.
   if (!ownsSlot(newest, toDateStr(visit.scheduled_date), startOf(visit.window_start))) return { by: 'office', at: null };
@@ -86,8 +85,8 @@ const technicianChangedSince = (visit, nightTech, since) => Boolean(nightTech?.n
 
 /** Who put the visit in the hour it holds now: { by: a PLACED_BY key, at: ms or null when unknown }. */
 function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
-  const logged = loggedPlacement(visit, moves);
-  const placed = stampedPlacement(stamp, Math.max(ms(moves[0]?.created_at), logged.at)) || logged;
+  const newest = moves.find((r) => !isLengthEdit(r));
+  const placed = stampedPlacement(stamp, ms((newest || visit).created_at)) || loggedPlacement(visit, newest);
   if (placed.at == null) return placed;
   const pickedAt = ms(techPick?.created_at);
   if (pickedAt > placed.at) return { by: 'office', at: pickedAt };
@@ -95,6 +94,9 @@ function placementOf(visit, { moves = [], stamp, techPick, nightTech }) {
   return placed;
 }
 
+// A plan move also records the visits it left where they were.
+const slotChanged = ({ before, after }) => toDateStr(before?.scheduled_date) !== toDateStr(after?.scheduled_date)
+  || startOf(before?.window_start) !== startOf(after?.window_start) || before?.technician_id !== after?.technician_id;
 const windowText = (slot) => (slot?.window_start ? `${slot.window_start}-${slot.window_end}` : null);
 
 /** Every move of the visits, newest first. A plan move logs only its first visit; the later ones are in series_moves.rows. */
@@ -104,7 +106,7 @@ async function loadMoves(conn, ids) {
   const series = await conn('series_moves as m').joinRaw('CROSS JOIN LATERAL jsonb_array_elements(m.rows) AS r(visit)')
     .where('m.status', 'committed').whereIn(conn.raw("r.visit->>'id'"), ids)
     .select('m.created_at', 'm.initiated_by', 'm.reason_code', 'r.visit');
-  const seriesMoves = series.map(({ visit: { id, before, after }, ...move }) => ({
+  const seriesMoves = series.filter((r) => slotChanged(r.visit)).map(({ visit: { id, before, after }, ...move }) => ({
     ...move, scheduled_service_id: id, original_date: before?.scheduled_date, new_date: after?.scheduled_date,
     original_window: windowText(before), new_window: windowText(after),
   }));

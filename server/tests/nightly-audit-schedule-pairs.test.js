@@ -87,6 +87,9 @@ describe('two or more customers in one hour', () => {
     const away = await emailFor(pair, { reschedule_log: [night], scheduled_services: [{ id: 'B', customer_asked_time_at: '2026-12-29T15:00:00Z' }] });
     expect(away.text).toContain('Sample B, Quarterly Pest Control Service (saved by a person, Tue Dec 29)');
     expect(away.issues).toEqual([]);
+    // The same edit, then a longer visit.
+    const longer = move('A', 'admin', '2026-12-29T18:00:00Z', { original_date: '2027-01-12', original_window: '13:00-14:00', new_window: '13:00-14:30' });
+    expect((await emailFor(pair, { reschedule_log: [night, longer], scheduled_services: [{ id: 'A', customer_asked_time_at: '2026-12-29T15:00:00Z' }] })).issues).toEqual([]);
     // The office edit came first: the night tool put B into a taken hour.
     const first = await emailFor(pair, {
       reschedule_log: [night, move('A', 'admin', '2026-12-01T15:00:00Z', { new_window: '10:00-11:00' })],
@@ -103,6 +106,10 @@ describe('two or more customers in one hour', () => {
     expect(joined.text).toContain('Sample A, Quarterly Pest Control Service (office, Tue Dec 29)');
     expect(joined.issues).toEqual([]);
     expect((await emailFor(pair, { reschedule_log: [night], series_moves: series('2026-12-27T15:00:00Z') })).issues).toHaveLength(1);
+    // A plan move that left the visit where it was placed nothing.
+    const [kept] = series('2026-12-29T15:00:00Z');
+    kept.visit.before = kept.visit.after;
+    expect((await emailFor(pair, { reschedule_log: [night], series_moves: [kept] })).issues).toHaveLength(1);
   });
 
   test('one customer, two technicians, two hours or a past day is not a pair', async () => {
