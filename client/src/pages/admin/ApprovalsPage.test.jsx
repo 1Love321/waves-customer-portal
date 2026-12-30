@@ -17,7 +17,7 @@ const item = (n, live = true) => ({ id: `card-${n}`, taskId: `task-${n}`, title:
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // A server that keeps the list: a decided request is gone the next time it is read. `refuse` names what it answers with an error.
-function serve(items, refuse = {}, checks = []) {
+function serve(items, refuse = {}, checks = [], board = { questions: [], audits: [] }) {
   let waiting = items;
   let needsYou = checks;
   vi.stubGlobal('fetch', fetch);
@@ -26,6 +26,8 @@ function serve(items, refuse = {}, checks = []) {
     if (refuse[name]) return answer({ error: refuse[name] }, 409);
     if (name.startsWith('waiting')) return answer({ waiting });
     if (name === 'checks') return answer({ needsYou, waiting: [], answered: [] });
+    if (name === 'board') return answer(board);
+    if (name === 'answer') return answer({ saved: true });
     if (name === 'done') { needsYou = []; return answer({ done: true }); }
     const { pending_action_id: id } = JSON.parse(options.body);
     if (name === 'show-again') return answer({ pendingAction: card('fresh') });
@@ -113,6 +115,34 @@ test('a check with no answer says so and links its chat; Done puts it away', asy
   expect(await screen.findByText('All done')).toBeInTheDocument();
 });
 
+const question = { key: 'leads:1', title: 'Made 3 leads for one phone number', fact: 'Ann, Bo, Cy', customer_id: 'c-1', at: '2027-01-05T11:45:00Z' };
+const audit = { key: 'missed:one', title: 'Sample agent did not run', fact: 'Last good run', at: '2027-01-04T11:45:00Z' };
+
+test('a question takes Right or Wrong and an audit takes Done; each leaves at the tap', async () => {
+  serve([], {}, [], { questions: [question], audits: [audit] });
+  page();
+  expect(await screen.findByRole('link', { name: 'Ann, Bo, Cy' })).toHaveAttribute('href', '/admin/customers?customerId=c-1');
+  expect(screen.getByRole('button', { name: /^Right: Made 3 leads/ })).toBeInTheDocument();
+  await press(/^Wrong: Made 3 leads/);
+  await waitFor(() => expect(screen.queryByText(question.title)).not.toBeInTheDocument());
+  await press(/^Done: Sample agent/);
+  expect(await screen.findByText('All done')).toBeInTheDocument();
+  expect(sent()).toEqual([['answer', { key: 'leads:1', answer: 'wrong' }], ['answer', { key: 'missed:one', answer: 'done' }]]);
+});
+
+test('an answer that was not saved stays, and a board that did not load is never All done', async () => {
+  serve([], { answer: 'That one is not open anymore.' }, [], { questions: [question], audits: [] });
+  page();
+  await press(/^Right: Made 3 leads/);
+  expect(await screen.findByText('That one is not open anymore.')).toBeInTheDocument();
+  expect(screen.getByText(question.title)).toBeInTheDocument();
+  cleanup();
+  serve([], { board: 'down' });
+  page();
+  expect(await screen.findByText('Audits and questions did not load.')).toBeInTheDocument();
+  expect(screen.queryByText('All done')).not.toBeInTheDocument();
+});
+
 test('never says All done while the checks did not load', async () => {
   serve([], { checks: 'down' });
   page();
@@ -126,7 +156,8 @@ test('the last copy shows at once, and nothing in it can be tapped until the ser
   keepLastList('agents:checks', { needsYou: [], waiting: [], answered: [] }, { anyWidth: true });
   let reply;
   vi.stubGlobal('fetch', fetch);
-  fetch.mockImplementation((path) => (String(path).includes('checks')
+  keepLastList('agents:board', { questions: [], audits: [] }, { anyWidth: true });
+  fetch.mockImplementation((path) => (String(path).includes('board') ? Promise.resolve(answer({ questions: [], audits: [] })) : String(path).includes('checks')
     ? Promise.resolve(answer({ needsYou: [], waiting: [], answered: [] }))
     : new Promise((resolve) => { reply = () => resolve(answer({ waiting: [item(1)] })); })));
   page();

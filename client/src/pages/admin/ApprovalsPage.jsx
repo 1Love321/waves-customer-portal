@@ -1,6 +1,7 @@
 // admin-ui-standard: v1
 /** "Waiting" in Agents, for the owner: every change Claude asked for, one row each (nothing runs until the button on its card), then
- * the checks a chat never answered or answered with something for him (agents/AgentChecks.jsx). */
+ * the checks a chat never answered or answered with something for him (agents/AgentChecks.jsx), then audits that found a problem and
+ * the Right or Wrong questions (agents/AgentBoard.jsx). */
 import { useState } from "react";
 import PendingActionsCard from "../../components/admin/PendingActionsCard";
 import { ActionFeedback, Button, CloseButton, Dialog, DialogBody, UiSurface } from "../../components/ui";
@@ -9,6 +10,7 @@ import { HoldUntilFresh, PhoneListLoading } from "../../hooks/usePhoneListReturn
 import useVisiblePageRefresh from "../../hooks/useVisiblePageRefresh";
 import { adminFetch } from "../../utils/admin-fetch";
 import { AllDone, CheckRow, RowList, useAgentChecks } from "./agents/AgentChecks";
+import { BoardLists, boardIsEmpty, useAgentBoard } from "./agents/AgentBoard";
 
 function ApprovalRow({ item, busy, onReview }) {
   return (
@@ -85,12 +87,13 @@ async function readRequests() {
   return waiting.map((item) => (item.card ? { ...item, card: { ...item.card, receivedAt } } : item));
 }
 
-// Both lists are drawn together, so a late one never moves a button of the other.
-function WaitingLists({ requests, checks, busy, onReview }) {
+// Every list is drawn together, so a late one never moves a button of another.
+function WaitingLists({ requests, checks, board, busy, onReview }) {
+  const reads = [requests, checks, board];
   const items = requests.value || [];
   const mine = checks.value?.needsYou || [];
-  if (!requests.answered || !checks.answered) return <PhoneListLoading>Loading requests…</PhoneListLoading>;
-  if (!items.length && !mine.length) return requests.known && checks.known && !requests.error && !checks.error ? <AllDone /> : null;
+  if (!reads.every(({ answered }) => answered)) return <PhoneListLoading>Loading requests…</PhoneListLoading>;
+  if (!items.length && !mine.length && boardIsEmpty(board)) return reads.every(({ known, error }) => known && !error) ? <AllDone /> : null;
   return (
     <>
       {items.length > 0 && (
@@ -103,12 +106,14 @@ function WaitingLists({ requests, checks, busy, onReview }) {
           <RowList>{mine.map((check) => <CheckForYou key={check.id} check={check} onDone={checks.reread} />)}</RowList>
         </HoldUntilFresh>
       )}
+      <BoardLists board={board} noted={!requests.known || !checks.known} />
     </>
   );
 }
 
 export default function ApprovalsPage() {
   const checks = useAgentChecks();
+  const board = useAgentBoard();
   const requests = useKeptRead("agents:requests", readRequests, { anyWidth: true });
   useVisiblePageRefresh(requests.reread, { intervalMs: 120_000 });
   const [open, setOpen] = useState(null);
@@ -130,7 +135,8 @@ export default function ApprovalsPage() {
     <UiSurface density="comfortable" className="grid grid-cols-1 gap-4 pb-6">
       {requests.error && <ActionFeedback error onRetry={requests.reread}>What Claude asked for did not load.</ActionFeedback>}
       {checks.error && <ActionFeedback error onRetry={checks.reread}>Checks did not load.</ActionFeedback>}
-      <WaitingLists requests={requests} checks={checks} busy={busy} onReview={review} />
+      {board.error && <ActionFeedback error onRetry={board.reread}>Audits and questions did not load.</ActionFeedback>}
+      <WaitingLists requests={requests} checks={checks} board={board} busy={busy} onReview={review} />
       {open && <ApprovalDialog key={open.card?.id || open.item.id} open={open} next={requests.value?.find(({ taskId }) => taskId !== open.item.taskId)} onClose={() => { setOpen(null); requests.reread(); }} onDecided={decided} onNext={review} />}
     </UiSurface>
   );
