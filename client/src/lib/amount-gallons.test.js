@@ -132,6 +132,27 @@ test('another strength replaces the one last saved, and an amount a note gave st
   expect(read(apply(said, strengthPatches(said, said[0], 1, METHOD)))).toEqual([[25, 1.25, undefined], [1.25, 1.25, undefined]]);
 });
 
+test('gallons picked after a spoken amount are what another strength goes by', () => {
+  const row = spray('A', 10, { sharedTank: false, levels: [10, 20], saidOnLine: true, totalAmount: '25', amountFilled: '25|fl_oz' });
+  const [picked] = apply([row], tankGallonsPatches([row], row, each(row), { sprayedGallons: 2, gallonsOther: false }));
+  const [stronger] = apply([picked], strengthPatches([picked], picked, 1, METHOD));
+  expect(read([stronger])).toEqual([[40, 2, 2]]);
+  // The record takes the row's own rate box.
+  expect([shownStrength(stronger, METHOD), stronger.rateInput]).toEqual([null, '20']);
+});
+
+test('a spoken amount works nothing out for a strength left blank on purpose', () => {
+  const row = { ...spray('t', '', { sharedTank: false, saidOnLine: true, tapGallons: false, totalAmount: '0.8', amountFilled: '0.8|fl_oz' }), name: 'Taurus SC', product: { name: 'Taurus SC' } };
+  expect(afterSaid([{ ...row, totalAmount: '', amountFilled: '' }], [row])[0]).toMatchObject({ totalAmount: '0.8', tapGallons: false });
+});
+
+test('a worked-out tank stays as it was through a different mix switched on and off', () => {
+  const rows = [spray('A', 1.1, { kind: 'tank', plannedGallons: 2, totalAmount: '1.65', workedGallons: 1.5 })];
+  const on = apply(rows, ownMixPatches(rows, rows[0], METHOD));
+  expect(gallonsRecord(on[0], each(on[0])).sprayEntry).toEqual({ entered: 'mix', typed: [] });
+  expect(apply(on, ownMixPatches(on, on[0], METHOD))[0]).toMatchObject({ totalAmount: '1.65', workedGallons: 1.5, sprayedGallons: '' });
+});
+
 test('a stronger Taurus mix of its own records how strong it was', () => {
   const taurus = spray('Taurus SC', 0.4, { sharedTank: false, ownMix: true, totalAmount: '0.8', amountTyped: true, sprayedGallons: 1 });
   expect(shownStrength(taurus, 'perimeter_spray')).toEqual({ rate: '0.8', rateUnit: 'fl_oz/gal' });

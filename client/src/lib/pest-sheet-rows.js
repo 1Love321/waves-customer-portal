@@ -53,8 +53,8 @@ export function eachGallon(row, method) {
 // strength is filled in for it: not the line's, nor any default.
 export const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
 
-/** An amount the technician typed, or a note gave on one of these lines (`saidOnLine`). */
-export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLine && row.amountFilled));
+/** An amount the technician typed, or a note gave on one of these lines (`saidOnLine`) and no gallons replaced. */
+export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLine && row.amountFilled && (row.ownMix || !gallonsOf(row))));
 
 // A mix of its own is as strong as its amount over its gallons, once both are there: the label and yearly checks read it.
 function mixedStrength(row) {

@@ -79,8 +79,9 @@ const isSettled = (row) => isEnteredAmount(row) || !!gallonsOf(row) || !!row.own
 export function afterSaid(before, rows) {
   const filled = new Map(before.map((row) => [row.productId, row.amountFilled]));
   const isSaid = (row) => row.active && !row.ownMix && row.amountFilled && row.amountFilled !== filled.get(row.productId);
+  // A strength left blank on purpose works nothing out.
   return rows.filter(isSaid).reduce((all, { productId }) => {
-    const next = all.map((row) => (row.productId === productId ? { ...row, tapGallons: tapsGallons(row) } : row));
+    const next = all.map((row) => (row.productId === productId ? { ...row, tapGallons: row.mixRate !== '' && tapsGallons(row) } : row));
     const lead = next.find((row) => row.productId === productId);
     const patches = matesPatches(next, lead, lead.methodInput);
     return next.map((row) => (patches[row.productId] && !isSettled(row) ? { ...row, ...patches[row.productId] } : row));
@@ -89,7 +90,7 @@ export function afterSaid(before, rows) {
 
 /** What gallons entered on a spray change. */
 export function tankGallonsPatches(rows, row, each, patch) {
-  return row.ownMix ? forEach(inTank(rows, row), () => ({ ...patch, ...ON })) : gallonsPatches(rows, row, each, patch);
+  return row.ownMix ? forEach(inTank(rows, row), () => ({ ...patch, workedGallons: null, ...ON })) : gallonsPatches(rows, row, each, patch);
 }
 
 /** A tapped strength: the gallons entered stay and the amounts follow, or an amount entered stays and the gallons follow. */
@@ -137,7 +138,7 @@ export function onOffPatches(rows, row, method) {
 /** "Different mix" on or off, for the whole tank. Off, it goes back to the gallons entered, else the amount typed, else the plan's gallons. */
 export function ownMixPatches(rows, row, method) {
   const tank = inTank(rows, row);
-  if (!row.ownMix) return forEach(tank, (item) => ({ ownMix: true, workedGallons: null, tapGallons: tapsGallons(item), ...(isTypedByHand(item) && { amountTyped: true }), ...NO_STRENGTH }));
+  if (!row.ownMix) return forEach(tank, (item) => ({ ownMix: true, tapGallons: tapsGallons(item), ...(isTypedByHand(item) && { amountTyped: true }), ...NO_STRENGTH }));
   const off = forEach(tank, () => ({ ownMix: false, rateInput: null }));
   const next = rows.map((item) => ({ ...item, ...off[item.productId] }));
   const lead = next.find((item) => item.productId === row.productId);
@@ -146,6 +147,11 @@ export function ownMixPatches(rows, row, method) {
   if (gallonsOf(lead)) return withAll(gallonsPatches(next, lead, each, { sprayedGallons: lead.sprayedGallons, gallonsOther: !!lead.gallonsOther }));
   const said = inTank(next, lead).filter((item) => item.amountTyped).sort((a, b) => !!b.typedLast - !!a.typedLast)[0];
   if (said) return withAll(amountPatches(next, said, method, said.totalAmount));
+  const { workedGallons: worked } = tank.find((item) => item.workedGallons) || {};
+  if (worked) {
+    const patches = gallonsPatches(next, lead, each, { sprayedGallons: worked, gallonsOther: false });
+    return withAll(forEach(tank.filter((item) => patches[item.productId]), (item) => ({ ...patches[item.productId], sprayedGallons: '', workedGallons: worked })));
+  }
   if (!lead.plannedGallons) return off;
   const planned = gallonsPatches(next, lead, each, { sprayedGallons: lead.plannedGallons, gallonsOther: false });
   return withAll(forEach(tank.filter((item) => planned[item.productId]), (item) => asPlanned(item, planned[item.productId])));
