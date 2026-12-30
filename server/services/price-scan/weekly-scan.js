@@ -48,7 +48,8 @@ const RUN_HOUR = 6; // the daily check starts at 6am Eastern
 function scheduledRun(now = new Date()) {
   const { hour } = etParts(now);
   const day = hour < RUN_HOUR ? addETDays(now, -1) : now;
-  return { day, monday: etParts(day).dayOfWeek === 1 };
+  // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
+  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes };
 }
 
 // Every day checks the ten products we spend most on, and a share of the others: over four days, all of them, or
@@ -486,9 +487,7 @@ async function runWeeklyScan(opts = {}) {
   const scanMany = opts.scanMany || runScanMany;
   const create = opts.createDraft || createDraft;
   const resolveVendor = opts.vendorByName || vendorByName;
-  const limit = opts.limit || DEFAULT_LIMIT;
-  // The daily run only: a scan started by hand is for new prices.
-  if (opts.day) await (opts.tellBrokenQuotes || require('./quote-alert').tellBrokenQuotes)({ conn: db });
+  await opts.tellBrokenQuotes?.({ conn: db });
 
   const siteone = await resolveVendor(db, 'SiteOne');
   if (!siteone) {
@@ -501,7 +500,7 @@ async function runWeeklyScan(opts = {}) {
     return { ok: false, reason: 'no_scrapable_vendors', evaluated: 0 };
   }
 
-  const specs = opts.specs || await (opts.selectSpecs || selectScanProducts)(db, { limit, day: opts.day, siteoneId: siteone.id, vendors });
+  const specs = opts.specs || await (opts.selectSpecs || selectScanProducts)(db, { limit: opts.limit, day: opts.day, siteoneId: siteone.id, vendors });
   const genericSpecs = await selectGenericSpecs(db, { siteoneSpecs: specs, vendors, given: opts });
 
   // Verification mode: prove the selection without launching the browser.

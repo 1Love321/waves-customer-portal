@@ -63,6 +63,7 @@ describe('toScanSpec', () => {
     expect(s.product.baseline.quantity).toBeNull();
   });
 });
+jest.mock('../services/price-scan/quote-alert', () => ({ tellBrokenQuotes: jest.fn(async () => 1) }));
 
 describe('assembleScanSpecs', () => {
   test('dedups by product (first wins), ranks by logged spend then price, respects limit', () => {
@@ -394,8 +395,8 @@ test('a rerun after midnight still belongs to the day before; only Monday\'s run
 
 test('the scheduled run checks the quoted prices every day, also when the scan itself cannot run; one by hand does not', async () => {
   const { scheduledRun } = require('../services/price-scan/weekly-scan');
-  const tellBrokenQuotes = jest.fn(async () => 1);
-  const run = (extra) => runWeeklyScan({ db: {}, vendorByName: async () => null, tellBrokenQuotes, ...extra });
+  const { tellBrokenQuotes } = require('../services/price-scan/quote-alert');
+  const run = (extra) => runWeeklyScan({ db: {}, vendorByName: async () => null, ...extra });
   expect(await run()).toMatchObject({ reason: 'vendors_missing' });
   expect(tellBrokenQuotes).not.toHaveBeenCalled();
   expect(await run(scheduledRun())).toMatchObject({ reason: 'vendors_missing' });
