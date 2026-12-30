@@ -56,7 +56,7 @@ export function useBookingPayer(customerId, answer, said) {
   const notice = usePayerNotice(customerId, now.payer, answer?.payerNotice);
   return {
     other: now.other, payer: now.payer, payerId: now.payer?.id ?? null, unfinished: now.other !== false && !now.payer, bodyFields, said, notice,
-    savedAs: JSON.stringify({ ...bodyFields, notify: notice.on }), // the same words while the choice stands: Save compares them
+    savedAs: JSON.stringify({ ...bodyFields, notify: notice.on && notice.label }), // the same words while the choice stands: Save compares them
     refusesPrepay: Boolean(bodyFields.payerId), // the server refuses prepay with a chosen payer
     choose: (next) => setPicked({ customerId, chosen: true, ...next }),
     asks: (cardAsk) => cardAsk && now.other === false, // nobody asks the customer for a card when someone else pays

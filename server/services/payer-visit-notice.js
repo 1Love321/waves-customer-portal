@@ -287,6 +287,7 @@ async function replayHeldText({ payer_visit_id: visitId, scheduled_sms_log_id: s
   let notice;
   try {
     notice = await loadNotice(visitId, 'text');
+    if (notice && await toldAlready(visitId, 'text', notice.key)) return notSent('PAYER_VISIT_NOTICE_ALREADY_SENT', false);
   } catch (err) {
     logger.warn(`[payer-visit-notice] visit ${visitId} held text not re-read: ${err.code || err.name}`);
     return notSent('PAYER_VISIT_NOTICE_CHECK_FAILED', true);
@@ -297,11 +298,19 @@ async function replayHeldText({ payer_visit_id: visitId, scheduled_sms_log_id: s
   return outcome;
 }
 
+// The same notice already accepted by the provider, for this booking or one saved twice: never again, even if it was later undelivered.
+async function toldAlready(visitId, channel, key) {
+  if (!await db(TABLE).where({ notice_key: key, channel }).whereNotNull('sent_at').first('sent_at')) return false;
+  await markSent(visitId, channel);
+  return true;
+}
+
 async function sendOn(channel, visitId) {
   try {
     const notice = await loadNotice(visitId, channel);
     if (!notice) return;
     const key = await claimKey(notice);
+    if (await toldAlready(visitId, channel, key)) return;
     const outcome = channel === 'email' ? null : await sendText(notice, key);
     // A hold at the provider itself, as the window closes, carries no time.
     if (outcome?.code === 'QUIET_HOURS_HOLD') await holdText(notice, outcome.nextAllowedAt || nextSendWindowOpenET());

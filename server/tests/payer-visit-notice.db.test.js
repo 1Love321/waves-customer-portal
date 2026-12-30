@@ -290,6 +290,14 @@ postgres('telling the payer about a booked visit', () => {
     expect(await bells()).toEqual([]);
   });
 
+  test('accepted, then not delivered: saving the same booking again still sends nothing', async () => {
+    await book({ notifyPayerBy: ['text'] });
+    await db('sms_log').where({ customer_id: customerId }).update({ status: 'undelivered' });
+    await book({ notifyPayerBy: ['text'] });
+    expect(mockText).toHaveBeenCalledTimes(1);
+    expect((await notices()).every((row) => row.sent_at)).toBe(true);
+  });
+
   test('further out than a day the customer is told only the day: so is the payer', async () => {
     await book();
     expect(words().text).not.toContain('Arrival');
