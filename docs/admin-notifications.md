@@ -484,8 +484,8 @@ customer's message by this rule.
    A person marks them done; a dispute alert stays until then, which covers "until the dispute closes". Unanswered
    customer texts and emails (`KEEP_OPEN_CONTACT_CATEGORIES`: `inbound_sms`, `inbound_email`, `new_lead`; owner ruling
    2026-12-04 `"fast path"`; `voicemail_callback`, owner 2026-12-24) are also excluded from `quiet-72h` so they stay open until answered, closed by a
-   person, or hit the 30-day `age30` safety ceiling; any left unanswered >72 hours also appear in the Monday review
-   bell (`monday-review-fell-off.js` `loadStaleOpenContacts`, linking to `/admin/communications?needsResponse=true`). A customer's call
+   person, or hit the 30-day `age30` safety ceiling; nothing rings them a second time: the Monday review
+   bell that listed those unanswered >72 hours was turned off 2026-12-23 (#10815). A customer's call
    request on an estimate (category `estimate_change_request` with a `call_back` button; owner 2026-12-22) stays the
    same way: it closes when a person calls, texts or emails the customer, on Done, or at 30 days. Done or an answer
    also closes its request row (`portal-inbox.js` `closeCallRequestsOfDoneAlerts`). Also kept:
@@ -577,8 +577,8 @@ customer's message by this rule.
   (`attention_contacted`, `admin-alert-relevance.js`).
 - Done by hand stays done while the same work stands. Work that was settled and comes back rings again.
 - Work already waiting on the first run, or more than five new records of a kind at once, does not ring by name: one bell
-  counts it (`attention-group:<kind>`), changes its number without ringing and clears at zero. Overdue visits and unsent
-  estimates have no such bell; the nightly visit sweep and the morning drafts digest already count them.
+  counts it (`attention-group:<kind>`), changes its number without ringing and clears at zero. Unsent estimates have
+  no such bell.
 - An unsent estimate or a waiting caller stays quiet while another open alert names the same record.
 - A read that fails raises nothing and closes nothing for its kind. The 3-day fall-off still applies, except to the billing
   bells, which stay until settled. Kill switch: `ATTENTION_BELLS=off`.
