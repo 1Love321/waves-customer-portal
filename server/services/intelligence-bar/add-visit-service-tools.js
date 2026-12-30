@@ -84,7 +84,7 @@ function readInput(input) {
 }
 
 const activeServices = (conn) => conn('services').where({ is_active: true }).whereRaw('COALESCE(is_archived, false) = false')
-  .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price');
+  .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price', 'category');
 
 // Without the services retired for new sales, unless this customer is still on that plan (the Schedule save's own rule).
 async function sellable(rows, customerId) {
@@ -111,8 +111,8 @@ function priceOf(service, givenCents) {
   if (service.billing_type !== 'one_time') return onSchedule(`${service.name} is a plan service, and this adds one-time services only.`, 'plan_service');
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
   if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
-  // These need more than a line: a second treatment booked with them, or a check of the job they ride on.
-  if (isPackageFollowUpServiceKey(service.service_key) || BILLING_ONLY_KEYS.has(service.service_key)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, or with another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
+  // These need more than a line: a second treatment booked with them, a check of the job they ride on, or a report that bills.
+  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), isWdo(service.service_key)].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
   const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -137,6 +137,7 @@ async function loadVisit(id) {
 
 // Two or more services sold together on the visit's accepted estimate: slot-reservation.js keeps them as this line of the notes.
 const soldTogether = (row) => /^Accepted service mix: (.+ \+ .+?)\.?$/m.exec(row.notes || '')?.[1].slice(0, 300) || null;
+const isWdo = (words) => /\bwdo|wood.destroying/i.test(words);
 const ofPlan = (row) => Boolean(row.is_recurring || row.recurring_parent_id);
 
 // Not a visit that can still take a service: finished, called off, or free.
@@ -149,6 +150,7 @@ function visitRefusal(row) {
   if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
   // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
   if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
+  if (isWdo(`${row.service_key_snapshot} ${row.service_type}`)) return onSchedule('A WDO inspection is billed from its report, for the inspection fee alone, so an added service would never reach the bill.', 'visit_billed_by_report');
   // One price for all of them, and only the first is on the visit by its catalog id.
   if (!ofPlan(row) && soldTogether(row)) return onSchedule(`That visit's price already covers several services from its estimate: ${soldTogether(row)}.`, 'visit_sold_as_bundle');
   if (!(Number(row.estimated_price) > 0)) return onSchedule('That visit has no price of its own, so there is no old total to add to.', 'visit_unpriced');
@@ -272,6 +274,8 @@ async function buildPlan(input) {
   if (alreadyOn(visit, service)) return onSchedule(`${service.name} is already on that visit.`, 'service_already_on_visit');
   const price = priceOf(service, read.givenCents);
   if (price.error) return price;
+  const perk = price.given ? null : await require('./tools').memberOneOffDiscount({ customer, catalogRow: service, listPrice: price.cents / 100 });
+  if (perk) return refuse(`${service.name} is ${dollars(price.cents)} in the catalog, and this customer gets a discount on one-time services (${perk.row.name}). Ask the operator what to charge. Nothing was changed.`, 'price_needed');
   const billing = await readBilling(customer, row);
   if (billing.error) return billing;
   return pricedPlan({ visit, service, price, billing });
