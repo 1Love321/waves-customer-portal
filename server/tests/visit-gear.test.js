@@ -62,7 +62,7 @@ describe('visit gear', () => {
   test('trapping has its gear, an add-on brings its own, a consultation brings nothing', () => {
     expect(keys('Rodent Trapping Service')).toEqual(['rat_traps', 'peanut_butter', 'headlamp', 'gloves']);
     // What fastens, marks and cleans belongs to exclusion and sanitation.
-    expect(VISIT_GEAR['rodent/3'].keys).toEqual(expect.arrayContaining(['driver', 'marker']));
+    expect(VISIT_GEAR['rodent/3'].keys).toEqual(expect.arrayContaining(['impact_driver', 'hex_screws', 'seal_washers', 'marker']));
     expect(VISIT_GEAR['rodent/8'].keys).toContain('bleach');
     expect(keys('Dead Rodent Removal & Sanitation')).toEqual(['bleach', 'respirator', 'safety_glasses', 'headlamp', 'gloves']);
     const both = gearFor({ services: [{ name: 'Quarterly Pest Control' }, { name: 'Rodent Bait Station Service' }], required: [[tool('flashlight')], []], products: [] });
@@ -90,7 +90,9 @@ describe('visit gear', () => {
 
   test('a Brief pictures the go-to traps and sealing materials, and leaves the rest of the gear to Truck', async () => {
     const brief = async (serviceType, visitNumber) => (await gearForCard({ facts: { serviceId: 'v1', serviceType }, procedure: { programKey: 'rodent', visitNumber }, products: [], conn: () => ({ whereIn: () => ({ select: async () => [] }) }) }));
-    const sealing = await brief('Rodent Exclusion Service', 3);
+    // The sealing card pictures its own materials (rodent-seal-card.js), so the Brief leaves them out. The job with sanitation has no card.
+    expect(await brief('Rodent Exclusion Service', 3)).toEqual([]);
+    const sealing = (await brief('Rodent Exclusion Service', 11)).filter(({ key }) => key !== 'rat_traps');
     expect(sealing.map(({ name }) => name)).toEqual(['Steel wool', 'Wire mesh (hardware cloth), 1/4 in', 'DAP Concrete sealant, walls', 'ASI 502 silicone, metal']);
     expect(sealing.every(({ photo }) => /^data:image\/webp;base64,.+#/.test(photo))).toBe(true);
     expect((await brief('Rodent Trapping Service', 2)).map(({ name }) => name)).toEqual(['Victor rat snap traps']);
