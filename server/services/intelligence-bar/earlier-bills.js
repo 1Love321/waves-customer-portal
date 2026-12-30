@@ -6,9 +6,9 @@
  * bills of the last 60 days on
  *   - this customer;
  *   - every other customer record at the same street address;
- *   - the payer's own customer record (same billing email, phone or name);
+ *   - a customer record that matches the payer (same billing email, phone or name);
  *   - and any bill addressed to that payer,
- * and keeps the ones that are this customer's, that name this address, or that sit on the payer's own record with no visit.
+ * and keeps the ones that are this customer's, that name this address, or that sit on the payer's record with no visit.
  * It only warns. A read that fails throws, so the card is refused rather than shown without the check.
  */
 const { canonicalizeStreetWords, normalizeZip, stripTrailingUnit, streetKey, STREET_SUFFIX_CANON, DIRECTIONAL_CANON } = require('../customer-property-address-keys');
@@ -22,9 +22,9 @@ const STATE = { draft: 'draft', scheduled: 'set to send', sending: 'unpaid', sen
 const toCents = (amount) => Math.round(Number(amount || 0) * 100);
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 function stateOf(invoice) {
-  const state = STATE[invoice.status] || invoice.status;
   const paid = toCents(invoice.amount_paid);
-  return paid > 0 && !['paid', 'payment on its way'].includes(state) ? `${dollars(paid)} paid so far` : state;
+  const credit = toCents(invoice.credit_applied);
+  return [STATE[invoice.status] || invoice.status, paid > 0 && `${dollars(paid)} paid so far`, credit > 0 && `${dollars(credit)} credit used`].filter(Boolean).join(', ');
 }
 const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
 
@@ -95,15 +95,15 @@ async function recordsOfPayer(conn, payerId) {
 function tieOf(invoice, { customerId, payerRecordIds, neighborIds, marks }) {
   if (String(invoice.customer_id) === String(customerId)) return 'is already on this customer’s account';
   const onPayer = payerRecordIds.has(String(invoice.customer_id));
-  const place = onPayer ? 'is on the payer’s own customer record' : 'is on another customer record';
-  if ([invoice.title, invoice.notes, invoice.line_items, invoice.customer_address_snapshot].some((part) => namesStreet(part, marks))) return `${place} and seems to name this address`;
+  const place = onPayer ? 'is on a customer record that matches the payer' : 'is on another customer record';
+  if ([invoice.title, invoice.notes, invoice.line_items, invoice.customer_address_snapshot, invoice.visit_line1, invoice.property_line1].some((part) => namesStreet(part, marks))) return `${place} and seems to name this address`;
   if (neighborIds.has(String(invoice.customer_id))) return 'is on another customer record at this address';
   return onPayer && !invoice.scheduled_service_id && !invoice.service_record_id ? `${place} and is linked to no visit` : null;
 }
 
 /**
  * @param customer the customers row (id, address_line1, zip); their saved properties are read here
- * @returns [{ id, number, state, cents, date, tie }], newest first
+ * @returns [{ id, number, state, cents, date, tie }], newest first, the bills tied only by the payer last
  */
 async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceIds = [] }) {
   const customerId = customer.id;
@@ -112,10 +112,15 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
   const [neighbors, payerRecords] = [await recordsAtAddress(conn, addresses), await recordsOfPayer(conn, payerId)];
   const customerIds = [...new Set([customerId, ...neighbors.map((r) => r.id), ...payerRecords.map((r) => r.id)].map(String))];
   const since = startOfETDay(addETDays(new Date(), -WINDOW_DAYS));
+  // The linked visit's own address, stamped or from its saved property: a payer's bill can be for a home that is not that
+  // customer record's main address.
   const invoices = await conn('invoices')
-    .where((bill) => { bill.whereIn('customer_id', customerIds); if (payerId) bill.orWhere({ payer_id: payerId }); })
-    .whereNotIn('status', NO_LONGER_OWED).where('created_at', '>=', since).orderBy('created_at', 'desc').orderBy('id')
-    .select('id', 'customer_id', 'invoice_number', 'status', 'total', 'amount_paid', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id');
+    .leftJoin('scheduled_services as visit', 'visit.id', 'invoices.scheduled_service_id')
+    .leftJoin('customer_properties as property', 'property.id', 'visit.property_id')
+    .where((bill) => { bill.whereIn('invoices.customer_id', customerIds); if (payerId) bill.orWhere({ 'invoices.payer_id': payerId }); })
+    .whereNotIn('invoices.status', NO_LONGER_OWED).where('invoices.created_at', '>=', since).orderBy('invoices.created_at', 'desc').orderBy('invoices.id')
+    .select('visit.service_address_line1 as visit_line1', 'property.address_line1 as property_line1', ...['id', 'customer_id', 'invoice_number', 'status', 'total',
+      'amount_paid', 'credit_applied', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id'].map((column) => `invoices.${column}`));
   const context = {
     customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))), neighborIds: new Set(neighbors.map((r) => String(r.id))),
     marks: addresses.map(({ line1 }) => streetMark(line1)).filter(Boolean),
@@ -124,7 +129,7 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
   return invoices.filter((row) => !except.has(String(row.id))).map((row) => ({
     id: String(row.id), number: row.invoice_number || 'an invoice with no number', state: stateOf(row),
     cents: toCents(row.total), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
-  })).filter((bill) => bill.tie);
+  })).filter((bill) => bill.tie).sort((a, b) => /no visit$/.test(a.tie) - /no visit$/.test(b.tie));
 }
 
 // The card's lines: one per bill, at most five, then how many more there are.

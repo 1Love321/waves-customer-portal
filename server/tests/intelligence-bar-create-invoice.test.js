@@ -493,18 +493,18 @@ describe('a draft bill to the payer who pays on receipt', () => {
   });
 
   test('a bill that may already cover the job is named on the card, and one that appears later refuses the confirm', async () => {
-    const bill = { id: 'bill-9', number: 'WPC-2099-0009', state: 'unpaid', cents: 12600, date: '2099-01-02', tie: 'is on the payer’s own customer record and is linked to no visit' };
+    const bill = { id: 'bill-9', number: 'WPC-2099-0009', state: 'unpaid', cents: 12600, date: '2099-01-02', tie: 'is on a customer record that matches the payer and is linked to no visit' };
     const clear = await preview();
     mockEarlierBills.mockResolvedValue([bill]);
     const warned = await preview();
-    expect(text(warned)).toMatch(/Check it is not billed twice: WPC-2099-0009 \(\$126\.00, unpaid, made 2099-01-02\) is on the payer’s own customer record and is linked to no visit\./);
+    expect(text(warned)).toMatch(/Check it is not billed twice: WPC-2099-0009 \(\$126\.00, unpaid, made 2099-01-02\) is on a customer record that matches the payer and is linked to no visit\./);
     expect(mockEarlierBills).toHaveBeenLastCalledWith(db, { customer: expect.objectContaining({ id: CUST }), payerId: 'payer-1', exceptInvoiceIds: [] });
     expect(await confirm(clear)).toMatchObject({ code: 'preview_changed' });
     expect(Invoices.createInvoiceFromBar).not.toHaveBeenCalled();
     // The same read runs again inside the create transaction, on its connection.
     await expect(tools.recheckApprovedScope(db, clear._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED', message: expect.stringMatching(/earlier bills for this job changed/) });
     await expect(tools.recheckApprovedScope(db, warned._approved)).resolves.toBeUndefined();
-    mockEarlierBills.mockResolvedValue([{ ...bill, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+    mockEarlierBills.mockResolvedValue([{ ...bill, tie: 'is on a customer record that matches the payer and seems to name this address' }]);
     await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
     mockEarlierBills.mockResolvedValue([{ ...bill, state: 'paid' }]);
     await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });

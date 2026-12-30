@@ -39,11 +39,11 @@ postgres('earlier bills for the same job', () => {
 
   test('a bill on the payer’s own record counts when it is tied to no visit or names the address, however it was typed', async () => {
     const byHand = await bill(manager);
-    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and is linked to no visit' }]);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on a customer record that matches the payer and is linked to no visit' }]);
     await trx('invoices').where({ id: byHand }).update({ notes: 'Visit at 4120 Example Heron Dr., paid on receipt' });
-    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on a customer record that matches the payer and seems to name this address' }]);
     await trx('invoices').where({ id: byHand }).update({ notes: null, line_items: JSON.stringify([{ description: 'Ants, 4120 example heron', amount: 95 }]) });
-    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on a customer record that matches the payer and seems to name this address' }]);
   });
 
   test('the payer’s record is also found by name or phone; a shared surname is not the payer', async () => {
@@ -76,7 +76,7 @@ postgres('earlier bills for the same job', () => {
     await trx('customer_properties').insert({ customer_id: home.id, address_line1: '15 Sample Egret Lane', city: 'Bradenton', zip: '34205', address_key: `t-${randomUUID()}` });
     await trx('invoices').whereIn('id', [own, theirs]).del();
     const second = await bill(manager, { title: 'Ant job 15 Sample Egret Ln' });
-    expect(await found()).toEqual([{ id: second, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+    expect(await found()).toEqual([{ id: second, tie: 'is on a customer record that matches the payer and seems to name this address' }]);
   });
 
   test('another street that starts the same, or another house on this street, is not this address', async () => {
@@ -86,6 +86,18 @@ postgres('earlier bills for the same job', () => {
     expect(await found()).toEqual([]);
     await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Heron', status: 'scheduled' });
     expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))).toEqual([{ kind: 'billing', text: expect.stringMatching(/\(\$95\.00, set to send, made .*\) is on another customer record and seems to name this address\./) }]);
+  });
+
+  test('a bill whose linked visit was at this address counts, though its own customer record is elsewhere', async () => {
+    const visitId = randomUUID();
+    await trx('scheduled_services').insert({ id: visitId, customer_id: stranger.id, scheduled_date: '2099-01-05', service_type: 'Pest visit', service_address_line1: '77 Sample Finch Ct' });
+    const id = await bill(stranger, { payer_id: payerId, scheduled_service_id: visitId });
+    expect(await found()).toEqual([]);
+    await trx('scheduled_services').where({ id: visitId }).update({ service_address_line1: '4120 Example Heron Dr' });
+    expect(await found()).toEqual([{ id, tie: 'is on another customer record and seems to name this address' }]);
+    // Ties by address or customer come before a bill tied only by the payer, so the five shown are the likeliest.
+    const loose = await bill(manager);
+    expect((await found()).map((b) => b.id)).toEqual([id, loose]);
   });
 
   test('north and south are different streets, and a direction left out still matches', async () => {
@@ -107,7 +119,12 @@ postgres('earlier bills for the same job', () => {
     expect(await pin()).toEqual(before);
     await trx('invoices').where({ id }).update({ amount_paid: 40 });
     expect(await pin()).not.toEqual(before);
-    expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))[0].text).toMatch(/\(\$95\.00, \$40\.00 paid so far, made /);
+    expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))[0].text).toMatch(/\(\$95\.00, unpaid, \$40\.00 paid so far, made /);
+    const partPaid = await pin();
+    await trx('invoices').where({ id }).update({ credit_applied: 5 });
+    expect(await pin()).not.toEqual(partPaid);
+    await trx('invoices').where({ id }).update({ credit_applied: 0, status: 'scheduled' });
+    expect(await pin()).not.toEqual(partPaid);
   });
 
   test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {
