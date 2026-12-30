@@ -20,12 +20,12 @@ beforeEach(() => {
     'GET check-photo': { enabled: true }, 'POST check-photo': { number: '2187', amountCents: 9500 },
     'POST record-payment': PAID, 'GET undo-payment': { eligible: true, payment: { id: 'pay-1' } }, 'POST undo-payment': { ok: true },
   };
-  vi.stubGlobal('localStorage', { getItem: () => 'test-token' });
-  vi.stubGlobal('fetch', vi.fn(async (url, { method, body }) => {
+  vi.stubGlobal('localStorage', { getItem: () => 'test-token', setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal('fetch', vi.fn(async (url, { method = 'GET', body } = {}) => {
     const key = `${method} ${url.split('/').at(-1)}`;
     sent.push([key, body && JSON.parse(body)]);
     const answer = answers[key];
-    return { ok: !answer.error, status: answer.status || 200, json: async () => answer };
+    return new Response(JSON.stringify(answer), { status: answer.status || 200, headers: { 'Content-Type': 'application/json' } });
   }));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });

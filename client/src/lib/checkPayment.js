@@ -1,32 +1,21 @@
 // A check payment's requests: record it, read a photo of the check, and undo one a photo recorded (GATE_CHECK_PHOTO).
+import { adminFetch } from '../utils/admin-fetch';
 import { prepareCompletionPhoto } from './completion-photo';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const post = (body) => ({ method: 'POST', body: JSON.stringify(body) });
 
-async function ask(invoiceId, path, body, failed) {
-  const r = await fetch(`${API_BASE}/admin/invoices/${invoiceId}/${path}`, {
-    method: body ? 'POST' : 'GET',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('waves_admin_token')}` },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const answer = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(answer.error || failed), { status: r.status });
-  return answer;
-}
-
-export const checkPhotoOffered = (invoiceId) => ask(invoiceId, 'check-photo', null, 'off').then((answer) => answer.enabled === true, () => false);
+export const checkPhotoOffered = (invoiceId) => adminFetch(`/admin/invoices/${invoiceId}/check-photo`).then((answer) => answer.enabled === true, () => false);
 
 // With GATE_CHECKOUT_TENDER_RECEIPT on, the server queues the receipt and records exactly the amount the sheet showed (a
 // balance that moved since is refused). Gate off, sendReceipt: false stands. holdReceipt keeps that receipt back for Undo.
-export const recordCheck = (invoiceId, { number, amount, holdReceipt = false }) => ask(invoiceId, 'record-payment', {
+export const recordCheck = (invoiceId, { number, amount, holdReceipt = false }) => adminFetch(`/admin/invoices/${invoiceId}/record-payment`, post({
   method: 'check', note: null, reference: number || null, sendReceipt: false, checkoutTender: true, totalSeen: Number(amount || 0), ...(holdReceipt ? { holdReceipt } : {}),
-}, 'Failed to record payment');
+}));
 
 /** What a photo of the check says, and why the payment can't record itself (`problem`, null when it can). */
 export async function readCheck(invoiceId, file, amount) {
   const photo = await prepareCompletionPhoto(file).catch(() => { throw new Error('That photo could not be used. Take it again.'); });
-  const { number, amountCents } = await ask(invoiceId, 'check-photo', { photo: photo.data }, 'Couldn’t read the check.');
+  const { number, amountCents } = await adminFetch(`/admin/invoices/${invoiceId}/check-photo`, post({ photo: photo.data }));
   const owed = Math.round(Number(amount || 0) * 100);
   const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
   if (!number) return { number: '', problem: 'Couldn’t read the check number.' };
@@ -36,5 +25,5 @@ export async function readCheck(invoiceId, file, amount) {
 }
 
 /** The payment on the invoice when it can be undone, else null. */
-export const undoableCheck = (invoiceId) => ask(invoiceId, 'undo-payment', null, 'off').then((answer) => (answer.eligible ? answer.payment.id : null), () => null);
-export const undoCheck = (invoiceId, paymentId) => ask(invoiceId, 'undo-payment', { paymentId, reason: 'Undone on the Check payment screen' }, 'The payment was not undone.');
+export const undoableCheck = (invoiceId) => adminFetch(`/admin/invoices/${invoiceId}/undo-payment`).then((answer) => (answer.eligible ? answer.payment.id : null), () => null);
+export const undoCheck = (invoiceId, paymentId) => adminFetch(`/admin/invoices/${invoiceId}/undo-payment`, post({ paymentId, reason: 'Undone on the Check payment screen' }));

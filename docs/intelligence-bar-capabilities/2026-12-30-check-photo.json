@@ -1,0 +1,132 @@
+[
+  {
+    "id": "10da988d6e163cc31d1a9309",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 28,
+      "handler": "undoableCheck"
+    },
+    "operation": {
+      "method": "GET",
+      "endpoint": "/admin/invoices/:param/undo-payment",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "smDDs75frt0iVFr7r7StTEKKBMkTPOFypCs53YmH5ew",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  },
+  {
+    "id": "4c8be2154e484e1809ac6e2d",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 18,
+      "handler": "readCheck"
+    },
+    "operation": {
+      "method": "GET",
+      "endpoint": "/admin/invoices/:param/check-photo",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "6oADQ5NQ7liNWrBldea0E9gm5mhWr27T_KB89MIjb48",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  },
+  {
+    "id": "9006f7679e9db601ef9281c7",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 7,
+      "handler": "checkPhotoOffered"
+    },
+    "operation": {
+      "method": "GET",
+      "endpoint": "/admin/invoices/:param/check-photo",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "jIuWi0q5VJMANaP2_BXGzAAGPiTXsVWE8zbQmqyHC8Q",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  },
+  {
+    "id": "a8b33a46b11e748e2f0c230f",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 29,
+      "handler": "undoCheck"
+    },
+    "operation": {
+      "method": "GET",
+      "endpoint": "/admin/invoices/:param/undo-payment",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "R__mkqlKAdRSFZpLeDyrP46bHlOA6bUH_aKxxixVriM",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  },
+  {
+    "id": "ab57863ade00923a42d7731d",
+    "module": "shared admin",
+    "ui": {
+      "file": "client/src/lib/checkPayment.js",
+      "line": 11,
+      "handler": "recordCheck"
+    },
+    "operation": {
+      "method": "GET",
+      "endpoint": "/admin/invoices/:param/record-payment",
+      "resolution": "literal_or_template"
+    },
+    "status": "reviewed_unmapped",
+    "reviewedFingerprint": "6I_mMPEuN5i6pKFZdhXz6YBLZBaF8_0sWZ0UGTlflaA",
+    "tools": [],
+    "evidence": [
+      "client/src/components/schedule/MobileCheckPhoto.test.jsx",
+      "client/src/components/schedule/MobileTenderSheets.test.jsx",
+      "server/tests/check-photo.db.test.js"
+    ],
+    "exception": {
+      "review": "Check payment screen with a photo of the check (GATE_CHECK_PHOTO, owner 2026-12-30).",
+      "reason": "The Check payment screen at the visit: whether a photo is offered, the photo read (paid AI, nothing recorded), the check recorded through the existing record-payment route with the amount the screen showed, and Undo of that payment through the existing undo-payment route. A person holding the check starts each one. Not an Intelligence Bar action; parity is unsupported and not claimed."
+    }
+  }
+]
