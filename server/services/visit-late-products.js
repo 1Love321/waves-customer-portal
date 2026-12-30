@@ -144,7 +144,7 @@ function unreadableLine(p) {
   if (!p || typeof p !== 'object' || !p.productId || (p.rateUnit && !isValidRateUnit(p.rateUnit))) return true;
   if (p.areaUnit && !['sqft', 'linear_ft'].includes(p.areaUnit)) return true;
   if (p.rate != null && !(typeof p.rate === 'number' && p.rate > 0 && p.rate <= 9999)) return true;
-  if (![p.totalAmount, p.sprayedGallons, p.areaValue].every(readableNumber)) return true;
+  if (![p.sprayedGallons, p.areaValue].every(readableNumber)) return true;
   const { customerCopyViolations } = require('./service-report/technician-report-copy');
   const words = [p.applicationArea, p.area, ...[].concat(p.targets || [])].filter((word) => word != null);
   return words.some((word) => typeof word !== 'string' || word.length > 200 || customerCopyViolations(word).length > 0);
