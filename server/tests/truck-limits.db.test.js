@@ -344,9 +344,19 @@ postgres('each truck on its own', () => {
       expect(noteOf(suggestedItems([part(alex)]).find(({ productId }) => productId === product))).toBe("18 fl oz left on Alex's truck, booked visits need 50 fl oz");
       expect(mine(alex).move).toBeUndefined();
       expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
-      expect(noteOf(suggestedItems([{ items: [unassigned] }])[0])).toBe('130 fl oz left, booked visits need 140 fl oz');
       const [both] = suggestedItems([part(alex), { items: [unassigned] }]).filter(({ productId }) => productId === product);
       expect(noteOf(both)).toBe('160 fl oz left, booked visits need 190 fl oz');
+    });
+
+    test('the cart says the whole need of visits with no technician, what no truck was named for included', async () => {
+      await start();
+      await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: 160 });
+      await trx('product_inventory_movements').insert({ product_id: product, movement_type: 'restock', quantity: 12, unit: 'fl_oz', stock_before: 148, stock_after: 160, created_at: trx.raw('clock_timestamp()') });
+      await visits(null, 17);
+      const { suggestedItems, noteOf } = require('../services/procurement/order-cart');
+      const { unassigned } = await list();
+      expect(unassigned).toMatchObject({ needQty: 170, onHand: 148, noTruck: 12, shortQty: 10 });
+      expect(noteOf(suggestedItems([{ items: [unassigned] }])[0])).toBe('148 fl oz left, booked visits need 170 fl oz');
     });
 
     test('a delivery already counted on a truck, but not named yet, is not there twice', async () => {

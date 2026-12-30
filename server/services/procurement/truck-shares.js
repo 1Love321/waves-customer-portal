@@ -12,7 +12,7 @@ function shareCompany(needs) {
   for (const need of needs) {
     const { pid, product } = need;
     if (!left.has(pid)) left.set(pid, Math.max(0, product.onHand ?? 0) + product.onOrder);
-    need.onHand = Math.max(0, product.onHand ?? 0);
+    Object.assign(need, { onHand: Math.max(0, product.onHand ?? 0), onOrder: product.onOrder });
     need.take = Math.min(left.get(pid), need.need);
     left.set(pid, exact(left.get(pid) - need.take));
   }

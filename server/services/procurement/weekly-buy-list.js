@@ -419,7 +419,7 @@ const WARNING_TEXT = [
 function itemOf(l, cents) {
   return {
     productId: l.pid, name: l.product.name, needQty: l.need, unit: l.product.unit,
-    onHand: l.onHand, companyOnHand: Math.max(0, l.product.onHand ?? 0), truck: l.truck, move: l.move, noTruck: l.noTruck, onOrder: l.onOrder ?? l.product.onOrder, shortQty: l.short,
+    onHand: l.onHand, companyOnHand: Math.max(0, l.product.onHand ?? 0), truck: l.truck, move: l.move, noTruck: l.noTruck, onOrder: l.onOrder, shortQty: l.short,
     packs: l.packs, packLabel: l.label,
     // What those packs hold, in the stock unit: a spare container, or `least` of a thing counted by the piece, is bought
     // with nothing short.
@@ -444,7 +444,7 @@ function totalsOf(items) {
 // pack on its price row is bought in its catalog container, priced only when the row's own size reads as that container.
 function lowItem({ product, need, short, size }) {
   const least = product.countOrder || size?.unit === 'each' ? 1 : 0;
-  const line = { pid: product.id, product, need, short, least, onHand: Math.max(0, product.onHand ?? 0), reasons: ['low_stock'], ...packsFor(product, short) };
+  const line = { pid: product.id, product, need, short, least, onHand: Math.max(0, product.onHand ?? 0), onOrder: product.onOrder, reasons: ['low_stock'], ...packsFor(product, short) };
   if (line.packs != null || !size?.isPack) return itemOf(line, costCents(product, line.packs));
   const packs = Math.max(1, Math.ceil(short / size.amountPerUnit - NOISE));
   const { parsePackIntoUnit } = require('../inventory-order-sizes');
