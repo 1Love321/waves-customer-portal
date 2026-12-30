@@ -37831,26 +37831,6 @@
     },
     {"id":"e39efb87a89af2a69fc90d80","module":"CustomerSameFamilySection.jsx","ui":{"file":"client/src/components/admin/CustomerSameFamilySection.jsx","line":165,"handler":"CustomerSameFamilySection"},"operation":{"method":"GET","endpoint":"/admin/customers","resolution":"literal_or_template"},"status":"reviewed_unmapped","reviewedFingerprint":"Xz5KslmHZfslwlqjMF2nyg111WI8K_aOeFfYVt4Wlrs","exception":{"review":"Step 4 compact customer autocomplete (owner 2026-12-18 speed/UI mandate): source review plus Postgres route tests and client Vitest suites.","reason":"Read-only customer autocomplete lookup using slim ?view=compact (same filters, ordering, propertyCount, and technician redaction); zero mutations and no Intelligence Bar parity claim."},"evidence":["server/tests/admin-customers-compact-view.test.js","client/src/utils/admin-fetch.test.js"]},
     {
-      "id": "e3b7aa0a834982a7d195e3ff",
-      "module": "shared admin",
-      "ui": {
-        "file": "client/src/components/schedule/RainOutSheet.jsx",
-        "line": 469,
-        "handler": "RainOutSheet"
-      },
-      "operation": {
-        "method": "POST",
-        "endpoint": "/admin/dispatch/:param/rain-out/sms-preview",
-        "resolution": "literal_or_template"
-      },
-      "status": "reviewed_exception",
-      "reviewedFingerprint": "hUL_UvVckgQMzY4LXpzQvtDoYUk6sBMjM1BlZ8qXF1M",
-      "exception": {
-        "review": "PR #4122 (Codex review)",
-        "reason": "Advisory dispatcher-only SMS segment counter for the Quick Move sheet (custom-preview renamed to sms-preview so the preset-note cap shares it): a read-only render of the notice the move would text, no side effects, and commit() re-measures fail-closed — a UI affordance, not an operation for the Intelligence Bar. The move itself (POST rain-out) stays recorded as unsupported."
-      }
-    },
-    {
       "id": "e3bc337114fba6eb01ff870f",
       "module": "SettingsPage.jsx",
       "ui": {
@@ -42318,22 +42298,6 @@
         "review": "PR #11376 (2026-12-26): the form tests cover the day sent with the record; equipment-past-work-postgres.test.js covers what the server does with it. 2026-12-28: the two condition ratings left the form (docs/design/decisions/2026-12-28-truck-service-and-warranty.md).",
         "reason": "Same endpoint, method and permission. The record now carries the day the work was done (today by default). Staff bookkeeping; no Intelligence Bar tool or claimed parity; this surface remains unsupported/unverified in the capability denominator."
       }
-    },
-    {
-      "id": "fd71912ae1a19b40b0a8441d",
-      "module": "shared admin",
-      "ui": {
-        "file": "client/src/components/schedule/RainOutSheet.jsx",
-        "line": 582,
-        "handler": "handleCommit"
-      },
-      "operation": {
-        "method": "POST",
-        "endpoint": "/admin/dispatch/:param/rain-out",
-        "resolution": "literal_or_template"
-      },
-      "baselineFingerprint": "XgIy1DxCVBvz4KvzXnscxRVcJazA2C9QhBv53fi8zjQ",
-      "status": "unmapped"
     },
     {
       "id": "fd9df5e7b6b97f369e500d06",
