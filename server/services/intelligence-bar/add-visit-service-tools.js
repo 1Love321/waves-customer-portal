@@ -24,7 +24,6 @@ const { UUID_RE } = require('./task-context');
 const { dateOnly } = require('../visit-groups');
 const { resolveBillingLane } = require('../billing-lane');
 const { isAlwaysFreeServiceType } = require('../no-cost-visit-types');
-const { isNonTreatmentOneTimeAddonKey } = require('../recurring-template-overrides');
 const { isAreaAddOnCatalogKey } = require('../pricing-engine/constants');
 const { ibAddVisitServiceLive } = require('../../config/feature-gates');
 const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('./earlier-bills');
@@ -37,7 +36,7 @@ const NO_MESSAGE = 'Nothing is sent, charged or billed now.';
 
 const ADD_VISIT_SERVICE_TOOLS = [{
   name: 'add_visit_service',
-  description: `Add ONE priced service to ONE visit that is already booked, so the same visit does and bills both ("add a wasp nest removal for $95 to Friday's pest visit", "put a flea treatment on her next visit"). The first call returns a PREVIEW with the visit's old and new total and changes nothing; the operator approves on the confirmation card.
+  description: `Add ONE priced one-time service to ONE visit that is already booked, so the same visit does and bills both ("add a wasp nest removal for $95 to Friday's pest visit", "put a flea treatment on her next visit"). The first call returns a PREVIEW with the visit's old and new total and changes nothing; the operator approves on the confirmation card.
 Pass the appointment_id from a schedule lookup, and the service by service_id or by its exact catalog name. If it isn't clear which visit or which service, ask. Never pick one.
 Price: pass price ONLY when the operator said it. Left out, a service with a fixed catalog price uses that price; any other service is refused with price_needed, so ask the operator for the price. NEVER estimate or suggest a price yourself.
 On a repeating plan only this one visit changes; later visits keep their price.
@@ -102,14 +101,15 @@ async function findService({ serviceId, serviceName }, customerId) {
   return refuse(`No catalog service is named exactly "${serviceName}".${near.length ? ` Close names: ${near.map((r) => r.name).join(', ')}. Ask which one.` : ''} Nothing was changed.`, 'service_not_found');
 }
 
-// The operator's price, else the fixed catalog price of a one-time service. Anything else is asked for, and so is a service
+// A one-time service only. The operator's price, else its fixed catalog price. Anything else is asked for, and so is a service
 // that booking prices by the home: its catalog price is a placeholder.
 function priceOf(service, givenCents) {
   if (isAlwaysFreeServiceType(service.name)) return refuse(`${service.name} is always free, so it can't be added at a price. Nothing was changed.`, 'service_free');
   if (isAreaAddOnCatalogKey(service.service_key)) return onSchedule(`${service.name} is priced by its estimate.`, 'service_priced_elsewhere');
+  if (service.billing_type !== 'one_time') return onSchedule(`${service.name} is a plan service, and this adds one-time services only.`, 'plan_service');
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
-  if (/(^|_)setup$/.test(service.service_key) || isNonTreatmentOneTimeAddonKey(service.service_key)) return onSchedule(`${service.name} is a setup or membership fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
-  const setPrice = [service.pricing_type === 'fixed', service.billing_type === 'one_time', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
+  if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
+  const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
   return { cents: givenCents ?? catalogCents, given: givenCents != null, catalogCents };
@@ -118,13 +118,15 @@ function priceOf(service, givenCents) {
 // Postgres' own row version, as the Schedule save compares it: any write to the row changes it.
 const rowVersion = (conn) => conn.raw("(xmin::text || ':' || ctid::text) as row_version");
 
+const savedHome = (conn, row) => conn('customer_properties').where({ id: row.property_id || null }).first('address_line1', 'address_line2', 'city');
+
 async function loadVisit(id) {
   const row = await db('scheduled_services').where({ id }).first('scheduled_services.*', rowVersion(db));
   if (!row) return null;
   const [customer, addons, property] = await Promise.all([
     db('customers').where({ id: row.customer_id }).whereNull('deleted_at').first(),
     db('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('created_at').orderBy('id').select('scheduled_service_addons.*', rowVersion(db)),
-    row.property_id ? db('customer_properties').where({ id: row.property_id }).first('address_line1', 'address_line2', 'city') : null,
+    savedHome(db, row),
   ]);
   return customer ? { row, customer, addons, property } : null;
 }
@@ -209,7 +211,8 @@ async function totalFor(visit, body, cents) {
   if (reply.status !== 200) return refuse(`The Schedule screen refuses this: ${reply.json?.error || 'no reason given'} Nothing was changed.`, reply.json?.code || 'schedule_refused');
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
-  const kept = visit.addons.every((a) => toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
+  // An old line with a catalog key and no catalog id can lose that key when the save writes it back.
+  const kept = !visit.addons.some((a) => a.service_key_snapshot && !a.service_id) && visit.addons.every((a) => toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
   const rise = toCents(total) - toCents(row.estimated_price);
@@ -296,7 +299,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
   };
-  const saved = { serviceId: String(service.id), service: JSON.stringify(service), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
+  const saved = { serviceId: String(service.id), service: JSON.stringify(service), address: visitAddress(visit), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
   const pins = { preview, saved, addons };
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
@@ -340,7 +343,7 @@ async function readBack(plan) {
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
 
 // Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, the
-// catalog service, who the visit bills on what terms, and that it makes one plain bill, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
+// catalog service, the address, who the visit bills on what terms, and that it makes one plain bill, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
 async function recheckApproved(trx, { id, approved }) {
   const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
   const lines = await trx('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('id').forUpdate().select('id', rowVersion(trx));
@@ -349,6 +352,8 @@ async function recheckApproved(trx, { id, approved }) {
   if (JSON.stringify(service) !== approved.service) throw drifted();
   const row = await trx('scheduled_services').where({ id }).first();
   const customer = await trx('customers').where({ id: approved.customerId }).first();
+  const property = await savedHome(trx, row).forShare();
+  if (visitAddress({ row, customer, property }) !== approved.address) throw drifted();
   const payerIds = [...new Set([row.payer_id, customer.payer_id].filter(Boolean).map(String))].sort();
   if (payerIds.length) await trx('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
   const billing = await readBilling(customer, row, trx);

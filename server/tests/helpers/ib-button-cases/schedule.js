@@ -175,7 +175,7 @@ module.exports = {
   add_visit_service: onCustomer('add a nest removal for $95 to the next pest visit', {
     gates: ['GATE_IB_ADD_VISIT_SERVICE'],
     seed: async (cast) => {
-      const s = await booked(cast, { primary_line_price: 149 });
+      const s = await booked(cast, { primary_line_price: 149, create_invoice_on_complete: true });
       s.extra = await cast.db('services').where({ is_active: true, pricing_type: 'variable', billing_type: 'one_time' }).whereNot('service_key', 'like', 'area_addon%').whereNotIn('service_key', ['mosquito_misting_refill']).orderBy('service_key').first();
       return s;
     },

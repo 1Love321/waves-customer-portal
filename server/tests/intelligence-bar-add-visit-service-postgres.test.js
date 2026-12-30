@@ -100,6 +100,10 @@ postgres('add_visit_service on real Postgres', () => {
     const old = await booked({ estimated_price: 160 });
     await line(old, { base_price: null, estimated_price: 40, discount_type: 'fixed_amount', discount_amount: 10, discount_dollars: 10 });
     expect(await run(old)).toMatchObject({ code: 'other_prices_move' });
+    // An old line known only by its catalog key would lose it, and with it that it was one-time.
+    const keyed = await booked({ estimated_price: 170 });
+    await line(keyed, { service_id: null, service_key_snapshot: fixed.service_key });
+    expect(await run(keyed)).toMatchObject({ code: 'other_prices_move' });
     const sound = await booked({ estimated_price: 170 });
     await line(sound);
     expect(await run(sound)).toMatchObject({ preview: true, new_total: '$265.00' });
@@ -168,6 +172,7 @@ postgres('add_visit_service on real Postgres', () => {
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
       (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVD-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
       () => db('services').where({ id: nest.id }).update({ is_active: false }),
+      (v) => db('customers').where({ id: v.customerId }).update({ city: 'Example Moved City' }),
       (v) => db('scheduled_services').where({ id: v.id }).update({ pending_setup_fee: 50 }),
       // Edited in place: the visit's own row and the number of lines stay the same.
       (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
@@ -184,18 +189,18 @@ postgres('add_visit_service on real Postgres', () => {
     }
   });
 
-  test('a setup fee is refused, and a price set by the home or for a plan is asked for, not quoted', async () => {
+  test('a setup fee or a plan service is refused, and a price set by the home is asked for, not quoted', async () => {
     const setup = await service({ service_key: `ibtest_${randomUUID().slice(0, 8)}_setup` });
     const plan = await service({ billing_type: 'recurring', pricing_type: 'fixed', base_price: 59 });
     const v = await booked();
     expect(await run(v, { service_id: setup.id })).toMatchObject({ code: 'service_priced_elsewhere' });
-    expect(await run(v, { service_id: plan.id, price: undefined })).toMatchObject({ code: 'price_needed' });
+    for (const price of [undefined, 95]) expect(await run(v, { service_id: plan.id, price })).toMatchObject({ code: 'plan_service' });
     await db('services').whereIn('id', [setup.id, plan.id]).del();
     // Booking prices these by the home (WDO, one-time mosquito); a catalog price on one is a placeholder.
     jest.spyOn(schedule, 'bookingLineIsServerPriced').mockReturnValue(true);
     expect(await run(v, { service_id: fixed.id, price: undefined })).toMatchObject({ code: 'price_needed' });
     const membership = await db('services').where({ service_key: 'waveguard_membership' }).first();
-    expect(await run(v, { service_id: membership.id })).toMatchObject({ code: 'service_priced_elsewhere' });
+    expect(await run(v, { service_id: membership.id })).toMatchObject({ code: 'plan_service' });
   });
 
   test('a service that is always free is refused at any price', async () => {

@@ -1089,7 +1089,7 @@ const UNCONFIRMED_CALLS = [
     ['add-visit-service-tools', 'executeAddVisitServiceTool', 'add_visit_service', { appointment_id: '00000000-0000-0000-0000-00000000f336', service_id: '00000000-0000-0000-0000-00000000f337', price: 95 }, {
       scheduled_services: [{ id: '00000000-0000-0000-0000-00000000f336', customer_id: '00000000-0000-0000-0000-00000000f338', scheduled_date: '2099-05-04', status: 'confirmed', service_type: 'Quarterly Pest Control', estimated_price: '120.00', primary_line_price: '120.00', row_version: '1:(0,1)' }],
       customers: [{ id: '00000000-0000-0000-0000-00000000f338', first_name: 'Pat', last_name: 'Tester', billing_mode: 'per_visit', address_line1: '1 Example Way', city: 'Sampleton', zip: '34205' }],
-      services: [{ id: '00000000-0000-0000-0000-00000000f337', service_key: 'nest_removal_test', name: 'Nest Removal', pricing_type: 'variable', base_price: null, is_active: true }],
+      services: [{ id: '00000000-0000-0000-0000-00000000f337', service_key: 'nest_removal_test', name: 'Nest Removal', billing_type: 'one_time', pricing_type: 'variable', base_price: null, is_active: true }],
       scheduled_service_addons: [], invoices: [], customer_properties: [],
     }],
     // label_visit_photo reads the visit and its newest waiting photo; intelligence-bar-photo-label.test.js covers the card.
