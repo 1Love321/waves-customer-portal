@@ -6351,7 +6351,12 @@ function EstimateToolViewV2({
       parseNonNegativeInteger(satelliteData?.estimatedTurfSf) ??
       null;
   const confirmedTurfSqFt = parseNonNegativeInteger(form.measuredTurfSf);
+  // The lawn read off the county's newer photo, while the Lot and home boxes still hold the home it was read for.
+  const turfDimsChanged = lookupDimsChanged(enrichedProfile, formDims);
+  const countyPhotoLawn = turfUnobservable && !turfDimsChanged.lot && !turfDimsChanged.building
+    ? enrichedProfile?.countyPhotoLawn || null : null;
   const lotEstimateTurfSqFt = (() => {
+    if (countyPhotoLawn) return countyPhotoLawn.turfSf;
     // Show the number the pricing engine will ACTUALLY use — footprint,
     // hardscape and plausible-max cap included — not the local 20%/15%
     // heuristic below. Live value from /turf-preview tracks form edits;
@@ -6385,7 +6390,7 @@ function EstimateToolViewV2({
   })();
   const effectiveTurfSqFt =
     confirmedTurfSqFt ?? (aiTurfSqFt > 0 ? aiTurfSqFt : null) ?? lotEstimateTurfSqFt ?? 0;
-  const turfProvenance = describeTurfProvenance({ enrichedProfile, aiTurfSqFt, confirmedTurfSqFt, lotEstimateTurfSqFt, lookupStale: lookupTurfStale, onFile: isSavedFill(form, "measuredTurfSf") });
+  const turfProvenance = describeTurfProvenance({ enrichedProfile, aiTurfSqFt, confirmedTurfSqFt, lotEstimateTurfSqFt, countyPhoto: countyPhotoLawn, lookupStale: lookupTurfStale, onFile: isSavedFill(form, "measuredTurfSf") });
   const turfDisplaySource = turfProvenance.displaySource;
   // What the area add-ons pre-fill from: the Bed Area box, and the same
   // Treatable Lawn Area the lawn services price on.
@@ -7785,9 +7790,9 @@ function EstimateToolViewV2({
                   {enrichedProfile?.turfObservation === "unobservable" &&
                     confirmedTurfSqFt === null && (
                       <div className="mt-2 text-14 text-amber-700">
-                        Low confidence — satellite imagery appears to predate
-                        construction, so this lot-based estimate is unverified.
-                        Confirm sq ft before pricing.
+                        {countyPhotoLawn
+                          ? "Read by AI from the county photo. Confirm sq ft before pricing."
+                          : "Low confidence — satellite imagery appears to predate construction, so this lot-based estimate is unverified. Confirm sq ft before pricing."}
                       </div>
                     )}
                   {needsTurfConfirmation && (

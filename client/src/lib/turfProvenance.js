@@ -36,7 +36,8 @@ function formatPixelDetail(pixel) {
   return `Manatee County aerial (${imageryWindow}) · ${parts}`;
 }
 
-function resolveBadgeLabel({ pixelActive, countyPriorActive, aiSf, lotSf }) {
+function resolveBadgeLabel({ pixelActive, countyPriorActive, countyPhoto, aiSf, lotSf }) {
+  if (countyPhoto) return `County photo ${formatSf(countyPhoto.turfSf)}`;
   if (pixelActive) return `County aerial ${formatSf(aiSf)}`;
   if (countyPriorActive) return `County est. ${formatSf(aiSf)}`;
   if (aiSf !== null) return `AI guess ${formatSf(aiSf)}`;
@@ -44,8 +45,9 @@ function resolveBadgeLabel({ pixelActive, countyPriorActive, aiSf, lotSf }) {
   return "AI 0 sf";
 }
 
-function resolveDisplaySource({ confirmed, pixelActive, countyPriorActive, aiSf, lotSf }) {
+function resolveDisplaySource({ confirmed, pixelActive, countyPriorActive, countyPhoto, aiSf, lotSf }) {
   if (confirmed) return "Confirmed";
+  if (countyPhoto) return "County photo";
   if (pixelActive) return "County aerial";
   if (countyPriorActive) return "County estimate";
   if (aiSf !== null) return "Using AI";
@@ -53,8 +55,9 @@ function resolveDisplaySource({ confirmed, pixelActive, countyPriorActive, aiSf,
   return "No estimate";
 }
 
-function resolveSourceDetail({ confirmed, pixelActive, countyPriorActive, pixel, aiSf, lotSf }) {
+function resolveSourceDetail({ confirmed, pixelActive, countyPriorActive, countyPhoto, pixel, aiSf, lotSf }) {
   if (confirmed) return "Confirmed by staff";
+  if (countyPhoto) return `County photo, ${countyPhoto.flown}`;
   if (pixelActive) return formatPixelDetail(pixel);
   if (countyPriorActive) return "Estimated from county records";
   if (aiSf !== null) return "AI satellite guess";
@@ -105,6 +108,7 @@ export function describeTurfProvenance({
   aiTurfSqFt,
   confirmedTurfSqFt,
   lotEstimateTurfSqFt,
+  countyPhoto = null,
   lookupStale = false,
   onFile = false,
   nowMs = Date.now(),
@@ -117,9 +121,9 @@ export function describeTurfProvenance({
 
   return {
     pixelActive,
-    badgeLabel: resolveBadgeLabel({ pixelActive, countyPriorActive, aiSf, lotSf }),
-    displaySource: onFile ? "On file" : resolveDisplaySource({ confirmed, pixelActive, countyPriorActive, aiSf, lotSf }),
-    sourceDetail: onFile ? "On file" : resolveSourceDetail({ confirmed, pixelActive, countyPriorActive, pixel, aiSf, lotSf }),
+    badgeLabel: resolveBadgeLabel({ pixelActive, countyPriorActive, countyPhoto, aiSf, lotSf }),
+    displaySource: onFile ? "On file" : resolveDisplaySource({ confirmed, pixelActive, countyPriorActive, countyPhoto, aiSf, lotSf }),
+    sourceDetail: onFile ? "On file" : resolveSourceDetail({ confirmed, pixelActive, countyPriorActive, countyPhoto, pixel, aiSf, lotSf }),
     disagreementWarning: buildDisagreementWarning({ pixelActive, confirmed, pixel, aiSf }),
     pendingNote: buildPendingNote({ pixelActive, confirmed, diag, nowMs }),
   };

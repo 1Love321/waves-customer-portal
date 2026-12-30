@@ -26,7 +26,7 @@ const { isInServiceAreaBox, zipFromAddressText, namesExcludedPlace, namesSharedZ
 const { lookupPoolPermitsByParcel } = require('../services/property-lookup/county-permits');
 const { lookupSubdivisionMedianLivingSqft, SUBDIVISION_MEDIAN_MIN_SAMPLES } = require('../services/property-lookup/county-parcel-gis');
 const { outerRing, simplifyRing } = require('../services/property-lookup/parcel-gis');
-const { commercialSuiteSizingLive, lookupBusinessIdentityLive } = require('../config/feature-gates');
+const { commercialSuiteSizingLive, lookupBusinessIdentityLive, countyPhotoLawnLive } = require('../config/feature-gates');
 // Own line so gate PRs never conflict on the shared import.
 const { lookupListingSizeLive } = require('../config/feature-gates');
 const { attachSavedPropertyFacts } = require('../services/saved-property-facts');
@@ -95,6 +95,7 @@ const { hasStructuredCommercialAiSignal } = require('../services/property-lookup
 const { lookupPalmCountIsTrustworthy, structuralFactIsRecordBacked, structuralTrustVerdicts } = require('../services/lookup-confidence');
 const { normalizeRoachType } = require('../services/pricing-engine/service-pricing');
 const { countyPhotos } = require('../services/roof-imagery-geometry');
+const { readCountyPhotoLawn } = require('../services/property-lookup/county-photo-lawn');
 const { calculatePropertyProfile } = require('../services/pricing-engine/property-calculator');
 
 router.use(adminAuthenticate, requireTechOrAdmin);
@@ -512,6 +513,29 @@ function answerPropertyLookupError(res, err) {
   }
   logger.error(`[property-lookup] ${err.message}`);
   return res.status(500).json({ error: err.message });
+}
+
+// One read of a home's five views: Gemini, with Sol only on a failed or invalid answer. `views` is the satellite set
+// or the county photos in the same shape.
+function dispatchPropertyViews({ address, record, views, timeoutMs, maxAttemptMs }) {
+  const images = [views._microCloseB64, views._ultraCloseB64, views._superCloseB64, views._closeB64, views._wideB64]
+    .filter(Boolean).map((data) => ({ data, mimeType: 'image/png' }));
+  return dispatchWithFallback(MODELS.TEXT_POLICIES.estimateVision, {
+    text: buildSatelliteVisionPrompt(address, record, buildVisionContext(views, record?._parcel)),
+    images,
+    jsonMode: true,
+    maxTokens: 4096,
+    thinkingLevel: 'LOW',
+    timeoutMs,
+    laneId: 'property_v2_vision',
+  }, {
+    reserveFallbackBudget: true,
+    maxAttemptMs,
+    validate: (candidate) => {
+      candidate.json = normalizeSatelliteAnalysis(candidate.json);
+      return isValidSatelliteVisionAnalysis(candidate.json) ? null : 'invalid_schema';
+    },
+  });
 }
 
 async function performPropertyLookupCore(address, options = {}, attemptId) {
@@ -1040,37 +1064,16 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
   const visionBudgetMs = Math.max(0, remainingLookupMs(t0, timing) - timing.responseMarginMs);
   if (result.satellite?._closeB64 && result.satellite?._wideB64
       && (fullVisionBudget || visionBudgetMs >= timing.visionMinRemainingMs)) {
-    const visionContext = buildVisionContext(result.satellite, result.propertyRecord?._parcel);
-    const images = [
-      result.satellite._microCloseB64,
-      result.satellite._ultraCloseB64,
-      result.satellite._superCloseB64,
-      result.satellite._closeB64,
-      result.satellite._wideB64,
-    ].filter(Boolean).map((data) => ({ data, mimeType: 'image/png' }));
-    const policy = MODELS.TEXT_POLICIES.estimateVision;
     // Keep the lookup's response deadline and the existing per-provider cap.
     // Reserve half the available time for Sol so a stalled Gemini request
     // cannot spend the whole budget before its fallback starts.
     const chainBudgetMs = fullVisionBudget
       ? timing.visionProviderTimeoutMs * 2
       : Math.min(visionBudgetMs, timing.visionProviderTimeoutMs * 2);
-    const outcome = await dispatchWithFallback(policy, {
-      text: buildSatelliteVisionPrompt(address, result.propertyRecord, visionContext),
-      images,
-      jsonMode: true,
-      maxTokens: 4096,
-      thinkingLevel: 'LOW',
-      timeoutMs: chainBudgetMs,
-      laneId: 'property_v2_vision',
-    }, {
-      reserveFallbackBudget: true,
-      maxAttemptMs: timing.visionProviderTimeoutMs,
-      validate: (candidate) => {
-        candidate.json = normalizeSatelliteAnalysis(candidate.json);
-        return isValidSatelliteVisionAnalysis(candidate.json) ? null : 'invalid_schema';
-      },
+    const readViews = (views) => dispatchPropertyViews({
+      address, record: result.propertyRecord, views, timeoutMs: chainBudgetMs, maxAttemptMs: timing.visionProviderTimeoutMs,
     });
+    const outcome = await readViews(result.satellite);
     const configured = {
       gemini: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
       openai: !!process.env.OPENAI_API_KEY,
@@ -1097,6 +1100,14 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       // underpriced (the cached aiAnalysis is then saved already-correct).
       applySatelliteAttachmentType(result.propertyRecord, result.aiAnalysis);
       applyParcelTurfBound(result.aiAnalysis, result.propertyRecord);
+      // Only with nobody waiting on a deadline (staff lookup, background warm): never on the website's lookup.
+      if (fullVisionBudget && countyPhotoLawnLive()) {
+        const countyPhotoLawn = await readCountyPhotoLawn({
+          record: result.propertyRecord, aiAnalysis: result.aiAnalysis, lat, lng,
+          readViews: async (views) => (await readViews(views)).json,
+        });
+        if (countyPhotoLawn) result.aiAnalysis.countyPhotoLawn = countyPhotoLawn;
+      }
       logger.info('[property-lookup] Satellite AI analysis complete', {
         sources: result.aiAnalysis._sources,
         confidence: result.aiAnalysis.confidenceScore,
@@ -3307,6 +3318,8 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
     // vision 0 with the structure visible is a real measurement and never
     // carries this.
     turfObservation: imageryUnobservable ? 'unobservable' : undefined,
+    // The lawn read off the county's newer photo: a suggested size, never priced until a person confirms it.
+    countyPhotoLawn: (staleImageryConflict && countyPhotoLawnLive() && ai?.countyPhotoLawn) || undefined,
     turfReason: staleImageryConflict
       ? 'county_structure_vision_bare_land_conflict'
       : (vacantBareLandImagery ? 'vacant_roll_bare_land_imagery' : undefined),

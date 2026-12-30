@@ -144,7 +144,7 @@ export function lookupLotIsUnitParcel(profile) {
 // and its provenance markers, hardscape %, bed area) plus the lot-derived
 // stale-imagery turf preview.
 const UNIT_PARCEL_AREA_READS = [
-  "estimatedTurfSf", "turfSource", "turfCappedToParcel", "turfFallbackPreviewSf",
+  "estimatedTurfSf", "turfSource", "turfCappedToParcel", "turfFallbackPreviewSf", "countyPhotoLawn",
   "imperviousSurfacePercent", "imperviosSurfacePercent",
   "estimatedBedAreaSf", "estimatedBedAreaPercent", "bedAreaSource",
   // The building's hedge line is a parcel-wide read too (Codex #6398 r5).

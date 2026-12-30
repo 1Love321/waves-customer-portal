@@ -149,4 +149,18 @@ describe("describeTurfProvenance", () => {
     expect(zeroAi.disagreementWarning).toContain("AI guess (0 sf)");
     expect(zeroAi.disagreementWarning).toContain("4,500 sf");
   });
+
+  test("names the county photo as the source of a suggested size, until a person confirms it", () => {
+    const home = {
+      enrichedProfile: { turfObservation: "unobservable", estimatedTurfSf: 0 },
+      aiTurfSqFt: 0,
+      confirmedTurfSqFt: null,
+      lotEstimateTurfSqFt: 3200,
+      countyPhoto: { turfSf: 3200, flown: "Dec 2025 to Feb 2026" },
+    };
+    expect(describeTurfProvenance(home)).toMatchObject({
+      badgeLabel: "County photo 3,200 sf", displaySource: "County photo", sourceDetail: "County photo, Dec 2025 to Feb 2026",
+    });
+    expect(describeTurfProvenance({ ...home, confirmedTurfSqFt: 3000 }).displaySource).toBe("Confirmed");
+  });
 });
