@@ -482,6 +482,55 @@ function pickVariantOffer(variants, opts = {}) {
   return best && { ...best, competingSameSize: pool.length > 1, fromVariant: true };
 }
 
+// Size-explicit variants come either from a structured config (Magento jsonConfig ->
+// snapshot.variants) or from option-card text (DoMyOwn -> snapshot.optionCardTexts).
+const sizedVariants = ({ variants, optionCardTexts }) => (Array.isArray(variants) && variants.length ? variants : variantsFromOptionCards(optionCardTexts));
+
+// Only the same size is one pack here: 24 oz and 25 oz are two.
+const SAME_PACK = 0.005;
+const isSamePack = (a, b) => Math.abs(a - b) / b <= SAME_PACK;
+const sizeOf = (text) => extractSizeToken(normalizeSizeLabel(text));
+const ouncesOf = (text) => quantityToOz(sizeOf(text));
+const distinctSizes = (labels) => labels.map(ouncesOf).filter(Boolean).reduce((sizes, oz) => (sizes.some((known) => isSamePack(oz, known)) ? sizes : [...sizes, oz]), []);
+
+// A page's offer in every pack size it states, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
+// smaller pack is worth keeping too.
+const packsOfVariants = (variants) => distinctSizes((variants || []).map(({ size }) => size))
+  .map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
+
+// The same from a scraped page: its size rows, else what its structured offers or its one shown price prove. Several offers
+// can be several products, so each name keeps its own price and the page's EPA number proves none of them. A page with one
+// price is read as when we look for the size it states.
+function packsOfSnapshot(snapshot) {
+  const variants = sizedVariants(snapshot);
+  if (variants.length) return packsOfVariants(variants);
+  const offers = dedupeExactOffers(collectJsonLdOffers(snapshot.jsonLd || []));
+  if (offers.length > 1 || offers[0]?.aggregate) return packsOfOffers(offers);
+  const targetOz = [offers[0]?.ownName, offers[0]?.name, snapshot.title].map(ouncesOf).find(Boolean);
+  const offer = targetOz && offerFromSnapshot(snapshot, { targetOz, sizeTolerance: SAME_PACK });
+  return offer ? [{ ...offer, quantity: sizeOf([offer.name, snapshot.title].find(ouncesOf)), competingSameSize: false }] : [];
+}
+
+function packsOfOffers(offers) {
+  const named = offers.filter(({ aggregate, currency, ownName }) => !aggregate && String(currency).toUpperCase() === 'USD' && ouncesOf(ownName));
+  return [...new Set(named.map(({ ownName }) => ownName))]
+    .map((name) => pickBestOffer(named.filter(({ ownName }) => ownName === name)))
+    .map((offer) => ({ ...offer, quantity: sizeOf(offer.name), competingSameSize: true }));
+}
+
+// One pack for each size, the one to buy: in stock first, then the lowest price.
+function bestPerSize(packs) {
+  const rankOf = ({ availability }) => AVAIL_RANK[availability] ?? 1;
+  const sorted = [...packs].sort((a, b) => rankOf(b) - rankOf(a) || a.price - b.price);
+  return sorted.filter((pack, i) => sorted.findIndex(({ quantity }) => isSamePack(quantityToOz(quantity), quantityToOz(pack.quantity))) === i);
+}
+
+// A page's candidate with its other packs beside it. A page without our size (no candidate) still gives its packs: it is then no match itself.
+function withOtherPacks(candidate, packs) {
+  const others = candidate ? packs.filter((pack) => !isSamePack(quantityToOz(pack.quantity), quantityToOz(candidate.quantity) || Infinity)) : packs;
+  return others.length ? { ...(candidate || others[0]), other_packs: others } : candidate;
+}
+
 // Pick the offer from a scraped snapshot { jsonLd, priceTexts, title,
 // availabilityText, variants }. Size-explicit VARIANTS first (authoritative per-size
 // pricing), then size-aware JSON-LD, then a DOM price ONLY when the JSON-LD carried NO
@@ -491,26 +540,20 @@ function pickVariantOffer(variants, opts = {}) {
 function offerFromSnapshot(snapshot = {}, opts = {}) {
   const jsonLd = snapshot.jsonLd || [];
 
-  // Size-explicit variants come either from a structured config (Magento jsonConfig ->
-  // snapshot.variants) or from option-card text (DoMyOwn -> snapshot.optionCardTexts).
-  const variants = (Array.isArray(snapshot.variants) && snapshot.variants.length)
-    ? snapshot.variants
-    : variantsFromOptionCards(snapshot.optionCardTexts);
+  const variants = sizedVariants(snapshot);
 
   // Variant-explicit offers win on a size-specific scan: a multi-variant page whose
   // JSON-LD/title omit the size is no longer abandoned. If no variant matches our size we
   // fall THROUGH to the (conservative) JSON-LD/DOM path rather than returning null, so a
   // flaky/empty variant scrape can't suppress a legitimate single-offer match.
-  if (opts.targetOz && opts.targetOz > 0 && variants.length) {
-    const variant = pickVariantOffer(variants, opts);
-    if (variant) {
-      variant.name = (typeof snapshot.title === 'string' && snapshot.title) || null;
-      // Do NOT promote page-level availabilityText onto a variant: on a multi-variant page
-      // that text is the default selection's stock, not the matched child's. Per-child
-      // availability already came from the variant source (jsonConfig salable map, or the
-      // option card's own sold-out text).
-      return variant;
-    }
+  const variant = pickVariantOffer(variants, opts);
+  if (variant) {
+    variant.name = (typeof snapshot.title === 'string' && snapshot.title) || null;
+    // Do NOT promote page-level availabilityText onto a variant: on a multi-variant page
+    // that text is the default selection's stock, not the matched child's. Per-child
+    // availability already came from the variant source (jsonConfig salable map, or the
+    // option card's own sold-out text).
+    return variant;
   }
 
   // Pass the page title so a single nameless offer on a per-size URL (Veseris) can be tied
@@ -859,6 +902,15 @@ function verifyMatch(scraped = {}, expected = {}, opts = {}) {
   return { matched, signals, sizeKnown };
 }
 
+// Is this our product in whatever size it comes: only its name and registration decide.
+function isSameProduct({ name, text, competing_same_size: competingOffers }, product) {
+  const anySize = '1 lb';
+  return verifyMatch({ name, text, competingOffers, quantity: anySize }, { ...product, quantity: anySize, packSizeValue: null }).matched;
+}
+
+// A page that is our product and only lacks our size: its other packs are worth keeping.
+const isOurProduct = (page, product) => ((page && page.other_packs) || []).some((pack) => isSameProduct(pack, product));
+
 module.exports = {
   AVAILABILITY,
   mapAvailability,
@@ -870,6 +922,10 @@ module.exports = {
   extractJsonLdOffer,
   extractDomPrice,
   pickVariantOffer,
+  packsOfVariants,
+  packsOfSnapshot,
+  withOtherPacks,
+  bestPerSize,
   variantsFromOptionCards,
   normalizeSizeLabel,
   offerFromSnapshot,
@@ -878,6 +934,8 @@ module.exports = {
   deriveNormalizedUnitPrice,
   tokenOverlap,
   verifyMatch,
+  isSameProduct,
+  isOurProduct,
   namesConflict,
   epaKey,
 };
