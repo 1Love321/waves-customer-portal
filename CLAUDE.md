@@ -7,6 +7,7 @@ Context for Claude Code sessions working on the waves-customer-portal monorepo.
 - **Read [What's true now](docs/whats-true-now.md) first, whole.** It lists what is retired, what replaced it and the newest rulings, with sources. Before you act on an old doc, issue or code comment, or ask Adam about one, check it there and in current code. Then run `node scripts/ask-first.js <topic or file>`: it finds the rulings (newest first), merges and open PRs on it.
 - Work directly in the main session for routine lookups; follow global model-routing rules for any delegated subagents (no retired Claude build workers or `xhigh`/`max` defaults). For advice, see [Advisors and Adam's Mac](#advisors-and-adams-mac-owner-2026-12-28).
 - **Before you say "live", "on" or "fixed"**, run `node scripts/live-check.js <PR number or GATE_NAME>` and use the words after SAY. Never name a release time.
+- **Finish the whole goal, and leave nothing out (owner 2026-12-30).** Before you say you are done, go through everything Adam asked in the chat, and each item on any list or picture he shared, not only your last PR. Do what he already said yes to. Tell him, without being asked, what is still open, what you chose not to do and why, and what waits on him. This adds no work he did not ask for (rules 1 and 2). `scripts/agent-finish-check.js` sends you back once if you say nothing is left.
 - **When you tell Adam you will check something later,** save it with `promise_check` and its answer with `answer_check` ([how](docs/claude-portal-access.md)). He does not reopen finished chats (owner 2026-12-30).
 - Start the app only when the authorized task needs runtime verification.
   Read-only audits and explanations do not require startup.
@@ -19,7 +20,8 @@ Context for Claude Code sessions working on the waves-customer-portal monorepo.
   Managed `dev` checks readiness without migrating; `dev:migrate` is explicit.
 - Diagnose task-relevant startup failures. Report unrelated failures and
   continue independent authorized work; do not expand the task to fix them.
-- **Starting another chat:** give it this repository, or put [Adam's rules for any chat](docs/rules-for-any-chat.md) in its brief. A check stops one with neither.
+- **Starting another chat:** give it this repository, or put [Adam's rules for any chat](docs/rules-for-any-chat.md) in its brief. A check stops one with neither. For portal or website code, also give it the `waves-portal-and-astro` cloud environment (`list_environments` has its id): a new chat otherwise takes this one's, and `Default` has no setup script.
+- **Two failed tries at one bug: start a fresh chat (owner 2026-12-30).** A failed try is a fix you ran that did not work. Stop fixing it here. Give the new chat the bug, the raw error, the branch and three lines on what you ruled out, and give Adam its link. The fix is then its job, not yours. If it fails twice too, it asks an advisor and tells Adam; no third chat.
 
 ## Project Overview
 
@@ -99,7 +101,7 @@ Cloud sessions cannot read the rules on Adam's Mac, so the shared ones are writt
 
 ## Advisors and Adam's Mac (owner 2026-12-28)
 
-**You have three advisors. Use them on hard calls:** a plan with more than one good answer, a risk to money, records or the schedule, math that must be right, evidence that conflicts, or a problem you failed at twice. Skip them for routine work.
+**You have three advisors. Use them on hard calls:** a plan with more than one good answer, a risk to money, records or the schedule, math that must be right, evidence that conflicts, or a problem you failed at twice (a bug gets a fresh chat first). Skip them for routine work.
 
 | Advisor | What it is | How to reach it |
 | --- | --- | --- |
