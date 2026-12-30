@@ -187,7 +187,7 @@ export default function RebatesPage() {
   const decide = (program, action, extra = {}) => save(program.id, program.id, { method: "POST", body: JSON.stringify({ action, ...extra }) });
   const choose = (program, action) => {
     setFailed(null);
-    return QUESTIONS[action] ? setAsking({ program, action, today: data.today }) : decide(program, action);
+    return QUESTIONS[action] ? setAsking({ program, action, today: data.today, requestId: crypto.randomUUID() }) : decide(program, action);
   };
   const act = { busy, failed, choose, today: data?.today, undo: (id) => save(id, `paid/${id}`, { method: "DELETE" }) };
   const inGroup = (group) => (data?.programs || []).filter((program) => program.group === group);
@@ -205,7 +205,7 @@ export default function RebatesPage() {
           <div className="px-4 pb-4"><Quiet>{data.notRead.join(", ")}</Quiet></div>
         </details>
       )}
-      {asking && <MoneyDialog asking={asking} busy={busy} failure={failed?.message} onClose={() => setAsking(null)} onSave={(extra) => decide(asking.program, asking.action, extra)} />}
+      {asking && <MoneyDialog asking={asking} busy={busy} failure={failed?.message} onClose={() => setAsking(null)} onSave={(extra) => decide(asking.program, asking.action, { ...extra, requestId: asking.requestId })} />}
     </UiSurface>
   );
 }

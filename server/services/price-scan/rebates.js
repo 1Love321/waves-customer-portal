@@ -45,7 +45,8 @@ function toProgram(row, { today, open }) {
     owed: open ? Number(open.amount) : null, claimed: open?.status === 'claimed', claimBy: open ? dateOnlyString(open.claim_by) : null,
   };
   program.step = ['joined', 'skipped'].includes(program.status) ? null : row.step;
-  return { ...program, group: groupOf(program, today) };
+  const isOpen = (!window.opensOn || window.opensOn <= today) && (!window.closesOn || window.closesOn >= today);
+  return { ...program, open: isOpen, group: groupOf(program, today) };
 }
 
 // The nearest date first; a program with no date comes last.
@@ -68,6 +69,7 @@ async function loadRebates({ conn = dbModule, now = new Date() } = {}) {
 
 // ---- what the owner decided -------------------------------------------------
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 
 /** An amount typed by a person, in dollars and cents, or an error they can read. */
@@ -107,7 +109,8 @@ const ACTIONS = {
     if (await openMoney(trx, row).update(values)) return;
     // Points are redeemed without being owed first. Anything else with nothing owed was already marked by an earlier tap.
     if (row.kind !== 'points') throw bad('This one is already marked paid.');
-    await trx(MONEY).insert({ ...values, program_id: row.id });
+    if (!UUID_RE.test(body.requestId)) throw bad('Reload the page and try again.');
+    await trx(MONEY).insert({ ...values, id: body.requestId, program_id: row.id }).onConflict('id').ignore(); // a retry of one save is one payment
   },
 };
 
@@ -130,7 +133,7 @@ async function removePaid(id, { conn = dbModule } = {}) {
 
 /** What `price` comes to after a percent rebate we have joined and that is open today, or null. */
 function afterRebate({ store, price }, programs) {
-  const best = programs.filter((p) => p.group === 'joined' && p.percentBack > 0 && p.store?.toLowerCase() === String(store).toLowerCase())
+  const best = programs.filter((p) => p.status === 'joined' && p.open && p.percentBack > 0 && p.store?.toLowerCase() === String(store).toLowerCase())
     .sort((a, b) => b.percentBack - a.percentBack)[0];
   return best ? { name: best.name, off: Math.round(price * best.percentBack) / 100 } : null;
 }

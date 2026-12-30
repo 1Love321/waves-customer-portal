@@ -32,7 +32,11 @@ test("a payment that does not save keeps the box open with what was typed", asyn
   fireEvent.click(box.getByRole("button", { name: "Save" }));
   expect(await box.findByText("Enter the date.")).toBeTruthy();
   expect(box.getByLabelText("Amount").value).toBe("60");
-  expect(JSON.parse(adminFetch.mock.calls[1][1].body)).toEqual({ action: "paid", amount: 60, on: "2026-12-30" });
+  expect(JSON.parse(adminFetch.mock.calls[1][1].body)).toEqual({ action: "paid", amount: 60, on: "2026-12-30", requestId: expect.any(String) });
+  const first = adminFetch.mock.calls[1][1].body;
+  adminFetch.mockResolvedValueOnce(list([]));
+  fireEvent.click(box.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(adminFetch.mock.calls[2][1].body).toBe(first)); // the same save again, not a second payment
 });
 
 test("a guess says usually, and a program too big for us has no buttons", async () => {

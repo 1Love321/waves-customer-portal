@@ -3,7 +3,7 @@ const SKIP = !process.env.DATABASE_URL;
 const d = SKIP ? describe.skip : describe;
 jest.setTimeout(60000);
 
-jest.mock('../services/admin-alert-compose', () => ({ ...jest.requireActual('../services/admin-alert-compose'), raiseAdminAlert: jest.fn(async () => ({})) }));
+jest.mock('../services/admin-alert-episodes', () => ({ raiseAdminAlertWithReopen: jest.fn(async () => ({})), closeAdminAlertKeys: jest.fn(async () => 1) }));
 
 d('the Rebates list', () => {
   const NOW = new Date('2026-12-30T22:00:00Z');
@@ -62,6 +62,16 @@ d('the Rebates list', () => {
     expect((await list()).paid).toEqual([]);
   }));
 
+  test('one redemption saved twice is one payment, and a second redemption is another', () => seeded({ kind: 'points', status: 'joined', yearly: false, opens_on: null, closes_on: null }, async ({ list, decide }) => {
+    const save = { action: 'paid', amount: 25, on: '2026-12-30', requestId: '11111111-1111-4111-8111-111111111111' };
+    await decide(save);
+    await decide(save);
+    expect((await list()).paid).toHaveLength(1);
+    await decide({ ...save, requestId: '22222222-2222-4222-8222-222222222222' });
+    expect((await list()).paid).toHaveLength(2);
+    await expect(decide({ ...save, requestId: undefined })).rejects.toMatchObject({ status: 400 });
+  }));
+
   test('refuses an amount or a date that cannot be right', () => seeded({}, async ({ decide }) => {
     for (const body of [{ action: 'owed', amount: 0 }, { action: 'owed', amount: 'x' }, { action: 'paid', amount: 5 }, { action: 'paid', amount: 5, on: '2027-01-02' }, { action: 'constructor' }, { action: 'claimed' }]) {
       await expect(decide(body)).rejects.toMatchObject({ status: 400 });
@@ -69,21 +79,29 @@ d('the Rebates list', () => {
   }));
 
   test('only a percent rebate that is joined and open changes what a price comes to', () => {
-    const program = { group: 'joined', name: 'Zorvex Early', store: 'Zorvex Store', percentBack: 3 };
+    const program = { status: 'joined', open: true, group: 'owed', name: 'Zorvex Early', store: 'Zorvex Store', percentBack: 3 };
     expect(rebates.afterRebate({ store: 'zorvex store', price: 100 }, [program])).toEqual({ name: 'Zorvex Early', off: 3 });
-    for (const other of [{ ...program, group: 'open' }, { ...program, store: 'Else' }, { ...program, percentBack: null }]) {
+    for (const other of [{ ...program, status: 'new' }, { ...program, open: false }, { ...program, store: 'Else' }, { ...program, percentBack: null }]) {
       expect(rebates.afterRebate({ store: 'Zorvex Store', price: 100 }, [other])).toBeNull();
     }
   });
 
   const html = (body, status = 200) => async () => new Response(body, { status, headers: { 'content-type': 'text/html' } });
-  const refresh = (trx, fetchImpl, now = NOW) => { const raise = require('../services/admin-alert-compose').raiseAdminAlert; raise.mockClear(); return sources.refreshRebates({ conn: trx, now, fetchImpl }).then((result) => ({ result, raise })); };
+  const refresh = (trx, fetchImpl, now = NOW) => { const raise = require('../services/admin-alert-episodes').raiseAdminAlertWithReopen; raise.mockClear(); return sources.refreshRebates({ conn: trx, now, fetchImpl }).then((result) => ({ result, raise })); };
 
   test('a page with new dates near the expected ones replaces the guess, once a month', () => seeded({ url: 'https://zorvex.example', expected: true, opens_on: '2027-02-01', closes_on: '2027-04-30' }, async ({ trx, one }) => {
     const { result } = await refresh(trx, html('<p>Order by</p><p>February 9, 2027 - May 7, 2027</p><p>June 1, 2027 - June 30, 2027</p>'));
     expect(result.pages).toEqual({ pages: 1, failed: 0 });
     expect(await one()).toMatchObject({ opensOn: '2027-02-09', closesOn: '2027-05-07', expected: false, confirmed: true });
     expect((await refresh(trx, html('')))).toMatchObject({ result: { pages: { pages: 0 } } });
+  }));
+
+  test('new dates keep a choice made for this window and drop one made for a window that is over', () => seeded({ url: 'https://zorvex.example', opens_on: '2026-02-01', closes_on: '2026-04-30', status: 'skipped', status_until: '2026-04-30' }, async ({ trx, one }) => {
+    await refresh(trx, html('<p>February 9, 2027 - May 7, 2027</p>'));
+    expect(await one()).toMatchObject({ closesOn: '2027-05-07', status: 'new' });
+    await trx('rebate_programs').update({ status: 'joined', status_until: '2027-05-07' });
+    await refresh(trx, html('<p>February 9, 2027 - May 14, 2027</p>'), new Date('2027-02-15T13:00:00Z'));
+    expect(await one(new Date('2027-05-10T17:00:00Z'))).toMatchObject({ closesOn: '2027-05-14', status: 'joined' });
   }));
 
   test('two windows that both fit, or a page that is refused, change no date; the refused page is named', () => seeded({ url: 'https://zorvex.example', expected: true, opens_on: '2027-02-01', closes_on: '2027-04-30' }, async ({ trx, one, list }) => {
@@ -111,14 +129,28 @@ d('the Rebates list', () => {
     expect(found).toEqual([expect.objectContaining({ name: 'Zorvex fall rebate', closesOn: '2027-01-20', products: ['Zorvexone SC'], group: 'now' })]);
   }));
 
+  test('a later email with the same subject moves the deadline and keeps the choice', () => seeded({}, async ({ trx, list }) => {
+    await trx('products_catalog').insert({ name: 'Zorvexone SC', category: 'Insecticide', active: true });
+    await email(trx, {});
+    await refresh(trx, html(''));
+    await trx('rebate_programs').where({ source: 'email' }).update({ status: 'joined', status_until: '2027-01-20' });
+    await email(trx, { received_at: new Date('2026-12-30T15:00:00Z'), body_text: 'Zorvexone SC: extended. Offer ends February 10, 2027.' });
+    await refresh(trx, html(''));
+    await email(trx, { received_at: new Date('2026-12-30T16:00:00Z'), body_text: 'Zorvexone SC: do not miss it.' });
+    await refresh(trx, html(''));
+    expect((await list()).programs.find(({ name }) => name === 'Zorvex fall rebate')).toMatchObject({ closesOn: '2027-02-10', status: 'joined', expected: false });
+  }));
+
   test('one bell for what is due, and none when nothing is', () => seeded({ step: 'Register' }, async ({ trx, decide }) => {
     const { raise } = await refresh(trx, html(''));
     expect(raise).toHaveBeenCalledTimes(1);
-    const [, spec, opts] = [...raise.mock.calls[0]];
-    expect(spec).toMatchObject({ action: 'look at 1 rebate', why: 'Zorvex Rewards: register, ends 1/15.' });
-    const again = await refresh(trx, html(''));
-    expect(again.raise.mock.calls[0][2].dedupeKey).toBe(opts.dedupeKey);
+    const [, headline, why, opts] = [...raise.mock.calls[0]];
+    expect([headline, why]).toEqual([expect.stringContaining('look at 1 rebate'), 'Zorvex Rewards: register, ends 1/15.']);
+    expect(opts).toMatchObject({ dedupeKey: 'rebates-due', refreshOnDedupe: true });
+    expect(opts.ringOnRefresh({}, { itemKeys: [...opts.metadata.itemKeys, 'one that left'] })).toBe(false);
+    expect(opts.ringOnRefresh({}, { itemKeys: ['another'] })).toBe(true);
     await decide({ action: 'joined' });
     expect((await refresh(trx, html(''))).raise).not.toHaveBeenCalled();
+    expect(require('../services/admin-alert-episodes').closeAdminAlertKeys).toHaveBeenCalledWith(trx, ['rebates-due'], 'count_zero', expect.anything());
   }));
 });

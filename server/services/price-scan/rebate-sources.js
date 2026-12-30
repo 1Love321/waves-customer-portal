@@ -9,7 +9,9 @@
 const crypto = require('crypto');
 const dbModule = require('../../models/db');
 const logger = require('../logger');
-const { raiseAdminAlert } = require('../admin-alert-compose');
+const { composeAdminAlert } = require('../admin-alert-compose');
+const { raiseAdminAlertWithReopen, closeAdminAlertKeys } = require('../admin-alert-episodes');
+const { nameAnd } = require('./quote-alert');
 const { etDateString, etWeekStart, addETDays, parseETDateTime } = require('../../utils/datetime-et');
 const { dateOnlyString, addDateOnlyDays, diffDateOnlyDays } = require('../../utils/date-only');
 const { PROGRAMS, loadRebates, windowOn } = require('./rebates');
@@ -19,6 +21,7 @@ const PAGE_CHARS = 2000000;
 const AT_ONCE = 4;
 const DRIFT_DAYS = 45; // how far a program's dates move from one year to the next
 const MAIL_DAYS = 8; // the job runs weekly
+const DUE_KEY = 'rebates-due';
 const MAKER_AD_SENDERS = ['pctonline.com'];
 const REBATE_SUBJECT = /\brebates?\b|\bearly[- ]order|\brewards?\b|\badvance(?:d)? order/i;
 
@@ -40,9 +43,11 @@ function fits({ start, end }, row, today) {
   return daysApart(start, known.opensOn) <= DRIFT_DAYS && daysApart(end, known.closesOn) <= DRIFT_DAYS;
 }
 
-async function saveWindow(conn, row, { start, end }) {
-  const status = row.status_until ? { status_until: end } : {}; // the same window with better dates: the choice stays
-  await conn(PROGRAMS).where({ id: row.id }).update({ opens_on: start, closes_on: end, expected: false, confirmed: true, updated_at: conn.fn.now(), ...status });
+// The same window with better dates keeps the owner's choice. A choice made for a window that is over does not carry over.
+async function saveWindow(conn, row, { start, end, expected = false }, today) {
+  const until = dateOnlyString(row.status_until);
+  const choice = until && until < today ? { status: 'new', status_until: null } : { status_until: until && end };
+  await conn(PROGRAMS).where({ id: row.id }).update({ opens_on: start, closes_on: end, expected, confirmed: !expected, updated_at: conn.fn.now(), ...choice });
 }
 
 const pageText = (html) => html.slice(0, PAGE_CHARS).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
@@ -62,7 +67,7 @@ async function checkPage(conn, row, { today, now, fetchImpl }) {
     const { parseDateRange } = require('../procurement/siteone-programs-check');
     const found = (await readPage(row.url, fetchImpl)).split('\n').map(parseDateRange).filter((range) => range && fits(range, row, today));
     const different = new Map(found.map((range) => [`${range.start} ${range.end}`, range]));
-    if (different.size === 1) await saveWindow(conn, row, found[0]);
+    if (different.size === 1) await saveWindow(conn, row, found[0], today);
   } catch (err) {
     read = false;
     logger.warn(`[rebates] ${row.slug}: page not read: ${err.message}`);
@@ -90,19 +95,27 @@ async function readSiteOne({ conn, today }) {
   let updated = 0;
   for (const { name, start, end } of latest?.programs || []) {
     const row = programNamed(name, rows);
-    if (row && fits({ start, end }, row, today)) { await saveWindow(conn, row, { start, end }); updated += 1; }
+    if (row && fits({ start, end }, row, today)) { await saveWindow(conn, row, { start, end }, today); updated += 1; }
   }
   return updated;
 }
 
 // A maker's program we do not have yet, from its own email. The subject says what it is; the owner decides.
+// A later email with the same subject moves its dates; one that gives no end never replaces an end date still to come.
 async function addFromEmail(conn, deal, today) {
   const slug = `email:${crypto.createHash('sha256').update(words(`${deal.store} ${deal.subject}`)).digest('hex').slice(0, 32)}`;
-  const added = await conn(PROGRAMS).insert({
-    slug, name: deal.subject.slice(0, 200), benefit: `Email from ${deal.store}`.slice(0, 300), opens_on: deal.receivedOn, closes_on: deal.endsOn || addDateOnlyDays(today, 30),
-    yearly: false, expected: !deal.endsOn, confirmed: Boolean(deal.endsOn), source: 'email', products: JSON.stringify(deal.products),
-  }).onConflict('slug').ignore().returning('id');
-  return added.length;
+  const window = { start: deal.receivedOn, end: deal.endsOn || addDateOnlyDays(deal.receivedOn, 30), expected: !deal.endsOn };
+  const known = await conn(PROGRAMS).where({ slug }).first();
+  if (known) {
+    const keeps = window.expected && known.confirmed && dateOnlyString(known.closes_on) >= today;
+    if (deal.receivedOn > dateOnlyString(known.opens_on) && !keeps) await saveWindow(conn, known, window, today);
+    return 0;
+  }
+  await conn(PROGRAMS).insert({
+    slug, name: deal.subject.slice(0, 200), benefit: `Email from ${deal.store}`.slice(0, 300), opens_on: window.start, closes_on: window.end,
+    yearly: false, expected: window.expected, confirmed: !window.expected, source: 'email', products: JSON.stringify(deal.products),
+  });
+  return 1;
 }
 
 /** Rebate mail of the last week: newer dates for a program we watch, or a new line when it names something we carry. */
@@ -112,11 +125,11 @@ async function readMail({ conn, now, today }) {
   const catalog = (await conn('products_catalog').where({ active: true }).select('name')).map(({ name }) => name);
   const rows = await conn(PROGRAMS).select('*');
   let added = 0;
-  for (const { text, ...deal } of deals) {
+  for (const { text, ...deal } of deals.reverse()) { // the newest email is read last, so its dates stand
     const row = programNamed(text, rows);
     const start = row && currentWindow(row, today).opensOn;
     if (row) {
-      if (deal.endsOn && fits({ start, end: deal.endsOn }, row, today)) await saveWindow(conn, row, { start, end: deal.endsOn });
+      if (deal.endsOn && fits({ start, end: deal.endsOn }, row, today)) await saveWindow(conn, row, { start, end: deal.endsOn }, today);
       continue;
     }
     const products = matchProducts(text, catalog, { catalog });
@@ -125,18 +138,25 @@ async function readMail({ conn, now, today }) {
   return added;
 }
 
-// One bell for each set of programs under "Do now": it rings again only when a program joins the set.
+// One standing bell for the programs under "Do now". It rings again only when one joins them, never when one leaves, and closes by itself when none is left.
 async function tellDueNow({ conn, now }) {
   const due = (await loadRebates({ conn, now })).programs.filter(({ group }) => group === 'now');
-  if (!due.length) return 0;
+  if (!due.length) {
+    await closeAdminAlertKeys(conn, [DUE_KEY], 'count_zero', { now, resolution: 'No rebate needs anything now' });
+    return 0;
+  }
   const shown = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8))}`;
   const line = ({ name, step, closesOn, expected }) => `${name}${step ? `: ${step.toLowerCase()}` : ''}${closesOn ? `, ${expected ? 'usually ends' : 'ends'} ${shown(closesOn)}` : ''}`;
-  await raiseAdminAlert('system', {
-    area: 'Inventory', action: due.length === 1 ? 'look at 1 rebate' : `look at ${due.length} rebates`, why: `${line(due[0]).slice(0, 108)}.`,
-    severity: 'needs-you', who: 'person', link: '/admin/inventory?tab=rebates', subject: { type: 'check', id: 'rebates-due' }, doneWhen: 'count_zero',
-  }, {
-    bell: true, detail: due.map(line).join('\n'),
-    dedupeKey: `rebates-due:${crypto.createHash('sha256').update(due.map(({ id, closesOn }) => `${id} ${String(closesOn).slice(0, 4)}`).sort().join(' ')).digest('hex').slice(0, 24)}`,
+  const rest = line({ ...due[0], name: '' });
+  const itemKeys = due.map(({ id, closesOn }) => `${id} ${String(closesOn).slice(0, 4)}`).sort();
+  const { headline, why, link, metadata } = composeAdminAlert({
+    area: 'Inventory', action: due.length === 1 ? 'look at 1 rebate' : `look at ${due.length} rebates`, why: nameAnd(due[0].name, `${rest}.`, 'The first one'),
+    severity: 'needs-you', who: 'person', link: '/admin/inventory?tab=rebates', subject: { type: 'check', id: DUE_KEY }, doneWhen: 'count_zero',
+  });
+  await raiseAdminAlertWithReopen('inventory', headline, why, {
+    dedupeKey: DUE_KEY, bell: true, refreshOnDedupe: true, bumpOnRefresh: true, link, detail: due.map(line).join('\n'),
+    ringOnRefresh: (_row, held) => itemKeys.some((key) => !(held?.itemKeys || []).includes(key)),
+    metadata: { ...metadata, itemKeys, count: due.length },
   });
   return due.length;
 }
