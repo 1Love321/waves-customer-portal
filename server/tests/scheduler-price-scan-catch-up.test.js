@@ -1,5 +1,5 @@
 /**
- * Price scan crons (server/services/scheduler.js): the daily tick and the hourly
+ * Price scan crons (server/services/scheduler.js): the daily tick and the
  * catch-up rerun. A failed scan (interrupted / degraded) throws inside the lock so job_health
  * records 'failed'; a clean skip does not. The catch-up reads the job_health row and reruns
  * only when the pure decision says so, behind the same gate.
@@ -51,7 +51,7 @@ function registerCrons(gates = ['cronJobs', 'priceScanWeekly']) {
   isEnabled.mockImplementation((name) => gates.includes(name));
   initScheduledJobs();
   const daily = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '0 6 * * *' && String(fn).includes('runPriceScanBody'));
-  const catchUp = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '20 * * * *' && String(fn).includes('decidePriceScanCatchUp'));
+  const catchUp = cron.schedule.mock.calls.filter(([expression, fn]) => expression === '10,30,50 * * * *' && String(fn).includes('decidePriceScanCatchUp'));
   expect(daily).toHaveLength(1);
   expect(catchUp).toHaveLength(1);
   expect(daily[0][2]).toEqual({ timezone: 'America/New_York' });
@@ -109,7 +109,7 @@ describe('the daily tick', () => {
   });
 });
 
-describe('the hourly catch-up tick', () => {
+describe('the catch-up tick', () => {
   test('gate off: nothing is read or run', async () => {
     mockHealthRow = { last_status: 'failed', last_started_at: ago(2 * HOUR), last_finished_at: ago(HOUR), consecutive_failures: 1 };
     const { catchUp } = registerCrons(['cronJobs']);
@@ -145,6 +145,17 @@ describe('the hourly catch-up tick', () => {
     const { catchUp } = registerCrons();
     await expect(catchUp()).resolves.toBeUndefined();
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Price scan catch-up failed: price scan degraded'));
+  });
+
+  test('a run releases keep cutting short is carried on past three times', async () => {
+    mockHealthRow = {
+      last_status: 'failed', last_started_at: ago(HOUR), last_finished_at: ago(HOUR / 2), consecutive_failures: 9,
+      last_error: 'price scan interrupted: 25 products evaluated, got SIGTERM',
+    };
+    runWeeklyScan.mockResolvedValue({ ok: true, evaluated: 25 });
+    const { catchUp } = registerCrons();
+    await catchUp();
+    expect(runWeeklyScan).toHaveBeenCalledTimes(1);
   });
 
   test('a stalled running row is rerun', async () => {

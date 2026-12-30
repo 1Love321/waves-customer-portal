@@ -4,7 +4,7 @@
 // The scan used to record "success" with nothing scanned and nobody reran it, so
 // the week had no draft. Now a scan that a deploy cuts short (or that mostly hit
 // fetch failures) throws inside runExclusive, which writes job_health 'failed'.
-// An hourly cron reads that row and reruns the scan. The row is the whole retry
+// A cron reads that row and reruns the scan. The row is the whole retry
 // request: nothing is held in memory, so a pass that dies leaves it for the next.
 //
 // This module is the pure decision. The cron (scheduler.js) reads the row, calls
@@ -26,6 +26,10 @@ const MIN_GAP_AFTER_FINISH_MS = 10 * 60 * 1000;
 // rerun. At most this many failures still allow a rerun, so a scan that keeps
 // failing stops after three catch-up attempts until one run succeeds.
 const MAX_CONSECUTIVE_FAILURES = 3;
+// A run a release stopped cleanly saved what it had read, and the next one carries on from there (progress.js). So it may be
+// stopped many more times before the day's prices are all read.
+const MAX_CUT_SHORT = 24;
+const wasCutShort = (row) => /^price scan interrupted:/.test(row.last_error || '');
 
 const toMs = (v) => {
   if (v == null) return NaN;
@@ -45,7 +49,8 @@ function decidePriceScanCatchUp(row, now = Date.now()) {
   const failures = row.consecutive_failures == null ? NaN : Number(row.consecutive_failures);
   const { interruptCountFromError } = require('../../utils/cron-lock');
   const interrupts = typeof interruptCountFromError === 'function' ? interruptCountFromError(row.last_error) : 0;
-  if (!Number.isFinite(failures) || failures > MAX_CONSECUTIVE_FAILURES || interrupts > MAX_CONSECUTIVE_FAILURES) {
+  const allowed = wasCutShort(row) ? MAX_CUT_SHORT : MAX_CONSECUTIVE_FAILURES;
+  if (!Number.isFinite(failures) || failures > allowed || interrupts > MAX_CONSECUTIVE_FAILURES) {
     return { run: false, reason: 'attempts_exhausted' };
   }
   if (row.last_status === 'failed' || row.last_status === 'deploy_interrupted') {
@@ -68,4 +73,5 @@ module.exports = {
   STALLED_RUNNING_MS,
   MIN_GAP_AFTER_FINISH_MS,
   MAX_CONSECUTIVE_FAILURES,
+  MAX_CUT_SHORT,
 };

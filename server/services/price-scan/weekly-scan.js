@@ -59,7 +59,7 @@ function scheduledRun(now = new Date()) {
   // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
   const { savedSpecs, checkSavedPrices } = require('./saved-prices');
   return {
-    day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping,
+    day, scanTheRest: require('./progress').scanTheRest, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping,
     savedSpecs: (db, vendors) => savedSpecs(db, vendors, { isOnHost }),
     checkSavedPrices: (db, found) => checkSavedPrices({ conn: db, found }),
   };
@@ -505,7 +505,7 @@ function throwIfScanFailed(result) {
 
 // Run one scan. Returns a summary; never throws. deps are injectable for tests:
 //   { db, scanMany, createDraft, keepPrices, selectSpecs, scrapableVendors, vendorByName, specs,
-//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping, savedSpecs, checkSavedPrices }   (day, monday: scheduledRun)
+//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping, savedSpecs, checkSavedPrices, scanTheRest }   (day, monday: scheduledRun)
 async function runWeeklyScan(opts = {}) {
   const db = opts.db || dbModule;
   const scanMany = opts.scanMany || runScanMany;
@@ -532,7 +532,7 @@ async function runWeeklyScan(opts = {}) {
     logger.info(`[price-scan] scan (select-only): ${specs.length} products x ${vendors.length} vendors (${vendors.map((v) => v.name).join(', ')})`);
     return { ok: true, selectOnly: true, evaluated: specs.length, vendors: vendors.map((v) => v.name), products: specs.map((s) => s.product.name), generics: genericSpecs.map((s) => s.product.name) };
   }
-  const { savedSpecs, checkSavedPrices } = { ...NO_SAVED, ...opts };
+  const { savedSpecs, checkSavedPrices, scanTheRest } = { ...NO_SAVED, ...opts };
   const savedAgain = await savedSpecs(db, vendors); // needs no SiteOne price to compare with
   if (![...specs, ...genericSpecs, ...savedAgain].length) {
     logger.info('[price-scan] scan: no products with an approved SiteOne baseline to scan');
@@ -545,7 +545,7 @@ async function runWeeklyScan(opts = {}) {
   // that kills Chromium mid-run is recorded as interrupted, not as an empty success.
   const interrupt = watchInterrupt();
   try {
-    return await scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAgain, vendors, opts: { ...opts, checkSavedPrices }, interrupt });
+    return await scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAgain, vendors, opts: { ...opts, checkSavedPrices, scanTheRest }, interrupt });
   } finally {
     interrupt.dispose();
   }
@@ -621,8 +621,11 @@ async function whatWasFound(db, results, opts) {
   return { productsMatched, verifiedTotal, vendorBreakdown, pricesKept };
 }
 
-// Only the scheduled run reads the saved prices again (scheduledRun).
-const NO_SAVED = { savedSpecs: async () => [], checkSavedPrices: async () => null };
+// Only the scheduled run reads the saved prices again, and carries on where an earlier run of its day stopped (scheduledRun).
+const NO_SAVED = {
+  savedSpecs: async () => [], checkSavedPrices: async () => null,
+  scanTheRest: (specs, { scanMany, scanOptions }) => scanMany(specs, scanOptions),
+};
 
 async function scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAgain, vendors, opts, interrupt }) {
   // Decrypt + attach login credentials for any login-adapter vendors (Veseris account pricing).
@@ -630,7 +633,11 @@ async function scanAndStage({ db, scanMany, create, specs, genericSpecs, savedAg
 
   let found;
   try {
-    found = await scanMany([...specs, ...genericSpecs, ...savedAgain], { headless: true });
+    found = await opts.scanTheRest([...specs, ...genericSpecs, ...savedAgain], {
+      scanMany, conn: db, day: opts.day, scanOptions: { headless: true },
+      // Once the server is told to stop, the browser may close under a page: read that product again.
+      isAnswered: (result) => !interrupt.signal && !fetchFailureOf(result),
+    });
   } catch (err) {
     await opts.checkSavedPrices(db, []); // SiteOne's are read without this browser
     if (interrupt.signal) {
