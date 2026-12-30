@@ -250,11 +250,10 @@ async function takePayment(input, who, signIn) {
   if (input.confirmed !== true) return previewPayment(input, who, signIn);
   const approved = input._verified_payment;
   if (!approved?.invoiceId || (input.how === 'saved_card') !== Boolean(approved.paymentMethodId)) return OUTDATED;
-  const path = `/api/admin/invoices/${approved.invoiceId}`;
   // The body of the Cash and Check sheets and of Card on File: the app refuses when the amount is no longer what the card showed.
   const { answer, ...failed } = approved.paymentMethodId
-    ? await callApp('POST', `${path}/charge-card`, signIn, { paymentMethodId: approved.paymentMethodId, expectedTotal: approved.total })
-    : await callApp('POST', `${path}/record-payment`, signIn, { method: input.how, reference: input.check_number || null, note: null, sendReceipt: false, checkoutTender: true, totalSeen: approved.total });
+    ? await callApp('POST', `/api/admin/invoices/${approved.invoiceId}/charge-card`, signIn, { paymentMethodId: approved.paymentMethodId, expectedTotal: approved.total })
+    : await callApp('POST', `/api/admin/invoices/${approved.invoiceId}/record-payment`, signIn, { method: input.how, reference: input.check_number || null, note: null, sendReceipt: false, checkoutTender: true, totalSeen: approved.total });
   return answer ? { success: true, amount: approved.total, how: input.how } : failed;
 }
 
