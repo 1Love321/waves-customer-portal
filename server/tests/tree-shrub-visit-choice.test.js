@@ -65,6 +65,11 @@ describe('both programs on one quote', () => {
     }
     for (const combo of bundle.serviceCadenceCombos || []) {
       const visits = Object.fromEntries(combo.perServiceTreatments.map((line) => [line.service, line.visitsPerYear]));
+      const yearly = combo.perServiceTreatments.reduce((sum, line) => sum + line.displayPrice * line.visitsPerYear, 0);
+      // Cent rounding only: half a cent a visit, and half a cent a month for each service.
+      const rounding = combo.perServiceTreatments.reduce((sum, line) => sum + (line.visitsPerYear + 12) * 0.005, 0);
+      expect(Math.abs(combo.annual - yearly)).toBeLessThanOrEqual(rounding);
+      expect(Math.abs(combo.monthly * 12 - combo.annual)).toBeLessThanOrEqual(0.07);
       for (const [key, tier] of Object.entries(combo.selection)) {
         expect(visits[key]).toBe(bundle.services.find((section) => section.key === key).frequencies.find((entry) => entry.key === tier).visitsPerYear);
       }
