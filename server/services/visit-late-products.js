@@ -64,10 +64,7 @@ async function linesOf(conn, recordId) {
   });
 }
 
-// A record found by customer and day may be another visit's: only one that is this visit's, or no visit's, is read or changed here.
-const isOwnRecord = (record, serviceId) => [undefined, null, serviceId].includes(record?.scheduled_service_id);
-
-// The finished visit, its one record and its lines. `lock` takes the rows in the house order (docs/lock-order.md).
+// The finished visit, its own record (one found by customer and day could be another visit's) and its lines. `lock` takes the rows in the house order (docs/lock-order.md).
 async function loadVisit(conn, serviceId, { lock = false } = {}) {
   const found = await conn('scheduled_services').where({ id: serviceId }).first('customer_id');
   if (!found) throw new LateProductsError(404, 'not_found', 'Visit not found');
@@ -75,10 +72,8 @@ async function loadVisit(conn, serviceId, { lock = false } = {}) {
   if (lock) await customer.clone().forKeyShare().first('id');
   const visit = conn('scheduled_services').where({ id: serviceId });
   const svc = await (lock ? visit.forUpdate() : visit).first();
-  const { resolveServiceRecord } = require('./job-costing');
-  const resolved = await resolveServiceRecord(conn, svc, { scheduled_service_id: true });
-  let record = !resolved.ambiguous && isOwnRecord(resolved.record, svc.id) ? resolved.record : null;
-  if (record && lock) record = await conn('service_records').where({ id: record.id }).forUpdate().first();
+  const own = conn('service_records').where({ scheduled_service_id: svc.id }).orderBy('created_at', 'desc');
+  const record = await (lock ? own.forUpdate() : own).first();
   const service = svc.service_id ? await conn('services').where({ id: svc.service_id }).first('category') : null;
   const line = lineOf(svc, record, service?.category);
   const rows = line ? await linesOf(conn, record.id) : [];
@@ -136,8 +131,8 @@ async function readLateProducts(serviceId, conn = db) {
 
 // ── Reading a save ──────────────────────────────────────────────────────────
 
-// Missing, or a number written as one: `true` or a list is not an amount.
-const readableNumber = (value) => value == null || (['number', 'string'].includes(typeof value) && Number(value) >= 0);
+// Missing, or a plain decimal: `true`, a list, `Infinity` and `0x10` are not gallons or an area.
+const readableNumber = (value) => value == null || value === '' || (['number', 'string'].includes(typeof value) && /^(\d+\.?\d*|\.\d+)$/.test(value));
 
 // What is sent reaches the customer's report as written, so its words pass the report's own screen.
 function unreadableLine(p) {
@@ -230,13 +225,14 @@ async function standingMovements(trx, row, replacing) {
   return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (replacing && row.total_amount == null && metadata.source === AUTOMATIC));
 }
 
-// The count these movements were already in, or null. Beside the completion's own rule (the visit began before it): they were taken off
-// the shelf before it, so a visit with no start time and a count later that day keeps its count too.
+// The count this product was already in, or null. Beside the completion's own rule (the visit began before it): it was taken off the
+// shelf before it, or the visit was finished before it, so a visit with no start time and a count later that day keeps its count too.
 async function countedSince(trx, { svc, record }, productId, movements) {
-  const { stockHoldFor, latestCount } = require('./inventory-count-guard');
+  const { stockHoldFor, recentCounts, countFor } = require('./inventory-count-guard');
   const hold = await stockHoldFor(trx, productId, { scheduledService: svc, serviceRecord: record });
-  const count = hold ? null : await latestCount(trx, productId);
-  if (!count || !movements.every((movement) => new Date(movement.created_at) < count.countedAt)) return hold;
+  const count = hold ? null : countFor(await recentCounts(trx, productId), svc.technician_id);
+  const usedBy = movements.length ? movements.map((movement) => movement.created_at) : [svc.completed_at || svc.actual_end_time || record.ended_at];
+  if (!count || !usedBy.every((time) => time && new Date(time) < count.countedAt)) return hold;
   return { stockUnchanged: 'used_before_latest_count', countMovementId: count.id, countedAt: count.countedAt.toISOString() };
 }
 
@@ -250,7 +246,6 @@ async function undoStock(trx, { svc, record, actor }, row, { replacing = true } 
   const undo = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
     .whereRaw("metadata->>'stockUnchanged' IS NOT NULL").first('metadata');
   const held = undo ? { stockUnchanged: undo.metadata.stockUnchanged, countMovementId: undo.metadata.countMovementId, countedAt: undo.metadata.countedAt } : null;
-  if (!movements.length) return { ids: [], stockHold: held };
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
   const hold = held || await countedSince(trx, { svc, record }, product.id, movements);
@@ -487,10 +482,10 @@ async function writeChanges(trx, visit, sent, saveKey) {
   const inputs = [...plan.added, ...plan.edited.map(({ input }) => input)];
   const { vetProductAmounts, canonicalizeProductLines } = completion();
   canonicalizeProductLines(inputs);
+  // As the column keeps it, so the limits, stock, nutrients and the record judge and count one amount.
+  for (const p of inputs) if (p.totalAmount > 0 && readableNumber(p.totalAmount)) p.totalAmount = Number(Number(p.totalAmount).toFixed(3));
   const refusal = await vetProductAmounts(trx, { products: inputs, rowIdentity: (p) => p.id || p.productId });
   if (refusal) throw new LateProductsError(refusal.status, refusal.body.code, refusal.body.error, { productId: refusal.body.productId });
-  // As the column keeps it, so stock, nutrients and the record count one amount.
-  for (const p of inputs) if (p.totalAmount > 0) p.totalAmount = Number(p.totalAmount.toFixed(3));
   const changes = [];
   for (const row of plan.removed) changes.push(await removeLine(trx, visit, row));
   const removedIds = plan.removed.map((row) => row.id);

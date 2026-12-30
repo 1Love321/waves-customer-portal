@@ -290,10 +290,15 @@ postgres('products saved on a finished visit', () => {
     await finish(f, [line(f, 'first', 3)]);
     await mockPg('scheduled_services').where({ id: f.serviceId }).update({ arrived_at: null, check_in_time: null, actual_start_time: null });
     await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ started_at: null });
-    await mockPg('products_catalog').where({ id: f.productIds.first }).update({ inventory_on_hand: 50 });
-    await mockPg('product_inventory_movements').insert({ product_id: f.productIds.first, movement_type: 'correction', quantity: -47, unit: 'fl_oz',
-      stock_before: 97, stock_after: 50, metadata: { source: 'owner_count' } });
+    for (const key of ['first', 'late']) {
+      await mockPg('products_catalog').where({ id: f.productIds[key] }).update({ inventory_on_hand: 50 });
+      await mockPg('product_inventory_movements').insert({ product_id: f.productIds[key], movement_type: 'correction', quantity: -47, unit: 'fl_oz',
+        stock_before: 97, stock_after: 50, metadata: { source: 'owner_count' } });
+    }
     const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    // The visit was finished before the count, so a product nobody had entered was in it too.
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect(await stock(f, 'late')).toBe(50);
     for (const totalAmount of [9, 4]) {
       await save(f, { products: [{ id, productId, totalAmount }] });
       expect(await stock(f, 'first')).toBe(50);
@@ -301,6 +306,26 @@ postgres('products saved on a finished visit', () => {
     await save(f, { removed: [id] });
     await save(f, { products: [line(f, 'first', 2)] });
     expect(await stock(f, 'first')).toBe(50);
+  });
+
+  test("with stock per truck a correction moves the visit's truck by the difference, and only a count of that truck holds it", async () => {
+    f = await seed();
+    const { rows: [{ now: startedAt }] } = await mockPg.raw('SELECT clock_timestamp() AS now');
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    const onTruck = async () => {
+      const products = await mockPg('products_catalog').where({ id: productId }).select('id', 'name', 'inventory_unit');
+      return (await require('../services/truck-stock').amountsSinceStart({ technicianIds: [f.techId], products, startedAt }, mockPg))[0].amount;
+    };
+    expect(await onTruck()).toBe(-3);
+    const count = (technicianId) => mockPg('product_inventory_movements').insert({ product_id: productId, technician_id: technicianId, movement_type: 'correction', quantity: 0,
+      unit: 'fl_oz', stock_before: 97, stock_after: 97, metadata: { source: 'owner_count', truckId: randomUUID(), countedAt: new Date().toISOString() } });
+    await count(null);
+    await save(f, { products: [{ id, productId, totalAmount: 5 }] });
+    expect([await stock(f, 'first'), await onTruck()]).toEqual([95, -5]);
+    await count(f.techId);
+    await save(f, { products: [{ id, productId, totalAmount: 9 }] });
+    expect(await stock(f, 'first')).toBe(95);
   });
 
   // What a pest recap leaves (pest-recap.js): its lines deleted and written again without their amounts, the amount kept on the history.
@@ -561,7 +586,7 @@ postgres('products saved on a finished visit', () => {
   test('words the report may not print are refused', async () => {
     f = await seed();
     await finish(f, []);
-    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }, { areaUnit: 'yard with a dog' }, { areaValue: true, areaUnit: 'sqft' }, { sprayedGallons: [2] }]) {
+    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }, { areaUnit: 'yard with a dog' }, { areaValue: true, areaUnit: 'sqft' }, { sprayedGallons: [2] }, { areaValue: '0x10', areaUnit: 'sqft' }, { sprayedGallons: 'Infinity' }]) {
       await expect(save(f, { products: [line(f, 'late', 4, more)] })).rejects.toMatchObject({ code: 'invalid_products' });
     }
   });
@@ -670,6 +695,10 @@ postgres('products saved on a finished visit', () => {
       const found = await resolveServiceRecord(mockPg, await mockPg('scheduled_services').where({ id: other }).first(), { scheduled_service_id: true });
       expect([found.record?.id, found.ambiguous]).toEqual([(await record(f)).id, false]);
       expect(await readLateProducts(other)).toMatchObject({ eligible: false });
+      // Nor one whose own visit is gone.
+      await mockPg('service_records').where({ id: found.record.id }).update({ scheduled_service_id: null });
+      expect(await readLateProducts(other)).toMatchObject({ eligible: false });
+      await mockPg('service_records').where({ id: found.record.id }).update({ scheduled_service_id: f.serviceId });
     } finally {
       await mockPg('scheduled_services').where({ id: other }).del();
     }
