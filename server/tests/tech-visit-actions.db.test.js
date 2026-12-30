@@ -223,6 +223,15 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(asked).toEqual([]);
   });
 
+  test('a saved card gets a receipt; account credit that covers the whole bill does not', async () => {
+    await trx('scheduled_services').where({ id: mine.id }).update({ status: 'completed' });
+    await trx('service_records').insert({ customer_id: mine.customer_id, scheduled_service_id: mine.id, technician_id: TECH, service_date: mine.scheduled_date, service_type: 'Pest Control', status: 'completed' });
+    app['/cards'] = [200, { cards: [{ id: randomUUID(), brand: 'visa', last_four: '4242' }] }];
+    const card = (quote) => { app['/charge-card-quote'] = [200, { quote }]; return run('take_visit_payment', { invoice_id: bill.id, how: 'saved_card' }); };
+    expect(words(await card({ total: 153.32, surcharge: 4.32, coveredByCredit: false }))).toContain('The customer gets a receipt');
+    expect(words(await card({ total: 0, projectedCreditApplied: 149, coveredByCredit: true }))).toContain('No receipt is sent');
+  });
+
   test.each(['orphan', 'ambiguous', 'in_progress'])('a charge the app calls %s is never said to have failed', async (flag) => {
     app['/charge-card'] = [409, { error: 'DO NOT charge again until an admin checks Stripe.', [flag]: true }];
     const tap = { how: 'saved_card', confirmed: true, _verified_payment: { invoiceId: bill.id, total: 149, paymentMethodId: randomUUID() } };

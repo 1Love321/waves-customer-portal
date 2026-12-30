@@ -269,7 +269,7 @@ async function previewPayment(input, who, signIn) {
   if (noCard) return noCard;
   return {
     ...shown, total: quote.total, card_fee: quote.surcharge || 0, credit: quote.projectedCreditApplied || 0, saved_card: cardName(card),
-    notifies_customer: true, _version: { invoiceId: bill.id, total: quote.total, paymentMethodId: card.id },
+    notifies_customer: quote.coveredByCredit !== true, _version: { invoiceId: bill.id, total: quote.total, paymentMethodId: card.id },
   };
 }
 
