@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { FieldSwitchRow } from "../tech/FieldSwitch";
 import { createPortal } from "react-dom";
 import { visitMoneySummary } from "../../pages/tech/visitBrief";
 import { useAdminPortalShellClass } from "../tech/fieldPortal";
@@ -110,10 +111,7 @@ export default function CompletionPricingCard({ service, adminFetch, onReviewCha
       <TierStatus data={data} />
       {data.lines.map((line) => <ServicePrice key={line.jobLineId} line={line} apply={apply} />)}
       {data.appointmentDiscount && <div style={{ padding: "0 16px", borderTop: `1px solid ${border}` }}><DiscountRow discount={(apply && data.proposedAppointmentDiscount) || data.appointmentDiscount} note="Entire appointment · Already recorded" /></div>}
-      {data.canApply && <label style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 16px", borderTop: `1px solid ${border}`, cursor: disabled ? "default" : "pointer" }}>
-        <input type="checkbox" checked={apply} disabled={disabled} onChange={(event) => setApply(event.target.checked)} style={{ width: 20, height: 20, accentColor: `var(--cp-accent, ${ink})`, flexShrink: 0 }} />
-        <span>Apply eligible discounts when completing<div style={{ color: muted, marginTop: 3 }}>This application only. Nothing is saved yet.</div></span>
-      </label>}
+      {data.canApply && <FieldSwitchRow style={{ padding: "12px 16px", borderTop: `1px solid ${border}` }} label="Apply eligible discounts when completing" detail="This application only. Nothing is saved yet." checked={apply} disabled={disabled} onChange={setApply} />}
       <JobCharge service={service} data={data} apply={apply} />
     </>}
     {sourceOpen && <EstimateSourceDialog data={data} onClose={closeSource} returnFocusRef={sourceButtonRef} />}
