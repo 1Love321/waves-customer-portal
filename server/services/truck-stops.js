@@ -133,7 +133,7 @@ const stopsToCome = async ({ date, technicianId, now, conn }) => conn('calendar_
   .modify((q) => {
     if (technicianId) q.where({ assigned_to_id: technicianId });
     if (date <= etDateString(now)) q.where('reminder_date', '>=', etDateString(now)).where('reminder_time', '>', clock(minuteOf(now)));
-  }).orderBy('reminder_time').select('id', 'assigned_to_id', 'stop_key', 'lat', 'lng', 'reminder_time');
+  }).orderBy('reminder_time').select('id', 'assigned_to_id', 'stop_key', 'lat', 'lng', 'reminder_time', 'duration_minutes');
 
 /**
  * After an Optimize: each stop still to come that day finds its best place in the new order, on the same day. One that fits nowhere
@@ -150,10 +150,10 @@ async function refitStop(stop, { date, now, conn }) {
   await conn.transaction(async (trx) => {
     await lockTechDays(trx, [{ techId: stop.assigned_to_id, date }]);
     const route = await loadRouteDay({ technicianId: stop.assigned_to_id, date, now, without: stop.id, conn: trx });
-    const slot = bestSlot(route, { lat: Number(stop.lat), lng: Number(stop.lng), hours });
-    // Only as it was read: one someone moved, handed over or re-addressed meanwhile keeps what they gave it.
-    const asRead = { id: stop.id, status: 'active', reminder_date: date, assigned_to_id: stop.assigned_to_id, reminder_time: stop.reminder_time, lat: stop.lat, lng: stop.lng };
-    if (slot) await trx('calendar_reminders').where(asRead).update({ reminder_time: clock(slot.startMin), updated_at: new Date() });
+    const slot = bestSlot(route, { lat: Number(stop.lat), lng: Number(stop.lng), hours, minutes: stop.duration_minutes });
+    // Only as it was read: one someone moved, handed over, made longer or re-addressed meanwhile keeps what they gave it.
+    const { id, assigned_to_id, reminder_time, duration_minutes, lat, lng } = stop;
+    if (slot) await trx('calendar_reminders').where({ id, status: 'active', reminder_date: date, assigned_to_id, reminder_time, duration_minutes, lat, lng }).update({ reminder_time: clock(slot.startMin), updated_at: new Date() });
   });
 }
 

@@ -58,9 +58,10 @@ async function loadRouteDay({ technicianId, date, now = new Date(), without = nu
   const from = arrivalRoute.resolvePlacementOrigin({ date, now, home, activeStop, rampExtraMinutes }, false, leaves, null, rows, fail);
   const stops = from && arrivalRoute.groupRouteStops(from.pending);
   if (!stops) throw stopError(refusal(from ? { code: 'no_pin' } : fail.cause));
+  const free = activeStop ? from.startMin : minuteOf(now); // the visit under way is finished first
   return {
     stops, origin: { lat: Number(from.origin.lat), lng: Number(from.origin.lng) }, home, startMin: from.startMin,
-    nowMin: date === etDateString(now) ? minuteOf(now) : 0, blocks: arrivalRoute.blockedIntervalsFor(blocks, technicianId),
+    freeMin: date === etDateString(now) ? free : 0, blocks: arrivalRoute.blockedIntervalsFor(blocks, technicianId),
   };
 }
 
@@ -83,7 +84,7 @@ function nothingLater(before, after) {
 function asReminder(place, startMin) {
   return {
     id: ERRAND, reminderId: ERRAND, source: 'calendar_reminder', lat: place.lat, lng: place.lng,
-    startMin, reminderStartMin: startMin, endMin: startMin + STOP_MINUTES, durationMinutes: STOP_MINUTES,
+    startMin, reminderStartMin: startMin, endMin: startMin + place.minutes, durationMinutes: place.minutes,
   };
 }
 
@@ -96,8 +97,8 @@ function fitsAsSaved(sim, day, closes) {
 }
 
 const errandAt = (place) => ({
-  id: ERRAND, lat: place.lat, lng: place.lng, estimated_duration_minutes: STOP_MINUTES,
-  arrivalRange: place.hours ? { startMin: place.hours[0], endMin: place.hours[1] - STOP_MINUTES } : null,
+  id: ERRAND, lat: place.lat, lng: place.lng, estimated_duration_minutes: place.minutes,
+  arrivalRange: place.hours ? { startMin: place.hours[0], endMin: place.hours[1] - place.minutes } : null,
 });
 
 function slotBefore(day, place, before, at) {
@@ -106,7 +107,7 @@ function slotBefore(day, place, before, at) {
   if (!arrival || arrival.lateMinutes > 0) return null;
   const startMin = Math.ceil(arrival.arrivalMin / 5) * 5;
   const closes = place.hours?.[1] ?? 20 * 60;
-  if (startMin + STOP_MINUTES > closes) return null;
+  if (startMin + place.minutes > closes) return null;
   const after = simulate(day, day.stops, [...day.blocks, asReminder(place, startMin)]);
   if (!after || !nothingLater(before, after) || !fitsAsSaved(after, day, closes)) return null;
   return { startMin, addedMin: Math.max(0, Math.round(after.travelMin - before.travelMin)) };
@@ -116,17 +117,21 @@ function slotBefore(day, place, before, at) {
 // usual that day. Done before its usual start, so every route reader draws the rest of the day as it was.
 function openingSlot(day, place, before) {
   const opens = place.hours[0];
-  const leaves = opens + STOP_MINUTES;
+  const leaves = opens + place.minutes;
   const [{ driveMin }] = simulate({ ...day, startMin: 0 }, [errandAt(place)], []).arrivals;
   const taken = day.blocks.some((block) => block.startMin < leaves && block.endMin > opens - driveMin); // on the drive there too
-  if (taken || leaves > day.startMin || day.nowMin + driveMin > opens) return null;
+  if (taken || leaves > day.startMin || day.freeMin + driveMin > opens) return null;
   const after = simulate({ ...day, origin: place, startMin: leaves }, day.stops);
   if (!after || !nothingLater(before, after)) return null;
   return { startMin: opens, addedMin: Math.max(0, Math.round(driveMin + after.travelMin - before.travelMin)) };
 }
 
-/** The best time for `place` ({ lat, lng, hours: [open, close], or null for gas }): { startMin, addedMin }, or null when none fits. */
-function bestSlot(day, place) {
+/**
+ * The best time for a stop: { startMin, addedMin }, or null when none fits. `hours`: [open, close], or null for gas. `minutes`: how
+ * long it takes.
+ */
+function bestSlot(day, { minutes = STOP_MINUTES, ...where }) {
+  const place = { ...where, minutes };
   const before = simulate(day, day.stops);
   if (!before) return null;
   const slots = [...day.stops, null].map((_, at) => slotBefore(day, place, before, at)).filter(Boolean);

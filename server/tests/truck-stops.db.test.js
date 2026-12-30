@@ -117,6 +117,22 @@ postgres('stops added to a day', () => {
       expect(await add()).toMatchObject({ date, time: '07:00' });
     });
 
+    test('an early visit still under way is finished first', async () => {
+      const halfPastSix = new Date('2031-03-05T11:30:00Z');
+      const [first] = await trx('scheduled_services').where({ technician_id: sam, scheduled_date: date }).orderBy('window_start');
+      expect(await add({ now: halfPastSix })).toMatchObject({ date, time: '07:00' });
+      await trx('calendar_reminders').where({ assigned_to_id: sam }).delete();
+      await trx('scheduled_services').where({ id: first.id }).update({ status: 'on_site', arrived_at: '2031-03-05T11:15:00Z', estimated_duration_minutes: 105 });
+      await expect(add({ now: halfPastSix })).rejects.toThrow('It does not fit in the next 7 days.');
+    });
+
+    test('an hour there does not fit before the first visit', async () => {
+      const day = await loadRouteDay({ technicianId: sam, date, now, conn: trx });
+      const store = { ...EAST, hours: [7 * 60, 16 * 60] };
+      expect(bestSlot(day, store)).toMatchObject({ startMin: 7 * 60 });
+      expect(bestSlot(day, { ...store, minutes: 60 })).toBeNull();
+    });
+
     test('gas goes after the last visit', async () => {
       const before = await reached();
       expect(minutes((await add({ stopKey: 'gas', station: { placeId: 'synthetic-nearby-one', ...EAST } })).time)).toBeGreaterThan(16 * 60 + 45);
@@ -143,7 +159,7 @@ postgres('stops added to a day', () => {
 
   test('the store is still open when the stop ends, in the route as it will be saved', () => {
     const home = { lat: 27.4402, lng: -82.361 };
-    const day = { stops: [{ id: 'v', ...home, window_start: '15:00:00', window_end: null, estimated_duration_minutes: 10 }], origin: home, home, startMin: 15 * 60 + 5, nowMin: 15 * 60 + 5, blocks: [] };
+    const day = { stops: [{ id: 'v', ...home, window_start: '15:00:00', window_end: null, estimated_duration_minutes: 10 }], origin: home, home, startMin: 15 * 60 + 5, freeMin: 15 * 60 + 5, blocks: [] };
     // Past the visit first, the van would reach it eight minutes after its time: inside a reminder's ten minutes, and leave at 4:03.
     const store = (close) => ({ lat: home.lat - 11.5 / 69, lng: home.lng, hours: [7 * 60, close] });
     expect(bestSlot(day, store(16 * 60))).toBeNull();
@@ -152,7 +168,7 @@ postgres('stops added to a day', () => {
 
   test('a stop is never saved across time that is blocked off', () => {
     const home = { lat: 27.4402, lng: -82.361 };
-    const day = { stops: [{ id: 'v', ...home, window_start: '08:00:00', window_end: null, estimated_duration_minutes: 10 }], origin: home, home, startMin: 8 * 60, nowMin: 0,
+    const day = { stops: [{ id: 'v', ...home, window_start: '08:00:00', window_end: null, estimated_duration_minutes: 10 }], origin: home, home, startMin: 8 * 60, freeMin: 0,
       blocks: [{ id: 'b', startMin: 8 * 60 + 25, endMin: 9 * 60 + 25 }] };
     // Planned at 8:10 it would look clear of the block, but the van reaches it after the visit, at 8:19, and is there until 8:34.
     const slot = bestSlot(day, { lat: home.lat - 0.5 / 69, lng: home.lng, hours: [7 * 60, 16 * 60] });
@@ -302,6 +318,18 @@ postgres('stops added to a day', () => {
       expect(await timeOf(theirs)).not.toBe(theirs.time);
     });
 
+    test('a stop someone made longer is placed at its own length', async () => {
+      const stop = trx('calendar_reminders').where({ id: mine.id });
+      await optimize();
+      await stop.clone().update({ status: 'dismissed' });
+      const without = await reached();
+      await stop.clone().update({ status: 'active', duration_minutes: 60 });
+      await refitStops({ date, now, conn: trx });
+      // A quarter of an hour fits before the first visit; an hour does not.
+      expect(minutes(await timeOf(mine))).toBeGreaterThan(9 * 60);
+      expect(await reached()).toEqual(without);
+    });
+
     test('nothing moves when nothing changed, when it fits nowhere, once its time has passed, or when the day cannot be read', async () => {
       const keeps = async (at = now) => { await refitStops({ date, now: at, conn: trx }); expect(await timeOf(mine)).toBe(mine.time); };
       await keeps();
@@ -318,6 +346,7 @@ postgres('stops added to a day', () => {
       ['moved to another day', () => ({ reminder_date: '2031-03-06' })],
       ['given to someone else', () => ({ assigned_to_id: alex })],
       ['given another address', () => ({ lat: null, lng: null })],
+      ['made longer', () => ({ duration_minutes: 60 })],
     ])('a stop %s while its new place is worked out keeps its time', async (_what, edit) => {
       await optimize();
       lockTechDays.mockImplementationOnce(async (conn) => { await conn('calendar_reminders').where({ id: mine.id }).update(edit()); });
