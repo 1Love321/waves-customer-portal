@@ -24,7 +24,7 @@ const Bring = ({ gear }) => <>
     <Piece of={gear.gloves} />
     <Piece of={gear.safety_glasses} note="Attic, crawlspace" />
   </RowCard>
-  <RowCard title="Paper"><Piece of={gear.wdo_notice} note="Not the termite protection sticker" /></RowCard>
+  <RowCard title="Paper"><Piece of={gear.wdo_notice} /></RowCard>
 </>;
 
 const Check = () => <>
@@ -71,8 +71,8 @@ const Identify = () => <>
 const Finish = ({ gear }) => <>
   <SheetRows title="Photos" lines={["Outside: the slab edge or a wall", "Inside: garage wall, plumbing or attic", "Each sign: the room, then close up with the tape measure", "Each blocked area"]} />
   <RowCard title="Notice">
-    <Piece of={gear.wdo_notice} note="By the attic or crawlspace opening, or on the electrical panel" />
-    <OpenRow name="It must show" note="Company name, address and today’s date" />
+    <Piece of={gear.wdo_notice} note="On the electrical panel" />
+    <OpenRow name="Fill in" note="WDO inspection date and the address. Leave the treatment lines blank" />
   </RowCard>
   <SheetRows title="Say in your note" lines={["Live termites, old damage or no termites", "Which termites, and where", "Checked everywhere, or what you could not check and why"]} />
   <RowCard title="Termites found">

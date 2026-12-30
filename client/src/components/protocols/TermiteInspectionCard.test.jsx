@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import StepCard from "./StepCard";
 
 afterEach(cleanup);
-const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "WDO inspection notice" };
+const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "Termite protection notice" };
 const gear = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [key, { name, photo: null }]));
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
 const part = (title) => within(screen.getByRole("region", { name: title }));
@@ -31,7 +31,8 @@ it("tells a termite with wings from an ant, and live termites from old damage", 
 
 it("finishes with what Complete service waits for: the notice, what was found and what could not be checked", () => {
   tab("Finish");
-  expect(part("Notice").getByText("WDO inspection notice")).toBeInTheDocument();
+  expect(part("Notice").getByText("Termite protection notice")).toBeInTheDocument();
+  expect(part("Notice").getByText(/Leave the treatment lines blank/)).toBeInTheDocument();
   expect(part("Say in your note").getByText("Checked everywhere, or what you could not check and why")).toBeInTheDocument();
   expect(part("Termites found").getByText("The office checks and sends it")).toBeInTheDocument();
   expect(screen.queryByText(/FDACS|state form/)).not.toBeInTheDocument();

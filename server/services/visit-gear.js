@@ -96,7 +96,7 @@ const GEAR = {
   tape_measure: { name: 'Tape measure', machine: 'Stanley PowerLock 25 ft tape measure' },
   marking_flags: { name: 'Marking flags', machine: 'Zozen orange marking flags' },
   treatment_sticker: { name: 'Treatment sticker', machine: 'termite protection notice sticker' },
-  wdo_notice: { name: 'WDO inspection notice', machine: 'wdo-inspection-notice-sticker' },
+  wdo_notice: { name: 'Termite protection notice', machine: 'termite protection notice sticker' },
   drill: { name: 'Drill, 3/8 and 9/32 in bits, #4 and #3 plugs', machine: 'Milwaukee M18 drill driver' },
   palm_test_kit: { name: 'Drill, 5/16 in bit and palm test kit', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
