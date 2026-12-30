@@ -2306,8 +2306,8 @@ function OrderOutNote({ late }) {
   return (
     <span className="col-span-full text-ink-secondary text-ui-body">
       {late
-        ? "Late auto-order — receive it, or record a vendor cancellation."
-        : "Order out — receive it when it arrives, or record a vendor cancellation."}
+        ? "Late auto-order. Receive it, or record a vendor cancellation."
+        : "Order out. Receive it when it arrives, or record a vendor cancellation."}
     </span>
   );
 }
@@ -2843,7 +2843,7 @@ function RegistryTab({ showToast }) {
                     </Field>
                   </div>
 
-                  <Field label="Public Summary (why we use it — 1-2 sentences)">
+                  <Field label="Public Summary (why we use it, 1-2 sentences)">
                     <Textarea
                       value={form.publicSummary}
                       onChange={(e) =>
@@ -2898,7 +2898,7 @@ function RegistryTab({ showToast }) {
                           }))
                         }
                         rows={2}
-                        placeholder="Safe once dry — technician confirms timing"
+                        placeholder="Safe once dry, technician confirms timing"
                         className="resize-y"
                       />
                     </Field>
@@ -3030,8 +3030,8 @@ function ApprovalsTab({ showToast, onUpdate, hideEmpty }) {
       if (failed.length || skipped.length) {
         showToast(
           `${verb} ${result?.processed ?? 0} of ${selected.size}` +
-            `${failed.length ? ` — ${failed.length} failed (kept selected)` : ""}` +
-            `${skipped.length ? ` — ${skipped.length} already decided` : ""}`,
+            `${failed.length ? `, ${failed.length} failed (kept selected)` : ""}` +
+            `${skipped.length ? `, ${skipped.length} already decided` : ""}`,
         );
         if (samePage) setSelected(new Set(failed));
       } else {

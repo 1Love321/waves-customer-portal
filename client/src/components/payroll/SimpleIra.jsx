@@ -91,7 +91,7 @@ export function SimpleIraDialog({ call, technician, onClose, onSaved }) {
         <div className="sm:col-span-2">
           <SwitchRow label="Takes part in the SIMPLE IRA" checked={form.participant} onChange={participant => setForm(prev => ({ ...prev, participant }))} />
           {!form.participant && (
-            <p role="note" className="mt-2 rounded-sm border-hairline border-amber-300 bg-amber-50 px-3 py-2 text-ui-caption text-amber-900">
+            <p role="note" className="mt-2 text-14 text-alert-fg">
               Turn off only if this employee is not eligible for Waves&apos; SIMPLE IRA plan. An eligible employee who saves $0 from each check must stay on with &ldquo;Nothing (only the 2% from Waves)&rdquo; so payroll still accrues Waves&apos; required 2% contribution.
             </p>
           )}

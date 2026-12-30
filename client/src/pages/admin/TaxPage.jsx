@@ -761,7 +761,7 @@ export function ExpensesTab() {
     try {
       if (
         !(await ask(
-          `AI-categorize up to 20 of the ${uncategorizedCount} uncategorized ${yearFilter} expenses into Schedule C categories? Each pick is recorded and reviewable — run again to continue through the backlog.`,
+          `AI-categorize up to 20 of the ${uncategorizedCount} uncategorized ${yearFilter} expenses into Schedule C categories? Each pick is recorded and reviewable. Run again to continue through the backlog.`,
           { confirmLabel: "Categorize" },
         ))
       ) {
@@ -777,7 +777,7 @@ export function ExpensesTab() {
           }),
         });
         await inform(
-          `Categorized ${r.applied} of ${r.processed} — ${r.remaining} uncategorized remaining${r.remaining > 0 ? " (run again to continue)" : ""}`,
+          `Categorized ${r.applied} of ${r.processed}, ${r.remaining} uncategorized remaining${r.remaining > 0 ? " (run again to continue)" : ""}`,
         );
         load();
       } catch (e) {
@@ -1135,7 +1135,7 @@ export function FilingCalendarTab({ onSaved }) {
           const amt = Number(entered);
           if (entered.trim() === "" || !Number.isFinite(amt) || amt < 0) {
             return inform(
-              "Enter a valid non-negative amount — a filing cannot be marked paid without one.",
+              "Enter a valid non-negative amount. A filing cannot be marked paid without one.",
             );
           }
           update.amountPaid = amt;
@@ -1152,7 +1152,7 @@ export function FilingCalendarTab({ onSaved }) {
           if (conf === null) return;
           if (payrollRow && conf.trim() === "") {
             return inform(
-              "Enter the confirmation number — a payroll filing cannot be marked done without one.",
+              "Enter the confirmation number. A payroll filing cannot be marked done without one.",
             );
           }
           if (conf.trim() !== "") update.confirmationNumber = conf.trim();
@@ -1942,13 +1942,13 @@ export function MileageTab() {
             purpose,
           }),
         });
-        let msg = `${r.updated} trip${r.updated === 1 ? "" : "s"} marked ${purpose}${purpose === "business" ? ` — ${fmtM(r.deductionTotal)} in deductions` : ""}`;
+        let msg = `${r.updated} trip${r.updated === 1 ? "" : "s"} marked ${purpose}${purpose === "business" ? `, ${fmtM(r.deductionTotal)} in deductions` : ""}`;
         // Surface the honest edges the server reports, rather than a bare success.
         if (r.skippedNoRate) {
-          msg += `\n\n⚠ ${r.skippedNoRate} trip${r.skippedNoRate === 1 ? "" : "s"} left UNCLASSIFIED — no verified IRS rate for their date yet. Add the published rate, then reclassify.`;
+          msg += `\n\n${r.skippedNoRate} trip${r.skippedNoRate === 1 ? "" : "s"} left UNCLASSIFIED: no verified IRS rate for their date yet. Add the published rate, then reclassify.`;
         }
         if (r.summaryRecomputeFailures) {
-          msg += `\n\n⚠ Mileage summaries for ${r.summaryRecomputeFailures} day/month bucket${r.summaryRecomputeFailures === 1 ? "" : "s"} could not be recomputed — dashboards may be briefly stale (the classification itself is saved). Re-run Sync to repair.`;
+          msg += `\n\nMileage summaries for ${r.summaryRecomputeFailures} day/month bucket${r.summaryRecomputeFailures === 1 ? "" : "s"} could not be recomputed. Dashboards may be briefly stale (the classification itself is saved). Re-run Sync to repair.`;
         }
         await inform(msg);
         load();
@@ -2690,8 +2690,8 @@ function syncSummary(sync) {
   if (sync.flagged) parts.push(`${sync.flagged} reviewed rows flagged`);
   let text = `Synced: ${parts.join(", ")}`;
   if (sync.matching)
-    text += ` — ${sync.matching.payoutsLinked} payouts + ${sync.matching.expensesLinked} expenses matched`;
-  if (sync.matchingError) text += ` — ${sync.matchingError}`;
+    text += `, ${sync.matching.payoutsLinked} payouts + ${sync.matching.expensesLinked} expenses matched`;
+  if (sync.matchingError) text += `. ${sync.matchingError}`;
   return text;
 }
 
@@ -2706,7 +2706,7 @@ function accountsChangedNotice(r) {
       ? "Confirm the accounts below: turn on Import for each account to sync, check its start date, then click Save and sync."
       : `No new account was shared.${r?.sync ? ` ${syncSummary(r.sync)}.` : ""}`,
     lost.length
-      ? `The bank no longer shares ${lost.join(", ")}, so no new transactions arrive for ${them} — click Add accounts again and tick ${them}.`
+      ? `The bank no longer shares ${lost.join(", ")}, so no new transactions arrive for ${them}. Click Add accounts again and tick ${them}.`
       : "",
   ]
     .filter(Boolean)
@@ -2961,7 +2961,7 @@ export function PlaidFeedsPanel({ feedOn, onSynced }) {
     else
       setNotice({
         error: true,
-        text: "The bank sent you back, but this browser no longer has the connection in progress — connect again.",
+        text: "The bank sent you back, but this browser no longer has the connection in progress. Connect again.",
       });
     // once, on the redirect landing (the query is stripped on that run)
   }, [feedOn]);
@@ -3141,7 +3141,7 @@ export function PlaidFeedsPanel({ feedOn, onSynced }) {
               {item.accounts.map((a) => (
                 <li key={a.id}>
                   {a.name}
-                  {a.mask ? ` ••${a.mask}` : ""} —{" "}
+                  {a.mask ? ` ••${a.mask}` : ""}:{" "}
                   {a.enabled
                     ? `${a.accountLabel} (${a.accountType === "card" ? "card" : "bank"}) from ${a.syncFrom}`
                     : "not imported"}
@@ -3453,13 +3453,13 @@ export function BankImportTab() {
           text:
             `Imported ${r.imported} of ${r.parsed} rows (${r.duplicates} already imported, ${r.skippedTotal ?? r.skipped.length} skipped)` +
             (r.feedCovered
-              ? ` — ${r.feedCovered} row${r.feedCovered === 1 ? "" : "s"} not imported: a bank feed already covers ${r.feedCovered === 1 ? "that day" : "those days"}${r.feedLiveFrom ? ` (live from ${r.feedLiveFrom})` : ""}`
+              ? `. ${r.feedCovered} row${r.feedCovered === 1 ? "" : "s"} not imported: a bank feed already covers ${r.feedCovered === 1 ? "that day" : "those days"}${r.feedLiveFrom ? ` (live from ${r.feedLiveFrom})` : ""}`
               : "") +
             // skipped rows never reach staging or coverage — name each line
             // and reason so the operator can fix the statement and re-import
             // (the server returns a bounded sample plus the honest total)
             (r.skipped.length
-              ? ` — skipped: ${r.skipped
+              ? `. Skipped: ${r.skipped
                   .slice(0, 5)
                   .map((s) => `line ${s.line} (${s.reason})`)
                   .join(
@@ -3467,10 +3467,10 @@ export function BankImportTab() {
                   )}${(r.skippedTotal ?? r.skipped.length) > 5 ? ` and ${(r.skippedTotal ?? r.skipped.length) - 5} more` : ""}`
               : "") +
             (r.matching
-              ? ` · matching linked ${r.matching.payoutsLinked} payouts + ${r.matching.expensesLinked} expenses${r.matching.moreRemaining ? " (more rows pending — click Run matching)" : ""}`
+              ? ` · matching linked ${r.matching.payoutsLinked} payouts + ${r.matching.expensesLinked} expenses${r.matching.moreRemaining ? " (more rows pending, click Run matching)" : ""}`
               : ` · ${r.matchingError || "matching not run"}`) +
             (r.duplicates > 0 && r.duplicateSamples?.length
-              ? ` — skipped as re-uploads: ${r.duplicateSamples
+              ? `. Skipped as re-uploads: ${r.duplicateSamples
                   .slice(0, 3)
                   .map(
                     (d) =>
@@ -3514,10 +3514,10 @@ export function BankImportTab() {
         text:
           `Force-imported ${r.forced} duplicate row${r.forced === 1 ? "" : "s"}` +
           (r.forceAlreadyPresent
-            ? ` (${r.forceAlreadyPresent} already force-imported earlier — nothing re-added)`
+            ? ` (${r.forceAlreadyPresent} already force-imported earlier, nothing re-added)`
             : "") +
           (r.forceFailed
-            ? ` · ${r.forceFailed} could NOT be imported (ordinal space exhausted) — add manually via the Expenses tab`
+            ? ` · ${r.forceFailed} could NOT be imported (ordinal space exhausted). Add manually via the Expenses tab`
             : ""),
       });
     });
@@ -3619,7 +3619,7 @@ export function BankImportTab() {
             act("match", "/admin/tax/bank-import/match").then((r) => {
               if (r)
                 setNotice({
-                  text: `Matching pass: ${r.matching.payoutsLinked} payouts + ${r.matching.expensesLinked} expenses linked, ${r.matching.ambiguous} ambiguous${r.matching.moreRemaining ? " — more rows pending, run again" : ""}`,
+                  text: `Matching pass: ${r.matching.payoutsLinked} payouts + ${r.matching.expensesLinked} expenses linked, ${r.matching.ambiguous} ambiguous${r.matching.moreRemaining ? ". More rows pending, run again" : ""}`,
                 });
             })
           }
@@ -3645,7 +3645,7 @@ export function BankImportTab() {
               .slice(0, 50);
             if (!visibleIds.length) {
               setNotice({
-                text: "No uncategorized unmatched debits on screen — load or filter to the rows you want suggestions for",
+                text: "No uncategorized unmatched debits on screen. Load or filter to the rows you want suggestions for",
               });
               return;
             }
@@ -3886,7 +3886,7 @@ export function BankImportTab() {
                     >
                       {r.suggestion.plaidRemoved
                         ? "The bank withdrew this transaction."
-                        : `The bank changed this to $${Number(r.suggestion.plaidModified.amount).toFixed(2)} ${r.suggestion.plaidModified.direction} on ${r.suggestion.plaidModified.txn_date}${r.status === "unmatched" ? "." : r.status === "created_expense" ? " — edit the expense created from this row to match, then dismiss." : " — unlink to apply it."}`}
+                        : `The bank changed this to $${Number(r.suggestion.plaidModified.amount).toFixed(2)} ${r.suggestion.plaidModified.direction} on ${r.suggestion.plaidModified.txn_date}${r.status === "unmatched" ? "." : r.status === "created_expense" ? ". Edit the expense created from this row to match, then dismiss." : ". Unlink to apply it."}`}
                       {/* resolvable with the feed switched off too — the row
                           stays blocked from every claim until then */}
                       <span className="ml-2 inline-flex gap-2">
@@ -4381,7 +4381,7 @@ export function BankImportTab() {
                       style={{}}
                       title={
                         r.status === "refund_applied"
-                          ? "Undo this refund — restores the adjusted expense and returns the credit to review"
+                          ? "Undo this refund: restores the adjusted expense and returns the credit to review"
                           : "Wrong match? Returns the row to Needs Review; the linked expense/payout itself is untouched"
                       }
                       onClick={async () => {
@@ -4411,7 +4411,7 @@ export function BankImportTab() {
                       style={{
                         marginLeft: 6,
                       }}
-                      title="Already fixed the expense by hand on the Expenses tab? Clears this refund association WITHOUT touching the expense — the escape hatch when Undo refuses because the expense changed"
+                      title="Already fixed the expense by hand on the Expenses tab? Clears this refund association WITHOUT touching the expense. Use it when Undo refuses because the expense changed"
                       onClick={async () => {
                         if (
                           await ask(
