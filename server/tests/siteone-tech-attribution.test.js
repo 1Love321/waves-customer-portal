@@ -2,6 +2,8 @@ const express = require('express');
 const http = require('http');
 
 jest.mock('../models/db', () => jest.fn());
+// One truck: a delivery is saved for whoever it names (truck-split.db.test.js has two).
+jest.mock('../services/truck-split', () => ({ ...jest.requireActual('../services/truck-split'), deliveredTo: async (technicianId) => technicianId }));
 jest.mock('../services/audit-log', () => ({
   recordAuditEvent: jest.fn().mockResolvedValue({ ok: true }),
 }));
