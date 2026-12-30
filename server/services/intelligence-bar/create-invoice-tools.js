@@ -17,8 +17,8 @@
  * A customer whose invoices go to a third-party payer (Bill-To; owner 2026-12-30: "the ask bar should be able to draft a
  * bill to whoever pays it for a customer"): the draft is addressed to that payer, as the page's is. The card names the
  * payer, its terms, billing email and PO, says when an earlier bill may already cover the job (earlier-bills.js), and the
- * payer is pinned and re-checked under its row lock. Pay-on-receipt payers only: a NET payer's bill would join its
- * statement, so that one is refused.
+ * payer is pinned and re-checked under its row lock. Pay-on-receipt payers only: a NET payer's bill can join a
+ * payer statement, so that one is refused.
  *
  * What the card does not take (the Invoices page keeps them): discounts, a custom email message, attachments,
  * scheduled sending, a deposit credit. A visit
@@ -72,7 +72,7 @@ When someone else pays this customer's bills (their Bill-To payer, such as a pro
 Two ways to call it:
 1. Lines: customer_id, a title, and line_items (each a description, a quantity and a unit_price above 0; at most 25 lines). Optional: notes, due_date (YYYY-MM-DD; default 30 days from today, or today for a payer who pays on receipt), service_date (YYYY-MM-DD), tax_rate (a fraction such as 0.07; only a commercial customer is taxed, and a residential customer is never taxed), service_record_id (links a completed visit of this customer).
 2. From a completed visit the operator names: customer_id, service_record_id and amount (above 0), optional description. No line_items, title, notes or dates. Tax follows the customer's rules.
-Refused with the reason: no customer, an amount of 0 or less, no lines, more than 25 lines, a visit that is not this customer's, not completed, or without a scheduled visit (use the Invoices page), an invoice total over $99,999,999.99, a tax rate with more than four decimals, a payer on NET terms (its bills go on a payer statement; use the Invoices page), and a visit invoice that would use an estimate deposit or a retention offer (use the Invoices page). Discounts, custom email text, attachments and scheduled sending are not offered here. Admin only.
+Refused with the reason: no customer, an amount of 0 or less, no lines, more than 25 lines, a visit that is not this customer's, not completed, or without a scheduled visit (use the Invoices page), an invoice total over $99,999,999.99, a tax rate with more than four decimals, a payer on NET terms (those bills can join a payer statement; use the Invoices page), and a visit invoice that would use an estimate deposit or a retention offer (use the Invoices page). Discounts, custom email text, attachments and scheduled sending are not offered here. Admin only.
 Use for: "create an invoice for this customer", "invoice them $150 for the extra visit", "bill this customer", "make a draft invoice", "draft a bill to the property manager for this customer", "bill whoever pays for them", "invoice this completed visit for $120".`,
     input_schema: {
       type: 'object',
@@ -288,7 +288,7 @@ async function readBillTo(customer, visit, mode, conn = db) {
     });
     const payer = resolved.payerId ? resolved : null;
     if (payer && Payer.isNetPaymentTerm(payer.paymentTerms)) {
-      return { refusal: toPage(`${payerName(payer) || 'The payer'} pays this customer’s bills on ${payer.paymentTerms.replace('net', 'NET ')} terms, so this bill would go on their statement and not stay a draft of its own.`, 'payer_on_statement') };
+      return { refusal: toPage(`${payerName(payer) || 'The payer'} pays this customer’s bills on ${payer.paymentTerms.replace('net', 'NET ')} terms. NET bills can join a payer statement, so the bar does not draft them.`, 'payer_on_statement') };
     }
     if (payer && !payerName(payer)) return { refusal: toPage('The payer who pays this customer’s bills has no name on file.', 'payer_billed') };
     if (mode === 'from_visit' && await conn('retention_offers').where({ customer_id: customer.id, status: 'granted' }).first('id')) {

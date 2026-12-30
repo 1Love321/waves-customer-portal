@@ -504,6 +504,8 @@ describe('a draft bill to the payer who pays on receipt', () => {
     // The same read runs again inside the create transaction, on its connection.
     await expect(tools.recheckApprovedScope(db, clear._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED', message: expect.stringMatching(/earlier bills for this job changed/) });
     await expect(tools.recheckApprovedScope(db, warned._approved)).resolves.toBeUndefined();
+    mockEarlierBills.mockResolvedValue([{ ...bill, tie: 'is on the payer’s own customer record and seems to name this address' }]);
+    await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
     mockEarlierBills.mockResolvedValue([{ ...bill, state: 'paid' }]);
     await expect(tools.recheckApprovedScope(db, warned._approved)).rejects.toMatchObject({ code: 'IB_SCOPE_CHANGED' });
     mockEarlierBills.mockResolvedValue([bill]);

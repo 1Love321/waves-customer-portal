@@ -33,14 +33,18 @@ function streetMark(line1) {
   const parts = words(stripTrailingUnit(line1)).trim().split(' ');
   if (!/^\d+[a-z]?$/.test(parts[0]) || parts.length < 2) return null;
   if (parts.length > 2 && DIRECTIONS.has(parts[1])) parts.splice(1, 1);
-  for (const endings of [DIRECTIONS, SUFFIXES]) if (parts.length > 2 && endings.has(parts.at(-1))) parts.pop();
-  return { house: parts[0], text: ` ${parts.join(' ')} ` };
+  const drop = (endings) => (parts.length > 2 && endings.has(parts.at(-1)) ? parts.pop() : null);
+  drop(DIRECTIONS);
+  const suffix = drop(SUFFIXES);
+  return { house: parts[0], suffix, text: ` ${parts.join(' ')} ` };
 }
 
 const withoutDirection = (text) => text.replace(/ (\d+[a-z]?) (?:north|south|east|west|northeast|northwest|southeast|southwest) /g, ' $1 ');
+// "Heron" with no ending, or with this street's own, is this street; "Heron Lake Ave" and "Heron Ave" are not Heron Drive.
+const sameEnding = (next, suffix) => !suffix || !SUFFIXES.has(next) || next === suffix;
 const namesStreet = (value, marks) => {
   const text = withoutDirection(words(typeof value === 'string' ? value : JSON.stringify(value ?? '')));
-  return marks.some((mark) => text.includes(mark.text));
+  return marks.some((mark) => text.split(mark.text).slice(1).some((rest) => sameEnding(rest.trim().split(' ')[0], mark.suffix)));
 };
 
 async function recordsAtAddress(conn, addresses) {
@@ -118,7 +122,7 @@ function earlierBillLines(bills) {
   return more > 0 ? [...shown, { kind: 'billing', text: `Check it is not billed twice: ${more} more bill${more === 1 ? '' : 's'} from the last ${WINDOW_DAYS} days also match${more === 1 ? 'es' : ''}.` }] : shown;
 }
 
-// What a card pins: which bills it named, for how much, and whether they are paid.
-const earlierBillsPin = (bills) => bills.map((bill) => `${bill.id}:${bill.cents}:${bill.state}`).sort();
+// What a card pins: which bills it named, for how much, whether they are paid, and why they match.
+const earlierBillsPin = (bills) => bills.map((bill) => `${bill.id}:${bill.cents}:${bill.state}:${bill.tie}`).sort();
 
 module.exports = { findEarlierBills, earlierBillLines, earlierBillsPin };

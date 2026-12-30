@@ -15917,7 +15917,7 @@
         },
         {
           "scope": "customers billed through a payer on NET terms",
-          "reason": "The invoice would join a payer statement; the Invoices page keeps it."
+          "reason": "The invoice can join a payer statement; the Invoices page keeps it."
         },
         {
           "scope": "live real-Postgres run through the bar",

@@ -80,7 +80,7 @@ postgres('earlier bills for the same job', () => {
   });
 
   test('another street that starts the same, or another house on this street, is not this address', async () => {
-    for (const notes of ['Work at 4120 Example Lake Ave', 'Work at 4121 Example Heron Dr', 'Work at 14120 Example Heron Dr']) {
+    for (const notes of ['Work at 4120 Example Lake Ave', 'Work at 4120 Example Heron Lake Ave', 'Work at 4120 Example Heron Ave', 'Work at 4121 Example Heron Dr', 'Work at 14120 Example Heron Dr']) {
       await bill(stranger, { payer_id: payerId, notes });
     }
     expect(await found()).toEqual([]);
