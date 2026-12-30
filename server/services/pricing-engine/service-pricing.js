@@ -2354,16 +2354,16 @@ function lawnCostFloorTuning(visits, property, options) {
   };
 }
 
-// The cost behind the REPORTED lawn margin: the owner's visit minutes for this lawn and the default callback reserve, never a price input.
+// The cost behind the REPORTED lawn margin: today's program and the owner's visit minutes for this lawn, never a price input.
+// A material cost typed by the operator (options.lawnMaterialCostPerK, so no annual budget) replaces the program's.
 // A saved cost-plus quote (options.costPlusBasis) keeps reporting the cost it was priced on.
 function lawnReportedCost(tune, floorCosts, { lawnSqFt, visits, materialCostPerVisit, costPlus }) {
   if (costPlus) return floorCosts;
   const reported = computeLawnReportedCost({
     lawnSqFt,
     visits,
-    materialCostPerVisit,
+    annualMaterial: tune.annualMaterialBudget === null ? materialCostPerVisit * visits : undefined,
     laborRate: tune.laborRate,
-    callbackReservePerVisit: tune.callbackReserveDefault,
     equipmentReservePerVisit: tune.equipmentReserve,
     adminAnnual: tune.annualAdmin,
     driveMinutes: reportingDriveMinutes(),
@@ -2485,11 +2485,12 @@ function lawnPriceBasis(options) {
 
 // One lawn price lane (owner 2026-11-26, new quotes only): the rows of the market table that price this lawn. A quote saved
 // before the rule (options.legacyLawnOneLane === true, read from its own stamp) reads its grass's own rows, so its lookup is the
-// one it was sold on, unchanged. A new bermuda or zoysia plan reads the LAWN_ONE_LANE.priceTrack rows, and the one-time anchor
+// one it was sold on, unchanged. A new bermuda, zoysia or bahia plan reads the LAWN_ONE_LANE.priceTrack rows, and the one-time anchor
 // (options.oneLaneAnchor, set only by priceOneTimeLawn) reads them for every grass. Only the market lookup moves: the material
 // budget, the cost floor, the cost-plus list, the Bermuda add-on, the bahia review and the track the line reports keep the real grass.
 function lawnMarketTrack(track, options) {
   if (options.legacyLawnOneLane === true) return track;
+  if (track === 'bahia' && options.legacyBahiaLawnPrice === true) return track; // quoted before bahia joined, 2026-12-30
   if (options.oneLaneAnchor === true || LAWN_ONE_LANE.recurringTracks.includes(track)) return LAWN_ONE_LANE.priceTrack;
   return track;
 }
