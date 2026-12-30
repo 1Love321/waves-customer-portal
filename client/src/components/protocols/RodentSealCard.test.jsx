@@ -8,7 +8,7 @@ import StepCard from "./StepCard";
 const KEYS = ["hardware_cloth", "sheet_metal", "steel_wool", "wall_sealant", "metal_sealant", "mortar", "hex_screws", "seal_washers", "concrete_screws", "headlamp", "flashlight", "impact_driver", "nut_driver", "station_drill", "caulk_gun", "tin_snips", "tape_measure", "ladder", "gloves", "safety_glasses"];
 const gear = Object.fromEntries(KEYS.map((key) => [key, { name: key, photo: null }]));
 const PLACES = ["Where rooflines meet", "Soffit gaps", "Eave gaps", "Plumbing vent pipes", "Gable and ridge vents", "Dryer, bath and kitchen vents", "AC lines and wall holes", "Garage door corners", "Chimney or flue", "Other pipe and wire holes"];
-const open = (job) => render(<StepCard of={{ rodentSeal: { gear, traps: ["Attic only"], whole: null, guaranteeMonths: null, visitId: "v1", ...job } }} />);
+const open = (job) => render(<StepCard of={{ rodentSeal: { gear, safety: ["Bleach, then double-bag"], traps: ["Attic only"], leaving: [], whole: null, guaranteeMonths: null, visitId: "v1", ...job } }} />);
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
 const part = (title) => within(screen.getByRole("region", { name: title }));
 const lines = (title) => part(title).getAllByRole("listitem").map((row) => row.textContent);
@@ -84,10 +84,13 @@ it("does not list the other places as unchecked on a job of spots", () => {
   expect(lines("Tell the customer")[0]).toMatch(/^We sealed only these spots/);
 });
 
-it("shows the visit's own trap steps, and warns about bats before anything is sealed", () => {
-  open();
+it("shows the plan's own safety rules, trap steps and leaving steps, and warns about bats before anything is sealed", () => {
+  open({ leaving: ["Flag declined repairs"] });
+  tab("Finish");
+  expect(lines("Before you leave")).toEqual(["Flag declined repairs"]);
   tab("Traps");
   expect(lines("After the last seal")).toEqual(["Attic only"]);
   tab("Check");
+  expect(lines("Stay safe")).toEqual(["Bleach, then double-bag"]);
   expect(lines("Do not seal, call the office")).toContain("Bats");
 });

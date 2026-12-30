@@ -42,13 +42,13 @@ const Bring = ({ gear }) => <>
   <Pieces title="Safety" gear={gear} keys={["gloves", "safety_glasses"]} />
 </>;
 
-const Check = ({ whole, guaranteeMonths }) => <>
+const Check = ({ whole, guaranteeMonths, safety }) => <>
   {whole !== null && <RowCard title="This job">
     <OpenRow name="Seal" value={whole ? "Whole home" : "Spots"} />
     {guaranteeMonths > 0 && <OpenRow name="Guarantee" value={`${guaranteeMonths} months`} />}
   </RowCard>}
   <SheetRows title="Do not seal, call the office" lines={["Bats", "Any other live animal in the gap"]} />
-  <SheetRows title="Stay safe" lines={["Ladder on level ground, tied or braced", "Work from the ladder. Never walk on tile, a wet roof or a steep one", "In the attic, step only on wood trusses or joists", "Gloves for every rat and dropping"]} />
+  <SheetRows title="Stay safe" lines={safety} />
   <RowCard title="What fits through">
     <OpenRow name="Rat" value="Over ½ in" />
     <OpenRow name="Mouse" value="Over ¼ in" />
@@ -107,7 +107,7 @@ function Finish({ card, said }) {
     <SheetRows title="Not checked yet" lines={card.whole === false ? [] : placesSaid(undefined)} />
     <SheetRows title={SEALED} lines={placesSaid(SEALED)} />
     <SheetRows title={NO_REACH} lines={missed} />
-    {missed.length > 0 && <SheetRows title="Before you leave" lines={["Call the office: trapping must continue", "Do not call the home sealed", "Say in your note what you could not reach"]} />}
+    <SheetRows title="Before you leave" lines={[...(missed.length > 0 ? ["Call the office: trapping must continue", "Do not call the home sealed", "Say in your note what you could not reach"] : []), ...card.leaving]} />
     <SheetRows title="Tell the customer" lines={tellCustomer(card)} />
   </>;
 }

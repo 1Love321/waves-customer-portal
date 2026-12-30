@@ -2,6 +2,7 @@
 // What the rodent sealing card is given: its equipment, the trap steps of its own visit, and what the estimate sold.
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 const { attachStepCards, withStepCard } = require('../services/step-cards');
+const { rodent } = require('../config/protocols.json');
 const { generateEstimate } = require('../services/pricing-engine/estimate-engine');
 const { mapV1ToLegacyShape } = require('../services/pricing-engine/v1-legacy-mapper');
 
@@ -38,6 +39,16 @@ test('the trap steps are the visit\'s own, and none of the sealing steps are amo
   expect(both).toHaveLength(5);
   expect(both[0]).toMatch(/^Attic only: set as many/);
   expect([...alone, ...both].filter((line) => /sealant|mesh|call the home sealed/i.test(line))).toEqual([]);
+});
+
+test('every rodent safety rule stays, with how to handle a dead rat and its droppings, and so do the steps before leaving', async () => {
+  for (const visit of [3, 6]) {
+    const { safety } = await attach(visit);
+    expect(safety).toEqual(rodent.safety_rules);
+    expect(safety.join(' ')).toMatch(/1 part bleach to 9 parts water, wait 5 minutes, then double-bag.*Never sweep or vacuum dry droppings/);
+  }
+  expect((await attach(3)).leaving).toEqual([expect.stringMatching(/^Flag inaccessible or declined repairs/), expect.stringMatching(/^Recommend sanitation/)]);
+  expect((await attach(6)).leaving).toEqual([]);
 });
 
 test('a whole home with the guarantee, and spots without one', async () => {

@@ -1,7 +1,7 @@
 'use strict';
 
 // The technician's rodent sealing card: Bring, Check, Seal, Traps and Finish, on the stop, on a visit's SOP and in the library. This gives it
-// the equipment, what the estimate sold and the visit's own trap steps; client RodentSealCard.jsx has the ten places and their pictures. READ ONLY.
+// the equipment, what the estimate sold, and the plan's own safety rules, trap steps and leaving steps; client RodentSealCard.jsx has the ten places and their pictures. READ ONLY.
 const logger = require('./logger');
 const { SEAL_CARD_GEAR, GEAR, withGearPhotos } = require('./visit-gear');
 const { parsedEstimateData, resolveEstimateJob } = require('./pretreat-estimate-job');
@@ -13,10 +13,14 @@ const { rodent } = require('../config/protocols.json');
 const VISITS = ['3', '6'];
 const isSealing = (of) => of?.programKey === 'rodent' && VISITS.includes(String(of.visitNumber));
 
-// The plan's own lines about the traps, so a change to the plan is a change here. The first line is the visit's name.
-function trapLines(visitNumber) {
+// A card replaces the plan's written steps and safety rules on every screen, so what the card does not word itself comes from the plan.
+const TRAPS = /\btraps?\b|\bbaiting\b/i;
+const LEAVING = /^(Flag|Recommend)\b/;
+
+// The visit's lines on one subject. The first line is the visit's name.
+function planLines(visitNumber, subject) {
   const { primary, secondary } = rodent.visits.find(({ visit }) => String(visit) === String(visitNumber));
-  return `${primary}\n${secondary}`.split('\n').slice(1).filter((line) => /\btraps?\b|\bbaiting\b/i.test(line));
+  return `${primary}\n${secondary}`.split('\n').slice(1).filter((line) => subject.test(line));
 }
 
 // What an estimate sold. Null: no sealing on it. An authored proposal is what the customer agreed to, and the priced line behind it may
@@ -42,7 +46,9 @@ function sealCard(visitNumber, { whole = null, guaranteeMonths = null } = {}, vi
     visitId,
     whole,
     guaranteeMonths,
-    traps: trapLines(visitNumber),
+    safety: rodent.safety_rules,
+    traps: planLines(visitNumber, TRAPS),
+    leaving: planLines(visitNumber, LEAVING),
     gear: Object.fromEntries(withGearPhotos(gear).map(({ key, name, photo }) => [key, { name, photo }])),
   };
 }

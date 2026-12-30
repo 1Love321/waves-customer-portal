@@ -8,6 +8,7 @@
 - The whole home or spots, and the guarantee, come from the estimate. When the card cannot tell, it says neither.
 - A place nobody can reach goes to the office, and the home is not called sealed.
 - Our 1/4 in mesh never goes on a chimney or flue. Fireplace codes ask for openings of 3/8 to 1/2 in there, so a gap at the top goes to the office.
+- The safety rules (dead rats, droppings, attic, ladder, bats) and the steps before leaving are the plan's own words.
 - The trap steps are read from the plan (`protocols.json`, rodent visits 3 and 6) until trapping has a card of its own.
 
 **Context:** The place pictures were made with AI: no shop or free photo showed a gap clearly. Equipment pictures are shop photos. The sheet metal and the mortar are examples, as neither is in Inventory.
