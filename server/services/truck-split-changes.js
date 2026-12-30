@@ -27,7 +27,8 @@ async function startTrucks(conn = db) {
   return conn.transaction(async (trx) => {
     await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [START_LOCK]);
     if (await truckStock.trucksStartedAt(trx)) return false;
-    const first = await firstToUseStock(trx, await workingTrucks(trx));
+    const trucks = await workingTrucks(trx);
+    const first = await firstToUseStock(trx, trucks);
     const products = await trx('products_catalog').whereNotNull('inventory_unit').whereRaw('inventory_on_hand <> 0')
       .orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
     // Nothing in stock at all: one row still marks the start, so the first delivery is asked about.
@@ -37,7 +38,7 @@ async function startTrucks(conn = db) {
       product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
       quantity: product.inventory_on_hand, unit: product.inventory_unit,
       stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
-      metadata: { source: truckStock.OPENING_SOURCE, truckId: first.truckId },
+      metadata: { source: truckStock.OPENING_SOURCE, truckId: first.truckId, roster: truckStock.rosterOf(trucks) },
     })));
     await require('./audit-log').recordAuditEvent({
       actor_type: 'system', action: 'inventory.trucks_started', resource_type: 'technician', resource_id: first.technicianId,
@@ -76,11 +77,12 @@ const gapLeft = (gap, change) => (gap > 0 ? Math.max(0, gap - Math.max(0, change
 async function countTruck(trx, { product, input, truck, options }) {
   const { trucks, waiting, loose } = (await splitOf([product], trx)).get(product.id);
   if (waiting) throw refuse('Stock came in with no truck named. Pick its truck under Movement History first, then count.', 409, 'restock_needs_truck');
-  const saveCount = (counted) => truckStock.saveTruckCount(trx, { technicianId: truck.technicianId, truckId: truck.truckId, product: counted, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
+  operations.checkAdjustment(product, input, options);
+  const saveCount = (counted, metadata) => truckStock.saveTruckCount(trx, { metadata, technicianId: truck.technicianId, truckId: truck.truckId, product: counted, quantity: input.setTotal, actor: { id: options.actorId, role: 'admin' } });
   const rest = trucks.filter((other) => other.technicianId !== truck.technicianId);
   // Another truck's amount cannot be told: the total stays as it is until that truck is counted too.
   if (rest.some((other) => other.raw == null)) {
-    const id = await saveCount(product);
+    const id = await saveCount(product, options.extraMetadata);
     return { success: true, product, movement: await trx('product_inventory_movements').where({ id }).first() };
   }
   // The gap stays in the total until every truck is counted, as any of them can hold it (truckStock.jsx shows the same before saving).

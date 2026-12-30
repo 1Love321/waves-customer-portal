@@ -236,6 +236,29 @@ postgres('stock split between two trucks', () => {
     expect([await amounts(), await total()]).toEqual([[100, 0, 0, 0], 100]);
   });
 
+  test('a count from before a truck changed hands does not settle where its stock went', async () => {
+    await start();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: samTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 0 });
+    expect(await total()).toBe(148);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 148 });
+    expect([(await read()).difference, await total()]).toEqual([0, 148]);
+  });
+
+  test('a count of everything while one truck was away is newer than what a later truck count carries over', async () => {
+    await start();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 48 });
+    const arrived = new Date();
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
+    await new Promise((done) => { setTimeout(done, 5); });
+    await adjust({ movementType: 'correction', setTotal: 180 });
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await stockHoldFor(trx, product, { scheduledService: { technician_id: alex, arrived_at: arrived } })).toMatchObject({ stockUnchanged: 'used_before_latest_count' });
+  });
+
   test('a loss saved while one truck was away is not undone by counting it when it is back', async () => {
     await start();
     await moveOver(48);
@@ -289,6 +312,11 @@ postgres('stock split between two trucks', () => {
     await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '5 milliseconds'") });
     await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
     expect(await total()).toBe(148); // Alex's amount cannot be told
+    // Sent twice it is one count, and a form still in the old unit is refused.
+    const draft = { technicianId: sam, movementType: 'correction', setTotal: 100 };
+    const [first, again] = [await adjust(draft, { idempotencyKey: 'draft-00000001' }), await adjust(draft, { idempotencyKey: 'draft-00000001' })];
+    expect([again.replayed, again.movement.id]).toEqual([true, first.movement.id]);
+    await expect(adjust({ ...draft, unit: 'gal' })).rejects.toMatchObject({ statusCode: 400 });
     await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: -5 });
     await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
     expect(await total()).toBe(-5); // still below zero, with its alert

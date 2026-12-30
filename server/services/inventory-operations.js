@@ -307,6 +307,9 @@ async function refuseCompanyWide(conn, { movementType }, { technicianId, source,
   await require('./truck-split').refuseTotal(conn);
 }
 
+// Refuses what adjustStock would, for a change that may not reach it (truck-split-changes.js).
+const checkAdjustment = (product, raw, options) => adjustmentPlan(product, validated(adjustmentSchema, raw), options);
+
 async function previewStockAdjustment(productId, raw, options = {}) {
   const input = validated(adjustmentSchema, raw);
   await refuseCompanyWide(db, input, options);
@@ -1043,7 +1046,7 @@ async function changeRestockCount(requestId, raw, options = {}) {
   });
 }
 
-module.exports = { previewStockAdjustment, adjustStock, idempotencyOf, savedAdjustment, attributeMovementTechnician, recordGarageTechTransfer,
+module.exports = { previewStockAdjustment, checkAdjustment, adjustStock, idempotencyOf, savedAdjustment, attributeMovementTechnician, recordGarageTechTransfer,
   previewRestockRequest, createRestockRequest,
   previewRestockAction, updateRestockRequest, changeRestockCount, productIdentity, createCatalogProduct,
   lockCatalogCreate, findActiveProductByExactName, findAliasByNormalizedName, createProductAlias, stockShortfallKey,

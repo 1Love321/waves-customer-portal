@@ -69,7 +69,7 @@ function latestCounts(conn, technicianIds, { productIds, since } = {}) {
 const isUntouched = (count, moves) => count.metadata?.source === OPENING_SOURCE
   && !moves.some((move) => move.product_id === count.product_id && changeOf(move, count.technician_id) > 0);
 const amountRows = (counts, moves) => counts.map((count) => ({ technicianId: count.technician_id, productId: count.product_id, name: count.name,
-  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: isUntouched(count, moves),
+  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: isUntouched(count, moves), roster: count.metadata?.roster,
   countedAt: isCounted(count) ? count.created_at : null }));
 
 /** When the second truck started, or null. Set once, by the opening rows of truck-split.js. */
@@ -144,12 +144,16 @@ async function stockOnTrucks(trucks, conn = db) {
   return stock;
 }
 
+// Who had the trucks at a count. A count from before a truck changed hands does not say where the last driver's stock is (truck-split.js).
+const rosterOf = (trucks) => trucks.map((truck) => truck.technicianId).sort();
+
 // The count row and its audit row, under the product lock its caller holds.
-async function saveTruckCount(trx, { technicianId, truckId, product, quantity, actor }) {
+async function saveTruckCount(trx, { technicianId, truckId, product, quantity, actor, metadata }) {
+  const roster = rosterOf(await require('./truck-split').workingTrucks(trx));
   const [movement] = await trx('product_inventory_movements').insert({
     product_id: product.id, technician_id: technicianId, movement_type: 'truck_count', quantity, unit: product.inventory_unit,
     stock_before: product.inventory_on_hand, stock_after: product.inventory_on_hand, created_at: trx.raw('clock_timestamp()'),
-    metadata: { source: 'truck_count', truckId, countedBy: actor.id },
+    metadata: { source: 'truck_count', truckId, roster, countedBy: actor.id, ...metadata },
   }).returning('id');
   await require('./audit-log').recordAuditEvent({
     actor_type: actor.role === 'admin' ? 'admin' : 'technician', actor_id: actor.id, action: 'inventory.truck_count',
@@ -180,4 +184,4 @@ async function recordTruckCount({ technicianId, truckId, productId, quantity, un
   });
 }
 
-module.exports = { OPENING_SOURCE, stockOnTrucks, recordTruckCount, saveTruckCount, trucksStartedAt, amountsSinceStart };
+module.exports = { OPENING_SOURCE, rosterOf, stockOnTrucks, recordTruckCount, saveTruckCount, trucksStartedAt, amountsSinceStart };
