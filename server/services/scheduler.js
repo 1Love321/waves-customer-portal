@@ -3529,8 +3529,7 @@ function initScheduledJobs() {
     }
   }, { timezone: 'America/New_York' });
 
-  // EVERY 15 MIN — Bid Desk intake: files bid invites found in new `emails` rows and sends the 7-day and 2-day reminders
-  // for due dates the operator confirmed, then readNewBid. It posts admin notifications only and sends nothing outside.
+  // EVERY 15 MIN — Bid Desk intake: files bid invites found in new `emails` rows, sends due-date reminders, then runs readNewBid.
   cron.schedule('0 3,18,33,48 * * * *', async () => {
     try {
       const lockRes = await runExclusive('bid-desk-intake', async () => {

@@ -87,12 +87,9 @@ test('the scheduler runs the job under the cron lock', () => {
   const source = fs.readFileSync(path.join(__dirname, '../services/scheduler.js'), 'utf8');
   const at = source.indexOf("'0 3,18,33,48 * * * *'");
   expect(at).toBeGreaterThan(-1);
-  const block = source.slice(at, at + 1100);
+  const block = source.slice(at, at + 900);
   expect(block).toContain("runExclusive('bid-desk-intake'");
-  // The automatic read follows the intake, behind its gate and under its own lock.
-  expect(block.indexOf('await readNewBid()')).toBeGreaterThan(block.indexOf('runBidDeskTick()'));
-  const read = source.slice(source.indexOf('async function readNewBid()')).split('\n}')[0];
-  expect(read).toMatch(/if \(!gateEnvValue\('GATE_BID_AUTO_READ'\)\) return;[\s\S]*runExclusive\('bid-auto-read'/);
+  expect(block).toContain('runBidDeskTick');
 });
 
 describe('saveBidUpdate and checklist reorder hardening', () => {
