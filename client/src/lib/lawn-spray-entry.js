@@ -69,6 +69,12 @@ const mixSizeLeft = (tank, hasLeft) => {
   return { sprayedGallons, gallonsOther, treatedSqft };
 };
 
+// A product with an entry in its new tank. Pounds spread have no gallons, and an amount or square feet entered for the product still stand.
+function arriving(row, dropped) {
+  const noGallons = !tankKeyOf(row) && entryKind(row) === 'gallons';
+  return { ...row, ...((dropped || noGallons) && { ...NO_AMOUNT, ...NO_SIZE, entered: '' }), ownMix: false };
+}
+
 /**
  * The rows after a change, each one that was entered marked with what (`entered`) and when (`enteredSeq`). Gallons or square feet entered
  * for a tank stay with it when the product they were entered on leaves; a product that moves to a tank with its own takes those, and
@@ -93,11 +99,7 @@ export function stampEntries(before, after) {
   return withWayBack(before, after, rows.map((row) => {
     const key = tankKeyOf(row);
     const mates = rows.filter((other) => other !== row && key && tankKeyOf(other) === key);
-    if (arrived(row) && entryKind(row)) {
-      // Pounds spread have no gallons, and an amount or square feet entered for the product still stand.
-      const noGallons = !key && entryKind(row) === 'gallons';
-      return mates.some(entryKind) || noGallons || replaced(row) ? { ...row, ...NO_AMOUNT, ...NO_SIZE, entered: '', ownMix: false } : { ...row, ownMix: false };
-    }
+    if (arrived(row) && entryKind(row)) return arriving(row, mates.some(entryKind) || replaced(row));
     // A product that joins a mix of its own is in it, whoever leaves later.
     if (mates.some((other) => other.ownMix) && !row.ownMix && (!sameProduct(before, row) || arrived(row))) return { ...row, ownMix: true };
     if (row.ownMix) return { ...row, ...mixSizeLeft(before.filter((other) => key && other.ownMix && tankKeyOf(other) === key), movedFrom) };

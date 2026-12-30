@@ -957,6 +957,14 @@ function derivedSurfactantAmount(row, area) {
   };
 }
 
+// A figured amount in the unit the technician picked, else the rate's own. Worked out from an entry, it is in the unit the product is used
+// in, to three decimals: the same as its gallons give (lawnGallonsPatch).
+function figuredIn(row, inBase, unit) {
+  const to = (row.unitPicked ? row : row.tankEntry && inUsageUnit(row))?.amountUnit || unit;
+  const fine = THREE_DECIMAL_UNITS.has(to) || ((row.spotRule || row.tankEntry) && !SPOON_UNITS.has(to));
+  return { amount: convertAmount(inBase, unit, to, row.dimension), unit: to, places: fine ? 1000 : 100 };
+}
+
 function derivedAmount(row, lawnSqft) {
   if (row.amountPicked || row.fromPlan) return null;
   const area = figuringArea(row, lawnSqft);
@@ -976,11 +984,9 @@ function derivedAmount(row, lawnSqft) {
   // the record would disagree with the box. A spot-rule row's dry dose also
   // keeps three (0.028 oz per 1,000 sq ft on 100 sq ft is 0.003 oz, and
   // service_products.total_amount holds three); every other row is as before.
-  // Worked out from an entry, it is in the unit the product is used in, to three decimals: the same as its gallons give (lawnGallonsPatch).
-  const to = (row.unitPicked ? row : row.tankEntry && inUsageUnit(row))?.amountUnit || unit;
-  const shown = { amount: convertAmount(rate * (area / 1000), unit, to, row.dimension), unit: to };
+  const shown = figuredIn(row, rate * (area / 1000), unit);
   if (shown.amount == null) return null;
-  const places = THREE_DECIMAL_UNITS.has(shown.unit) || ((row.spotRule || row.tankEntry) && !SPOON_UNITS.has(shown.unit)) ? 1000 : 100;
+  const { places } = shown;
   const amount = Math.round(shown.amount * places) / places;
   if (!(amount > 0)) return null;
   return {
