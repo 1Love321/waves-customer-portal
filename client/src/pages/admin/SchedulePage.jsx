@@ -316,6 +316,7 @@ import { shouldResetCompletionIdempotencyKey } from "../../lib/completion-idempo
 import { completionInvoiceFields } from "../../lib/completion-invoice-fields";
 import { derivePanelSkipCardState } from "../../lib/fast-complete-wrap-up";
 import { SkipCardChargeSlot } from "../../components/tech/FastCompleteWrapUp";
+import { protocolTrackForLawnType } from "../../lib/lawn-track";
 import { AppliedProductName, FullFormContact } from "../../components/tech/FullFormVisitParts";
 import { FullFormStock, NO_STOCK_USED, SpotGallons, anyStockUsed, restoredStockUsed, stockLinesOf, stockUsedFields } from "../../components/tech/FullFormStock";
 import { amountUnitsFor, pickSpotGallons, takesSpotGallons, withSpotGallons } from "../../lib/full-form-stock";
@@ -1071,35 +1072,6 @@ function mixQuantityText(amount, unit) {
   if (!isMlUnit(unit)) return `${fmtProtocolNumber(amount)} ${String(unit || "").replace("_", " ")}`;
   const basis = String(unit).split("/").slice(1).join("/").trim();
   return `${formatMeasuredAmount(amount, "ml") || "— fl oz"}${basis ? `/${basis}` : ""}`;
-}
-
-function protocolTrackForLawnType(lawnType) {
-  const value = String(lawnType || "")
-    .trim()
-    .toLowerCase();
-  const legacyTrackMap = {
-    a_st_aug_sun: "st_augustine",
-    b_st_aug_shade: "st_augustine",
-    c1_bermuda: "bermuda",
-    c2_zoysia: "zoysia",
-    d: "bahia",
-    d_bahia: "bahia",
-    argentine: "bahia",
-    pensacola: "bahia",
-  };
-  if (legacyTrackMap[value]) return legacyTrackMap[value];
-  if (["st_augustine", "bermuda", "zoysia", "bahia"].includes(value))
-    return value;
-  if (value.includes("bermuda")) return "bermuda";
-  if (value.includes("zoysia")) return "zoysia";
-  if (value.includes("bahia")) return "bahia";
-  if (
-    value.includes("st. augustine") ||
-    value.includes("st augustine") ||
-    value.includes("st_augustine")
-  )
-    return "st_augustine";
-  return null;
 }
 
 function lawnAreaForProtocol(service) {
@@ -20547,7 +20519,7 @@ export function CompletionPanel({
                       }}
                     >
                       {" "}
-                      <AppliedProductName service={service} product={sp} onBahia={protocolTrackForLawnType(service.lawnType) === "bahia"} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
+                      <AppliedProductName service={service} product={sp} style={{ fontFamily: font, fontSize: 15, color: M.ink }} />{" "}
                       <span style={{ fontSize: 14, fontWeight: 500, color: M.ink3 }}>
                         {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                       </span>{" "}
@@ -22545,7 +22517,7 @@ export function CompletionPanel({
                   }}
                 >
                   {" "}
-                  <AppliedProductName service={service} product={sp} onBahia={protocolTrackForLawnType(service.lawnType) === "bahia"} style={{ fontSize: 14, color: D.text }} />{" "}
+                  <AppliedProductName service={service} product={sp} style={{ fontSize: 14, color: D.text }} />{" "}
                   <span style={{ fontSize: 14, fontWeight: 500, color: D.muted }}>
                     {isPerBasisUnit(sp.rateUnit) ? "Rate" : sp.areaUnit === "sqft" ? "Rate /1k sq ft" : "Rate"}
                   </span>{" "}

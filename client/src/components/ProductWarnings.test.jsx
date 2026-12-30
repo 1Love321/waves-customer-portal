@@ -85,8 +85,8 @@ it.each(["Celsius WG", "Blindside Herbicide"])("on a lawn recorded as Bahia, %s 
   expect(textWith(false, card({ grassType: "st_augustine", otherGrasses: ["bahiagrass"] }))).not.toMatch(/Bahia/);
 });
 
-it.each([[true, "Celsius WG", true], [true, "Atrazine 4L", false], [false, "Celsius WG", false]])("the full form, Bahia %s: %s says so: %s", (onBahia, name, says) => {
-  expect(textWith(false, <AppliedProductName service={{}} product={{ productId: "p", name }} onBahia={onBahia} />).includes(NOT_ON_BAHIA)).toBe(says);
+it.each([["bahia", "Celsius WG", true], ["d_bahia", "Blindside Herbicide", true], ["bahia", "Atrazine 4L", false], ["st_augustine", "Celsius WG", false], [null, "Celsius WG", false]])("the full form, a lawn recorded as %s: %s says so: %s", (lawnType, name, says) => {
+  expect(textWith(false, <AppliedProductName service={{ lawnType }} product={{ productId: "p", name }} />).includes(NOT_ON_BAHIA)).toBe(says);
 });
 
 it("the lawn plan's own checks go, and a plan that is missing or another home's is still said", () => {
