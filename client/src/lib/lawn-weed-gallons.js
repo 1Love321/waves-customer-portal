@@ -2,7 +2,7 @@
 //
 // Weed spots (owner 2026-12-21) and every other spot spray (owner 2026-12-26) are measured in gallons sprayed: the technician picks the gallons and the sheet works out what each
 // product of the mix came to. ounces = gallons / carrier x rate per 1,000 sq ft, both from the month's staged program rows (sent on the
-// plan item); the surfactant is a share of the tank. No area is ever worked out from the gallons. Shared by the lawn Complete sheet and
+// plan item); the surfactant is a share of the tank (the area the gallons went on: lawn-spray-entry.js). Shared by the lawn Complete sheet and
 // the lawn re-service sheet.
 import { hasOunceCup, measureUnit, rowAmount } from './fast-complete-products';
 import { surfactantSpotPlan } from './lawn-tank-warnings';
@@ -56,7 +56,8 @@ function lawnGallons(mix, sqft, typed) {
 /** Each mix, and each other spot spray the technician added, nobody has set gallons for, at the gallons the whole lawn takes (owner 2026-12-26), or the square feet typed for it (`treatedSqft`). `gallonsFigured` marks them. What the technician picks or types stands. */
 export function withLawnGallons(rows, lawnSqft) {
   const byGallons = (row) => row.weedGroup || ((row.added || row.treatedSqft) && !row.amountEntered && isGallonSpot(row));
-  const unset = (row) => byGallons(row) && !row.gallonsOther && !gallonsOf(row);
+  // Square feet or an amount that were entered and then cleared leave the gallons empty too (`tankEntry`).
+  const unset = (row) => byGallons(row) && !row.gallonsOther && !gallonsOf(row) && !(row.tankEntry && !row.treatedSqft);
   return rows.map((row) => {
     const gallons = unset(row) ? lawnGallons(row.weedGroup ? rows.filter((other) => other.weedGroup === row.weedGroup) : [row], Number(row.treatedSqft) || lawnSqft, !!row.treatedSqft) : null;
     return gallons ? { ...row, ...gallons } : row;

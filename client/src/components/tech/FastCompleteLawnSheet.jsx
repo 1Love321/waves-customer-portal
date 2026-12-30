@@ -35,7 +35,8 @@
 //     spot spray is entered in the gallons sprayed (owner 2026-12-26: "it needs to be based on the gallons they use"): the sheet
 //     shows what goes in each gallon and works out the amount. A row the tech added starts at the gallons the whole lawn takes. A
 //     product with no water rate on file goes down in the usual 2 gallons per 1,000 sq ft, and one with no rate takes the amount. The
-//     sprays of a tab share one tank: its gallons are every product's in it. No area goes to /complete for a spot spray.
+//     sprays of a tab share one tank. Its amount, gallons or square feet, whichever was entered last, works out the other two for every
+//     product in it (lawn-spray-entry.js). A spot spray's worked-out square feet go to /complete beside its area, never as it.
 //     No row asks where on the lawn it went (owner 2026-12-26).
 //     With the context's `treatmentGuide` (GATE_LAWN_TREATMENT_GUIDE, owner 2026-10-08),
 //     once the assessment is confirmed the sheet asks the server for "Suggested from
@@ -147,11 +148,12 @@ import { newSodOf, sodLineOf, sodRowNote, sodWords, splitHeldPlanned } from '../
 import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
 import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
-import { inSharedWater, keepTankGallons, surfactantOf, takesSurfactant, tankKeyOf, withSurfactantMethod, withTankArea } from '../../lib/lawn-product-tabs';
+import { inSharedWater, surfactantOf, takesSurfactant, withSurfactantMethod } from '../../lib/lawn-product-tabs';
+import { entryRecord, heirOf, ownMixPatch, recordedSqft, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
-import { lawnGallonsPatch, spotGallonsPatch } from './SprayGallons';
+import { lawnGallonsPatch } from './SprayGallons';
 import { spotTargetsOf, targetBodyFields } from '../../lib/lawn-spot-target';
 import { troubleAreasOf } from '../../lib/lawn-trouble-places';
 import PropertyServiceAreas from './PropertyServiceAreas';
@@ -816,11 +818,28 @@ function productRow(product, { planned: plan = null, added = false, guided, spot
 // method again (Codex #5993 r8).
 const rateOf = (row) => row.derivedRate || (onPlannedMethod(row) && !row.rateChanged ? row.planRate : null);
 
-// A whole-lawn spray by the gallon (lawnTank), or null. Its strength is the plan's or the catalog's, whatever amount was entered.
+// What a row goes down at for each 1,000 sq ft, the plan's or the catalog's, whatever amount was entered; else null.
+function areaStrengthOf(row) {
+  const figured = figuringRate(row);
+  return rateOf(row) || (onPlannedMethod(row) && row.planRate) || (figured && { rate: figured.rate, unit: figured.base });
+}
+
+// A whole-lawn spray by the gallon (lawnTank), or null.
 function tankOf(row) {
   if (row.spotRule || (row.planned && !onPlannedMethod(row))) return null;
-  const figured = figuringRate(row);
-  return lawnTank(inUsageUnit(row), rateOf(row) || row.planRate || (figured && { rate: figured.rate, unit: figured.base }));
+  return lawnTank(inUsageUnit(row), areaStrengthOf(row));
+}
+
+// What turns a row's amount into gallons and square feet, in the row's own unit (withEntries); null with no rate on file.
+function strengthOf(row) {
+  const mixed = row.dimension === 'liquid' && surfactantSpotPlan(row);
+  const own = (amount, unit) => convertAmount(amount, unit, row.amountUnit, row.dimension);
+  if (!row.spotRule && requirementOf(row)?.unit !== 'sqft') return null;
+  if (mixed) return { perGallon: own(mixed.flOzPerGal, 'fl_oz') };
+  const rate = row.spotExempt ? null : areaStrengthOf(row);
+  const unit = rate && !/gal/i.test(String(rate.unit).split('/')[1] || '') && measureUnit(rate.unit, row.dimension);
+  if (unit) return { per1000: own(rate.rate, unit) };
+  return row.spotRule && row.gallonRate ? { perGallon: own(row.gallonRate.amount, row.gallonRate.unit) } : null;
 }
 
 // Every lawn visit treats the whole lawn (owner 2026-10-04), so nobody types an
@@ -874,7 +893,8 @@ const onPlannedMethod = (row) => row.planned && row.method === row.plannedMethod
 const areaOf = (row, wholeLawn) => {
   const requirement = requirementOf(row);
   if (requirement?.unit !== 'sqft') return null;
-  return treatedSqftOf(row) || (onPlannedMethod(row) && row.plannedSqft) || wholeLawn || null;
+  // Once something was entered for its tank, the whole lawn is no longer the answer: with no size known, none is recorded.
+  return treatedSqftOf(row) || (!row.tankEntry && ((onPlannedMethod(row) && row.plannedSqft) || wholeLawn)) || null;
 };
 
 // The amount a row is figured at when nobody typed one and the plan gave none
@@ -920,7 +940,7 @@ function derivedSurfactantAmount(row, area) {
   const plan = surfactantSpotPlan(row);
   if (!plan || row.dimension !== 'liquid') return null;
   // The gallons picked for its tank, else what the area takes.
-  const gallons = row.sprayedGallons || row.gallonsOther ? gallonsOf(row, MOST_LAWN_GALLONS) || 0 : (area / 1000) * plan.carrier;
+  const gallons = row.sprayedGallons || row.gallonsOther ? gallonsOf(row, MOST_LAWN_GALLONS) || 0 : ((area || 0) / 1000) * plan.carrier;
   const inFlOz = plan.flOzPerGal * gallons;
   const shown = row.unitPicked
     ? { amount: convertAmount(inFlOz, 'fl_oz', row.amountUnit, row.dimension), unit: row.amountUnit }
@@ -933,16 +953,16 @@ function derivedSurfactantAmount(row, area) {
     amount,
     unit: shown.unit,
     rate: { rate: plan.flOzPerGal, unit: 'fl_oz/gal' },
-    note: `${plan.flOzPerGal} fl oz/gal (${plan.label}) · ${Math.round(gallons * 100) / 100} gal for ${area.toLocaleString('en-US')} sq ft`,
+    note: `${plan.flOzPerGal} fl oz/gal (${plan.label}) · ${Math.round(gallons * 100) / 100} gal`,
   };
 }
 
 function derivedAmount(row, lawnSqft) {
   if (row.amountPicked || row.fromPlan) return null;
   const area = figuringArea(row, lawnSqft);
-  if (!(area > 0)) return null;
   const surfactant = derivedSurfactantAmount(row, area);
   if (surfactant) return surfactant;
+  if (!(area > 0)) return null;
   const figured = row.spotExempt ? null : figuringRate(row);
   if (!figured) return null;
   const { rate, base } = figured;
@@ -1011,13 +1031,10 @@ function withSpotRules(row, { spotRules, weedMix, lawnSqft }) {
     spotExempt: !!weedMix?.noAreaProductIds?.some((id) => sameId(id, row.productId)),
   };
   const measured = { ...spot, gallonRate: gallonRateOf(spot) };
-  const wholeLawn = row.added && !row.amountEntered && !isGallonSpot(measured);
-  // The square feet typed for it is the area treated, whatever its amount came from.
-  return { ...measured, spotArea: treatedSqftOf(row) || (wholeLawn ? positiveNumber(lawnSqft) : null) };
+  const wholeLawn = row.added && !row.amountEntered && !row.tankEntry && !isGallonSpot(measured);
+  // The square feet typed for it is the area treated, whatever its amount came from. Worked-out feet are never a spot's area.
+  return { ...measured, spotArea: (!row.areaWorked && treatedSqftOf(row)) || (wholeLawn ? positiveNumber(lawnSqft) : null) };
 }
-
-// An amount typed or said for a whole-lawn spray replaces the gallons picked for it: gallons still on such a row are what its amount comes from.
-const gallonsReplaced = (row, patch) => ('totalAmount' in patch && !('sprayedGallons' in patch) && normalizeApplicationMethod(row.method) !== 'spot_treatment' ? { sprayedGallons: '', gallonsOther: false } : {});
 
 // A row at this visit's lawn size, then at the square feet typed for what it went down on.
 function atTreatedSize(row, lawnSqft, wholeLawn) {
@@ -1025,28 +1042,32 @@ function atTreatedSize(row, lawnSqft, wholeLawn) {
   return atLawnSize(sized, treatedSqftOf(sized), sized.plannedSqft || lawnSqft);
 }
 
-// Gallons picked for a tank are every product's in it, one added after the pick too, and each amount follows the tank's water when a product
-// joins or leaves it. An amount the technician entered stands.
-function withTankGallons(rows) {
-  const picked = rows.filter((row) => tankKeyOf(row) && (row.gallonsOther || gallonsOf(row, MOST_LAWN_GALLONS)));
-  return rows.map((row) => {
-    const own = !row.spotRule && gallonsOf(row, MOST_LAWN_GALLONS) && row;
-    const mate = own || (!row.gallonsOther && !row.sprayedGallons && !row.amountEntered && picked.find((other) => tankKeyOf(other) === tankKeyOf(row)));
-    if (!mate) return row;
-    const shared = { sprayedGallons: mate.sprayedGallons, gallonsOther: mate.gallonsOther };
-    if (row.spotRule) return { ...row, ...shared };
-    // A surfactant is a share of the tank, worked out from its gallons (derivedSurfactantAmount).
-    if (surfactantSpotPlan(row)) return { ...row, ...shared, totalAmount: '', fromPlan: false, rateChanged: true };
-    const tank = tankOf(row);
-    return tank ? { ...row, ...lawnGallonsPatch(inUsageUnit(row), tank, shared), fromPlan: false, rateChanged: true } : row;
-  });
+// The gallons entered for a tank as each whole-lawn spray's amount, at the tank's water. An amount the technician entered stands.
+const withTankGallons = (rows) => rows.map((row) => {
+  if (row.spotRule || row.amountEntered || !(row.sprayedGallons || row.gallonsOther)) return row;
+  const { sprayedGallons, gallonsOther } = row;
+  // A surfactant is a share of the tank, worked out from its gallons (derivedSurfactantAmount).
+  if (surfactantSpotPlan(row)) return { ...row, totalAmount: '', fromPlan: false, rateChanged: true };
+  const tank = tankOf(row);
+  return tank ? { ...row, ...lawnGallonsPatch(inUsageUnit(row), tank, { sprayedGallons, gallonsOther }), fromPlan: false, rateChanged: true } : row;
+});
+
+// The rows as the sheet shows, checks and sends them: what was entered for each tank, and the rest worked out from it.
+function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
+  const spotted = (rows) => rows.map((row) => withSpotRules(row, { spotRules, weedMix, lawnSqft }));
+  const mixed = inSharedWater(withSurfactantMethod(stored));
+  // What a row's amount comes to is read at the tank's own water, before anything is worked out.
+  const strengths = new Map(spotted(mixed).map((row) => [row.productId, strengthOf(row)]));
+  const entered = withEntries(mixed, (row) => strengths.get(row.productId));
+  const sized = withLawnGallons(withTankGallons(spotted(entered.map((row) => atTreatedSize(row, lawnSqft, wholeLawn)))), lawnSqft);
+  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft)));
 }
 
 // A row as the sheet reads, checks and sends it: its figured amount in place
 // of an empty box. The tech's own entry and the plan's quantity pass through.
 function withDerivedAmount(row, lawnSqft) {
   const byGallons = isGallonSpot(row);
-  if (byGallons && row.amountEntered) return row;
+  if (row.amountEntered) return row;
   const derived = byGallons ? gallonsDose(row) : derivedAmount(row, lawnSqft);
   return derived ? { ...row, totalAmount: derived.amount, amountUnit: derived.unit, derivedNote: derived.note, derivedRate: derived.rate } : row;
 }
@@ -1083,7 +1104,7 @@ const plannedRows = (ctx, catalog) => rowsForPlanned(splitHeldPlanned(uniquePlan
 
 function withVoiceAmountFlags(row, patch) {
   const hasAmt = patch ? ('totalAmount' in patch && patch.totalAmount !== '' && patch.totalAmount != null) : (row.totalAmount !== '' && row.totalAmount != null);
-  return hasAmt ? { ...row, ...gallonsReplaced(row, patch || row), ...(patch || {}), fromPlan: false, rateChanged: true, amountPicked: true, amountEntered: true } : { ...row, ...(patch || {}), fromPlan: false };
+  return hasAmt ? { ...row, ...(patch || {}), fromPlan: false, rateChanged: true, amountPicked: true, amountEntered: true } : { ...row, ...(patch || {}), fromPlan: false };
 }
 
 // The scouting decision's one product: Arena for chinch bugs, Tetrino after it or for grubs. It takes the place of the last
@@ -1113,7 +1134,7 @@ function useProductRows(ctx, catalog, initialDraft = null) {
       touchedSet: touched.current,
     });
   });
-  const setRows = useCallback((change) => saveRows((prev) => keepTankGallons(prev, change(prev))), []);
+  const setRows = useCallback((change) => saveRows((prev) => stampEntries(prev, change(prev))), []);
   const updateRow = useCallback((productId, patch) => {
     touched.current.add(String(productId).toLowerCase());
     setRows((prev) => prev.map((row) => {
@@ -1129,7 +1150,7 @@ function useProductRows(ctx, catalog, initialDraft = null) {
       if (toSpot) return { ...row, ...patch, totalAmount: '', fromPlan: false, methodPicked: true };
       return {
         ...row,
-        ...gallonsReplaced(row, patch), ...patch, ...('method' in patch && { methodPicked: true }),
+        ...patch, ...('method' in patch && { methodPicked: true }),
         // An amount the tech changed is no longer the plan's, and the plan's
         // rate no longer describes the row.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromPlan: false, rateChanged: true, amountByHand: true } : {}),
@@ -1245,7 +1266,7 @@ function tetrinoRateOf(row, lawnSqft) {
   if (planned > 0) return planned;
   const { totalAmount, amountUnit } = submittedAmount(row.totalAmount, row.amountUnit);
   const flOz = { fl_oz: Number(totalAmount), gal: Number(totalAmount) * FL_OZ_PER_GAL }[amountUnit];
-  const area = row.spotRule && row.spotArea > 0 ? row.spotArea : areaOf(row, lawnSqft);
+  const area = row.spotRule && row.spotArea > 0 ? row.spotArea : recordedSqft(row, areaOf(row, lawnSqft), lawnSqft);
   return hasAmount(row) && flOz > 0 && area > 0 ? (flOz / area) * 1000 : 0;
 }
 // The May scout warnings above the Complete button: the record is missing, the recorded decision's product is not on the sheet, or
@@ -1316,7 +1337,7 @@ function missingRequirement({ sodWait = '', tetrinoBusy, noProductOk = false, fo
 function missingAreaWarningsOf(rows, lawnSqft) {
   return rows
     .filter((row) => requirementOf(row)?.unit === 'sqft' && !(areaOf(row, lawnSqft) > 0))
-    .map((row) => `The lawn area is not on file for ${row.name}. Tell the office.`);
+    .map((row) => (row.tankEntry ? `Enter the square feet treated for ${row.name}.` : `The lawn area is not on file for ${row.name}. Tell the office.`));
 }
 
 // A product recorded with no amount, unless its missing area is warned above or its spot already holds Complete.
@@ -1387,6 +1408,7 @@ function completionBody({ newSod = null, form, rows, ctx, assessmentId, gaugeHei
       const { totalAmount, amountUnit } = submittedAmount(row.totalAmount, row.amountUnit);
       const planRate = rateOf(row);
       const requirement = requirementOf(row);
+      const entry = entryRecord(row);
       return {
         productId: row.productId,
         applicationMethod: row.method,
@@ -1394,11 +1416,13 @@ function completionBody({ newSod = null, form, rows, ctx, assessmentId, gaugeHei
         ...(planRate ? { rate: planRate.rate, rateUnit: planRate.unit } : {}),
         // A plan product goes on the plan's default areas, as the full form sends it.
         ...(row.planned ? { applicationArea: LAWN_DEFAULT_AREAS.join(', ') } : {}),
-        ...(requirement ? { areaValue: areaOf(row, lawnSqft), areaUnit: requirement.unit } : {}),
+        ...(requirement ? { areaValue: recordedSqft(row, areaOf(row, lawnSqft), lawnSqft), areaUnit: requirement.unit } : {}),
         // The square feet typed for a spot row, else the whole lawn one with no gallon rate was figured on.
         ...(row.spotRule && row.spotArea > 0 ? { areaValue: row.spotArea, areaUnit: 'sqft' } : {}),
-        // The gallons of a spot spray. No area is ever worked out from them.
-        ...(isGallonSpot(row) && gallonsOf(row) ? { sprayedGallons: gallonsOf(row) } : {}),
+        // The gallons of a spot spray, unless they were worked out from an amount or at a water rate nobody has on file.
+        ...(isGallonSpot(row) && gallonsOf(row) && row.tankEntry !== 'amount' && (row.waterKnown || row.tankEntry !== 'sqft') ? { sprayedGallons: gallonsOf(row) } : {}),
+        // What was entered, and the gallons and square feet worked out from it.
+        ...(entry ? { sprayEntry: entry } : {}),
         // The chinch-find hint of a spot insecticide row the chinch card opened (the server names the target itself).
         ...targetBodyFields(row, ctx.spotTargets),
       };
@@ -1869,7 +1893,7 @@ function useLawnOneBreath({ ctx, serviceId, request, catalog, sheetCtx, products
   const noteOutcome = useContext(NoteOutcomeContext);
   const setNoteValue = useCallback((value) => setField('note', value), [setField]);
   const appendNote = useCallback((text) => setForm((prev) => ({ ...prev, note: prev.note.trim() ? `${prev.note.trimEnd()} ${text}` : text })), [setForm]);
-  const updateFromGap = useCallback((id, patch) => products.updateRow(id, 'totalAmount' in patch ? { ...patch, amountPicked: true } : patch), [products]);
+  const updateFromGap = useCallback((id, patch) => products.updateRow(id, 'totalAmount' in patch ? { ...patch, amountPicked: true, entering: 'amount' } : patch), [products]);
   const noteClip = useNoteClip({ enabled: gate, request, serviceId, onText: appendNote, note: form.note, setNote: setNoteValue, onPendingChange: dictating.note, outcome: noteOutcome });
   const voiceCtx = useMemo(() => ({ products: catalog, methods: sheetCtx.methods }), [catalog, sheetCtx.methods]);
   const lawnVoice = useLawnVoiceFill({ enabled: gate, request, serviceId, products, ctx: voiceCtx });
@@ -1991,11 +2015,7 @@ function LawnFastForm({ service, request, troubleAnchor, catalog, ctx, propertyA
   // cards) sees the figured amounts; only the tech's entries live in state.
   const areas = liveCtx.troubleAreas;
   const rows = useMemo(
-    () => {
-      const sized = inSharedWater(withTankArea(withSurfactantMethod(products.rows)).map((row) => atTreatedSize(row, lawnSqft, propertyAreas.wholeLawn)));
-      const spotted = sized.map((row) => withSpotRules(row, { spotRules: ctx.spotRules, weedMix, lawnSqft }));
-      return withLawnGallons(withTankGallons(spotted), lawnSqft).map((row) => withDerivedAmount(row, lawnSqft));
-    },
+    () => workedRows(products.rows, { lawnSqft, wholeLawn: propertyAreas.wholeLawn, spotRules: ctx.spotRules, weedMix }),
     [products.rows, lawnSqft, propertyAreas.wholeLawn, ctx.spotRules, weedMix],
   );
   // The Wrap-up: the full form's bottom section.
@@ -2159,14 +2179,22 @@ function LawnFastForm({ service, request, troubleAnchor, catalog, ctx, propertyA
 // The technician says how a product they added went down: spots or the whole lawn. A program spot spray stays one, and the plan says for the rest.
 const asksHow = (row) => (row.added || !row.method) && !(row.fromProtocol && isGallonSpot(row));
 
-// What a row's square feet box shows: what was typed, the area its amount is figured on while nothing else was entered, else nothing.
-// A planned spot's size is a guess, so it is not shown. Null: it is not measured in square feet.
+// What a row's square feet box shows (sqftBox). A planned spot's size is a guess, so it is not shown. Null: it is not measured in square feet.
 function sqftBoxOf(row, lawnSqft) {
   if (!row.spotRule && requirementOf(row)?.unit !== 'sqft') return null;
-  if (row.treatedSqft) return row.treatedSqft;
-  const entered = row.amountEntered || row.gallonsOther || (row.sprayedGallons && !row.gallonsFigured);
-  if (entered || (row.spotRule && !row.added)) return '';
-  return String((row.spotRule ? lawnSqft : areaOf(row, lawnSqft)) || '');
+  const usual = row.spotRule ? row.added && lawnSqft : areaOf(row, lawnSqft);
+  return sqftBox(row, usual, lawnSqft);
+}
+
+// The rate a row goes down at, the spreader's dial for it, and the plan's own area while that is what it goes by.
+function rateLine(row, { shown, over, lawnSqft }) {
+  const area = requirementOf(row)?.unit === 'sqft' ? recordedSqft(row, areaOf(row, lawnSqft), lawnSqft) : null;
+  // Worked-out feet come from the rate, so the rate shown is that one, not the amount divided back.
+  const putDown = (row.areaWorked && !over && areaStrengthOf(row)) || rateOf(row) || rateWorkedOut(shown, area);
+  const ownArea = area && area !== lawnSqft && !row.tankEntry ? `Planned area, ${area.toLocaleString('en-US')} sq ft` : '';
+  // Past the whole lawn, the rate is what the lawn's own square feet got.
+  const onLawn = over && area === lawnSqft ? `${lawnRateText(shown, putDown)} on ${area.toLocaleString('en-US')}` : lawnRateText(shown, putDown);
+  return [onLawn, dialText(shown, putDown), ownArea].filter(Boolean).join(' · ');
 }
 
 // The rows as the tabs read them. `byGallons`: entered in the gallons of its tank. `how`: the ways it may have gone down, when that is asked.
@@ -2174,23 +2202,23 @@ function entryOf(row, { lawnSqft, methods }) {
   const shown = inUsageUnit(row);
   const tank = tankOf(row);
   const spot = isGallonSpot(row);
-  const area = requirementOf(row)?.unit === 'sqft' ? areaOf(row, lawnSqft) : null;
-  const putDown = rateOf(row) || rateWorkedOut(shown, area);
-  const ownArea = area && area !== lawnSqft ? `Planned area, ${area.toLocaleString('en-US')} sq ft` : '';
+  const sqft = sqftBoxOf(row, lawnSqft);
+  const asEntered = tank && !row.gallonsOther && row.tankEntry !== 'mix' ? tank.gallons : row.sprayedGallons;
   return {
     row, shown, tank,
     byGallons: spot || !!tank,
-    gallons: tank && !row.gallonsOther ? tank.gallons : row.sprayedGallons,
+    gallons: tankGallons(row, asEntered),
+    strong: !!strengthOf(row),
     most: spot ? MAX_GALLONS : MOST_LAWN_GALLONS,
-    rate: [lawnRateText(shown, putDown), dialText(shown, putDown), ownArea].filter(Boolean).join(' · '),
+    rate: rateLine(row, { shown, over: sqft?.over, lawnSqft }),
     detail: spotAmountText(shown, null),
-    sqft: sqftBoxOf(row, lawnSqft),
+    sqft,
     how: asksHow(row) ? fittingChoices(methods, row.product, 'lawn', [row.plannedMethod, row.method]) : null,
   };
 }
 
 // What a tap does. The plan's product comes back as the plan has it, and the program's starts as the program has it; the surfactant leaves with the last product that takes it.
-function useProductTaps({ ctx, catalog, products, surfactant }) {
+function useProductTaps({ ctx, catalog, products, surfactant, handOver }) {
   const { rows, pickProduct, addProduct, putBack, removeRow } = products;
   const has = (id) => rows.some((row) => sameId(row.productId, id));
   const add = (product) => {
@@ -2202,6 +2230,7 @@ function useProductTaps({ ctx, catalog, products, surfactant }) {
   };
   const remove = (id) => {
     const others = rows.some((row) => !sameId(row.productId, id) && takesSurfactant(row));
+    handOver(id);
     removeRow(rows.find((row) => sameId(row.productId, id)).productId);
     if (surfactant && takesSurfactant(rows.find((row) => sameId(row.productId, id))) && !others && has(surfactant.id)) removeRow(surfactant.id);
   };
@@ -2224,13 +2253,19 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
   // Whatever is planned or on the visit has its card, in the catalog or not.
   const listed = [...new Map([...uniquePlanned(ctx.planned).map((item) => catalogProductFor(item, catalog)), ...rows.map((row) => row.product), ...catalog].map((product) => [String(product.id).toLowerCase(), product])).values()];
   const surfactant = surfactantOf(catalog, monthIds);
-  const taps = useProductTaps({ ctx, catalog, products, surfactant });
   const entries = rows.map((row) => entryOf(row, { lawnSqft, methods: ctx.methods }));
-  // Gallons say nothing of the size, so a size typed before them goes. It stays beside an exact amount (Other).
-  const onGallons = ({ row, shown: usage, tank }, patch) => updateRow(row.productId, { ...(tank ? lawnGallonsPatch(usage, tank, patch) : spotGallonsPatch(row, patch)), ...(patch.sprayedGallons && { treatedSqft: '' }) });
-  // Square feet typed take the place of gallons picked, and of an amount entered.
-  const onArea = ({ row }, treatedSqft) => updateRow(row.productId, { treatedSqft, sprayedGallons: '', gallonsOther: false, ...((row.amountEntered || row.amountPicked) && { totalAmount: '', amountPicked: false }) });
-  const onAmount = ({ row, shown: usage }, patch) => updateRow(row.productId, { amountUnit: usage.amountUnit, amountPicked: true, ...patch });
+  // The product an amount was entered on leaves its tank: the others keep what that amount came to.
+  const handOver = (id) => {
+    const heir = heirOf(rows, rows.find((row) => sameId(row.productId, id)));
+    if (heir) updateRow(heir.productId, { totalAmount: heir.totalAmount, amountUnit: heir.amountUnit, amountPicked: true, entering: 'amount' });
+  };
+  const taps = useProductTaps({ ctx, catalog, products, surfactant, handOver });
+  const onRow = ({ row }, patch) => { if ('method' in patch) handOver(row.productId); updateRow(row.productId, patch); };
+  // Whichever is entered last works out the other two for its whole tank (lawn-spray-entry.js).
+  const onGallons = ({ row }, patch) => updateRow(row.productId, { gallonsOther: !!row.gallonsOther, ...patch, amountPicked: true, entering: 'gallons' });
+  const onArea = ({ row }, treatedSqft) => updateRow(row.productId, { treatedSqft, amountPicked: true, entering: 'sqft' });
+  const onAmount = ({ row, shown: usage }, patch) => updateRow(row.productId, { amountUnit: usage.amountUnit, amountPicked: true, entering: 'amount', ...patch });
+  const onOwnMix = (entry, on) => updateRow(entry.row.productId, ownMixPatch(entry, on));
   // The server left the surfactant out of this visit's mix, for the heat.
   const surfactantNote = (row) => (shown && weedMix?.surfactant?.included === false && sameId(row.productId, weedMix.surfactant.productId) ? weedMix.surfactant.note : '');
   const notesOf = (row) => [...new Set([...rowNotes(row, { ctx, newSod, gov, rows, shown }), ...(row.gateNotes || []), surfactantNote(row)].filter(Boolean))];
@@ -2242,7 +2277,7 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
       )}
       {newSod?.noWholeLawn && <p className="tech-visit-muted" role="status">{newSod.noWholeLawn}</p>}
       {propertyAreasSlot}
-      <LawnProductTabs request={request} catalog={listed} monthIds={monthIds} heldIds={[...gov.held, ...gov.takeAll]} entries={entries} surfactant={surfactant} locked={locked} onToggle={taps.toggle} onSurfactant={taps.toggleSurfactant} onArea={onArea} onGallons={onGallons} onAmount={onAmount} lawnSqft={lawnSqft} lawnSize={<LawnSizeField {...lawnSize} locked={locked} />} onChange={({ row }, patch) => updateRow(row.productId, patch)} notesOf={notesOf} />
+      <LawnProductTabs request={request} catalog={listed} monthIds={monthIds} heldIds={[...gov.held, ...gov.takeAll]} entries={entries} surfactant={surfactant} locked={locked} onToggle={taps.toggle} onSurfactant={taps.toggleSurfactant} onArea={onArea} onGallons={onGallons} onAmount={onAmount} onOwnMix={onOwnMix} lawnSqft={lawnSqft} lawnSize={<LawnSizeField {...lawnSize} locked={locked} />} onChange={onRow} notesOf={notesOf} />
       <TreatmentGuide newSod={newSod} guide={guide} checks={guideChecks} onCheck={onGuideCheck} rows={rows} catalog={catalog} locked={locked} onAdd={addProduct} />
       <HeldLines items={splitHeldPlanned(uniquePlanned(ctx.planned), newSod).held} newSod={newSod} rows={rows} catalog={catalog} locked={locked} onAdd={addProduct} />
       {!inlineSearch && <OtherProductButton {...other} popover={popover} />}

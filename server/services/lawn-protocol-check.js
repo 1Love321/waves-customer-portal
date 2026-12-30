@@ -53,7 +53,9 @@ function checkProduct(row) {
   const planned = plannedRate(row);
   const used = planned && usedRate(row, planned.unit);
   if (!used) return surfactant ? { fine: true } : {};
-  return isOff(used, planned.rate) ? { problem: { kind: 'rate', name, used, planned: planned.rate, unit: planned.unit } } : { fine: true };
+  if (isOff(used, planned.rate)) return { problem: { kind: 'rate', name, used, planned: planned.rate, unit: planned.unit } };
+  // Worked-out square feet always come to the planned rate: that is no proof of it.
+  return row.metadata.areaEstimated ? {} : { fine: true };
 }
 
 async function readVisits({ start: from }, { end: to }) {

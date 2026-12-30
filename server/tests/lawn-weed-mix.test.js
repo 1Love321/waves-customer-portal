@@ -10,7 +10,7 @@ jest.mock('../services/fawn-weather', () => ({ getCurrent: jest.fn() }));
 const engine = require('../services/waveguard-plan-engine');
 const { resolvePropertyCoordinates } = require('../services/property-coordinates');
 const { getCurrent } = require('../services/fawn-weather');
-const { SURFACTANT_MAX_TEMP_F, weedMixGroup, buildWeedMix, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf } = require('../services/lawn-weed-mix');
+const { SURFACTANT_MAX_TEMP_F, weedMixGroup, buildWeedMix, reserviceWeedMix, sprayEntriesFreeze, withoutEstimatedAreas, sprayedGallonsFreeze, sprayedGallonsOf } = require('../services/lawn-weed-mix');
 
 const LEAD = 'p-lead';
 const CERT = 'p-member';
@@ -334,6 +334,29 @@ describe('buildWeedMix with places: one decision per place', () => {
     cappedAt('front');
     await runPlaces();
     expect(getCurrent).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Any one of the amount, the gallons and the square feet; the others are worked out (owner 2026-12-30).
+describe('what was entered for each product, on the visit record', () => {
+  const entry = { entered: 'gallons', typed: ['gallons'], gallons: 4, estimatedSqft: 2000 };
+  const row = (id) => ({ product_id: id, area_value: '2000', area_unit: 'sqft', total_amount: '2' });
+
+  test('kept per product; a kind or a number that cannot be is dropped, never refused', () => {
+    const notes = sprayEntriesFreeze([
+      { productId: 'P-Lead', sprayEntry: entry }, { productId: CERT, sprayEntry: { entered: 'mix', typed: ['amount', 'nonsense'], gallons: 'x', estimatedSqft: 9e9 } },
+      { productId: SURF, sprayEntry: { entered: 'nonsense' } }, { productId: OTHER, areaValue: 500 },
+    ]);
+    expect(notes.lawnSprayEntries.rows).toEqual([{ productId: 'p-lead', ...entry }, { productId: CERT, entered: 'mix', typed: ['amount'], gallons: null, estimatedSqft: null }]);
+    for (const none of [undefined, [], [{ productId: OTHER }]]) expect(sprayEntriesFreeze(none)).toEqual({});
+  });
+
+  test('a customer reads no square feet that were worked out, and still reads the measured ones', () => {
+    const notes = sprayEntriesFreeze([{ productId: LEAD, sprayEntry: entry }, { productId: CERT, sprayEntry: { entered: 'sqft', typed: ['sqft'] } }]);
+    for (const saved of [notes, JSON.stringify(notes)]) {
+      expect(withoutEstimatedAreas([row(LEAD), row(CERT)], saved).map((r) => [r.area_value, r.area_unit, r.total_amount])).toEqual([[null, null, '2'], ['2000', 'sqft', '2']]);
+    }
+    for (const none of [null, '', 'not json', {}]) expect(withoutEstimatedAreas([row(LEAD)], none)).toEqual([row(LEAD)]);
   });
 });
 

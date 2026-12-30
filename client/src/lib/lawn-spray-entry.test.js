@@ -1,0 +1,62 @@
+import { describe, expect, test } from 'vitest';
+import { entryRecord, recordedSqft, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+
+const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
+
+describe('what is entered for a tank', () => {
+  const before = [row('A', 'herbicide', { treatedSqft: '1500' }), row('B', 'herbicide'), row('E', 'fungicide')];
+  const areas = (after) => stampEntries(before, after).map(({ productId, treatedSqft }) => [productId, treatedSqft]);
+
+  test('stays when the product it was entered on leaves, and only for that tank', () => {
+    expect(areas(before.slice(1))).toEqual([['B', '1500'], ['E', undefined]]);
+    expect(areas([{ ...before[0], treatedSqft: '' }, ...before.slice(1)])).toEqual([['A', ''], ['B', undefined], ['E', undefined]]);
+    expect(areas([before[1], { ...before[2], treatedSqft: '900' }])).toEqual([['B', '1500'], ['E', '900']]);
+  });
+
+  test('a product that moves to a tank with gallons picked takes those', () => {
+    const spot = row('S', 'herbicide', { method: 'spot_treatment', sprayedGallons: 2 });
+    const moving = row('A', 'herbicide', { sprayedGallons: 4, totalAmount: 4, amountPicked: true, amountEntered: true });
+    const [moved, stays] = stampEntries([moving, spot], [{ ...moving, method: 'spot_treatment' }, spot]);
+    expect(moved).toMatchObject({ sprayedGallons: '', totalAmount: '', amountEntered: false });
+    expect(stays).toEqual(spot);
+  });
+
+  test('the same number entered again still counts as the last entry', () => {
+    const [first] = stampEntries([row('A', 'herbicide')], [row('A', 'herbicide', { totalAmount: '3', amountPicked: true })]);
+    const [then] = stampEntries([first], [{ ...first, treatedSqft: '900' }]);
+    const [again] = stampEntries([then], [{ ...then, totalAmount: '3', entering: 'amount' }]);
+    expect([first, then, again].map(({ entered, enteredSeq }) => [entered, enteredSeq])).toEqual([['amount', 1], ['sqft', 2], ['amount', 3]]);
+    expect(again).not.toHaveProperty('entering');
+  });
+});
+
+describe('working out the other two', () => {
+  const water = { plannedCarrierGalPer1000: 2, waterKnown: true };
+  const one = (extra, strength = { per1000: 1 }) => withGallonsArea(withEntries([row('A', 'herbicide', { ...water, ...extra })], () => strength))[0];
+
+  test('the owner\'s own numbers: 1 fl oz and 2 gallons per 1,000 sq ft make 1.5 fl oz, 3 gallons and 1,500 sq ft the same answer', () => {
+    expect(one({ entered: 'amount', totalAmount: '1.5' }).treatedSqft).toBe(1500);
+    expect(one({ entered: 'gallons', sprayedGallons: 3 }).treatedSqft).toBe(1500);
+    expect(entryRecord(one({ entered: 'amount', totalAmount: '1.5', amountEntered: true }))).toEqual({ entered: 'amount', typed: ['amount'], gallons: 3, estimatedSqft: 1500 });
+  });
+
+  test('no water on file: gallons give no square feet; an amount still does, from its rate; no rate gives neither', () => {
+    expect(one({ entered: 'gallons', sprayedGallons: 3, waterKnown: false }).treatedSqft).toBe('');
+    expect(entryRecord(one({ entered: 'amount', totalAmount: '1.5', amountEntered: true, waterKnown: false }))).toEqual({ entered: 'amount', typed: ['amount'], estimatedSqft: 1500 });
+    expect(one({ entered: 'amount', totalAmount: '1.5' }, null).areaWorked).toBeUndefined();
+  });
+
+  test('two amounts said for one tank that disagree on its size are a mix of their own, with no square feet', () => {
+    const said = (id, totalAmount) => row(id, 'herbicide', { ...water, entered: 'amount', enteredSeq: 1, totalAmount });
+    const size = (a, b) => withEntries([said('A', a), said('B', b)], () => ({ per1000: 1 })).map(({ tankEntry, treatedSqft }) => [tankEntry, treatedSqft]);
+    expect(size('2', '2.1')).toEqual([['amount', 2000], ['amount', 2000]]);
+    expect(size('2', '4')).toEqual([['mix', ''], ['mix', '']]);
+  });
+
+  test('worked-out feet are shown rounded and "about", and recorded as they are, never past the lawn', () => {
+    const area = (sqft) => ({ treatedSqft: sqft, areaWorked: true, tankEntry: 'amount' });
+    expect([37, 512, 1512.5].map((sqft) => sqftBox(area(sqft), null, 5000).about)).toEqual(['about 35', 'about 510', 'about 1,500']);
+    expect([recordedSqft(area(1512.5), 1512.5, 5000), recordedSqft(area(8000), 8000, 5000)]).toEqual([1513, 5000]);
+    expect([sqftBox(area(5200), null, 5000).over, sqftBox(area(5300), null, 5000).over]).toEqual([false, true]);
+  });
+});

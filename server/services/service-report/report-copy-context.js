@@ -318,7 +318,8 @@ async function loadProductSafety(products, knex) {
       if (!role) return [];
       const method = cleanText(redactAccessCodes(selected?.applicationMethod));
       const area = cleanText(redactAccessCodes(selected?.applicationArea));
-      const areaValueText = cleanText(redactAccessCodes(selected?.areaValue));
+      // Square feet the sheet worked out are never the customer's to read.
+      const areaValueText = selected?.sprayEntry?.estimatedSqft ? null : cleanText(redactAccessCodes(selected?.areaValue));
       const areaValue = Number(areaValueText);
       const positiveMeasurement = Number.isFinite(areaValue) && areaValue > 0;
       return [{

@@ -310,13 +310,52 @@ function sprayedGallonsFreeze(products) {
 
 /** The gallons saved for one product of a visit, or null. */
 function sprayedGallonsOf(structuredNotes, productId) {
-  let notes = structuredNotes;
-  if (typeof notes === 'string') { try { notes = JSON.parse(notes); } catch { return null; } }
-  const rows = notes?.lawnSprayedGallons?.rows;
+  const rows = parsedNotes(structuredNotes)?.lawnSprayedGallons?.rows;
   const row = Array.isArray(rows) ? rows.find((entry) => String(entry?.productId).toLowerCase() === String(productId).toLowerCase()) : null;
   return Number(row?.gallons) > 0 ? Number(row.gallons) : null;
 }
 
+// More than any lawn takes (lawn-sheet-rows.js MOST_LAWN_GALLONS, MAX_SQFT): anything above is a slip.
+const MOST_ENTRY_GALLONS = 1000;
+const MOST_ENTRY_SQFT = 500000;
+const numberTo = (value, most) => (Number(value) > 0 && Number(value) <= most ? Number(value) : null);
+
+/**
+ * What the technician entered for each lawn product, and what the sheet worked out from it (owner 2026-12-30):
+ * `{ lawnSprayEntries: { v: 1, rows: [{ productId, entered, typed, gallons, estimatedSqft }] } }` to spread into structured_notes, or `{}`.
+ * `entered` 'amount', 'gallons', 'sqft' or 'mix'; `typed` the numbers typed for this product. `estimatedSqft` nobody measured: it is
+ * kept here for a spot spray, and is never printed for a customer (estimatedAreaIds).
+ */
+function sprayEntriesFreeze(products) {
+  const rows = new Map();
+  for (const { productId, sprayEntry: entry } of (Array.isArray(products) ? products : []).filter((row) => row?.productId && row.sprayEntry)) {
+    if (!['amount', 'gallons', 'sqft', 'mix'].includes(entry.entered)) continue;
+    const typed = ['amount', 'gallons', 'sqft'].filter((kind) => Array.isArray(entry.typed) && entry.typed.includes(kind));
+    rows.set(String(productId).toLowerCase(), {
+      entered: entry.entered, typed, gallons: numberTo(entry.gallons, MOST_ENTRY_GALLONS), estimatedSqft: numberTo(entry.estimatedSqft, MOST_ENTRY_SQFT),
+    });
+  }
+  return rows.size ? { lawnSprayEntries: { v: 1, rows: [...rows].map(([productId, row]) => ({ productId, ...row })) } } : {};
+}
+
+function parsedNotes(structuredNotes) {
+  if (typeof structuredNotes !== 'string') return structuredNotes;
+  try { return JSON.parse(structuredNotes); } catch { return null; }
+}
+
+/** The products of a visit (lower-case ids) whose square feet were worked out, not measured. */
+function estimatedAreaIds(structuredNotes) {
+  const rows = parsedNotes(structuredNotes)?.lawnSprayEntries?.rows;
+  return new Set((Array.isArray(rows) ? rows : []).filter((row) => row?.estimatedSqft > 0).map((row) => String(row.productId).toLowerCase()));
+}
+
+/** Saved product rows as a customer may read them: worked-out square feet are left out. */
+function withoutEstimatedAreas(rows, structuredNotes) {
+  const estimated = estimatedAreaIds(structuredNotes);
+  return estimated.size ? rows.map((row) => (estimated.has(String(row.product_id).toLowerCase()) ? { ...row, area_value: null, area_unit: null } : row)) : rows;
+}
+
 module.exports = {
   SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf,
+  sprayEntriesFreeze, estimatedAreaIds, withoutEstimatedAreas,
 };

@@ -60,6 +60,7 @@ const { reportProductCopyGateOn, allowsReportProductCopy, reportProductCopyForAp
 const { validatePhotoChainRows } = require('./photo-chain');
 const { buildSatelliteTreatmentMapContext } = require('./satellite-treatment-map');
 const { computeLinearFt, computeOnSiteMin } = require('./metrics-band');
+const { withoutEstimatedAreas } = require('../lawn-weed-mix');
 const { loadActivityCustomerView, buildTypedVisitTimeline } = require('./activity-scores-store');
 const {
   loadServiceCoverageConfig,
@@ -4827,7 +4828,8 @@ async function buildReportV1Data(joinedService, token, knex = db, options = {}) 
   // render never reads it.
   let coverageReadFailed = false;
   const coreReadsPromise = startSafe(() => Promise.all([
-    knex('service_products').where(joined.productRows).orderBy('created_at').catch(() => { productsLoadFailed = true; return []; }),
+    // Square feet the sheet worked out are left out: a customer reads only an area somebody measured.
+    knex('service_products').where(joined.productRows).orderBy('created_at').then((rows) => withoutEstimatedAreas(rows, service.structured_notes)).catch(() => { productsLoadFailed = true; return []; }),
     knex('property_geometries').where({ customer_id: service.customer_id }).orderBy('version', 'desc').first().catch(() => { coverageReadFailed = true; return null; }),
     knex('property_zones').where({ customer_id: service.customer_id, is_active: true }).orderBy('letter').catch(() => { coverageReadFailed = true; return []; }),
     knex('service_findings').where({ service_record_id: service.id }).orderBy('created_at').catch(() => []),
