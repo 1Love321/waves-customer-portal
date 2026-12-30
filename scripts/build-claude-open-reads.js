@@ -48,7 +48,7 @@ const READ_BY_HAND = [
   /^services\/newsletter-proof\.js#(bareEnd|closeAt|marker|ends\.<dynamic>)$/,
   /^services\/model-switchboard\.js#(lane\.geminiFoldsSystem|ref\.(allowed|fallbackModel))$/, /^routes\/admin-agents\.js#bucket$/,
   /^services\/prospects\/pool-customers\.js#keyOf$/, /^services\/truck-stock\.js#conn\.distinctOn$/,
-  /^services\/inventory-units\.js#toPrecision$/, /^utils\/datetime-et\.js#etParts \(depth limit\)$/,
+  /^services\/inventory-units\.js#(toPrecision|positiveUnitWeightOz \(depth limit\))$/, /^utils\/datetime-et\.js#(etParts|etDateString) \(depth limit\)$/,
 ];
 
 // Pricing > Margins and its Price check (owner "Yes, let Claude read these two screens." 2026-12-30). Both add up our own
