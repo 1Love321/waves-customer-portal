@@ -621,6 +621,9 @@ describe('intelligence bar write-gate contract (issue #1568)', () => {
 // return), and the suite asserts the gate returned a preview/proposal with
 // zero mutations reaching the database.
 
+// A write in raw SQL: at the start, or inside a CTE. `FOR UPDATE` and `now()` defaults do not match.
+const RAW_WRITE = /(?:^|[;(])\s*(?:insert\s+into|update\s+[\w".]+\s+(?:as\s+)?(?:\w+\s+)?set|delete\s+from|truncate)\b/i;
+
 function makeRecordingDb(seed = {}) {
   const mutations = [];
   const MUTATING_OPS = new Set(['insert', 'update', 'del', 'delete', 'increment', 'decrement', 'truncate', 'upsert']);
@@ -653,9 +656,13 @@ function makeRecordingDb(seed = {}) {
   }
 
   const db = (table) => makeBuilder(table);
-  db.raw = (...args) => ({ __raw: args });
+  const raw = (...args) => {
+    if (RAW_WRITE.test(String(args[0]))) mutations.push({ op: 'raw', args });
+    return { __raw: args };
+  };
+  db.raw = raw;
   db.schema = { hasTable: async () => false };
-  db.transaction = async (cb) => cb((table) => makeBuilder(table));
+  db.transaction = async (cb) => cb(Object.assign((table) => makeBuilder(table), { raw }));
   return { db, mutations };
 }
 
@@ -1352,6 +1359,19 @@ const UNCONFIRMED_CALLS = [
     const { db, mutations } = makeRecordingDb();
     await db('sanity_table').insert({ a: 1 });
     expect(mutations).toEqual([expect.objectContaining({ table: 'sanity_table', op: 'insert' })]);
+  });
+
+  test('recording mock captures raw SQL writes, in and out of a transaction, and no raw read', async () => {
+    const { db, mutations } = makeRecordingDb({});
+    const writes = [
+      'UPDATE customers SET name = ?', '\n  update "customers" c\n set name = 1', 'INSERT INTO notes (a) VALUES (1)',
+      'DELETE FROM notes', 'WITH gone AS (DELETE FROM notes RETURNING id) SELECT * FROM gone',
+    ];
+    db.raw(writes[0]);
+    await db.transaction(async (trx) => writes.slice(1).forEach((sql) => trx.raw(sql)));
+    expect(mutations.map((m) => m.args[0])).toEqual(writes);
+    for (const sql of ['SELECT 1 FROM notes FOR UPDATE', 'SELECT pg_advisory_xact_lock(1)', 'updated_at DESC', "coalesce(updated_at, now())"]) db.raw(sql);
+    expect(mutations).toHaveLength(writes.length);
   });
 
   test('every WRITE_TWO_STEP tool is exercised by this behavioral contract', () => {

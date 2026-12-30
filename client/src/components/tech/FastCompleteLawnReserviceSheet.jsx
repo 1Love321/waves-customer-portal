@@ -381,17 +381,15 @@ function useProductRows(ctx) {
       const next = {
         ...row,
         ...patch,
-        // An amount the tech changed is no longer last time's; an area the
-        // tech typed is no longer a fact the sheet filled in.
+        // What the tech typed is no longer last time's, nor a fact the sheet filled in.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromLast: false, amountByHand: true } : {}),
         ...('area' in patch ? { areaFrom: '' } : {}),
+        // A size the tech entered makes the amount theirs too: a later note does not take it back.
+        ...('entering' in patch ? { amountByHand: true, amountFilled: '' } : {}),
         ...('method' in patch ? { methodPicked: true } : {}),
       };
       if ('totalAmount' in patch) {
-        next.amountFilled = '';
-        next.tankSize = null;
-        next.amountCarried = !!patch.amountCarried;
-        next.amountEntered = patch.totalAmount !== '' && patch.totalAmount != null;
+        Object.assign(next, { amountFilled: '', tankSize: null, amountCarried: !!patch.amountCarried, amountEntered: patch.totalAmount !== '' && patch.totalAmount != null });
       }
       else if ('amountUnit' in patch) next.unitPicked = true;
       // A rate typed for one method doesn't carry to another.
@@ -440,7 +438,6 @@ function useProductRows(ctx) {
       };
       return stamped(prev, [
         ...prev.map((row) => (patches[row.productId] ? land(row, patches[row.productId]) : row)),
-        // A row the note built holds the amount it read.
         ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered || row.amountFilled ? { totalAmount: row.totalAmount } : {})),
       ]);
     });
@@ -452,7 +449,8 @@ function useProductRows(ctx) {
       return latest ? { ...row, product: { ...row.product, inventory_on_hand: latest.inventory_on_hand, inventory_unit: latest.inventory_unit } } : row;
     }));
   }, []);
-  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => strengthRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
+  // A spot with no water on file is asked no square feet, so none are worked out for it.
+  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => (row.byGallons || showsSqft(ctx, row) ? strengthRate(row, ctx.visit) : NO_RATE)).map(withGallonsDose), [rows, ctx]);
   return { rows: shown, updateRow, activate, addProduct, addMix, removeRow, applyStock, makeRow, applyVoiceFill, takeBack };
 }
 

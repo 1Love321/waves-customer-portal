@@ -13,7 +13,7 @@ const { isClosedHoliday } = require('./scheduling/holidays');
 const { STOP_MINUTES, stopError, minuteOf, loadRouteDay, bestSlot } = require('./truck-stop-plan');
 const gasStations = require('./gas-stations');
 const { etDateString, addETDays } = require('../utils/datetime-et');
-const { dateOnlyString, dateOnlyWeekday, addDateOnlyDays } = require('../utils/date-only');
+const { dateOnlyString, dateOnlyWeekday, addDateOnlyDays, formatDateOnly } = require('../utils/date-only');
 
 // The two branches the company uses (owner 2026-12-24), with siteone.com's own address. Both open Monday to Friday, 7 to 4; their
 // Saturday hours are seasonal and off now (owner 2026-12-24). Minutes of the day, by weekday from Sunday.
@@ -33,6 +33,13 @@ function siteOneStop(branchStoreId) {
   return SITEONE[id] ? { stopKey: `siteone:${id}`, branch: SITEONE[id].name } : { stopKey: null, branch: null };
 }
 
+/** The one branch a text gives the address of, by its number and the first word of its street. */
+function branchIn(text) {
+  const ids = Object.keys(SITEONE).filter((id) => text.toLowerCase().includes(SITEONE[id].address.toLowerCase().split(' ', 2).join(' ')));
+  return ids.length === 1 ? ids[0] : null;
+}
+
+const shortDay = (date) => formatDateOnly(date, { weekday: 'short', month: 'short', day: 'numeric', year: undefined });
 const clock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 /** When SiteOne is open on a date, [open, close], or null. */
@@ -43,11 +50,12 @@ function storeHours(date) {
 }
 
 const SEARCH_DAYS = 7;
-// The days a store's stop can go on, from the one on screen: it is open, and today only while there is time before it closes.
-function storeDays(date, now) {
+// The days a store's stop can go on, from the one on screen to `until`: it is open, and today only while there is time before it closes.
+function storeDays(date, now, until) {
   const today = etDateString(now);
+  const last = until || [date, addDateOnlyDays(today, SEARCH_DAYS)].sort()[1];
   const days = [];
-  for (let day = date; day <= addDateOnlyDays(today, SEARCH_DAYS) || day === date; day = addDateOnlyDays(day, 1)) {
+  for (let day = date; day <= last; day = addDateOnlyDays(day, 1)) {
     const hours = storeHours(day);
     if (hours && (day > today || minuteOf(now) + STOP_MINUTES <= hours[1])) days.push({ date: day, hours });
   }
@@ -80,34 +88,55 @@ async function gasFor({ technicianId, date, now = new Date(), conn = db }) {
   return gasStations.findStations(await loadRouteDay({ technicianId, date, now, conn }), { now, conn });
 }
 
-// An order is collected once, so one technician has a store at a time, whatever day their stop is on. Locked, so two asking at the
-// same moment take turns.
+// Two people at the same store at the same moment take turns.
+const lockStore = (trx, stopKey) => trx.raw('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?::text))', ['truck-stop', stopKey]);
+
+// An order is collected once, so one technician has a store at a time, whatever day their stop is on. A stop that is done holds nothing:
+// what is ready since then is another trip.
 async function claimStore(trx, { technicianId, date, stopKey, now }) {
-  await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?::text))', ['truck-stop', stopKey]);
-  const stops = (await addedStops({ date, ahead: true, now, conn: trx })).filter((stop) => stop.stopKey === stopKey);
+  await lockStore(trx, stopKey);
+  const stops = (await addedStops({ date, ahead: true, now, conn: trx })).filter((stop) => stop.stopKey === stopKey && stop.status === 'active');
   const theirs = stops.find((stop) => stop.technicianId !== technicianId);
   if (theirs) throw stopError(`${theirs.technicianName || 'Someone else'} has it.`);
-  if (stops.some((stop) => stop.status === 'active')) throw stopError('Already added.');
+  if (stops.length) throw stopError('Already added.');
+}
+
+/**
+ * Nothing waits at a store since `now`, so nobody stops there: a stop of that day is done, one of a later day comes off. `addedBy`: only
+ * those added by then. Under lockStore.
+ */
+async function endStops(trx, { stopKey, now, addedBy = null }) {
+  if (!stopKey) return; // a branch we have no address for never had one, and every other reminder has no store
+  const day = etDateString(now);
+  const active = () => trx('calendar_reminders').where({ stop_key: stopKey, status: 'active' }).modify((q) => { if (addedBy) q.where('created_at', '<=', addedBy); });
+  await active().where('reminder_date', day).update({ status: 'completed', completed_at: now, updated_at: new Date() });
+  await active().where('reminder_date', '>', day).update({ status: 'dismissed', updated_at: new Date() });
 }
 
 /**
  * Adds a stop where nobody is reached later and it costs the least driving. `stopKey`: 'gas' with `station`, on the day on screen
- * (`date`), or 'siteone:<branch>', on the first day from it with room for one.
+ * (`date`), or 'siteone:<branch>', on the first day from it with room for one. `keptUntil`: answers the last day its order is kept, or
+ * null, and throws when the order is gone. It is asked once nobody else can add or collect there.
  */
-async function addStop({ technicianId, date, stopKey, station, actor, now = new Date(), conn = db }) {
+async function addStop({ technicianId, date, stopKey, station, keptUntil = () => null, actor, now = new Date(), conn = db }) {
   const gas = stopKey === 'gas';
   const place = gas ? gasPlace(station) : await siteOnePlace(String(stopKey || ''));
-  const days = gas ? [{ date, hours: null }] : storeDays(date, now);
   // Read, checked and saved under the day's own lock, so two stops added at once, or a visit booked meanwhile, cannot take the same time.
   return conn.transaction(async (trx) => {
     if (!gas) await claimStore(trx, { technicianId, date, stopKey, now });
-    for (const day of days) {
+    const until = gas ? null : await keptUntil(trx);
+    for (const day of gas ? [{ date, hours: null }] : storeDays(date, now, until)) {
       await lockTechDays(trx, [{ techId: technicianId, date: day.date }]);
       const slot = await slotOn(trx, { technicianId, place, day, shown: date, now });
       if (slot) return saveStop(trx, { place, stopKey, technicianId, date: day.date, slot, actor });
     }
-    throw stopError(gas ? 'It does not fit that day.' : `It does not fit in the next ${SEARCH_DAYS} days.`);
+    throw stopError(noRoom(gas, until));
   });
+}
+
+function noRoom(gas, until) {
+  if (gas) return 'It does not fit that day.';
+  return until ? `It does not fit by ${shortDay(until)}.` : `It does not fit in the next ${SEARCH_DAYS} days.`;
 }
 
 // A day that cannot be read is passed over, but for the one on screen: what is wrong there is said. A store waits past a day with no visits.
@@ -191,4 +220,4 @@ async function addedStops({ technicianId = null, date, ahead = false, now = new 
 const LAST_DAY = 14;
 const canPlan = (date, now = new Date()) => date >= etDateString(now) && dateOnlyString(date) <= etDateString(addETDays(now, LAST_DAY));
 
-module.exports = { siteOneStop, gasFor, addStop, refitStops, addedStops, stopAhead, canPlan };
+module.exports = { siteOneStop, branchIn, storeHours, shortDay, lockStore, gasFor, addStop, endStops, refitStops, addedStops, stopAhead, canPlan };
