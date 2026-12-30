@@ -21,6 +21,7 @@
  * Reads only. The result rides the tech context (plannedProducts.weedMix); no customer payload.
  */
 const logger = require('./logger');
+const { isValidRateUnit } = require('./inventory-units');
 
 // Celsius WG label: no adjuvant at 90 F air temperature or above (lawn-program-scope label checks,
 // 2026-10-01).
@@ -317,6 +318,19 @@ function sprayedGallonsOf(structuredNotes, productId) {
   return Number(row?.gallons) > 0 ? Number(row.gallons) : null;
 }
 
+/**
+ * The rate columns of a product line. The rate that was sent stands. With none, the amount over the gallons it went in is its strength
+ * (0.602 g in half a gallon = 1.204 g/gal). A line with a treated area, no gallons or an amount over its limit gets none: never a guess.
+ */
+function recordedStrength(line, { amount, unit, overCeiling = false }) {
+  const sent = { application_rate: line.rate ? parseFloat(line.rate) : null, rate_unit: line.rateUnit || null };
+  const gallons = Number(line.sprayedGallons);
+  if (sent.application_rate || overCeiling || Number(line.areaValue) > 0 || !(gallons > 0 && gallons <= MAX_SPRAYED_GALLONS)) return sent;
+  // The column keeps three decimals.
+  const strength = Math.round((Number(amount) / gallons) * 1000) / 1000;
+  return strength > 0 && isValidRateUnit(`${unit}/gal`) ? { application_rate: strength, rate_unit: `${unit}/gal` } : sent;
+}
+
 module.exports = {
-  SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf,
+  SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf, recordedStrength,
 };

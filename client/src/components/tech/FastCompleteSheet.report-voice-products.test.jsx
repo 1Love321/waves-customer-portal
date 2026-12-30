@@ -142,6 +142,21 @@ describe('report flow, voice fill on: products from the note', () => {
     expect(sent(request).products.find((p) => p.productId === 'talstar')).toMatchObject({ totalAmount: 1.25, amountUnit: 'fl_oz' });
   });
 
+  test('a spoken amount keeps the strength its line shows; more Taurus than the house tank keeps none', async () => {
+    const spoken = async (amount) => {
+      const request = makeRequest({ fill: read([{ ...TAURUS_SIX, amount }]) });
+      await openSheet(request);
+      await generate();
+      fireEvent.click(completeButton());
+      await screen.findByTestId('fast-complete-sent');
+      const taurus = sent(request).products.find((p) => p.productId === 'taurus');
+      cleanup();
+      return taurus;
+    };
+    expect(await spoken(1)).toMatchObject({ totalAmount: 1, rate: 0.4, rateUnit: 'fl_oz/gal' });
+    expect(await spoken(6)).not.toHaveProperty('rate');
+  });
+
   test('a product the note names that is not on the sheet is added, and the report is written with it', async () => {
     const request = makeRequest({ fill: read([TAURUS_SIX, GEL_FIVE]) });
     await openSheet(request);
