@@ -907,7 +907,7 @@ describe("Feature gates flip switch", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
-  it("requires explicit blackout override checkbox + reason when an ET blackout window is active", async () => {
+  it("requires explicit blackout override switch + reason when an ET blackout window is active", async () => {
     fetch.mockImplementation(async (url, options = {}) => {
       const path = String(url).replace(/^\/api/, "");
       if (path === "/admin/settings/gates") return response({ gates, flipAvailable: true });
@@ -927,7 +927,7 @@ describe("Feature gates flip switch", () => {
     expect(await screen.findByText(/Production restart blackout window active \(3:50–4:20 AM ET daily\)/)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Turn on" });
     expect(confirm).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Override blackout window/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Override blackout window/ }));
     expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Override reason/), { target: { value: "Emergency rollback" } });
     expect(confirm).not.toBeDisabled();

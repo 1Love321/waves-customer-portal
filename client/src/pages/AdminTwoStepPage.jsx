@@ -14,6 +14,7 @@ import {
   startGoogleSignIn,
 } from '../native/wavesAdminGoogleSignIn';
 import { refetchFlags } from '../hooks/useFeatureFlag';
+import { SwitchRow } from '../components/ui/FormParts';
 import { UiSurface } from '../components/ui/UiSurface';
 import { useAdminDialogs } from '../hooks/useAdminDialogs';
 
@@ -159,10 +160,7 @@ function RecoveryCodesCard({ codes, onDone }) {
         <button type="button" onClick={download} style={outlineButton}>Download</button>
       </div>
       {notice && <p role="status" style={{ color: AUTH.muted, fontSize: 14, margin: '10px 0 0' }}>{notice}</p>}
-      <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, color: AUTH.text, fontSize: 14, minHeight: 44 }}>
-        <input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} style={{ width: 20, height: 20 }} />
-        I saved these codes
-      </label>
+      <div style={{ marginTop: 16 }}><SwitchRow label="I saved these codes" checked={saved} onChange={setSaved} /></div>
       <button type="button" disabled={!saved} onClick={onDone} style={{ ...primaryButton(false), opacity: saved ? 1 : 0.5, cursor: saved ? 'pointer' : 'not-allowed' }}>
         Done
       </button>
