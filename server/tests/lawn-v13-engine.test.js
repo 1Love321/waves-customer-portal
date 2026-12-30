@@ -207,7 +207,7 @@ describe('gate off is byte-identical for the readers', () => {
           expect('herbicideTurfHold' in got).toBe(false);
         }
       }
-      expect(protocolReader.getProtocol({ service_type: 'lawn', lawn_track: 'bahia' })).toEqual(protocolReader.getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }));
+      expect(protocolReader.getProtocol({ service_type: 'lawn', lawn_track: 'bahia' })).toMatchObject(protocolReader.getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }));
     });
   });
 

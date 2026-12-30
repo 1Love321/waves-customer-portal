@@ -122,6 +122,8 @@ const OPERATIONAL_ONLY_CONSTRAINT_FLAGS = Object.freeze(new Set([
   'lockbox_access',
   'preferred_day_or_time',
   'text_only_contact',
+  // Bahia runs the one lawn program (owner 2026-12-30); its label limits are warnings on the visit's products.
+  'bahia_grass_label_restriction',
 ]));
 
 function splitConstraintFlags(flags = []) {

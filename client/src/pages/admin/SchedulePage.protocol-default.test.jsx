@@ -76,6 +76,9 @@ it.each([
   [{ grass_type: 'zoysia', lawn_sqft: 5000 }, undefined, 'zoysia'],
   [null, 'Bermuda', 'bermuda'],
   [{ track_key: 'bahia', lawn_sqft: 5000 }, undefined, 'bahia'],
+  [{ track_key: 'D', lawn_sqft: 5000 }, 'St. Augustine', 'bahia'],
+  [null, 'Argentine', 'bahia'],
+  [null, 'Pensacola', 'bahia'],
   // The first recorded track wins; the server reads the one program for a bahia track.
   [{ grass_type: 'bahia', track_key: 'st_augustine', lawn_sqft: 5000 }, undefined, 'st_augustine'],
   [{ grass_type: 'st_augustine', track_key: 'bahia', lawn_sqft: 5000 }, undefined, 'bahia'],
@@ -108,4 +111,21 @@ it('does not load a default protocol after a failed profile lookup', async () =>
   render(<ProtocolPanel service={{ id: 'test-visit', customerId: 'test-property', serviceType: 'Lawn Care', lawnSqft: 5000 }} onClose={() => {}} />);
   await screen.findByRole('alert');
   expect(fetchMock.mock.calls.some(([url]) => url.includes('/protocols/programs') || url.includes('/protocols/lawn-mix'))).toBe(false);
+});
+
+it.each(['unknown', 'mixed'])('does not replace explicit %s turf with legacy St. Augustine', async (grass_type) => {
+  const fetchMock = vi.fn(async (url) => ({ ok: true, json: async () => url.includes('turf-profile') ? { profile: { grass_type, lawn_sqft: 5000 } } : {} }));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<ProtocolPanel service={{ id: 'test-visit', customerId: 'test-property', serviceType: 'Lawn Care', lawnSqft: 5000, lawnType: 'St. Augustine' }} onClose={() => {}} />);
+  await screen.findByText(/Set the customer turf type/i);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('/protocols/lawn-mix') || url.includes('/protocols/programs'))).toBe(false);
+});
+
+it('asks for the tree & shrub protocol visit of the appointment month', async () => {
+  const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<ProtocolPanel service={{ id: 'test-visit', serviceType: 'Tree & Shrub Care', scheduledDate: '2026-04-14' }} onClose={() => {}} />);
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/protocols/match?'))).toBe(true));
+  const matchUrl = fetchMock.mock.calls.map(([url]) => url).find((url) => url.includes('/protocols/match?'));
+  expect(matchUrl).toContain('month=Apr');
 });

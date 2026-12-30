@@ -81,7 +81,9 @@ describe('protocol reader', () => {
   test.each(BAHIA)('gate on: %j answers with the one lawn program', (code) => {
     process.env.GATE_LAWN_V13 = 'true';
     expect(normalizeLawnTrack(code)).toBe('st_augustine');
-    expect(getProtocol({ service_type: 'lawn', lawn_track: code })).toEqual(getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }));
+    const { grass, product_warnings: warnings, ...program } = getProtocol({ service_type: 'lawn', lawn_track: code });
+    expect(program).toEqual(getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }));
+    expect({ grass, celsius: warnings.some((line) => /Celsius WG: NOT labeled for Bahiagrass/.test(line)) }).toEqual({ grass: 'bahia', celsius: true });
   });
 });
 

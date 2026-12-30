@@ -35,7 +35,8 @@ async function loadLawnGrass({ customerId, serviceId = null, lawnSqft }, dbh) {
     // The patches of another grass, for the products that have to stay off them.
     const visitGrass = await visitGrassProfile({ serviceId, customerId }, dbh);
     const { otherGrasses, cultivar = null } = visitGrass;
-    const grassType = grass.grassType || grass.trackKey || visitGrass.grassType || DEFAULT_GRASS;
+    // The visit's own lawn first: a record that names Bahia only by its track must not be read from older customer text.
+    const grassType = visitGrass.grassType || grass.grassType || grass.trackKey || DEFAULT_GRASS;
     return { ...lawnGrassState({ lawnSqft }), otherGrasses, cultivar, speedzone: speedzoneOnStAugustine(cultivar), grassType, grassLabel: grassTypeLabel(grassType), lawnSqft: lawnSqft || null };
   } catch (err) {
     logger.warn(`[job-card] grass and lawn size unavailable: ${err.message}`);

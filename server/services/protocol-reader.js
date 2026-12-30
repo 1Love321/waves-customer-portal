@@ -85,6 +85,13 @@ function normalizeLawnTrack(value) {
   return plannedLawnTrack(LAWN_TRACK_ALIASES[requested] || (isBahiaGrass(requested) ? 'bahia' : null));
 }
 
+// A bahia lawn is answered with the shared program, so the answer names the grass asked about and the products its label leaves out.
+function sharedProgramGrass(requested, track) {
+  if (track === 'bahia' || !isBahiaGrass(requested)) return {};
+  const { rules } = require('./lawn-product-grass-warnings').activeGrassProductRules({ grassType: 'bahia', otherGrasses: [] });
+  return { grass: 'bahia', product_warnings: rules.map(({ message }) => message) };
+}
+
 function normalizeProtocolKey(value) {
   const requested = String(value || '')
     .trim()
@@ -105,7 +112,7 @@ function getProtocol({ service_type: serviceType, lawn_track: lawnTrack } = {}) 
   if (key === 'lawn') {
     const track = normalizeLawnTrack(lawnTrack);
     if (track && lawnProtocols()?.[track]) {
-      return { protocol: lawnProtocols()[track], track, type: 'lawn_care' };
+      return { protocol: lawnProtocols()[track], track, type: 'lawn_care', ...sharedProgramGrass(lawnTrack, track) };
     }
     return {
       available_tracks: availableLawnTracks(),

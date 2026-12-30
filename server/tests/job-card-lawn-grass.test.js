@@ -45,6 +45,13 @@ describe('loadLawnGrass', () => {
     expect(require('../config/grass-notes').withGrassNotes([{ name: 'Celsius WG' }], grass)[0].grassNote).toBe('Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.');
   });
 
+  test('a track that says Bahia wins over older customer text that names another grass', async () => {
+    const dbh = dbWith({ customer_turf_profiles: { grass_type: null, track_key: 'D' }, customers: { lawn_type: 'St. Augustine' } });
+    const grass = await loadLawnGrass({ ...visit, lawnSqft: 4200 }, dbh);
+    expect(grass).toMatchObject({ grassType: 'bahia', grassLabel: 'Bahia' });
+    expect(require('../config/grass-notes').withGrassNotes([{ name: 'Celsius WG' }], grass)[0].grassNote).toMatch(/^Not on Bahia\./);
+  });
+
   test('no grass on file reads St. Augustine, beside the size the plan figured', async () => {
     expect(await loadLawnGrass({ ...visit, lawnSqft: 18500 }, dbWith({}))).toMatchObject({ state: 'saved', title: null, grassType: 'st_augustine', grassLabel: 'St. Augustine', lawnSqft: 18500 });
   });

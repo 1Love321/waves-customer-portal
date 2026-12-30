@@ -10,6 +10,10 @@ describe('gate on', () => {
   test.each(['bahia', 'D', 'd_bahia', 'D_Bahia'])('lawn_track %s: the one lawn program', (lawn_track) => {
     const result = getProtocol({ service_type: 'lawn', lawn_track });
     expect(result.protocol).toBe(getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' }).protocol);
+    // The recipe is shared, so the answer still names the grass and what its label leaves out.
+    expect(result.grass).toBe('bahia');
+    expect(result.product_warnings.join(' ')).toMatch(/Celsius WG: NOT labeled for Bahiagrass.*Use Three-Way.*Blindside: NOT labeled/s);
+    expect(getProtocol({ service_type: 'lawn', lawn_track: 'st_augustine' })).not.toHaveProperty('product_warnings');
     expect(result).not.toHaveProperty('no_program');
   });
 
@@ -33,6 +37,7 @@ describe('gate off', () => {
   test('bahia and its aliases resolve to the old bahia track, and the note is the old text', () => {
     expect(normalizeLawnTrack('D')).toBe('bahia');
     expect(getProtocol({ service_type: 'lawn', lawn_track: 'bahia' }).protocol).toBe(protocolsJson.lawn.bahia);
+    expect(getProtocol({ service_type: 'lawn', lawn_track: 'bahia' })).not.toHaveProperty('product_warnings');
     const unknown = getProtocol({ service_type: 'lawn', lawn_track: 'nope' });
     expect(unknown.available_tracks).toEqual(Object.keys(protocolsJson.lawn));
     expect(unknown.note).toBe('Specify st_augustine, bermuda, zoysia, or bahia (legacy A/B = St. Augustine, C1 = Bermuda, C2 = Zoysia, D = Bahia).');

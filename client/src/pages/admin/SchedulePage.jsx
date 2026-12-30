@@ -1082,7 +1082,10 @@ function protocolTrackForLawnType(lawnType) {
     b_st_aug_shade: "st_augustine",
     c1_bermuda: "bermuda",
     c2_zoysia: "zoysia",
+    d: "bahia",
     d_bahia: "bahia",
+    argentine: "bahia",
+    pensacola: "bahia",
   };
   if (legacyTrackMap[value]) return legacyTrackMap[value];
   if (["st_augustine", "bermuda", "zoysia", "bahia"].includes(value))

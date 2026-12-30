@@ -112,6 +112,19 @@ describe('Estimator green-lane unblock', () => {
       expect(reasons).toEqual([]);
     }
 
+    // An older or stubborn read may still raise the retired Bahia flag: it is a note, never a blocker.
+    const flagged = classifyLane(cleanArgs({
+      intent: {
+        services: { lawn: { track: 'bahia', tier: 'enhanced' } },
+        evidence: [{ decision: 'lawn', quote: 'want regular lawn care', speaker: 'caller' }],
+        constraint_flags: [{ flag: 'bahia_grass_label_restriction', note: 'Bahia lawn.', quote: null }],
+      },
+      engineResult: { summary: {}, lineItems: [{ service: 'lawn_care', monthly: 140, annual: 1680, track: 'st_augustine', grassType: 'St. Augustine' }] },
+      totals: { monthly: 140, annual: 1680, oneTime: 0 },
+      context: { transcript: 'Caller: want regular lawn care', smsThread: [] },
+    }));
+    expect(flagged).toMatchObject({ lane: LANES.GREEN, reasons: [] });
+
     for (const restrictedTrack of ['paspalum']) {
       const { lane, reasons } = classifyLane(cleanArgs({
         intent: {
