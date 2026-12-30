@@ -5976,7 +5976,6 @@ export function EditServiceModal({ service, technicians, onClose, onSaved, onMar
             </section>{" "}
             <LateProducts service={service} place="window" boxStyle={{ ...sectionStyle, order: 1 }} titleStyle={sectionTitleStyle} />
             <section style={{ ...sectionStyle, order: 3 }}>
-              {" "}
               <h2 data-editor-section="time" tabIndex={-1} style={sectionTitleStyle}>Date and time</h2>{" "}
               <div
                 style={{

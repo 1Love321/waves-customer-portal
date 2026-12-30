@@ -1007,7 +1007,6 @@ export default function MobileAppointmentDetailSheet({
             </div>
           )}
         </section>
-
         <LateProducts service={service} />
         <SameDayJobs visitId={service.id} onChanged={() => onAccessChanged?.()} onLinkedJobs={setLinkedJobs} />
         <ReserviceFor visit={service} office={adminActions} />

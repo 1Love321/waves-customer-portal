@@ -453,7 +453,6 @@ export default function ScheduleCustomerSidebar({
           </Section>
 
           <LateProducts service={service} place="panel" />
-
           <Section title="Client notes">
             <ScheduleAppointmentNoteField
               value={note}
