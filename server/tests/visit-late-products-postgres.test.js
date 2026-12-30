@@ -561,7 +561,7 @@ postgres('products saved on a finished visit', () => {
   test('words the report may not print are refused', async () => {
     f = await seed();
     await finish(f, []);
-    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }, { areaUnit: 'yard with a dog' }]) {
+    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }, { rate: '4junk' }, { rate: -1 }, { areaUnit: 'yard with a dog' }, { areaValue: true, areaUnit: 'sqft' }, { sprayedGallons: [2] }]) {
       await expect(save(f, { products: [line(f, 'late', 4, more)] })).rejects.toMatchObject({ code: 'invalid_products' });
     }
   });
