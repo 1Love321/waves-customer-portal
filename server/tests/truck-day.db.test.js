@@ -196,6 +196,18 @@ postgres('truck day', () => {
     expect(await read(etDateString(addETDays(now, -1)))).toMatchObject({ date: etDateString(now) });
   });
 
+  test('a store\'s stop put on a later day is on the next route\'s page with its day, and on its own; on no day between', async () => {
+    const [soon, later] = [2, 4].map((days) => etDateString(addETDays(now, days)));
+    await visit(sam);
+    const stop = { kind: 'reminder', title: 'Stop at SiteOne (Sarasota)', reminder_time: '07:45', duration_minutes: 15, assigned_to_id: sam, created_by_id: sam, status: 'active', lat: 27.27, lng: -82.47 };
+    await insert('calendar_reminders', { ...stop, reminder_date: later, stop_key: 'siteone:9' });
+    await insert('calendar_reminders', { ...stop, reminder_date: later, title: 'Get gas', stop_key: 'gas' });
+    const read = async (day) => (await truckDay({ technicianId: sam, conn: trx, now, day })).addedStops.map((added) => [added.stopKey, added.date]);
+    expect(await read()).toEqual([['siteone:9', later]]);
+    expect(await read(soon)).toEqual([]);
+    expect((await read(later)).sort()).toEqual([['gas', later], ['siteone:9', later]]);
+  });
+
   test('each truck says the water its open visits take, a lawn with no size counted beside it, and a failed read names none', async () => {
     const lawn = async (sqft, over = {}) => {
       const { customerId } = await visit(sam, { serviceType: 'Lawn Care Service', ...over });
