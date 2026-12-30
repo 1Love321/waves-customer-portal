@@ -2426,12 +2426,17 @@ router.get('/:productId/movements', async (req, res, next) => {
     const product = await db('products_catalog').where({ id: req.params.productId }).first();
     if (!product) return res.status(404).json({ error: 'Product not found' });
 
+    // A delivery still waiting for its truck is always in the list, however old: until it has one, a count is refused.
+    const split = await truckSplit.splitTrucks();
+    const unnamed = split ? (await truckSplit.unnamedRestocks(db, split.startedAt, [product.id])).map((restock) => restock.id) : [];
+    const newest = db('product_inventory_movements').where({ product_id: product.id }).orderBy('created_at', 'desc')
+      .limit(Math.min(parseInt(req.query.limit || '100'), 250)).select('id');
     const rows = await db('product_inventory_movements as pim')
       .leftJoin('service_records as sr', 'pim.service_record_id', 'sr.id')
       .leftJoin('scheduled_services as ss', 'pim.scheduled_service_id', 'ss.id')
       .leftJoin('customers as c', 'pim.customer_id', 'c.id')
       .leftJoin('technicians as t', 'pim.technician_id', 't.id')
-      .where('pim.product_id', req.params.productId)
+      .where((q) => q.whereIn('pim.id', newest).orWhereIn('pim.id', unnamed))
       .select(
         'pim.*',
         'sr.service_date',
@@ -2441,8 +2446,7 @@ router.get('/:productId/movements', async (req, res, next) => {
         'c.last_name',
         't.name as technician_name'
       )
-      .orderBy('pim.created_at', 'desc')
-      .limit(Math.min(parseInt(req.query.limit || '100'), 250));
+      .orderBy('pim.created_at', 'desc');
 
     res.json({
       movements: rows.map(r => ({
@@ -2554,7 +2558,7 @@ router.post('/:productId/adjust', requireAdmin, async (req, res, next) => {
     }, { actorId: req.technicianId, source: 'admin_manual_adjustment', allowConversion: false, idempotencyKey: body.idempotencyKey });
     res.json({ success: true, product: mapProduct(result.product), movement: result.movement, ...(result.replayed ? { replayed: true } : {}) });
   } catch (err) {
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     next(err);
   }
 });

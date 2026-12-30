@@ -13,6 +13,7 @@
 const db = require('../models/db');
 const truckStock = require('./truck-stock');
 const { DEAD_VEHICLE_STATUSES } = require('./truck-kit');
+const { recentCounts, countFor } = require('./inventory-count-guard');
 const { convertInventoryQuantity } = require('./inventory-units');
 
 const TOLERANCE = 0.01; // unit conversions leave dust
@@ -47,6 +48,18 @@ function unnamedRestocks(conn, startedAt, productIds = null) {
     .orderBy('m.created_at').select('m.id', 'm.product_id', 'm.quantity', 'm.unit', 'p.name', 'p.inventory_unit');
 }
 
+/**
+ * When all of a product was last counted, or null: the newest count of everything, or, with the stock split, the moment
+ * since which every truck has been counted. One truck's count is no proof of what another one holds (order-dispatch.js).
+ */
+async function allCountedAt(productId, conn = db) {
+  const counts = await recentCounts(conn, productId);
+  if (!counts.length) return null;
+  const split = counts.some((count) => count.truckId) ? await splitTrucks(conn) : null;
+  const newest = (split ? split.trucks.map((truck) => truck.technicianId) : [null]).map((technicianId) => countFor(counts, technicianId));
+  return newest.includes(null) ? null : new Date(Math.min(...newest.map((count) => count.countedAt.getTime())));
+}
+
 function splitOne(product, { trucks, startedAt: since }, amounts, restocks) {
   const held = trucks.map(({ technicianId, name }) => {
     const raw = product.inventory_unit ? amounts.get(`${technicianId}:${product.id}`) ?? null : 0;
@@ -74,4 +87,4 @@ async function splitOf(products, conn = db) {
   return new Map(products.map((product) => [product.id, splitOne(product, split, byTruck, restocks.filter((row) => row.product_id === product.id))]));
 }
 
-module.exports = { workingTrucks, splitTrucks, unnamedRestocks, splitOf };
+module.exports = { workingTrucks, splitTrucks, unnamedRestocks, allCountedAt, splitOf };

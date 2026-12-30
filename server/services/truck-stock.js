@@ -39,10 +39,13 @@ function changeOf(move, technicianId) {
   return ['restock', 'correction'].includes(move.movement_type) ? quantity : -Math.abs(quantity);
 }
 
+// Use the company total never lost, because an earlier count had it already (inventory-count-guard.js stockHoldFor).
+const inCountBefore = (move, at) => Boolean(move.metadata?.stockUnchanged) && new Date(move.metadata.countedAt) <= at;
+
 // The count already has a visit done before it, even when that visit is closed out afterwards. The start of a second truck
-// is no count: it took over the company's number, which such a visit still has to come off.
-const isAfter = (move, count) => move.created_at > count.created_at && !(isCounted(count) && move.scheduled_service_id
-  && usedBeforeCount({ scheduledService: move, serviceRecord: move }, { countedAt: count.created_at }));
+// is no count: it took over the company's number, which such a visit still has to come off, unless it never came off that.
+const isAfter = (move, count) => move.created_at > count.created_at && !inCountBefore(move, count.created_at)
+  && !(isCounted(count) && move.scheduled_service_id && usedBeforeCount({ scheduledService: move, serviceRecord: move }, { countedAt: count.created_at }));
 
 // Below zero when more was used than the truck was known to hold.
 function amountNow(count, moves) {
@@ -53,11 +56,11 @@ function amountNow(count, moves) {
   return Number(changes.reduce((sum, change) => sum + change, start).toFixed(4));
 }
 
-// The newest count of each product by each technician.
-function latestCounts(conn, technicianIds, productIds) {
+// The newest count of each product by each technician. `since`: a count from before the second truck started is history.
+function latestCounts(conn, technicianIds, { productIds, since } = {}) {
   return conn('product_inventory_movements as m').join('products_catalog as p', 'p.id', 'm.product_id')
     .where({ 'm.movement_type': 'truck_count' }).whereIn('m.technician_id', technicianIds)
-    .modify((q) => { if (productIds) q.whereIn('m.product_id', productIds); })
+    .modify((q) => { if (productIds) q.whereIn('m.product_id', productIds); if (since) q.where('m.created_at', '>=', since); })
     .distinctOn('m.technician_id', 'm.product_id').orderBy(['m.technician_id', 'm.product_id', { column: 'm.created_at', order: 'desc' }])
     .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', 'm.metadata', 'p.name', 'p.inventory_unit', 'p.active');
 }
@@ -75,7 +78,7 @@ async function trucksStartedAt(conn = db) {
 
 // One row per technician and product, counted or not: a truck nobody counted held none when the second truck started.
 async function startedCounts(conn, technicianIds, products, startedAt) {
-  const counted = await latestCounts(conn, technicianIds, products.map((product) => product.id));
+  const counted = await latestCounts(conn, technicianIds, { productIds: products.map((product) => product.id), since: startedAt });
   const key = (technicianId, productId) => `${technicianId}:${productId}`;
   const have = new Map(counted.map((row) => [key(row.technician_id, row.product_id), row]));
   return products.flatMap((product) => technicianIds.map((technicianId) => have.get(key(technicianId, product.id))
@@ -152,7 +155,11 @@ async function saveTruckCount(trx, { technicianId, truckId, product, quantity, a
   return movement.id;
 }
 
-/** Saves how much of a product is on `truckId` now, in the product's own unit, while that technician still has it. Company stock does not change. */
+/**
+ * Saves how much of a product is on `truckId` now, in the product's own unit, while that technician still has it. Company stock
+ * does not change, so unlike the office's count (truck-split-changes.js) it never waits for the office to say which truck a
+ * delivery went to: a technician in the field is not held up by it.
+ */
 async function recordTruckCount({ technicianId, truckId, productId, quantity, unit, actor }, conn = db) {
   if (typeof quantity !== 'number' || !(quantity >= 0 && quantity <= MAX_COUNT)) throw refuse('Enter how much is on the truck.');
   return conn.transaction(async (trx) => {

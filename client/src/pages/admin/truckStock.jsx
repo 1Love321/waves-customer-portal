@@ -88,11 +88,14 @@ export function TruckPreview({ product, draft, after }) {
   );
 }
 
+const asksTruck = ({ movementType, createdAt }, product) => movementType === "restock" && trucksOf(product).length > 0 && createdAt >= product.truckStock.since;
+export const needsTruck = (movement, product) => !movement.technicianId && asksTruck(movement, product);
+
 /** In Movement History: the truck a restock went to. Picking one saves it. */
 export function RestockTruck({ movement, product, onSaved, showToast }) {
   const [saving, setSaving] = useState(false);
   const trucks = trucksOf(product);
-  if (movement.movementType !== "restock" || !trucks.length || movement.createdAt < product.truckStock.since) return null;
+  if (!asksTruck(movement, product)) return null;
   const gone = movement.technicianId && !trucks.some(({ technicianId }) => technicianId === movement.technicianId);
   const save = async (technicianId) => {
     setSaving(true);
