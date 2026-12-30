@@ -1184,11 +1184,10 @@ describe('runAdminAlertRelevanceSweep', () => {
     await runAdminAlertRelevanceSweep({ now: NOW });
     // The retire pass's query (the re-arm pass reads stamped rows first).
     const q = mockQueries.find((x) => x.table === 'notifications' && x.calls.some(([m, sql]) => m === 'whereRaw' && sql === "metadata->'retired' IS NULL"));
-    const flat = JSON.stringify(q.calls);
     expect(q.calls).toEqual(expect.arrayContaining([['where', { recipient_type: 'admin' }], ['whereRaw', "metadata->'retired' IS NULL", []]]));
     // Read is not done: a row someone opened is still open work.
     expect(q.calls).not.toContainEqual(['whereNull', 'read_at']);
-    expect(flat).toContain("metadata->>'feed'");
+    // Which classes read the Activity list is a nested condition: admin-alert-relevance-db.test.js covers it.
     // created_at is read (a new lead is judged by what came after it), never filtered on.
     expect(JSON.stringify(q.calls.filter(([m]) => m !== 'select'))).not.toContain('created_at');
   });
