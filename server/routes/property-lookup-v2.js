@@ -4705,7 +4705,7 @@ function buildFieldVerifyFlags(rc, ai, addressAudit = null, { parcelTurfBoundApp
   } else if (addressAudit && !addressAudit.streetExists) {
     flags.push({
       field: 'address',
-      reason: `${addressAudit.streetLabel} is not on the ${addressAudit.county} county roll. The street may be new, or the name may be misspelled. Check the address before pricing.`,
+      reason: `${addressAudit.streetLabel} not found on the ${addressAudit.county} county roll — possible misspelling or brand-new plat; verify the address before pricing`,
       priority: 'HIGH',
     });
   }
