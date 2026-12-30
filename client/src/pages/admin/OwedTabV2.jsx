@@ -19,6 +19,7 @@ import AdminCommandHeader from "../../components/admin/AdminCommandHeader";
 import AdminFollowThroughCards from "../../components/admin/AdminFollowThroughCards";
 import { endingsFor, OwnerOnly, possiblyKept, VisitBooked, withPromiseEnding } from "../../components/follow-through/usePromiseEnding";
 import { useCanAccessCalls } from "../../hooks/useStaffCallAccess";
+import { leadEstimateHref } from "./quotes/lead-estimate";
 
 const KIND_LABEL = {
   send_estimate: "Send estimate",
@@ -166,19 +167,33 @@ export function whoLabel(row) {
   return formatPhone(phoneOf(row)) || "Unknown caller";
 }
 
-// The promise's own buttons. The first is the yellow one: Call, or Done for a login that cannot call.
+// The promised quote's own step: Review opens its draft, Estimate opens the builder filled in. Null when this login has none.
+function quoteStep(row) {
+  if (!row.quote) return null;
+  const { draft, lead } = row.quote;
+  if (draft) return { label: "Review", href: draft.proposal ? `/admin/estimates/${draft.id}/proposal` : `/admin/estimates?editEstimateId=${draft.id}` };
+  if (lead) return { label: "Estimate", href: leadEstimateHref(lead) };
+  return row.customer_id && { label: "Estimate", href: `/admin/estimates?tab=new&customerId=${row.customer_id}` };
+}
+
+const DraftPrice = ({ quote }) => (quote?.draft?.price ? <div className="text-ink-primary">Draft: {quote.draft.price}</div> : null);
+
+// The promise's own buttons. The first is the yellow one: the quote's step, then Call, or Done for a login that cannot call.
 function PromiseButtons({ row, canCall, enabled, busy, on }) {
   const openMessages = useCustomerSms();
   // The number the caller asked to be reached on, else the one on the call.
   const phone = row.phone || phoneOf(row);
   const call = canCall && phone;
   const endings = endingsFor(row, enabled);
+  const step = quoteStep(row);
+  const look = (first) => (first ? "primary" : "row");
   // A customer's conversation only sends to the number on file; any other number is texted by itself.
   const customer = { id: (row.phone_on_file && row.customer_id) || null, firstName: row.customer_first_name || "", lastName: row.customer_last_name || "", phone };
   return (
     <div className="flex md:flex-wrap gap-2 u-mobile-slider u-action-row">
-      {call && <CallBridgeLink styledButton className={buttonStyles({ density: "comfortable" })} phone={phone} customerName={whoLabel(row)} customerIdHint={row.customer_id}>Call</CallBridgeLink>}
-      {endings.includes("fulfill") && <Button variant={call ? "row" : "primary"} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
+      {step && <AdminLink className={buttonStyles({ density: "comfortable", className: "no-underline" })} href={step.href}>{step.label}</AdminLink>}
+      {call && <CallBridgeLink styledButton className={buttonStyles({ variant: look(!step), density: "comfortable" })} phone={phone} customerName={whoLabel(row)} customerIdHint={row.customer_id}>Call</CallBridgeLink>}
+      {endings.includes("fulfill") && <Button variant={look(!anySet(step, call))} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
       {call && openMessages && <Button variant="row" onClick={() => openMessages(customer, { layout: "sheet" })}>Text</Button>}
       {canCall && <Button variant="row" onClick={() => on.openCall(row)}>Open call</Button>}
       {endings.includes("move") && <Button variant="row" disabled={busy} onClick={() => on.end("move")}>Move</Button>}
@@ -507,7 +522,7 @@ function OwedTabV2({ navigation, end }) {
                   <span className="text-ink-tertiary"> · {humanize(hint.basis)}, confirm with Done</span>
                 </div>
               )}
-              <VisitBooked row={row} /><OwnerOnly row={row} /><PromiseButtons row={row} canCall={canOpenCall} enabled={state.enabled} busy={busyId === row.id} on={{ end: (action) => end(row, action, act), openCall, dismiss }} />
+              <VisitBooked row={row} /><DraftPrice quote={row.quote} /><OwnerOnly row={row} /><PromiseButtons row={row} canCall={canOpenCall} enabled={state.enabled} busy={busyId === row.id} on={{ end: (action) => end(row, action, act), openCall, dismiss }} />
             </li>
           );
         })}
