@@ -285,6 +285,23 @@ postgres('products saved on a finished visit', () => {
     expect((await moves(f, 'first')).filter(isCountCorrection)).toHaveLength(1);
   });
 
+  test('a count later the same day holds, though the visit recorded no start', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    await mockPg('scheduled_services').where({ id: f.serviceId }).update({ arrived_at: null, check_in_time: null, actual_start_time: null });
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ started_at: null });
+    await mockPg('products_catalog').where({ id: f.productIds.first }).update({ inventory_on_hand: 50 });
+    await mockPg('product_inventory_movements').insert({ product_id: f.productIds.first, movement_type: 'correction', quantity: -47, unit: 'fl_oz',
+      stock_before: 97, stock_after: 50, metadata: { source: 'owner_count' } });
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    for (const totalAmount of [9, 4]) {
+      await save(f, { products: [{ id, productId, totalAmount }] });
+      expect(await stock(f, 'first')).toBe(50);
+    }
+    await save(f, { removed: [id] });
+    expect(await stock(f, 'first')).toBe(50);
+  });
+
   // What a pest recap leaves (pest-recap.js): its lines deleted and written again without their amounts, the amount kept on the history.
   async function recapRewrites(f, { drop = false } = {}) {
     const [old] = await mockPg('service_products').where({ service_record_id: (await record(f)).id, product_id: f.productIds.first });
@@ -333,8 +350,11 @@ postgres('products saved on a finished visit', () => {
     await mockPg('product_inventory_movements').insert({ product_id: f.productIds.late, service_record_id: id, scheduled_service_id: f.serviceId, movement_type: 'usage',
       quantity: 2, unit: 'fl_oz', cost_used: 2, stock_before: 100, stock_after: 98, metadata: { source: 'completion_consumable' } });
     await mockPg('products_catalog').where({ id: f.productIds.late }).update({ inventory_on_hand: 98 });
+    await save(f, { products: [{ ...line(f, 'late', null), amountUnit: null }] });
+    await save(f, { removed: [(await readLateProducts(f.serviceId)).products[0].id] });
     const { products: [late] } = await save(f, { products: [{ ...line(f, 'late', null), amountUnit: null }] });
     expect(await stock(f, 'late')).toBe(98);
+    await expect(save(f, { products: [{ id: late.id, productId: late.productId, totalAmount: true, amountUnit: 'fl_oz' }] })).rejects.toThrow();
     await save(f, { products: [{ id: late.id, productId: late.productId, totalAmount: 1.23456, amountUnit: 'fl_oz' }] });
     expect([await stock(f, 'late'), (await readLateProducts(f.serviceId)).products[0].totalAmount]).toEqual([98.765, 1.235]);
   });

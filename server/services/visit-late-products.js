@@ -207,8 +207,6 @@ const SMALLEST = 0.0005;
 function requireAmounts(line, inputs) {
   const empty = inputs.find((p) => (Number(p.totalAmount) > 0 ? !p.amountUnit || Number(p.totalAmount) < SMALLEST : line === 'lawn'));
   if (empty) throw new LateProductsError(400, 'amount_required', 'Enter an amount for each product.', { productId: empty.productId });
-  // As the column keeps it, so stock, nutrients and the record count one amount.
-  for (const p of inputs) if (Number(p.totalAmount) > 0) p.totalAmount = Number(Number(p.totalAmount).toFixed(3));
 }
 
 // ── Stock ───────────────────────────────────────────────────────────────────
@@ -218,36 +216,46 @@ const AUTOMATIC = 'completion_consumable';
 
 // The movements a line took stock with that still stand. A recap rewrote its lines with no movement of their own, so the one its
 // product had (no line left on it) is this line's.
-async function standingMovements(trx, row) {
+async function standingMovements(trx, row, replacing) {
   const { notUndoneSql } = require('./inventory-operations');
   const usage = () => trx('product_inventory_movements as m')
     .where({ 'm.service_record_id': row.service_record_id, 'm.product_id': row.product_id, 'm.movement_type': 'usage' })
     .whereRaw(notUndoneSql('m')).orderBy('m.created_at').select('m.*');
   const own = row.id ? await usage().where({ 'm.service_product_id': row.id }) : [];
   if (own.length || row.area_addon_key) return own;
-  return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (row.total_amount == null && metadata.source === AUTOMATIC));
+  return (await usage().whereNull('m.service_product_id')).filter(({ metadata }) => !metadata?.source || (replacing && row.total_amount == null && metadata.source === AUTOMATIC));
+}
+
+// The count these movements were already in, or null. Beside the completion's own rule (the visit began before it): they were taken off
+// the shelf before it, or held for it, so a visit with no start time and a count later that day keeps its count too.
+async function countedSince(trx, { svc, record }, productId, movements) {
+  const { stockHoldFor, latestCount } = require('./inventory-count-guard');
+  const hold = await stockHoldFor(trx, productId, { scheduledService: svc, serviceRecord: record });
+  const count = hold ? null : await latestCount(trx, productId);
+  const inCount = (movement) => new Date(movement.created_at) < count.countedAt || movement.metadata?.countMovementId === count.id;
+  if (!count || !movements.every(inCount)) return hold;
+  return { stockUnchanged: 'used_before_latest_count', countMovementId: count.id, countedAt: count.countedAt.toISOString() };
 }
 
 const RECOUNTED = { stockUnchanged: 'unit_changed_since' };
 
 // Puts back exactly what the line's movements took, and marks them undone, so their cost goes too. A product counted in another kind of
 // unit now was counted again since: its shelf is left alone, for the line's new movement too (`stockHold`).
-async function undoStock(trx, { svc, record, actor }, row) {
-  const movements = await standingMovements(trx, row);
+async function undoStock(trx, { svc, record, actor }, row, { replacing = true } = {}) {
+  const movements = await standingMovements(trx, row, replacing);
   // Once held for that, held for good: what this visit used was in that count.
   const recounted = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
     .whereRaw("metadata->>'stockUnchanged' = ?", [RECOUNTED.stockUnchanged]).first('id');
   if (!movements.length) return { ids: [], stockHold: recounted ? RECOUNTED : null };
-  const { stockHoldFor } = require('./inventory-count-guard');
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
-  const hold = await stockHoldFor(trx, product.id, { scheduledService: svc, serviceRecord: record });
+  const hold = await countedSince(trx, { svc, record }, product.id, movements);
   let stock = numberOrNull(product.inventory_on_hand);
   const each = movements.map((movement) => {
     const took = Number(movement.stock_before) - Number(movement.stock_after);
     return hold || stock == null || !took ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz });
   });
-  const stockHold = recounted || each.includes(null) ? RECOUNTED : null;
+  const stockHold = recounted || each.includes(null) ? RECOUNTED : hold;
   const backs = stockHold ? each.map(() => 0) : each;
   for (const [index, movement] of movements.entries()) {
     const back = backs[index];
@@ -257,7 +265,7 @@ async function undoStock(trx, { svc, record, actor }, row) {
       product_id: product.id, service_record_id: record.id, service_product_id: row.id || null, scheduled_service_id: svc.id,
       customer_id: svc.customer_id, technician_id: movement.technician_id, movement_type: 'correction',
       quantity: back, unit: product.inventory_unit || movement.unit, stock_before: before, stock_after: stock,
-      metadata: { source: 'late_products', undoOfMovementId: movement.id, reason: 'Product line corrected', enteredBy: actor.id, ...(hold || stockHold || {}) },
+      metadata: { source: 'late_products', undoOfMovementId: movement.id, reason: 'Product line corrected', enteredBy: actor.id, ...(stockHold || {}) },
     });
   }
   if (stock !== numberOrNull(product.inventory_on_hand)) {
@@ -371,7 +379,7 @@ async function editLine(trx, visit, ctx, { row, input, wasOver, measured }) {
 }
 
 async function removeLine(trx, visit, row) {
-  const { ids: undone } = row.product_id ? await undoStock(trx, visit, row) : { ids: [] };
+  const { ids: undone } = row.product_id ? await undoStock(trx, visit, row, { replacing: false }) : { ids: [] };
   const nutrientsBefore = row.product_id ? await takeNutrients(trx, row) : [];
   const ledgerBefore = await require('./compliance').retractComplianceRecord(row, { trx, reason: REMOVED });
   return { removedRow: row, undone, audit: { change: 'removed', before: savedLine(row, visit.record.structured_notes), ledgerBefore, nutrientsBefore } };
@@ -477,6 +485,8 @@ async function writeChanges(trx, visit, sent, saveKey) {
   canonicalizeProductLines(inputs);
   const refusal = await vetProductAmounts(trx, { products: inputs, rowIdentity: (p) => p.id || p.productId });
   if (refusal) throw new LateProductsError(refusal.status, refusal.body.code, refusal.body.error, { productId: refusal.body.productId });
+  // As the column keeps it, so stock, nutrients and the record count one amount.
+  for (const p of inputs) if (p.totalAmount > 0) p.totalAmount = Number(p.totalAmount.toFixed(3));
   const changes = [];
   for (const row of plan.removed) changes.push(await removeLine(trx, visit, row));
   const removedIds = plan.removed.map((row) => row.id);
