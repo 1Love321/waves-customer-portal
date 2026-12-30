@@ -1003,6 +1003,10 @@ Alerts that wait for proof (owner 2026-12-27). A text of ours that only PROMISES
 - A callback on the open follow-up list (`followup-sla-watcher.js`) stays listed past its 24 hours until someone reaches the
   person, without ringing again, and the 72-hour quiet close leaves that list alone. The nightly age-out no longer ends it
   (owner 2026-12-30); a callback it expired before then still reads as expired on its list. A list a person marked done keeps nothing.
+  A visit we promised to schedule stays listed the same way until it is booked or someone follows up.
+- An accepted estimate that left nothing to do still rings, then closes the next day once its visit is booked. The reschedule page's
+  alerts (`reschedule-request`, `reschedule-left`) close when the visit is cancelled, run or moved by a person, the customer leaves, or a
+  person contacts them. "Quote promised on call, estimate already open" closes from the Activity list when the quote goes out.
 - `live_call_upset` closes when the call ends. `live_call_next_step` also closes once every promise of the call is kept.
 - "See you then", a thank-you with a name in it, and "I was able to ... DONE!" need no reply.
 - A promised follow-up visit is kept once the technician arrived on the promised day, even for a visit made before the call.

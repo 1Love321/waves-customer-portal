@@ -9,6 +9,7 @@
 //      or pass their service date.
 
 const logger = require('./logger');
+const { etDateString } = require('../utils/datetime-et');
 const { findAcceptedUnscheduledIds } = require('./accepted-unscheduled-estimates');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,6 +29,17 @@ function isAcceptedVisitBookedBell(meta) {
   return meta?.doneWhen === 'visit_booked'
     && meta?.source !== 'estimate_first_visit_request'
     && !String(meta?.dedupeKey || '').startsWith('estimate-first-visit-request:');
+}
+
+// The accept that left the office nothing to do (estimate-public.js, doneWhen 'already_done').
+function isAcceptedNoticeBell(meta) {
+  return meta?.triggerKey === 'estimate_accepted' && meta?.doneWhen === 'already_done';
+}
+
+// The reschedule page's two alerts (reschedule-follow-up.js), about one visit.
+const RESCHEDULE_PAGE_ALERTS = new Set(['reschedule-request', 'reschedule-left']);
+function isReschedulePageBell(meta) {
+  return RESCHEDULE_PAGE_ALERTS.has(meta?.ownerAlert) && meta.subject?.type === 'visit';
 }
 
 function isCallBookingOverlapBell(meta) {
@@ -66,7 +78,7 @@ function collectAcceptedEstimateIds(rows, refsFromRow) {
   for (const row of rows) {
     if (row.category !== 'estimate') continue;
     const meta = parseMeta(row.metadata);
-    if (!isAcceptedVisitBookedBell(meta)) continue;
+    if (!isAcceptedVisitBookedBell(meta) && !isAcceptedNoticeBell(meta)) continue;
     const estId = refsFromRow(row).estimateId;
     if (estId) ids.add(estId);
   }
@@ -131,7 +143,19 @@ async function loadOverlapVisitData(rows, data, conn, refsFromRow) {
   }
 }
 
+async function loadReschedulePageMoves(rows, data, conn, refsFromRow) {
+  const visitIds = [...new Set(rows.filter((row) => isReschedulePageBell(parseMeta(row.metadata)))
+    .map((row) => refsFromRow(row).visitId).filter(Boolean))];
+  if (!visitIds.length) return;
+  try {
+    data.visitMovedAt = await require('./reschedule-follow-up').lastMovedByPerson(conn, visitIds);
+  } catch (err) {
+    logger.warn(`[alert-relevance] reschedule-page moves load failed (${err?.code || err?.name || 'error'})`);
+  }
+}
+
 async function loadScheduleRelevanceData(rows, data, conn, refsFromRow) {
+  await loadReschedulePageMoves(rows, data, conn, refsFromRow);
   await loadAcceptedVisitBookedData(rows, data, conn, refsFromRow);
   await loadOverlapVisitData(rows, data, conn, refsFromRow);
 }
@@ -148,6 +172,22 @@ function acceptedVisitBookedSettled(s) {
   if (status === 'expired') return 'Estimate expired';
   if (status === 'accepted' && !state.unscheduledIds.has(estId)) return 'A visit was booked';
   return null;
+}
+
+// It rings and stays for the day it came in (every accept rings, owner 2026-12-24), then closes once the visit is booked.
+function acceptedNoticeSettled(s) {
+  const reason = acceptedVisitBookedSettled(s);
+  return reason && s.bellAt && etDateString(s.bellAt) < s.todayET ? reason : null;
+}
+
+// The visit the customer wanted to move is off the books, ran, or was moved by them or the office since (owner 2026-12-30).
+function reschedulePageSettled(s) {
+  if (!s.refs?.visitId) return null;
+  if (!s.visit) return 'Visit is gone';
+  const status = String(s.visit.status || '').toLowerCase();
+  if (CLOSED_OVERLAP_STATUSES.has(status)) return `Visit is ${status.replace('_', ' ')}`;
+  const movedAt = s.visitMovedAt?.get(String(s.refs.visitId));
+  return movedAt && s.bellAt && new Date(movedAt) > s.bellAt ? 'Visit was moved' : null;
 }
 
 function stillOverlapsAny(primary, conflictingIds, overlapVisits) {
@@ -189,9 +229,13 @@ function callBookingOverlapSettled(s) {
 
 module.exports = {
   isAcceptedVisitBookedBell,
+  isAcceptedNoticeBell,
+  isReschedulePageBell,
   isCallBookingOverlapBell,
   loadScheduleRelevanceData,
   acceptedVisitBookedSettled,
+  acceptedNoticeSettled,
+  reschedulePageSettled,
   callBookingOverlapSettled,
   windowsOverlap,
 };

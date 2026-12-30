@@ -120,4 +120,13 @@ async function recordRequest(svc, message) {
   return { ok: false, status: 503, error: 'We couldn\'t send that just now. Please text or call us and we\'ll help.' };
 }
 
-module.exports = { runRescheduleLeftSweep, customersWhoLeft, recordRequest, canAsk, MAX_MESSAGE };
+// When the customer or the office last moved each of these visits (never the overnight planner), by visit id. The alert
+// closer (admin-alert-schedule-relevance.js) reads it to settle this file's two alerts.
+async function lastMovedByPerson(conn, visitIds) {
+  const rows = await conn('reschedule_log').whereIn('scheduled_service_id', visitIds)
+    .where((q) => q.whereRaw("initiated_by LIKE 'customer%'").orWhereIn('initiated_by', OFFICE_MOVERS))
+    .groupBy('scheduled_service_id').select('scheduled_service_id').max('created_at as moved_at');
+  return new Map(rows.map((row) => [String(row.scheduled_service_id), row.moved_at]));
+}
+
+module.exports = { lastMovedByPerson, runRescheduleLeftSweep, customersWhoLeft, recordRequest, canAsk, MAX_MESSAGE };
