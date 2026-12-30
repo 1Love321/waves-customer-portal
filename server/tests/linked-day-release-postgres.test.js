@@ -186,6 +186,37 @@ postgres('linked jobs of one day: one invoice, one charge, one text, one email (
     expect([(await invoices()).length, texts().length, emails().length]).toEqual([1, 1, 1]);
   });
 
+  // #12119 A2, owner 2026-12-30: the station setup fee is always billed. On the shared invoice it was left off, and no office alert said so.
+  test('a yearly termite install among linked jobs bills its first year and its station setup, once', async () => {
+    process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR = 'true';
+    const termite = await mockPg('services').where({ service_key: 'termite_bait' }).first('id', 'name');
+    const estimateId = randomUUID();
+    await mockPg('estimates').insert({ id: estimateId, customer_id: f.customerId, status: 'accepted', accepted_at: new Date(), price_locked_by: 'customer_accept', estimate_data: JSON.stringify({
+      result: { results: { tmBait: { plan: 'annual_monitoring' } },
+        recurring: { services: [{ name: 'Termite Bait', service: 'termite_bait', plan: 'annual_monitoring', visitsPerYear: 1, perTreatment: 299 }] },
+        oneTime: { items: [{ service: 'termite_bait_installation', name: 'Station Setup', kind: 'setup', price: 360 }] } },
+    }) });
+    await mockPg('scheduled_services').where({ id: f.jobs[2] }).update({
+      service_id: termite.id, service_type: termite.name, is_recurring: true, recurring_pattern: 'annual', source_estimate_id: estimateId, estimated_price: 299,
+    });
+    try {
+      await close(0); await close(1);
+      await close(2, randomUUID(), { structuredFindings: { type: 'termite_bait_station', values: {
+        total_stations: 12, stations_checked: 12, stations_with_activity: 0, termite_activity: 'None observed', bait_consumption: 'None — bait intact' } } });
+      await sweep(); await sweep();
+      const bills = await invoices();
+      const amounts = (bill) => bill.line_items.map((line) => Number(line.amount)).sort((a, b) => a - b);
+      expect(bills.map(amounts).sort((a, b) => a[0] - b[0])).toEqual([[60.5, 100], [299, 360]]);
+      const install = bills.find((bill) => bill.scheduled_service_id === f.jobs[2]);
+      expect(await mockPg('setup_fee_claims').where({ estimate_id: estimateId }).select('invoice_id', 'amount')).toEqual([{ invoice_id: install.id, amount: '360.00' }]);
+    } finally {
+      delete process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR;
+      await mockPg('setup_fee_claims').where({ estimate_id: estimateId }).del();
+      await mockPg('scheduled_services').where({ id: f.jobs[2] }).update({ source_estimate_id: null });
+      await mockPg('estimates').where({ id: estimateId }).del();
+    }
+  });
+
   test('Auto Pay: one charge for the whole invoice, one paid text', async () => {
     await autopay();
     await Promise.all([close(0), close(1), close(2)]);

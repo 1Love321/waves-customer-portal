@@ -87,7 +87,7 @@ function ownInvoiceReason(job, { payer, invoiced, sibling, annualCovered }) {
   return plain && sibling === 'none' ? null : 'Own invoice';
 }
 
-// Money tied to one job that only that job's own close-out settles: a plan fee in place of a price, a part payment, a setup fee, a card hold, a one-time
+// Money tied to one job that only that job's own close-out settles: a plan fee in place of a price, a part payment, a setup fee (stamped, or owed at this close-out), a card hold, a one-time
 // card consent (given or still being given), a retention credit, an estimate deposit, a proposal billed on its own terms, or a paid inspection, whose credit is printed on its own receipt.
 async function carriesOwnMoney(conn, job) {
   // A job with no price of its own would bill the customer's one plan fee: two of them on one invoice would bill it twice.
@@ -96,12 +96,14 @@ async function carriesOwnMoney(conn, job) {
   // The office asked for an invoice on a visit that is free by its kind (a callback): its own close-out bills it.
   if (job.create_invoice_on_complete && Number(job.estimated_price) > 0 && (job.is_callback || isAlwaysFreeServiceType(job.service_type))) return true;
   const { rows: [found] } = await conn.raw(`
-    select exists (select 1 from scheduled_services where id = :parent and coalesce(pending_setup_fee, 0) <> 0)
+    select exists (select 1 from scheduled_services where id = coalesce(:parent::uuid, :id::uuid) and coalesce(pending_setup_fee, 0) <> 0)
       or exists (select 1 from estimate_card_holds where scheduled_service_id = :id and status not in ('released', 'cancelled', 'failed'))
-      or (:oneTime::boolean and exists (select 1 from appointment_card_requests where scheduled_service_id = :id and status not in ('released', 'cancelled', 'waived')))
+      or (:recurring::boolean is not true and :parent::uuid is null and exists (select 1 from appointment_card_requests where scheduled_service_id = :id and status not in ('released', 'cancelled', 'waived')))
       or exists (select 1 from retention_offers where customer_id = :customer and status = 'granted') as held`,
-  { id: job.id, parent: job.recurring_parent_id || job.id, customer: job.customer_id, oneTime: !(job.is_recurring || job.recurring_parent_id) });
+  { id: job.id, parent: job.recurring_parent_id, customer: job.customer_id, recurring: job.is_recurring });
   if (found.held) return true;
+  // The yearly termite plan's station setup is stamped only by the close-out that owes it, so no row shows it yet (#12119 A2).
+  if (require('../config/feature-gates').termiteSetupWithFirstYearLive() && await require('./termite-station-setup').setupOwedAtVisit(conn, job)) return true;
   if (!job.source_estimate_id) return false;
   if (await require('./estimate-deposits').pendingDepositCredit(job.source_estimate_id, conn)) return true;
   const estimate = await conn('estimates').where({ id: job.source_estimate_id }).first('id', 'status', 'bill_by_invoice', 'estimate_data');

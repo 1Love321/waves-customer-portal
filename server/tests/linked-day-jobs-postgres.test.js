@@ -299,6 +299,41 @@ describeOrSkip('the Same-day jobs box', () => {
     await db('estimates').where({ id: estimate.id }).del();
   });
 
+  // #12119 A2, owner 2026-12-30: the station setup fee is always billed. It is stamped only at the close-out, so the job looked free to share.
+  test('a yearly termite install that still owes its station setup bills on its own; one whose setup is settled links', async () => {
+    const priorSetupGate = process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR;
+    process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR = 'true';
+    const termite = await db('services').where({ service_key: 'termite_bait' }).first('id', 'name');
+    const [estimate] = await db('estimates').insert({ customer_id: ids.customer, status: 'accepted', accepted_at: new Date(), estimate_data: JSON.stringify({
+      result: { results: { tmBait: { plan: 'annual_monitoring' } },
+        recurring: { services: [{ name: 'Termite Bait', service: 'termite_bait', plan: 'annual_monitoring', visitsPerYear: 1, perTreatment: 299 }] },
+        oneTime: { items: [{ service: 'termite_bait_installation', name: 'Station Setup', kind: 'setup', price: 360 }] } },
+    }) }).returning('id');
+    const own = async () => (await box()).jobs.map((j) => j.ownInvoice);
+    try {
+      await db('customers').where({ id: ids.customer }).update({ billing_mode: 'per_application' });
+      await db('scheduled_services').where({ id: ids.b }).update({
+        service_id: termite.id, service_type: termite.name, is_recurring: true, recurring_pattern: 'annual', source_estimate_id: estimate.id, estimated_price: 299,
+      });
+      expect(await own()).toEqual([null, 'Own invoice', null]);
+      expect(onInvoice(await box())).toBe('');
+      // The setup is on its bill already: nothing is left for this close-out, so the job may share.
+      const [bill] = await db('invoices').insert({ customer_id: ids.customer, token: randomUUID(), invoice_number: `T-${ids.b.slice(0, 8)}`, status: 'sent',
+        subtotal: 360, total: 360, line_items: JSON.stringify([{ description: 'Termite station setup', quantity: 1, unit_price: 360, amount: 360 }]) }).returning('id');
+      await db('setup_fee_claims').insert({ invoice_id: bill.id, scheduled_service_id: ids.b, estimate_id: estimate.id, amount: 360 });
+      expect(await own()).toEqual([null, null, null]);
+      await db('setup_fee_claims').where({ scheduled_service_id: ids.b }).del();
+      // Off, the setup is on no automatic bill, so it keeps nothing apart.
+      delete process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR;
+      expect(await own()).toEqual([null, null, null]);
+    } finally {
+      if (priorSetupGate === undefined) delete process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR; else process.env.GATE_TERMITE_SETUP_WITH_FIRST_YEAR = priorSetupGate;
+      await db('setup_fee_claims').where({ scheduled_service_id: ids.b }).del();
+      await db('scheduled_services').where({ id: ids.b }).update({ source_estimate_id: null });
+      await db('estimates').where({ id: estimate.id }).del();
+    }
+  });
+
   test("a new caller's stop in between keeps two jobs apart, and a business address bills on its own", async () => {
     await db('scheduled_services').where({ id: ids.b }).update({ window_start: '10:00', window_end: '11:00' });
     expect(onInvoice(await box())).toBe('ab');
