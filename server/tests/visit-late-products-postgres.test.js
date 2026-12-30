@@ -513,6 +513,18 @@ postgres('products saved on a finished visit', () => {
     }
   });
 
+  test('the first product of a visit is recorded at the address the visit was finished at, not where the customer lives now', async () => {
+    f = await seed();
+    await finish(f, []);
+    const { id } = await record(f);
+    const reportIdentitySnapshot = { version: 1, address: { line1: '12 Old Test Way', line2: null, city: 'Testville', state: 'FL', zip: '34200' } };
+    await mockPg('service_records').where({ id }).update({ service_data: JSON.stringify({ reportIdentitySnapshot }) });
+    await mockPg('customers').where({ id: f.customerId }).update({ address_line1: '99 New Test Way' });
+    await save(f, { products: [line(f, 'late', 4)] });
+    const [row] = await mockPg('property_application_history').where({ service_record_id: id });
+    expect(row.site_address_snapshot).toBe('12 Old Test Way, Testville, FL, 34200');
+  });
+
   test('a lawn line needs an amount, and its nutrients follow the visit day and each correction', async () => {
     f = await seed({ line: 'lawn', products: { bag: { category: 'fertilizer', inventory_unit: 'lb', cost_unit: 'lb', analysis_n: 20 } } });
     await finish(f, []);

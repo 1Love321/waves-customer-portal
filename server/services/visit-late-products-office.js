@@ -48,13 +48,15 @@ async function yearlyFindings({ svc, record }, saved, limits) {
 
 // The lawn's nitrogen for the year, this visit's saved products in it, against the limit its plan reads.
 async function nitrogenBlocks(svc, record, saved) {
-  const feeds = await db('products_catalog').whereIn('id', saved.map((row) => row.product_id)).where('analysis_n', '>', 0).select('id', 'name');
-  if (!feeds.length) return [];
+  const ids = saved.map((row) => row.product_id);
+  const feeds = await db('products_catalog').whereIn('id', ids).where('analysis_n', '>', 0).select('id', 'name');
+  const rows = await db('property_nutrient_ledger').where({ service_record_id: record.id }).select('product_id', 'n_applied_per_1000', 'lawn_sqft');
+  // A corrected line keeps the analysis it was recorded with, whatever the catalog says now.
+  if (!feeds.length && !rows.some((row) => ids.includes(row.product_id) && Number(row.n_applied_per_1000) > 0)) return [];
   const named = (row) => feeds.find((feed) => feed.id === row.product_id)?.name;
   const uncounted = saved.filter((row) => named(row) && amountToPounds(row.total_amount, row.amount_unit) == null).map(named);
   const { propertyGate } = await require('./waveguard-plan-engine').buildPlanForService(svc.id, { db });
   const { used = 0, limit = 0 } = propertyGate?.annualN || {};
-  const rows = await db('property_nutrient_ledger').where({ service_record_id: record.id }).select('n_applied_per_1000', 'lawn_sqft');
   const added = require('./nutrient-ledger').summarizeLedgerRows(rows, null, { lawnSqft: propertyGate?.profileLawnSqft }).nApplied;
   return [
     ...(limit > 0 && added > 0 && used > limit ? [{

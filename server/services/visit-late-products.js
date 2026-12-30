@@ -367,8 +367,9 @@ function nextNotes(visit, changes, saveKey) {
   const undone = new Set(changes.flatMap((change) => change.undone || []));
   // A recap gives its lines new ids: what an old one says of a product corrected here is over too.
   const current = new Set(visit.rows.map((row) => row.id));
+  const redone = new Set(changes.filter(({ deduction, removedRow }) => deduction || removedRow).map(({ saved, removedRow }) => String((saved || removedRow).product_id).toLowerCase()));
   const over = (entry) => lineIds.has(entry?.serviceProductId) || undone.has(entry?.movementId)
-    || (!current.has(entry?.serviceProductId) && touched.has(String(entry?.productId).toLowerCase()));
+    || (!current.has(entry?.serviceProductId) && redone.has(String(entry?.productId).toLowerCase()));
   const inputs = changes.filter(({ saved }) => saved).map(({ input }) => input);
   const merged = (key, frozen) => {
     const rows = [...(notes[key]?.rows || []).filter((row) => !touched.has(String(row?.productId).toLowerCase())), ...(frozen[key]?.rows || [])];
@@ -451,11 +452,18 @@ async function writeChanges(trx, visit, sent, saveKey) {
   return { changes: made, findings: [...ctx.findings, ...(made.length && visit.line === 'lawn' ? await lawnFindings(trx, visit.svc, now) : [])] };
 }
 
+// With no product recorded yet: the address the visit was finished at, as its report keeps it.
+function finishedAt(record) {
+  const { address } = require('./service-report/report-identity-snapshot').readReportIdentitySnapshot(record) || {};
+  const text = address?.line1 && [[address.line1, address.line2].filter(Boolean).join(' '), address.city, address.state, address.zip].filter(Boolean).join(', ');
+  return text ? { site_address_snapshot: text } : null;
+}
+
 async function saveRecord(trx, visit, changes, saveKey) {
   const { svc, record, actor } = visit;
   const history = () => trx('property_application_history').where({ service_record_id: record.id });
   // Where the visit's other products are recorded is where a new one is: the customer may have moved since.
-  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot');
+  const site = await history().orderBy('created_at').first('property_id', 'site_address_snapshot') || finishedAt(record);
   await require('./compliance').createComplianceRecords(record.id, { trx });
   const added = changes.filter(({ saved, edited }) => saved && !edited).map(({ saved }) => saved.id);
   if (site && added.length) await history().whereIn('service_product_id', added).update(site);

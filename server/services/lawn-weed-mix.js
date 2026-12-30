@@ -388,6 +388,15 @@ function withoutLateLines(rows, notes) {
   return late.size && Array.isArray(rows) ? rows.filter((row) => row?.area_addon_key || !late.has(row?.product_id)) : rows;
 }
 
+/** The visit's notes as they are once its products were read: a product added in between is named in them. */
+async function notesNow(conn, service) {
+  try {
+    return (await conn('service_records').where({ id: service.id }).first('structured_notes'))?.structured_notes || service.structured_notes;
+  } catch {
+    return service.structured_notes;
+  }
+}
+
 /**
  * The rate columns of a product line. The rate that was sent stands. With none, the amount over the gallons it went in is its strength
  * (0.602 g in half a gallon = 1.204 g/gal). A line with a treated area, no gallons or an amount over its limit gets none: never a guess.
@@ -405,5 +414,5 @@ function recordedStrength(line, { amount, unit, overCeiling = false }) {
 
 module.exports = {
   SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf, recordedStrength,
-  sprayEntriesFreeze, sprayEntryOf, estimatedAreaIds, enteredIds, withoutEstimatedAreas, withoutLateLines,
+  sprayEntriesFreeze, sprayEntryOf, estimatedAreaIds, enteredIds, withoutEstimatedAreas, withoutLateLines, notesNow,
 };
