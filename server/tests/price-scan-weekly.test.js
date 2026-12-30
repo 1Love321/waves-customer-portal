@@ -1,3 +1,5 @@
+jest.mock('../services/price-scan/quote-alert', () => ({ tellBrokenQuotes: jest.fn(async () => 1) }));
+
 const {
   toScanSpec,
   assembleScanSpecs,
@@ -63,7 +65,6 @@ describe('toScanSpec', () => {
     expect(s.product.baseline.quantity).toBeNull();
   });
 });
-jest.mock('../services/price-scan/quote-alert', () => ({ tellBrokenQuotes: jest.fn(async () => 1) }));
 
 describe('assembleScanSpecs', () => {
   test('dedups by product (first wins), ranks by logged spend then price, respects limit', () => {
