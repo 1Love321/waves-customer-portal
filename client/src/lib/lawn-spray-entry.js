@@ -195,7 +195,7 @@ export function entryRecord(row) {
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
     const amount = has(shown.totalAmount) ? { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount } : {};
-    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: gallons ?? '' }), ...(['sqft', 'mix'].includes(row.tankEntry) && { treatedSqft: sqft?.value || '' }) };
+    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), ...(row.tankEntry === 'sqft' && { treatedSqft: row.treatedSqft }) };
   }
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (has(shown.totalAmount) ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };
