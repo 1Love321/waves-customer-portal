@@ -2,6 +2,7 @@
  * Who gets the stock there is, for the weekly buy list (weekly-buy-list.js planGroups). `needs`: one { key, pid, product, need }
  * per list and product, the list served first being first. Each answer goes on its need as
  * { take, onHand, truck, move }: what it covers, what to call "on hand", whose truck that is, and what another truck could give.
+ * With two trucks also { onOrder, noTruck }: its own part of what is on order, and of the stock no truck was named for.
  */
 const exact = (n) => Number(Number(n).toPrecision(12));
 
@@ -26,21 +27,22 @@ function shareCompany(needs) {
 function shareTrucks(needs, splits) {
   const loose = ({ onHand }, { trucks, unnamed }) => Math.min(unnamed, Math.max(0, trucks.reduce((left, { amount }) => exact(left - (amount ?? 0)), onHand ?? 0)));
   const stock = new Map(needs.map(({ pid, product }) => [pid, {
-    shared: { left: product.onOrder + loose(product, splits.get(pid)) },
+    noTruck: { left: loose(product, splits.get(pid)) }, onOrder: { left: product.onOrder },
     trucks: splits.get(pid).trucks.map(({ technicianId, name, amount }) => ({ technicianId, name, left: amount ?? 0 })),
   }]));
   const draw = (need, from) => {
     const taken = Math.min(from.left, exact(need.need - need.take));
     from.left = exact(from.left - taken);
     need.take = exact(need.take + taken);
+    return taken;
   };
   const ownOf = (need) => stock.get(need.pid).trucks.filter(({ technicianId }) => technicianId === need.key);
   for (const need of needs) {
     const [own = { left: 0 }] = ownOf(need);
-    Object.assign(need, { take: 0, onHand: own.left, truck: own.name });
+    Object.assign(need, { take: 0, onHand: own.left, truck: own.name ?? null });
     draw(need, own);
   }
-  for (const need of needs) draw(need, stock.get(need.pid).shared);
+  for (const need of needs) for (const part of ['noTruck', 'onOrder']) need[part] = draw(need, stock.get(need.pid)[part]);
   for (const need of needs.filter(({ truck }) => !truck)) {
     const { trucks } = stock.get(need.pid);
     need.onHand = trucks.reduce((sum, { left }) => exact(sum + left), 0);

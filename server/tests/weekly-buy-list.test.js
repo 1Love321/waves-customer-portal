@@ -225,6 +225,14 @@ describe('demand per technician', () => {
     expect(spare.covered).toEqual([]);
   });
 
+  test('two trucks: an order on its way is said on the list it covers, never on both', () => {
+    const trucks = new Map([['p1', { unnamed: 0, trucks: [{ technicianId: 'a', name: 'Alex', amount: 0 }, { technicianId: 'b', name: 'Blake', amount: 0 }] }]]);
+    const built = planGroups({ groups: new Map([['a', group([['p1', demand(50)]])], ['b', group([['p1', demand(50)]])]]), products: new Map([['p1', plan({ onHand: 0, onOrder: 50 })]]), techs, trucks });
+    const [covered, short] = [built.get('a'), built.get('b')].sort((x, y) => x.items.length - y.items.length);
+    expect(covered.covered).toMatchObject([{ needQty: 50, onHand: 0, onOrder: 50 }]);
+    expect(short.items).toMatchObject([{ needQty: 50, shortQty: 50, onOrder: 0 }]);
+  });
+
   test('two trucks: a move that would use up the spare pack is only until the order comes', () => {
     const trucks = new Map([['p1', { unnamed: 0, trucks: [{ technicianId: 'a', name: 'Alex', amount: 130 }, { technicianId: 'b', name: 'Blake', amount: 18 }] }]]);
     const move = (over) => planGroups({ groups: new Map([['b', group([['p1', demand(50)]])]]), products: new Map([['p1', plan({ onHand: 148, ...over })]]), techs, trucks }).get('b').items[0].move;

@@ -354,11 +354,12 @@ async function ownForecastServiceIds(forecast, actor, knex) {
 
 // With two trucks a technician's forecast is their own visits against their own truck: the company's count less theirs is the
 // other truck's (truck-limits.js).
-async function ownTruckProducts(rows, { own, actor, knex }) {
-  const { ownTruck } = require('./truck-limits');
+async function truckOf(rows, technicianId, knex) {
   const catalog = rows.length ? await knex('products_catalog').whereIn('id', rows.map((row) => row.productId)).select('id', 'name', 'inventory_unit', 'inventory_on_hand') : [];
-  const truck = await ownTruck(actor.technicianId, catalog, knex);
-  if (!truck) return null;
+  return require('./truck-limits').ownTruck(technicianId, catalog, knex);
+}
+
+function ownTruckProducts(rows, { own, truck }) {
   const mine = (list) => (list || []).filter((entry) => own.has(String(entry.serviceId)));
   return rows.map((row) => {
     const [appointments, mismatchAppointments] = [mine(row.appointments), mine(row.mismatchAppointments)];
@@ -373,11 +374,12 @@ async function ownTruckProducts(rows, { own, actor, knex }) {
 }
 
 async function forecastForTechnician(forecast, actor, knex = db) {
-  const own = await ownForecastServiceIds(forecast, actor, knex);
+  const truck = await truckOf(forecast.products || [], actor.technicianId, knex);
+  const own = await ownForecastServiceIds(forecast, actor, knex); // the last read: it decides whose customers are named
   const project = (entry) => (own.has(String(entry.serviceId)) ? entry : withoutCustomerFields(entry));
   // serviceIds, noUsablePlan and partialPlan are for procurement (the weekly buy list): they name visits of other technicians too.
   const { serviceIds: _internal, noUsablePlan: _unusable, partialPlan: _partial, ...visible } = forecast;
-  const onTruck = await ownTruckProducts(forecast.products || [], { own, actor, knex });
+  const onTruck = truck && ownTruckProducts(forecast.products || [], { own, truck });
   return {
     ...visible,
     ...(onTruck && { productCount: onTruck.length, statusCounts: countStatuses(onTruck) }),

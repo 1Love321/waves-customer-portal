@@ -43,7 +43,12 @@ const moveText = ({ move, unit, shortQty }) => {
   if (move.quantity < shortQty) return `, ${move.from} has ${num(move.spare)} ${unit} to spare, which leaves ${num(shortQty - move.quantity)} ${unit} short`;
   return `, or move ${num(move.quantity)} ${unit} from ${move.from}, who has ${num(move.spare)} to spare`;
 };
-const coveredLine = (item) => `${item.name}: nothing to buy (need ${num(item.needQty)} ${item.unit}, on the truck ${num(item.onHand)} ${item.unit})`;
+// What there is for one list: `noTruck` is stock no truck was named for, "already ordered" is bought and not yet received.
+const stockText = (item) => [
+  `need ${num(item.needQty)} ${item.unit}`, `${item.truck ? 'on the truck' : 'on hand'} ${num(item.onHand)} ${item.unit}`,
+  item.noTruck > 0 && `on no truck ${num(item.noTruck)} ${item.unit}`, item.onOrder > 0 && `already ordered ${num(item.onOrder)} ${item.unit}`,
+].filter(Boolean).join(', ');
+const coveredLine = (item) => `${item.name}: nothing to buy (${stockText(item)})`;
 
 function dealSuffix(deal) {
   if (!deal) return '';
@@ -60,8 +65,7 @@ function dealSuffix(deal) {
 // Every number says its unit and where it comes from: need and on hand in the stock unit, "already ordered" (bought,
 // not yet received), packs in the pack label, and the vendor the pack and price are from.
 function itemLine(item) {
-  const ordered = item.onOrder > 0 ? `, already ordered ${num(item.onOrder)} ${item.unit}` : '';
-  const stock = item.why || `need ${num(item.needQty)} ${item.unit}, ${item.truck ? 'on the truck' : 'on hand'} ${num(item.onHand)} ${item.unit}${ordered}`;
+  const stock = item.why || stockText(item);
   const from = item.vendorName ? ` from ${item.vendorName}` : '';
   const deal = moveText(item) + (dealSuffix(item.activeDeal) || (item.waitFor ? ` — ${waitText(item.waitFor)}` : ''));
   if (item.packs === 0) return `HOLD ${item.name}: short ${num(item.shortQty)} ${item.unit} (${stock}); N/P fertilizer blackout, not bought${deal}`;

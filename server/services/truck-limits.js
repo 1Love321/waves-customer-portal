@@ -23,7 +23,8 @@ function withMark(truck, product, typed, booked) {
   const need = booked ? inStockUnit(booked.need, booked.unit, product) : null;
   const suggestedLowAt = need > 0 ? Math.ceil(need * 100) / 100 : null;
   const lowAt = typedLowAt ?? suggestedLowAt;
-  const has = typedLowAt == null ? Math.max(truck.amount, booked?.held ?? 0) : truck.amount;
+  const held = booked?.held == null ? 0 : inStockUnit(booked.held, booked.unit, product) ?? 0;
+  const has = typedLowAt == null ? Math.max(truck.amount, held) : truck.amount;
   return { ...truck, typedLowAt, suggestedLowAt, lowAt, low: truck.amount != null && !truck.countIt && lowAt != null && has <= lowAt };
 }
 

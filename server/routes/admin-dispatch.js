@@ -4208,9 +4208,10 @@ router.get('/:serviceId/customer-messages', async (req, res, next) => {
 router.get('/:serviceId/pest-recap/context', async (req, res, next) => {
   try {
     if (!(await assertRecapOwnership(req, res))) return;
-    const ctx = await PestRecap.buildRecapContext(req.params.serviceId, undefined, {
+    // The stock is read here, never after the ownership check that lets the customer's messages through.
+    const ctx = await closeoutStock(req, await PestRecap.buildRecapContext(req.params.serviceId, undefined, {
       includeCommonProducts: req.query.include === 'common_products',
-    });
+    }));
     if (!ctx.ok) return res.status(recapStatusForReason(ctx.reason)).json({ error: ctx.reason });
     const gates = require('../config/feature-gates');
     // GATE_ONE_TAP_REPORT: the pest report sheet runs the one-tap flow. The key exists only while the gate is live, and
@@ -4233,7 +4234,7 @@ router.get('/:serviceId/pest-recap/context', async (req, res, next) => {
     ]);
     const safeHandoff = await stripRecentCommsIfReassigned(req, ctx, handoff);
     res.json({
-      ...await closeoutStock(req, ctx),
+      ...ctx,
       ...(taurusYearly ? { taurusYearly } : {}),
       ...topchoice,
       ...require('../services/closeout-handoff').phase1ContextField(),
@@ -5305,14 +5306,14 @@ router.post('/slot-check', async (req, res, next) => {
 router.get('/:serviceId/tree-shrub/fast-context', async (req, res, next) => {
   try {
     if (!(await assertRecapOwnership(req, res))) return;
-    const ctx = await require('../services/tree-shrub-fast-context').buildTreeShrubFastContext(req.params.serviceId);
+    const ctx = await closeoutStock(req, await require('../services/tree-shrub-fast-context').buildTreeShrubFastContext(req.params.serviceId));
     if (!ctx.ok) return res.status(recapStatusForReason(ctx.reason)).json({ error: ctx.reason });
     const { ok, ...body } = ctx;
     // /complete takes a tree & shrub visit's stock below zero instead of refusing (the same rule), so the sheet lets a
     // 0-in-stock product through. The key exists only on a lawn or tree & shrub visit.
     res.json({
       enabled: true,
-      ...await closeoutStock(req, body),
+      ...body,
       ...require('../services/closeout-handoff').phase1ContextField(),
       ...await stripRecentCommsIfReassigned(req, body, await require('../services/closeout-handoff')
         .handoffContextField(db, body, 'tree_shrub', { includeRecentComms: true, techRole: req.techRole })),
@@ -5335,7 +5336,7 @@ router.get('/:serviceId/tree-shrub/fast-context', async (req, res, next) => {
 router.get('/:serviceId/lawn-reservice/fast-context', async (req, res, next) => {
   try {
     if (!(await assertRecapOwnership(req, res))) return;
-    const ctx = await require('../services/lawn-reservice-fast-context').buildLawnReserviceFastContext(req.params.serviceId);
+    const ctx = await closeoutStock(req, await require('../services/lawn-reservice-fast-context').buildLawnReserviceFastContext(req.params.serviceId));
     if (!ctx.ok) {
       const status = ctx.reason === 'not_lawn_re_service' ? 409 : recapStatusForReason(ctx.reason);
       return res.status(status).json({ error: ctx.reason, code: ctx.reason });
@@ -5345,7 +5346,7 @@ router.get('/:serviceId/lawn-reservice/fast-context', async (req, res, next) => 
       .handoffContextField(db, body, 'lawn', { includeRecentComms: true, techRole: req.techRole }));
     res.json({
       enabled: true,
-      ...await closeoutStock(req, body),
+      ...body,
       ...require('../services/closeout-handoff').phase1ContextField(),
       ...(handoff.lastTechHandoff ? { lastTechHandoff: handoff.lastTechHandoff } : {}),
       ...(handoff.customerMessages ? { customerMessages: handoff.customerMessages } : {}),
@@ -5359,7 +5360,7 @@ router.get('/:serviceId/lawn-reservice/fast-context', async (req, res, next) => 
 // Same refusals as the lawn re-service context above: 409 when the visit is another type.
 async function sendShortFormContext(req, res, builder, otherType, line = 'termite') {
   if (!(await assertRecapOwnership(req, res))) return;
-  const ctx = await require('../services/termite-treatment-fast-context')[builder](req.params.serviceId);
+  const ctx = await closeoutStock(req, await require('../services/termite-treatment-fast-context')[builder](req.params.serviceId));
   if (!ctx.ok) {
     const status = ctx.reason === otherType ? 409 : recapStatusForReason(ctx.reason);
     res.status(status).json({ error: ctx.reason, code: ctx.reason });
@@ -5369,7 +5370,7 @@ async function sendShortFormContext(req, res, builder, otherType, line = 'termit
   const handoff = require('../services/closeout-handoff');
   res.json({
     enabled: true,
-    ...await closeoutStock(req, body),
+    ...body,
     ...handoff.phase1ContextField(),
     ...await stripRecentCommsIfReassigned(req, body, await handoff
       .handoffContextField(db, body, line, { includeRecentComms: true, techRole: req.techRole })),

@@ -361,7 +361,7 @@ function planGroups({ groups, products, techs, trucks = new Map() }) {
   // Short on one truck and not on this one: said, so nobody buys it for both.
   const shortOnATruck = new Set([...lines.values()].flat().filter((line) => line.truck && line.short > 0).map((line) => line.pid));
   const coveredBy = (key) => lines.get(key).filter((line) => line.truck && !(line.short > 0) && !line.packs && shortOnATruck.has(line.pid))
-    .map((line) => ({ name: line.product.name, needQty: line.need, onHand: line.onHand, unit: line.product.unit }));
+    .map((line) => ({ name: line.product.name, truck: line.truck, needQty: line.need, onHand: line.onHand, noTruck: line.noTruck, onOrder: line.onOrder, unit: line.product.unit }));
   const out = new Map();
   for (const key of order) out.set(key, groupEntry({ key, group: groups.get(key), lines: lines.get(key), notes: notes.get(key), sharing, techs, covered: coveredBy(key) }));
   return out;
@@ -419,7 +419,7 @@ const WARNING_TEXT = [
 function itemOf(l, cents) {
   return {
     productId: l.pid, name: l.product.name, needQty: l.need, unit: l.product.unit,
-    onHand: l.onHand, companyOnHand: Math.max(0, l.product.onHand ?? 0), truck: l.truck, move: l.move, onOrder: l.product.onOrder, shortQty: l.short,
+    onHand: l.onHand, companyOnHand: Math.max(0, l.product.onHand ?? 0), truck: l.truck, move: l.move, noTruck: l.noTruck, onOrder: l.onOrder ?? l.product.onOrder, shortQty: l.short,
     packs: l.packs, packLabel: l.label,
     // What those packs hold, in the stock unit: a spare container, or `least` of a thing counted by the piece, is bought
     // with nothing short.

@@ -7,13 +7,13 @@ const postgres = SKIP ? describe.skip : describe;
 const { randomUUID } = require('node:crypto');
 const knex = require('knex');
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
-const mockHeld = { trx: null, outlook: new Map() };
+const mockHeld = { trx: null, outlook: new Map(), whileReading: null };
 jest.mock('../models/db', () => {
   const target = (...args) => mockHeld.trx(...args);
   return new Proxy(target, { get: (_, key) => { const value = mockHeld.trx[key]; return typeof value === 'function' ? value.bind(mockHeld.trx) : value; } });
 });
 // The booked-visit read is an hourly snapshot (stock-outlook.js); here it is set by each test, or built on the spot.
-jest.mock('../services/procurement/stock-outlook', () => ({ ...jest.requireActual('../services/procurement/stock-outlook'), currentStockOutlook: async () => mockHeld.outlook, stockOutlookOnceRead: async () => mockHeld.outlook }));
+jest.mock('../services/procurement/stock-outlook', () => ({ ...jest.requireActual('../services/procurement/stock-outlook'), currentStockOutlook: async () => { await mockHeld.whileReading?.(); return mockHeld.outlook; }, stockOutlookOnceRead: async () => mockHeld.outlook }));
 const mockUser = {};
 jest.mock('../middleware/admin-auth', () => ({
   ...jest.requireActual('../middleware/admin-auth'),
@@ -65,7 +65,7 @@ postgres('each truck on its own', () => {
     product = await insert('products_catalog', { name: `Sample Sign ${randomUUID()}`, active: true, tech_selectable: true, inventory_unit: 'fl_oz', inventory_on_hand: 148, low_stock_threshold: 82,
       per_completion_usage: 10, per_completion_service_lines: null, container_size: '78 fl oz' });
   });
-  afterEach(() => trx.rollback());
+  afterEach(() => { mockHeld.whileReading = null; return trx.rollback(); });
   afterAll(async () => { await new Promise((resolve) => { server.close(resolve); }); await database.destroy(); });
   const start = async (moved = 18) => {
     await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
@@ -87,6 +87,13 @@ postgres('each truck on its own', () => {
     expect((await marks())[1]).toMatchObject({ amount: 25, low: false });
     const [mine] = await require('../services/truck-limits').withOwnStock(alex, [await row()], trx);
     expect(mine).toMatchObject({ inventory_on_hand: 25, low_stock_threshold: null }); // the cards judge low by these two
+  });
+
+  test('a stock unit changed since the visits were read does not hide a low truck', async () => {
+    await start(64);
+    await trx('products_catalog').where({ id: product }).update({ inventory_unit: 'gal', inventory_on_hand: 148 / 128 });
+    mockHeld.outlook = new Map([[product, { unit: 'fl_oz', byTechnician: { [alex]: { need: 128, held: 64 } } }]]);
+    expect((await marks())[1]).toMatchObject({ amount: 0.5, lowAt: 1, low: true });
   });
 
   test('the office types a mark over the suggested one, and clears it again', async () => {
@@ -169,6 +176,10 @@ postgres('each truck on its own', () => {
     const { products: [line] } = await forecastForTechnician({ products: [{ productId: product, productName: 'Sample', appointments: [], mismatchAppointments: [odd(mine, 3), odd(theirs, 5)] }], errors: [], skippedNonProgram: [] },
       { technicianId: alex }, trx);
     expect(line).toMatchObject({ onHand: 18, unconvertedDemand: 3, unitMismatchCount: 1, conversionConfidence: 'needs_review' });
+    // Reassigned while the stock is read: the visit is no longer theirs to see.
+    mockHeld.whileReading = () => trx('scheduled_services').where({ id: mine }).update({ technician_id: sam });
+    const late = await forecastForTechnician({ products: [{ productId: product, productName: 'Sample', appointments: [], mismatchAppointments: [odd(mine, 3)] }], errors: [], skippedNonProgram: [] }, { technicianId: alex }, trx);
+    expect(late.products).toEqual([]);
   });
 
   test("a technician's job card, Ask Waves and truck cards read their own truck", async () => {
@@ -261,6 +272,13 @@ postgres('each truck on its own', () => {
       expect(sheet.status).toBe(200);
       const { inventory_on_hand: signs, low_stock_threshold: low } = (await sheet.json()).products.find(({ id }) => id === product);
       expect([signs, low]).toEqual([1, 1]);
+      // Reassigned while the stock is read: the customer's messages stay back.
+      jest.spyOn(require('../services/closeout-handoff'), 'handoffContextField').mockResolvedValue({ customerMessages: [{ body: 'Sample' }] });
+      const messages = async () => (await (await fetch(`http://127.0.0.1:${listening.address().port}/dispatch/${visit}/pest-recap/context`)).json()).customerMessages;
+      expect(await messages()).toHaveLength(1);
+      mockHeld.whileReading = () => trx('scheduled_services').where({ id: visit }).update({ technician_id: sam });
+      expect(await messages()).toBeUndefined();
+      jest.restoreAllMocks();
       as('admin', sam);
       expect(await picker()).toEqual([148, 82]);
     } finally { await new Promise((resolve) => { listening.close(resolve); }); }
@@ -326,6 +344,7 @@ postgres('each truck on its own', () => {
       expect(noteOf(suggestedItems([part(alex)]).find(({ productId }) => productId === product))).toBe("18 fl oz left on Alex's truck, booked visits need 50 fl oz");
       expect(mine(alex).move).toBeUndefined();
       expect(unassigned).toMatchObject({ needQty: 140, onHand: 130, shortQty: 10 });
+      expect(noteOf(suggestedItems([{ items: [unassigned] }])[0])).toBe('130 fl oz left, booked visits need 140 fl oz');
       const [both] = suggestedItems([part(alex), { items: [unassigned] }]).filter(({ productId }) => productId === product);
       expect(noteOf(both)).toBe('160 fl oz left, booked visits need 190 fl oz');
     });
