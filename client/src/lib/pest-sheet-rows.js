@@ -50,7 +50,7 @@ export function eachGallon(row, method) {
 }
 
 // Taurus, Navigator and Termidor SC above the house tank: the yearly label count reads such an amount as the stronger mix, so no
-// strength is filled in for it.
+// strength is filled in for it: not the line's, nor any default.
 const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
 
 /**
@@ -59,7 +59,8 @@ const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(ro
  */
 export function shownStrength(row, method) {
   const entered = row.amountTyped || (row.saidOnLine && row.amountFilled);
-  if (!entered || !hasAmount(row) || Number(row.rateInput) > 0 || houseMixKey(row.name) === 'surfactant' || !SPRAY_METHODS.has(method) || isOverHouseTank(row)) return null;
+  if (!entered || !hasAmount(row) || Number(row.rateInput) > 0 || houseMixKey(row.name) === 'surfactant' || !SPRAY_METHODS.has(method)) return null;
+  if (isOverHouseTank(row)) return { rate: '', rateUnit: '' };
   const each = eachGallon(row, method);
   return each ? { rate: String(each.amount), rateUnit: `${each.unit}/gal` } : null;
 }

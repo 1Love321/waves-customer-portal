@@ -54,7 +54,7 @@ const read = (products, unclear = []) => ({ enabled: true, available: true, stat
 const TAURUS_SIX = { productId: 'taurus', amount: 6, unit: 'fl_oz', sameAsLast: false, method: 'spot_treatment', heard: 'Six ounces of Taurus' };
 const GEL_FIVE = { productId: 'gel', amount: 5, unit: 'g', sameAsLast: false, method: 'bait_placement', heard: 'five grams of the Advion gel' };
 
-function makeRequest({ fill = read([TAURUS_SIX]) } = {}) {
+function makeRequest({ fill = read([TAURUS_SIX]), facts = FACTS } = {}) {
   const calls = [];
   const request = vi.fn(async (path, options) => {
     calls.push({ path, options, body: typeof options?.body === 'string' ? JSON.parse(options.body) : null });
@@ -65,7 +65,7 @@ function makeRequest({ fill = read([TAURUS_SIX]) } = {}) {
     if (path.endsWith('/photos')) return { photos: [] };
     if (path.split('?')[0].endsWith('/treatment-zone')) return { enabled: true, treatmentZone: null };
     if (path === '/admin/schedule/generate-report') return { report: REPORT };
-    if (path.endsWith('/voice-facts')) return FACTS;
+    if (path.endsWith('/voice-facts')) return facts;
     if (path.endsWith('/voice-fill/products')) {
       const answer = typeof request.fill === 'function' ? request.fill() : request.fill;
       if (answer instanceof Error) throw answer;
@@ -143,8 +143,8 @@ describe('report flow, voice fill on: products from the note', () => {
   });
 
   test('a spoken amount keeps the strength its line shows; more Taurus than the house tank keeps none', async () => {
-    const spoken = async (amount) => {
-      const request = makeRequest({ fill: read([{ ...TAURUS_SIX, amount }]) });
+    const spoken = async (amount, method = 'spot_treatment') => {
+      const request = makeRequest({ fill: read([{ ...TAURUS_SIX, amount, method }]), facts: method === 'perimeter_spray' ? { ...FACTS, areas: ['Outside'], spray: 'perimeter' } : FACTS });
       await openSheet(request);
       await generate();
       fireEvent.click(completeButton());
@@ -155,6 +155,9 @@ describe('report flow, voice fill on: products from the note', () => {
     };
     expect(await spoken(1)).toMatchObject({ totalAmount: 1, rate: 0.4, rateUnit: 'fl_oz/gal' });
     expect(await spoken(6)).not.toHaveProperty('rate');
+    const around = await spoken(6, 'perimeter_spray');
+    expect(around.applicationMethod).toBe('perimeter_spray');
+    expect(around).not.toHaveProperty('rate');
   });
 
   test('a product the note names that is not on the sheet is added, and the report is written with it', async () => {

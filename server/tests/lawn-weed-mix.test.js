@@ -437,6 +437,7 @@ describe('recordedStrength: the rate a product line goes on the record with', ()
     expect(recordedStrength(line({ areaValue: 500, areaUnit: 'sqft' }), { amount: 1, unit: 'g' })).toEqual(none);
     expect(recordedStrength(line(), { amount: 1, unit: 'each' })).toEqual(none);
     expect(recordedStrength(line(), { amount: 9000, unit: 'g', overCeiling: true })).toEqual(none);
+    for (const sprayedGallons of [true, [1], {}, '', null]) expect(recordedStrength(line({ sprayedGallons }), { amount: 1, unit: 'g' })).toEqual(none);
     // More than the application record's column holds.
     expect(recordedStrength(line({ sprayedGallons: 0.001 }), { amount: 10, unit: 'g' })).toEqual(none);
     expect(recordedStrength(line({ rateUnit: 'oz' }), { amount: null, unit: 'oz' })).toEqual({ application_rate: null, rate_unit: 'oz' });

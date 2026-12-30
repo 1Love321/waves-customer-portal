@@ -296,6 +296,12 @@ const MAX_SPRAYED_GALLONS = 40;
 // The application record's rate column holds nothing above this (decimal(8,4)): a larger one would fail the whole completion.
 const MAX_RECORDED_RATE = 9999;
 
+/** Gallons as sent, a number or its text, else null: anything else (true, a list) is no measurement. */
+function measuredGallons(value) {
+  const gallons = ['number', 'string'].includes(typeof value) ? Number(value) : NaN;
+  return gallons > 0 && gallons <= MAX_SPRAYED_GALLONS ? gallons : null;
+}
+
 /**
  * What the technician measured on a weed spot: `{ lawnSprayedGallons: { v: 1, rows: [{ productId, gallons }] } }` to spread into
  * structured_notes, or `{}`. Only the gallons: no area is worked out from them. An unusable number is dropped and logged, never a refusal.
@@ -304,8 +310,8 @@ function sprayedGallonsFreeze(products) {
   const rows = new Map();
   for (const row of Array.isArray(products) ? products : []) {
     if (!row?.productId || row.sprayedGallons == null || row.sprayedGallons === '') continue;
-    const gallons = Number(row.sprayedGallons);
-    if (gallons > 0 && gallons <= MAX_SPRAYED_GALLONS) rows.set(String(row.productId).toLowerCase(), gallons);
+    const gallons = measuredGallons(row.sprayedGallons);
+    if (gallons) rows.set(String(row.productId).toLowerCase(), gallons);
     else logger.warn('[lawn-weed-mix] sprayed gallons dropped: not a number from 0 to 40');
   }
   return rows.size ? { lawnSprayedGallons: { v: 1, rows: [...rows].map(([productId, gallons]) => ({ productId, gallons })) } } : {};
@@ -326,8 +332,8 @@ function sprayedGallonsOf(structuredNotes, productId) {
  */
 function recordedStrength(line, { amount, unit, overCeiling = false }) {
   const sent = { application_rate: line.rate ? parseFloat(line.rate) : null, rate_unit: line.rateUnit || null };
-  const gallons = Number(line.sprayedGallons);
-  if (sent.application_rate || overCeiling || Number(line.areaValue) > 0 || !(gallons > 0 && gallons <= MAX_SPRAYED_GALLONS)) return sent;
+  const gallons = measuredGallons(line.sprayedGallons);
+  if (sent.application_rate || overCeiling || Number(line.areaValue) > 0 || !gallons) return sent;
   // The column keeps three decimals.
   const strength = Math.round((Number(amount) / gallons) * 1000) / 1000;
   return strength > 0 && strength <= MAX_RECORDED_RATE && isValidRateUnit(`${unit}/gal`) ? { application_rate: strength, rate_unit: `${unit}/gal` } : sent;
