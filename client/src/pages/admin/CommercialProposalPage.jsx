@@ -998,7 +998,7 @@ function CommercialProposalEditor() {
   const addLine = (bi) => mutateBuilding(bi, (b) => ({ ...b, lineItems: [...b.lineItems, emptyLine(taxUnderUse(familyRule('other')))] }));
   const removeLine = (bi, li) => {
     mutateBuilding(bi, (b) => ({ ...b, lineItems: b.lineItems.filter((_, i) => i !== li) }));
-    pruneResponsibilities([buildings[bi].lineItems[li]], buildings.flatMap((b, i) => b.lineItems.filter((_, j) => i !== bi || j !== li)));
+    pruneResponsibilities([buildings[bi].lineItems[li]]);
   };
   const addBuilding = () => { markBuildingsEdit(); setBuildings((prev) => [...prev, emptyBuilding(prev.length, taxUnderUse(familyRule('other')))]); };
   const duplicateBuilding = (bi) => {
@@ -1021,9 +1021,10 @@ function CommercialProposalEditor() {
   const removeBuilding = (bi) => {
     markBuildingsEdit();
     setBuildings((prev) => prev.filter((_, i) => i !== bi));
-    pruneResponsibilities(buildings[bi].lineItems, buildings.filter((_, i) => i !== bi).flatMap((b) => b.lineItems));
+    pruneResponsibilities(buildings[bi].lineItems);
   };
-  const pruneResponsibilities = (removed, remaining) => {
+  const pruneResponsibilities = (removed) => {
+    const remaining = [...programsState, ...buildings.flatMap((b) => b.lineItems)].filter((row) => !removed.includes(row));
     const byFamily = generatedRespByFamilyRef.current || {};
     const { lines, kept } = responsibilitiesToDrop(byFamily, removed, remaining);
     setResponsibilitiesText((text) => text.split('\n').filter((line) => !lines.has(line.trim())).join('\n'));
@@ -1031,9 +1032,8 @@ function CommercialProposalEditor() {
   };
   const removeProgram = (idx) => {
     markEdit();
-    const next = programsState.filter((_, i) => i !== idx);
-    setProgramsState(next);
-    pruneResponsibilities([programsState[idx]], next);
+    setProgramsState((prev) => prev.filter((_, i) => i !== idx));
+    pruneResponsibilities([programsState[idx]]);
   };
 
   // Changing a program's FAMILY must not keep the old family's generated
@@ -1103,9 +1103,10 @@ function CommercialProposalEditor() {
     const byFamily = generatedRespByFamilyRef.current;
     if (!byFamily) return;
     const removedLines = byFamily[prev.service] || [];
-    const remainingFamilies = new Set(
-      programsState.map((p, i) => (i === idx ? nextFamily : p.service)),
-    );
+    const remainingFamilies = new Set([
+      ...programsState.map((p, i) => (i === idx ? nextFamily : p.service)),
+      ...buildings.flatMap((b) => b.lineItems).map(taxServiceOf),
+    ]);
     const keep = new Set(Object.entries(byFamily)
       .filter(([family]) => remainingFamilies.has(family))
       .flatMap(([, lines]) => lines));

@@ -70,3 +70,16 @@ it('removing a service also removes the customer duties that came with it', asyn
   await waitFor(() => expect(puts).toHaveLength(1));
   expect(puts[0].proposal.buildings[0].lineItems).toEqual([expect.objectContaining({ family: 'pest', unitPrice: 200 })]);
 });
+
+it('adding and removing a blank program keeps the duties of the monthly line', async () => {
+  await generate([{ ...line, family: 'pest', unitPrice: 200 }], [], {
+    customerResponsibilities: ['Provide access'], responsibilitiesByFamily: { pest: ['Provide access'] },
+  });
+  await screen.findByDisplayValue(line.description);
+  fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Blank program' }));
+  fireEvent.change(screen.getByLabelText('Service family'), { target: { value: 'lawn' } });
+  expect(screen.getByLabelText('Customer responsibilities')).toHaveValue('Provide access');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove program' }));
+  expect(screen.getByLabelText('Customer responsibilities')).toHaveValue('Provide access');
+});
