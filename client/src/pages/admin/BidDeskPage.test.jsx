@@ -410,7 +410,7 @@ it("confirms a date as read and saves a decision with a note", async () => {
     .mockImplementationOnce(() => reply({ ok: true, bid: bid({ due_confirmed: true, status: "no_bid", decision_note: "Out of area" }) }));
   route({ "GET /admin/bid-desk/": () => reply({ bids: LIST }), "GET /admin/bid-desk/b1": () => reply(detail), "PATCH /admin/bid-desk/b1": patch });
   renderPage("/?bid=b1");
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm date" }));
   await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
   expect(patch.mock.calls[0][0].body).toEqual({ confirm_due: true, expected_updated_at: detail.bid.updated_at });
   fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "no_bid" } });
@@ -601,7 +601,7 @@ it("keeps a typed due date when Confirm date as read conflicts with a 409 reload
   });
   renderPage("/?bid=b1");
   fireEvent.change(await screen.findByLabelText("Due date (Eastern time)"), { target: { value: "2026-10-31T11:30" } });
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm date" }));
   expect(await screen.findByText(/Stored due date is now.*your typed date is kept below/i)).toBeInTheDocument();
   expect(screen.getByLabelText("Due date (Eastern time)")).toHaveValue("2026-10-31T11:30");
 });
@@ -745,7 +745,7 @@ it("updates packet readiness after a bid save returns refreshed readiness", asyn
   });
   renderPage("/?bid=b1");
   expect(await screen.findByText("Action needed")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm date" }));
   expect(await screen.findByText("Ready to submit")).toBeInTheDocument();
 });
 
@@ -779,10 +779,10 @@ it("uses MobileListFilters beside search on phones and preserves query, sort and
   fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "project" } });
   expect(screen.getByRole("button", { name: /^Filters/ })).toHaveTextContent("2");
 
-  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear date" }));
   expect(search).toHaveValue("Sample");
   expect(screen.getByLabelText("Status")).toHaveValue("open");
   expect(screen.getByLabelText("Earlier mail")).toHaveValue("show");
   expect(screen.getByLabelText("Sort")).toHaveValue("project");
-  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear date" })).toBeNull();
 });

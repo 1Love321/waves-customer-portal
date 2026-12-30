@@ -87,10 +87,10 @@ export function DueDateForm({ bid, busy, value, editedAt, onType, save }) {
       <div className="u-mobile-slider flex gap-2">
         <Button variant={confirmNext ? "row" : "primary"} disabled={busy || !value} onClick={() => save({ due_at: value, expected_updated_at: editedAt || bid.updated_at }, "Due date saved and confirmed")}>Save date</Button>
         {bid.due_at && !bid.due_confirmed && (
-          <Button variant={confirmNext ? "primary" : "row"} disabled={busy} onClick={() => save({ confirm_due: true, expected_updated_at: bid.updated_at }, "Date confirmed as read")}>Confirm</Button>
+          <Button variant={confirmNext ? "primary" : "row"} disabled={busy} onClick={() => save({ confirm_due: true, expected_updated_at: bid.updated_at }, "Date confirmed as read")}>Confirm date</Button>
         )}
         {bid.due_at && (
-          <Button variant="ghost" disabled={busy} onClick={() => save({ due_at: null, expected_updated_at: bid.updated_at }, "Due date cleared")}>Clear</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => save({ due_at: null, expected_updated_at: bid.updated_at }, "Due date cleared")}>Clear date</Button>
         )}
       </div>
     </div>
