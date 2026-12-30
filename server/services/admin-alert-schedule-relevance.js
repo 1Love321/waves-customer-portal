@@ -9,7 +9,6 @@
 //      or pass their service date.
 
 const logger = require('./logger');
-const { etDateString } = require('../utils/datetime-et');
 const { findAcceptedUnscheduledIds } = require('./accepted-unscheduled-estimates');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -174,18 +173,21 @@ function acceptedVisitBookedSettled(s) {
   return null;
 }
 
-// It rings and stays for the day it came in (every accept rings, owner 2026-12-24), then closes once the visit is booked.
+// Every accept rings (owner 2026-12-24), and one overnight rings at 8 AM, so it stays a full day before it may close.
+const NOTICE_STAYS_MS = 24 * 60 * 60 * 1000;
 function acceptedNoticeSettled(s) {
   // Its own words: "scheduled" there also covers an accept that needs no visit.
-  return acceptedVisitBookedSettled(s) && s.bellAt && etDateString(s.bellAt) < s.todayET ? 'Nothing is left to schedule' : null;
+  return acceptedVisitBookedSettled(s) && s.bellAt && Date.now() - s.bellAt.getTime() >= NOTICE_STAYS_MS ? 'Nothing is left to schedule' : null;
 }
 
-// The visit the customer wanted to move is off the books, ran, or was moved by them or the office since (owner 2026-12-30).
+// The visit the customer wanted to move was cancelled, ran, or was moved by them or the office since (owner 2026-12-30).
+// Only the two states the page takes no message in (reschedule-eligibility.js): a customer may write about a skipped visit.
+const PAGE_CLOSED_STATUSES = new Set(['cancelled', 'canceled', 'completed']);
 function reschedulePageSettled(s) {
   if (!s.refs?.visitId) return null;
   if (!s.visit) return 'Visit is gone';
   const status = String(s.visit.status || '').toLowerCase();
-  if (CLOSED_OVERLAP_STATUSES.has(status)) return `Visit is ${status.replace('_', ' ')}`;
+  if (PAGE_CLOSED_STATUSES.has(status)) return `Visit is ${status}`;
   const movedAt = s.visitMovedAt?.get(String(s.refs.visitId));
   return movedAt && s.bellAt && new Date(movedAt) > s.bellAt ? 'Visit was moved' : null;
 }

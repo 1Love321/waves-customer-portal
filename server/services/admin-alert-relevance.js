@@ -1824,7 +1824,7 @@ const CLASSES = [
     rule: (s) => require('./admin-alert-schedule-relevance').acceptedVisitBookedSettled(s),
     narrow: (cq) => cq.whereRaw("COALESCE(metadata->>'source', '') <> 'estimate_first_visit_request'"),
   },
-  { // estimate-public.js: an accept with nothing left to do. Closes the day after it rang, once its visit is booked.
+  { // estimate-public.js: an accept with nothing left to do. Closes a day after it rang, once nothing is left to schedule.
     key: 'accepted_estimate_notice', categories: ['estimate'], triggerKey: 'estimate_accepted', doneWhen: 'already_done',
     match: (meta) => require('./admin-alert-schedule-relevance').isAcceptedNoticeBell(meta),
     rule: (s) => require('./admin-alert-schedule-relevance').acceptedNoticeSettled(s), rearm: false,
@@ -1833,7 +1833,7 @@ const CLASSES = [
     // Closes with the visit, or on a person's contact with that customer after it.
     key: 'reschedule_page', categories: ['ops_digest'], prefix: 'owner-alert:reschedule-',
     match: (meta) => require('./admin-alert-schedule-relevance').isReschedulePageBell(meta),
-    rule: (s) => require('./admin-alert-schedule-relevance').reschedulePageSettled(s), contact: 'customer', contactRule: portalItemAnswered,
+    rule: (s) => require('./admin-alert-schedule-relevance').reschedulePageSettled(s), contact: 'customer', contactRule: portalItemAnswered, rearm: false,
   },
   { // notification-triggers.js new_lead — the intake bell, one event per
     // submission, no dedupe key. A direct notifyAdmin('new_lead') (a repeat
