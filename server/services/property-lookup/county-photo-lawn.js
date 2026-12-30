@@ -61,19 +61,16 @@ function lawnFromReading(reading, record) {
  * Saves the reading on the record as `_countyPhotoLawn` and returns it. `turfSf` is null when the photo showed no
  * usable lawn, so the same photos are never paid for twice. `readViews` is the lookup's own satellite read. `hasTime`
  * is false when someone is waiting on a deadline (the website's lookup), which never pays for or waits on this read.
- * `savedReading` finds the reading on the lookup a fresh one is about to replace, and it is carried over, not paid for
- * again. Never throws: a photo or a read that did not come back saves nothing and leaves the lot estimate.
+ * `savedReading` finds the reading on the lookup a fresh one is about to replace, and it is always carried over, also
+ * with the switch off, so the same photos are not paid for again. Never throws: a photo or a read that did not come
+ * back saves nothing and leaves the lot estimate.
  */
 async function addCountyPhotoLawn({ record, aiAnalysis, lat, lng, hasTime, readViews, savedReading }) {
-  const source = countyPhotoLawnLive() ? countyPhotoSourceFor(record, aiAnalysis) : null;
-  if (!source) return undefined;
   try {
     const saved = await savedReading?.();
-    if (saved?.source === source.source) {
-      record._countyPhotoLawn = saved;
-      return undefined;
-    }
-    if (!hasTime) return undefined;
+    if (saved) record._countyPhotoLawn = saved;
+    const source = hasTime && countyPhotoLawnLive() ? countyPhotoSourceFor(record, aiAnalysis) : null;
+    if (!source) return undefined;
     const views = await fetchCountyPhotoViews({ lat, lng, record });
     const reading = views && await readViews(views);
     if (!reading) return undefined;

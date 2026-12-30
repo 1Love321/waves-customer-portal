@@ -1106,7 +1106,7 @@ async function performPropertyLookupCore(address, options = {}, attemptId) {
       await addCountyPhotoLawn({
         record: result.propertyRecord, aiAnalysis: result.aiAnalysis, lat, lng, hasTime: fullVisionBudget,
         readViews: async (views) => (await readViews(views)).json,
-        savedReading: () => getStoredCountyPhotoLawn(address, result.propertyRecord._parcel),
+        savedReading: () => getStoredCountyPhotoLawn(address, result.propertyRecord?._parcel),
       });
       logger.info('[property-lookup] Satellite AI analysis complete', {
         sources: result.aiAnalysis._sources,

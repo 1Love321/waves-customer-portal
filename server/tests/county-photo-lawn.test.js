@@ -165,6 +165,20 @@ describe('a fresh lookup that replaces a saved one', () => {
     expect(reads.length).toBe(1);
   });
 
+  test.each([
+    ['the switch is off', () => { delete process.env.GATE_COUNTY_PHOTO_LAWN; }, {}],
+    ['the satellite picture shows the home this time', () => {}, { satellite: SEEN }],
+  ])('keeps the reading but does not show it when %s', async (_why, arrange, network) => {
+    const reading = { turfSf: 3100, source: photos };
+    lookupCache.getStoredCountyPhotoLawn.mockResolvedValue(reading);
+    arrange();
+    mockNetwork(network);
+    const { propertyRecord, enriched } = await lookup({ refresh: true });
+    expect(propertyRecord._countyPhotoLawn).toEqual(reading);
+    expect(enriched.countyPhotoLawn).toBeUndefined();
+    expect(reads.length).toBe(1);
+  });
+
   test('reads newer photos again', async () => {
     lookupCache.getStoredCountyPhotoLawn.mockResolvedValue({ turfSf: 3100, source: 'older_photos' });
     mockNetwork();
