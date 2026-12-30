@@ -2053,7 +2053,7 @@ function ServiceRowV2({ service: s, initiallyExpanded = false }) {
                         {/* A label limit (a third Velista in a row): recorded with the visit, never covered by the approval above. */}
                         {block.approvable === false ? " · Label limit, not covered by an approval" : ""}
                         {block.productName ? ` · ${block.productName}` : ""}
-                        {block.message ? ` — ${block.message}` : ""}
+                        {block.message ? `: ${block.message}` : ""}
                       </div>
                     ))}
                   </div>
@@ -2505,7 +2505,7 @@ function PropertyZonesPanel({ customerId }) {
       dirtyRef.current = nextDirty;
       const s = res?.summary || {};
       setMsg(
-        `Saved — ${s.shapesApplied || 0} mark${(s.shapesApplied || 0) === 1 ? "" : "s"} applied${s.cleared ? `, ${s.cleared} cleared` : ""}${s.created ? `, ${s.created} zone${s.created === 1 ? "" : "s"} created` : ""}`,
+        `Saved: ${s.shapesApplied || 0} mark${(s.shapesApplied || 0) === 1 ? "" : "s"} applied${s.cleared ? `, ${s.cleared} cleared` : ""}${s.created ? `, ${s.created} zone${s.created === 1 ? "" : "s"} created` : ""}`,
       );
     } catch (e) {
       if (customerRef.current === customerId) setErr(e.message || "Save failed");
@@ -2552,8 +2552,7 @@ function PropertyZonesPanel({ customerId }) {
           )}
           {!loading && map?.available && !zones.length && (
             <div className="text-14 text-ink-secondary">
-              No zones yet — zones are created when a visit is completed with
-              treated areas.
+              No zones yet. Completing a visit with treated areas creates them.
             </div>
           )}
           {!loading && map?.available && zones.length > 0 && (
@@ -2571,7 +2570,7 @@ function PropertyZonesPanel({ customerId }) {
               {areas.some((label) => staleKeys.has(normalizeZoneKey(label))) && (
                 <div className="text-14 text-ink-primary mb-2">
                   Some zones have marks that no longer match the current
-                  satellite image (the property was re-geocoded) — they show
+                  satellite image (the property was re-geocoded). They show
                   as unmarked below. Redraw them, or clear everything to
                   remove the stored marks:{" "}
                   {areas
@@ -2823,7 +2822,7 @@ function TermiteStationsPanel({ customerId }) {
       if (customerRef.current !== customerId) return;
       const s = res?.summary || {};
       setMsg(
-        `Saved — ${s.created || 0} added${s.moved ? `, ${s.moved} moved` : ""}${s.retired ? `, ${s.retired} retired` : ""}`,
+        `Saved: ${s.created || 0} added${s.moved ? `, ${s.moved} moved` : ""}${s.retired ? `, ${s.retired} retired` : ""}`,
       );
       // Refetch so pins show their REAL persisted numbers (the server
       // allocates; provisional numbers were a preview) and edit state
@@ -3449,7 +3448,7 @@ function AccountCreditPanelV2({ customerId, customerName, canEdit = false, onCha
             <div className="text-14 text-ink-secondary mb-2 leading-snug">
               {direction === "add" && fundKind === "prepayment"
                 ? "Books a payment now (counts as collected revenue at receipt)."
-                : "No payment booked — does not count as revenue."}
+                : "No payment booked. This does not count as revenue."}
             </div>
             <label className="block mb-2">
               <span className="text-14 text-ink-secondary block mb-1">Note (optional)</span>
@@ -3850,18 +3849,18 @@ export function AnnualPrepayModal({ customer, activeTerm, prepaidPlans = [], ann
           // as paid (codex #3591 r78 P2) — say so, or staff confirm a
           // figure ~7% below the recorded payment.
           const taxNote = isCommercialCustomer
-            ? ` County sales tax is added on top — approximately $${(Math.round(submittedTotal * 1.07 * 100) / 100).toFixed(2)} will be recorded as paid (the invoice finalizes the exact county rate).`
+            ? ` County sales tax is added on top: approximately $${(Math.round(submittedTotal * 1.07 * 100) / 100).toFixed(2)} will be recorded as paid (the invoice finalizes the exact county rate).`
             : "";
           const ok = await confirm(
             coverageOnlyPrefill
-            ? `${refusal.error}\n\nRecord $${Number(amount).toFixed(2)} coverage + $${setupFee.toFixed(2)} Bait Station Setup — pre-tax total $${submittedTotal.toFixed(2)}?${taxNote}`
+            ? `${refusal.error}\n\nRecord $${Number(amount).toFixed(2)} coverage + $${setupFee.toFixed(2)} Bait Station Setup, pre-tax total $${submittedTotal.toFixed(2)}?${taxNote}`
               : `${refusal.error}\n\nRecord the $${setupFee.toFixed(2)} Bait Station Setup as its own line on this prepay? Confirm the $${Number(amount).toFixed(2)} you entered is the pre-tax collected total INCLUDING the setup.${taxNote}`,
             {
               title: "Include bait station setup",
               confirmLabel: "Record with setup",
             },
           );
-          if (!ok) throw new Error("Annual prepay not recorded — the bait-station setup must ride the invoice.");
+          if (!ok) throw new Error("Annual prepay not recorded: the bait-station setup must ride the invoice.");
           result = await sendWithNoticedAmountConfirm(
             (ack) => adminFetch(`/admin/customers/${customer.id}/annual-prepay`, {
             method: "POST",
@@ -3972,7 +3971,7 @@ export function AnnualPrepayModal({ customer, activeTerm, prepaidPlans = [], ann
             )}
             {estimateSuggestionMatchesService(estimateSuggestion, serviceType, coverageCadence, visitCount) && (
               <div className="text-14 text-ink-secondary mt-1">
-                From estimate #{estimateSuggestion.shortRef} — quoted prepay
+                From estimate #{estimateSuggestion.shortRef}: quoted prepay
                 year {fmtCurrency(Number(estimateSuggestion.amount))}
                 {Number(estimateSuggestion.discount) > 0
                   ? ` (includes ${fmtCurrency(Number(estimateSuggestion.discount))} prepay discount)`
@@ -3981,13 +3980,13 @@ export function AnnualPrepayModal({ customer, activeTerm, prepaidPlans = [], ann
             )}
             {estimateSuggestion?.blocked && (
               <div className="text-14 text-ink-secondary mt-1">
-                Estimate #{estimateSuggestion.shortRef}: {estimateSuggestion.blockReason} —
-                enter the amount collected.
+                Estimate #{estimateSuggestion.shortRef}: {estimateSuggestion.blockReason}.
+                Enter the amount collected.
               </div>
             )}
             {isCommercialCustomer && Number(amount) > 0 && (
               <div className="text-14 text-ink-secondary mt-1">
-                Commercial: ~7% county sales tax is added at invoicing — total
+                Commercial: ~7% county sales tax is added at invoicing. Total
                 recorded as paid ≈ {fmtCurrency(estTaxInclusiveTotal)}.
               </div>
             )}
@@ -4074,7 +4073,7 @@ function AnnualPrepayDepositBanner({ depositCreditError, depositCredit, applyCre
       {depositCredit && depositCredit.payerBilled && (
         <div className="sm:col-span-2 text-14 text-ink-primary bg-surface-sunken border-hairline border-zinc-200 rounded-md p-3">
           ${Number(depositCredit.amount).toFixed(2)} deposit credit on file
-          {depositCredit.estimateSlug ? ` (estimate ${depositCredit.estimateSlug})` : ""} — NOT
+          {depositCredit.estimateSlug ? ` (estimate ${depositCredit.estimateSlug})` : ""}, NOT
           applied here: this customer's invoices bill to a third party, and the homeowner's
           deposit never credits a payer's bill. The credit stays on the ledger.
         </div>
@@ -4083,7 +4082,7 @@ function AnnualPrepayDepositBanner({ depositCreditError, depositCredit, applyCre
         <div className="sm:col-span-2 text-14 text-ink-primary bg-surface-sunken border-hairline border-zinc-200 rounded-md p-3">
           <SwitchRow
             label={`Apply $${Number(depositCredit.amount).toFixed(2)} deposit credit on file${depositCredit.estimateSlug ? ` from estimate ${depositCredit.estimateSlug}` : ""}`}
-            detail={`Enter the full plan amount — the credit comes off the invoice automatically${applyCredit && Number(amount) > 0
+            detail={`Enter the full plan amount. The credit comes off the invoice automatically${applyCredit && Number(amount) > 0
               ? ` (customer pays $${Math.max(0, estTaxInclusiveTotal - Number(depositCredit.amount)).toFixed(2)})`
               : ""}.`}
             checked={applyCredit}
@@ -4301,7 +4300,7 @@ export function AnnualPrepayInvoiceModal({ customer, activeTerm, prepaidPlans = 
             confirmLabel: `Add $${Number(refusal.setupFeeAmount).toFixed(2)} setup`,
           },
         );
-        if (!ok) throw new Error("Annual prepay not created — the bait-station setup must ride the invoice.");
+        if (!ok) throw new Error("Annual prepay not created: the bait-station setup must ride the invoice.");
         return sendWithNoticedAmountConfirm(
           (ack) => adminFetch(`/admin/customers/${customer.id}/annual-prepay-invoice`, {
           method: "POST",
@@ -4430,7 +4429,7 @@ export function AnnualPrepayInvoiceModal({ customer, activeTerm, prepaidPlans = 
             )}
             {isCommercialCustomer && Number(amount) > 0 && (
               <div className="text-14 text-ink-secondary mt-1">
-                Commercial: ~7% county sales tax is added — customer is invoiced
+                Commercial: ~7% county sales tax is added. Customer is invoiced
                 ≈ {fmtCurrency(estTaxInclusiveTotal)}.
               </div>
             )}
@@ -4599,7 +4598,7 @@ export function CancelSignupModal({ customer, onClose, onDone }) {
                   enough that the owner closed it here thinking the run had
                   fired. State the not-yet-ness explicitly. */}
             <div className="mb-3 px-3 py-2 bg-surface-sunken border-hairline border-zinc-200 rounded-md text-14 text-ink-primary">
-                <span className="font-medium">Preview only — nothing has happened yet.</span>{" "}
+                <span className="font-medium">Preview only: nothing has happened yet.</span>{" "}
                 <span className="text-ink-secondary">
                 No refund is issued and nothing is cancelled until you press "Cancel &amp; refund {fmtCurrency(preview.refundTotal)} now" below.
                 </span>
@@ -4609,7 +4608,7 @@ export function CancelSignupModal({ customer, onClose, onDone }) {
                 {preview.invoices.length > 0 && (
                   <li>
                     Void {preview.invoices.map((inv) => `${inv.invoiceNumber || "invoice"} (${fmtCurrency(inv.total)})`).join(", ")}
-                    {preview.terms.length > 0 ? " — cancelling the annual prepay term" : ""}
+                    {preview.terms.length > 0 ? ", cancelling the annual prepay term" : ""}
                   </li>
                 )}
                 <li>
@@ -4633,7 +4632,7 @@ export function CancelSignupModal({ customer, onClose, onDone }) {
             <div>
               <div className="mb-2 font-medium">
                 {result.refundSkipped || result.refundIncomplete
-                  ? "Partially done — check the notes below."
+                  ? "Partially done. Check the notes below."
                   : "Done."}
               </div>
             <ul className="list-disc pl-6">
@@ -4658,12 +4657,12 @@ export function CancelSignupModal({ customer, onClose, onDone }) {
               )}
               {result.visitFailures?.length > 0 && (
               <div className="mt-2 px-3 py-2 bg-alert-bg text-alert-fg rounded-md text-14">
-                  {result.visitFailures.length} visit(s) could not be cancelled — handle them on the Schedule page.
+                  {result.visitFailures.length} visit(s) could not be cancelled. Handle them on the Schedule page.
                 </div>
               )}
               {result.unresolvedInvoices?.length > 0 && (
               <div className="mt-2 px-3 py-2 bg-alert-bg text-alert-fg rounded-md text-14">
-                  Open visit invoice(s) could not be voided: {result.unresolvedInvoices.join(", ")} — resolve on the Invoices page.
+                  Open visit invoice(s) could not be voided: {result.unresolvedInvoices.join(", ")}. Resolve on the Invoices page.
                 </div>
               )}
             </div>
@@ -4835,7 +4834,7 @@ export function RefundPaymentModal({ customer, payment, onClose, onDone }) {
                 .
               </div>
             <div className="text-14 text-ink-secondary">
-                Issued through Stripe — it typically lands in 5–10 business days.
+                Issued through Stripe. It typically lands in 5–10 business days.
               </div>
               {done.refreshErr && (
               <div className="mt-3 px-3 py-2 bg-alert-bg text-alert-fg rounded-md text-14">
@@ -4887,12 +4886,12 @@ export function RefundPaymentModal({ customer, payment, onClose, onDone }) {
               {remainingSurchargeCents > 0 && (
               <div className="mt-2 text-14 text-ink-secondary">
                   The {fmtCurrency(remainingSurchargeCents / 100)} card-surcharge
-                  share is returned automatically on top — in full with a full
+                  share is returned automatically on top: in full with a full
                   refund, prorated with a partial amount.
                 </div>
               )}
             <div className="mt-2 text-14 text-ink-secondary">
-                Issued through Stripe — refunds typically land in 5–10 business
+                Issued through Stripe. Refunds typically land in 5–10 business
                 days.
               </div>
               {err && (
@@ -5832,7 +5831,7 @@ function accessPrefsFormatPetsStructured(petsStructured) {
     // rows use species/friendly/secured — read both shapes.
     const nameSpecies = [pet?.name, pet?.type || pet?.species, pet?.breed]
       .filter(Boolean)
-      .join(" — ");
+      .join(", ");
     const traits = [
       pet?.indoor || null,
       pet?.temperament || null,
@@ -6934,13 +6933,13 @@ function AccessPreferencesSection({ customerId, isAdmin, prefs, onSaved, awayWat
       }
       await onSaved?.();
     } catch (reloadErr) {
-      setErr(`Saved, but the profile couldn't refresh — reload the page to see it. (${reloadErr?.message || "refresh failed"})`);
+      setErr(`Saved, but the profile couldn't refresh. Reload the page to see it. (${reloadErr?.message || "refresh failed"})`);
       return;
     } finally {
       setSaving(false);
     }
     if (!failedCount) return closeEditor();
-    setErr(`${failedCount} field${failedCount > 1 ? "s" : ""} could not be saved — fix and try again. Everything else was saved.`);
+    setErr(`${failedCount} field${failedCount > 1 ? "s" : ""} could not be saved. Fix and try again. Everything else was saved.`);
   };
 
   const homeSelectorBar = isAdmin && activeHomes.length > 1 ? (
@@ -6973,7 +6972,7 @@ function AccessPreferencesSection({ customerId, isAdmin, prefs, onSaved, awayWat
             : scopedError
               ? <span className="text-alert-fg">{scopedError}</span>
               : scopedInherited
-                ? "Inherited from primary home — first save creates per-home settings."
+                ? "Inherited from primary home. The first save creates per-home settings."
                 : "Custom per-home settings (contact preference stays account-wide)."}
         </div>
       )}
@@ -7644,7 +7643,7 @@ function CustomerBillingPause({
   const copy =
     c.servicePauseReason === "autopay_final_failure"
       ? {
-          reason: " — autopay failed three times",
+          reason: ": autopay failed three times",
           policy:
             "The pause clears on its own when a payment from this customer succeeds; clearing",
         }
@@ -7668,8 +7667,8 @@ function CustomerBillingPause({
           <div className="text-14 text-ink-secondary mt-1">
             Monthly dues are not being collected
             {copy.reason}. Visits are unaffected. {copy.policy} it removes this
-            block only — other billing guards (autopay state, plan type, prepaid
-            coverage) still apply — and the paused months are never back-billed.
+            block only. Other billing guards (autopay state, plan type, prepaid
+            coverage) still apply, and the paused months are never back-billed.
           </div>
           {isAdmin && (
             <Button
@@ -7835,7 +7834,7 @@ function CustomerPayerEditor({ c, isAdmin, payer }) {
             <option key={p.id} value={String(p.id)}>
               {p.display_name}
               {p.company_name && p.company_name !== p.display_name
-                ? ` — ${p.company_name}`
+                ? ` · ${p.company_name}`
                 : ""}
             </option>
           ))}
@@ -8703,7 +8702,7 @@ function useCustomerBillingPause({
       // reappears on the next load with no explanation.
       if (result?.resumed === false) {
         setResumeBillingErr(
-          "The pause was not cleared — it changed while you were looking at it. Reloading the current state.",
+          "The pause was not cleared because it changed while you were looking at it. Reloading the current state.",
         );
       } else {
         resumeLanded = true;
@@ -8721,8 +8720,8 @@ function useCustomerBillingPause({
       if (stillViewing()) {
         setResumeBillingNote(
           resumeLanded
-            ? "The billing pause was cleared. Refreshing this profile failed — reload the page to see the current state."
-            : "Refreshing this profile failed — reload the page to see the current state.",
+            ? "The billing pause was cleared. Refreshing this profile failed. Reload the page to see the current state."
+            : "Refreshing this profile failed. Reload the page to see the current state.",
         );
       }
     } finally {
@@ -8845,12 +8844,12 @@ function useCustomerPayer({
         });
         setNewPayerNotice(
           r?.deduped
-            ? `Matched existing payer "${created.display_name}" by AP email — selected it instead.`
+            ? `Matched existing payer "${created.display_name}" by AP email and selected it instead.`
             : "",
         );
         await savePayer(String(created.id));
       } else {
-        setNewPayerError("Unexpected response — payer not created");
+        setNewPayerError("Unexpected response: payer not created");
       }
     } catch (e) {
       setNewPayerError(e.message || "Failed to create payer");
