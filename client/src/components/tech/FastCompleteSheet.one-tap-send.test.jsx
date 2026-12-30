@@ -446,6 +446,29 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '30', rateUnit: 'g/gal' });
   });
 
+  // A product whose usual strength differs by where it is sprayed.
+  const SUSPEND = { productId: 'suspend', name: 'Suspend SC', dimension: 'volume', active: true, totalAmount: '1', amountUnit: 'fl_oz', amountTyped: true, rateInput: '' };
+  const strengthOf = (method) => ({ rate: method === 'perimeter_spray' ? '0.5' : '0.25', rateUnit: 'fl_oz/gal' });
+  const sentBody = (row, shown = { rate: 0.25, rateUnit: 'fl_oz/gal' }) => oneTapVisitCompletionBody({
+    form: { note: '' }, rows: [row], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {}, followsVisitMethod: () => true,
+    recordedApplication: () => ({ applicationMethod: 'spot_treatment', ...shown }), rowRate: (_row, method) => strengthOf(method),
+  });
+  const metaOf = (row, shown) => sentBody(row, shown).autoReportContext.productMeta[0];
+
+  test('an entered amount keeps the strength its line showed, wherever the note says it was sprayed', () => {
+    const shown = { rate: 0.25, rateUnit: 'fl_oz/gal' };
+    expect(metaOf(SUSPEND)).toMatchObject({ spotRate: shown, perimeterRate: shown });
+    expect(metaOf(SUSPEND, {})).toMatchObject({ spotRate: null, perimeterRate: null });
+    // An amount worked out for the home still goes at each method's own strength.
+    expect(metaOf({ ...SUSPEND, amountTyped: false, rateInput: null })).toMatchObject({ spotRate: shown, perimeterRate: { rate: 0.5, rateUnit: 'fl_oz/gal' } });
+  });
+
+  test('Undo keeps an amount typed before How was changed', () => {
+    const row = { ...SUSPEND, rateInput: null };
+    const [back] = hydrateProductRowsFromUndo([{ ...row, amountTyped: false, totalAmount: '' }], { ...sentBody(row), autoGenerateReport: true });
+    expect(back).toMatchObject({ amountTyped: true, totalAmount: '1' });
+  });
+
   test('Undo brings back a typed spray amount as typed, so the house rate is not sent beside it', () => {
     const restored = (rateInput) => hydrateProductRowsFromUndo(
       [{ productId: 'taurus', name: 'Taurus SC', active: true, totalAmount: '0.3', amountUnit: 'fl_oz', plannedGallons: 0.75, rateAutoSized: true, takesFeet: true }],

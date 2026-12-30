@@ -3,6 +3,7 @@
 
 import { submittedAmount } from '../../lib/measure-units';
 import { GALLON_CHOICES, gallonsOf } from '../../lib/lawn-weed-gallons';
+import { isEnteredAmount } from '../../lib/pest-sheet-rows';
 import { typedPatch } from '../../lib/fast-complete-voice-plan';
 import { heldByAsks } from './FastCompleteReserviceAsks';
 import { customerHomeWriterLabel, photoCaptionsOf } from './FastCompleteReport';
@@ -119,8 +120,14 @@ export function hydrateProductRowsFromUndo(rows, draft, catalogProducts = [], bu
   return [...updated, ...extras];
 }
 
-// An amount a note gave on a pest line comes back from Undo as a typed one does: no rate box, the strength its line shows.
-const sentRateInput = (row) => row.rateInput ?? (row.saidOnLine && row.amountFilled && !gallonsOf(row) ? '' : null);
+// An amount typed, or given by a note on a pest line, comes back from Undo as a typed one: no rate box, the strength its line shows.
+const sentRateInput = (row) => row.rateInput ?? (isEnteredAmount(row) && !gallonsOf(row) ? '' : null);
+
+// The strength for each place the note may say it was sprayed. An entered amount keeps what its line showed, even none: the tank was already mixed.
+function ratesByMethod(row, application, rowRate) {
+  const rateFor = (method) => ratePayloadOf(isEnteredAmount(row) ? application : rowRate(row, method));
+  return { spotRate: rateFor('spot_treatment'), perimeterRate: rateFor('perimeter_spray') };
+}
 
 export function oneTapVisitCompletionBody({
   form, rows, mode, lane, houseMix, perimeterFeet, trace, visitIdentity, tipsAvailable,
@@ -170,10 +177,7 @@ export function oneTapVisitCompletionBody({
         methodInput: row.methodInput || null,
         rateInput: sentRateInput(row),
         mixRate: row.mixRate,
-        ...(typeof rowRate === 'function' ? {
-          spotRate: ratePayloadOf(rowRate(row, 'spot_treatment')),
-          perimeterRate: ratePayloadOf(rowRate(row, 'perimeter_spray')),
-        } : {}),
+        ...(typeof rowRate === 'function' ? ratesByMethod(row, recordedApplication(row, null), rowRate) : {}),
       })),
     },
     ...(photosConfirmed ? { photoCaptionsSeen: captions } : {}),

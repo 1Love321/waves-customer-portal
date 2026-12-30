@@ -53,13 +53,15 @@ export function eachGallon(row, method) {
 // strength is filled in for it: not the line's, nor any default.
 const isOverHouseTank = (row) => (isCountedFipronil(row) || isCountedFipronil(row.product)) && !(flOzAmount(row.totalAmount, row.amountUnit) <= HOUSE_TAURUS_FL_OZ);
 
+/** An amount the technician typed, or a note gave on one of these lines (`saidOnLine`). */
+export const isEnteredAmount = (row) => Boolean(row.amountTyped || (row.saidOnLine && row.amountFilled));
+
 /**
  * The strength an entered amount goes on the record with, `{ rate, rateUnit }`: the one its line shows ("10 g per gallon"). Null when the
- * line shows none, a rate was entered, or the amount is the sheet's own. `saidOnLine`: a note gave the amount on one of these lines.
+ * line shows none, a rate was entered, or the amount is the sheet's own.
  */
 export function shownStrength(row, method) {
-  const entered = row.amountTyped || (row.saidOnLine && row.amountFilled);
-  if (!entered || !hasAmount(row) || Number(row.rateInput) > 0 || houseMixKey(row.name) === 'surfactant' || !SPRAY_METHODS.has(method)) return null;
+  if (!isEnteredAmount(row) || !hasAmount(row) || Number(row.rateInput) > 0 || houseMixKey(row.name) === 'surfactant' || !SPRAY_METHODS.has(method)) return null;
   if (isOverHouseTank(row)) return { rate: '', rateUnit: '' };
   const each = eachGallon(row, method);
   return each ? { rate: String(each.amount), rateUnit: `${each.unit}/gal` } : null;
