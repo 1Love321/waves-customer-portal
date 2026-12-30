@@ -15,6 +15,7 @@ const schema = `ai_subs_${randomUUID().replaceAll('-', '')}`;
 postgres('AI subscriptions (PostgreSQL)', () => {
   const knex = require('knex');
   const { readUsage } = require('../services/agent-control/usage-read');
+  const AiCredits = require('../services/ai-credits');
   const { label, list } = require('../services/ai-subscriptions');
   const NOW = new Date('2035-06-20T15:00:00Z');
   let admin;
@@ -44,9 +45,11 @@ postgres('AI subscriptions (PostgreSQL)', () => {
       t.string('account_label', 100).notNullable();
     });
     await require('../models/migrations/20261230090000_ai_subscription_labels').up(conn);
+    await require('../models/migrations/20261230180000_ai_credits').up(conn);
   });
   beforeEach(async () => {
     await conn('expenses').del();
+    await conn('ai_credits').del();
     readUsage.mockReset().mockResolvedValue({ costed: false, rows: [] });
   });
   afterAll(async () => {
@@ -251,6 +254,71 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     for (const [i, day] of ['2035-03-03', '2035-04-03', '2035-05-03'].entries()) await book(day, `Anthropic Invoice #PLAN-000${i}`, 200, receipt);
     const { subscriptions } = await read(new Date('2035-05-20T15:00:00Z'));
     expect(subscriptions.map((s) => s.charges.map((c) => c.day))).toEqual([['2035-04-30', '2035-03-27', '2035-02-27'], ['2035-05-03', '2035-04-03', '2035-03-03']]);
+  });
+
+  const CREDIT = { company: 'anthropic', account: 'a@example.com', left: '150.20', total: '200', expiresOn: '2035-07-01', plan: 'Big', price: '200' };
+  const credit = (more) => AiCredits.add({ ...CREDIT, ...more }, { now: NOW, conn });
+
+  test('a saved credit keeps its plan on the list when the charge is missing, and names it', async () => {
+    for (const day of ['2035-04-02', '2035-05-02']) await book(day, 'ANTHROPIC* CLAUDE SUB', 200);
+    await book('2035-06-10', 'ANTHROPIC* CLAUDE SUB', 200);
+    expect((await read()).subscriptions).toHaveLength(1);
+    await credit();
+    const { subscriptions, stopped, credits } = await read();
+    expect(subscriptions).toMatchObject([
+      { plan: 'Big', account: 'a@example.com', amount: 200, due: '2035-07-01', state: 'renews', creditOnly: false }, { account: null, due: '2035-07-10' },
+    ]);
+    expect(stopped).toEqual([]);
+    expect(credits).toMatchObject([{ left: 150.2, total: 200, expiresOn: '2035-07-01', notedOn: '2035-06-20', over: false }]);
+    // It renewed and he saved nothing new, so the plan goes as any other does and the amount is no longer known.
+    const later = await read(new Date('2035-07-20T15:00:00Z'));
+    expect(later.subscriptions.filter((s) => s.account)).toEqual([]);
+    expect(later.credits).toMatchObject([{ over: true }]);
+  });
+
+  test('a saved upgrade takes the place of the old plan on that account; the next charge then speaks for itself', async () => {
+    const old = await book('2035-06-07', 'OPENAI *CHATGPT SUBSCR', 200);
+    await label(old, { plan: 'Pro', account: 'A@example.com' }, { now: NOW, conn });
+    await book('2035-06-14', 'OPENAI', 333.3);
+    await credit({ company: 'openai', plan: 'Pro 500', price: '500', left: '400.25', total: '500', expiresOn: '2035-07-14' });
+    expect((await read()).subscriptions).toMatchObject([{ id: old, plan: 'Pro 500', amount: 500, due: '2035-07-14' }]);
+    await conn('expenses').where({ id: old }).del();
+    expect((await read()).subscriptions).toMatchObject([{ creditOnly: true, name: 'ChatGPT', plan: 'Pro 500', amount: 500, charges: [] }]);
+    await book('2035-07-14', 'OPENAI *CHATGPT SUBSCR', 500);
+    expect((await read(new Date('2035-07-15T15:00:00Z'))).subscriptions).toMatchObject([{ creditOnly: false, plan: 'Pro 500', account: 'a@example.com', due: '2035-08-14' }]);
+  });
+
+  test('a credit names the plan that renews nearest its day, never one that ended months ago', async () => {
+    await book('2035-04-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    await credit();
+    expect((await read()).subscriptions).toMatchObject([{ creditOnly: true, charges: [] }]);
+    const far = await book('2035-06-03', 'ANTHROPIC* CLAUDE SUB', 200);
+    const near = await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    expect((await read()).subscriptions.map((s) => [s.id, s.account])).toEqual([[near, 'a@example.com'], [far, null]]);
+  });
+
+  test('a credit without a plan price is no subscription', async () => {
+    await credit({ company: 'gemini', left: '70.25', total: '', expiresOn: '', plan: '', price: '' });
+    const { subscriptions, credits } = await read();
+    expect(subscriptions).toEqual([]);
+    expect(credits).toMatchObject([{ left: 70.25, total: null, expiresOn: null, over: false }]);
+  });
+
+  test('a credit is checked before it is saved, and can be changed and deleted', async () => {
+    const bad = [{ company: 'other' }, { account: ' ' }, { left: '' }, { left: '-1' }, { left: '201' }, { expiresOn: '2035-02-30' }, { plan: '' }, { expiresOn: '' }];
+    for (const more of bad) await expect(credit(more)).rejects.toMatchObject({ status: 400 });
+    const { id } = await credit({ left: '$1,150.5', total: '1,200' });
+    await expect(credit({ account: 'A@example.com' })).rejects.toMatchObject({ status: 400 });
+    const bought = await credit({ plan: '', price: '' });
+    await expect(AiCredits.change(bought.id, CREDIT, { conn })).rejects.toMatchObject({ status: 400 });
+    await AiCredits.remove(bought.id, { conn });
+    await AiCredits.change(id, { ...CREDIT, left: '0' }, { now: new Date('2035-06-25T15:00:00Z'), conn });
+    expect((await read()).credits).toMatchObject([{ id, left: 0, total: 200, notedOn: '2035-06-25' }]);
+    await AiCredits.remove(id, { conn });
+    for (const gone of [id, 'nonsense']) {
+      await expect(AiCredits.remove(gone, { conn })).rejects.toMatchObject({ status: 404 });
+      await expect(AiCredits.change(gone, CREDIT, { conn })).rejects.toMatchObject({ status: 404 });
+    }
   });
 
   test('a name lasts for years', async () => {

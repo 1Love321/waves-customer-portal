@@ -4,12 +4,13 @@
  * The owner's AI subscriptions, worked out from the charges in the books (owner 2026-12-30: "add my current subscriptions
  * within the agent portal" and the API usage beside them). A charge says the company, the day and the amount. It never says
  * the account, so two plans at one price are told apart by the day of the month they bill, and the owner names each once
- * (ai_subscription_labels). Read-only on `expenses`.
+ * (ai_subscription_labels). The credit he saves for a plan (ai-credits.js) also shows the plan is paid. Read-only on `expenses`.
  */
 const db = require('../models/db');
 const { etDateString } = require('../utils/datetime-et');
 const { addDateOnlyDays, addMonthsSameDay, diffDateOnlyDays } = require('../utils/date-only');
 const { readUsage } = require('./agent-control/usage-read');
+const AiCredits = require('./ai-credits');
 
 const OTHER_DAYS = 30;
 // A bank posts a charge up to a few days after the company makes it.
@@ -25,7 +26,7 @@ const LEAST_PLAN = 15;
 // Tax moves a price by less than this; another plan moves it by more.
 const PRICE_MOVES = 0.15;
 
-const wrong = (message, status) => Object.assign(new Error(message), { status });
+const { textOrNull, wrong } = AiCredits;
 const cents = (v) => Math.round(v * 100) / 100;
 
 const KINDS = [
@@ -171,14 +172,56 @@ function stateOf(due, today) {
   return diffDateOnlyDays(due, today) <= WAIT_DAYS ? 'due' : 'stopped';
 }
 
-function subscriptionRow(sub, today) {
-  const { charges, before = [] } = sub;
+const PRODUCTS = { anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Google One' };
+
+const lastDay = (sub) => sub.charges.at(-1).day;
+
+// How many days apart a subscription nobody named and a credit renew, or null when it is not the credit's plan: another price,
+// another day, or more than one bill missing from the books, as with a plan that ended.
+function daysApart(sub, { price, expiresOn }) {
+  if (accountOf(sub) || !samePrice(sub.charges.at(-1).amount, price)) return null;
+  const due = nextDay(sub.charges);
+  const near = Array.from({ length: 14 }, (_, i) => Math.abs(diffDateOnlyDays(addMonthsSameDay(due, 1 - i), expiresOn)));
+  return Math.min(...near) <= EARLY_DAYS ? Math.min(...near) : null;
+}
+
+// The plan a credit came with: the one he gave the same account, or the unnamed one that renews nearest the credit's day.
+function planFor(credit, subs) {
+  const latest = subs.filter((s) => !s.credit && s.charges[0].kind.name === PRODUCTS[credit.company]).sort((a, b) => lastDay(b).localeCompare(lastDay(a)));
+  return latest.find((s) => accountOf(s) === credit.account.toLowerCase())
+    || latest.filter((s) => daysApart(s, credit) !== null).sort((a, b) => daysApart(a, credit) - daysApart(b, credit))[0];
+}
+
+// The credit the owner saved for a plan also says that the plan is paid, its price and its next bill (owner 2026-12-30: a plan
+// whose charge is not in the books looked cancelled). It goes with that plan's charges, or stands for the plan without any.
+function withCredits(subs, credits) {
+  const all = subs.map((sub) => ({ ...sub }));
+  for (const credit of credits.filter((c) => c.price)) {
+    const sub = planFor(credit, all.filter((x) => x.charges.length));
+    if (sub) sub.credit = credit;
+    else all.push({ charges: [], credit });
+  }
+  return all;
+}
+
+// What the books say of a plan. The owner's note counts where it is newer than the last charge.
+function factsOf({ charges, credit }) {
   const last = charges.at(-1);
-  const due = nextDay(charges);
+  if (!last || (credit && last.day <= credit.notedOn)) return { amount: credit.price, plan: credit.plan, due: credit.expiresOn };
+  const plan = planOf({ charges }) || (credit && samePrice(last.amount, credit.price) ? credit.plan : null);
+  return { amount: last.amount, plan, due: nextDay(charges) };
+}
+
+function subscriptionRow(sub, today) {
+  const { charges, credit, before = [] } = sub;
+  const last = charges.at(-1);
+  const facts = factsOf(sub);
+  const company = last ? last.kind.company : credit.company;
   const all = [...before, ...charges].sort((a, b) => a.day.localeCompare(b.day));
   return {
-    id: last.ids[0], company: last.kind.company, name: last.kind.name, amount: last.amount,
-    plan: planOf(sub), account: labelOf(sub)?.account || null, due, state: stateOf(due, today), last: last.day,
+    // Without a charge there is only the saved credit to open.
+    id: last ? last.ids[0] : credit.id, creditOnly: !last, company, name: PRODUCTS[company], ...facts,
+    account: labelOf(sub)?.account || credit?.account || null, state: stateOf(facts.due, today), last: last ? last.day : credit.notedOn,
     charges: all.slice(-4).reverse().map(({ day, amount, card }) => ({ day, amount, card })),
   };
 }
@@ -207,23 +250,18 @@ async function apiCost(conn, now) {
 /** GET /admin/agents/subscriptions */
 async function list({ now = new Date(), conn = db } = {}) {
   const today = etDateString(now);
-  const [read, api] = await Promise.all([readCharges(conn), apiCost(conn, now)]);
+  const [read, api, credits] = await Promise.all([readCharges(conn), apiCost(conn, now), AiCredits.list({ conn })]);
   const charges = withoutDoubles(read);
-  const rows = onePerAccount(subscriptionsOf(charges.filter((c) => c.kind.plan))).map((sub) => subscriptionRow(sub, today))
+  const subs = onePerAccount(subscriptionsOf(charges.filter((c) => c.kind.plan)));
+  const rows = withCredits(subs, credits).map((sub) => subscriptionRow(sub, today))
     .sort((a, b) => a.name.localeCompare(b.name) || a.due.localeCompare(b.due));
   return {
     subscriptions: rows.filter((r) => r.state !== 'stopped'),
     stopped: rows.filter((r) => r.state === 'stopped' && diffDateOnlyDays(r.due, today) <= GONE_DAYS),
+    credits: credits.map((c) => ({ ...c, over: Boolean(c.expiresOn) && c.expiresOn < today })),
     other: otherRows(charges, today),
     api,
   };
-}
-
-function textOrNull(value, max, name) {
-  if (value == null) return null;
-  if (typeof value !== 'string') throw wrong(`${name} must be text.`, 400);
-  if (value.trim().length > max) throw wrong(`${name} is longer than ${max} characters.`, 400);
-  return value.trim() || null;
 }
 
 /** Name a subscription's plan and account. Kept on every charge it has, so a charge taken out of the books does not lose it. */
