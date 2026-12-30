@@ -301,9 +301,9 @@ maybeDescribe('call_commitments (live Postgres)', () => {
     }).returning('id');
     try {
       expect(await cc.resolveFulfillment(db, { kind: 'send_estimate' }, call)).toMatchObject({ kind: 'estimate_sent', record_id: est.id, strength: 'association', matched_at: inWindow });
-      // A resend-only row (first and last both outside the window) is not a hint.
+      // First delivered after the window: a quote sent late still keeps the promise, and the basis says it was late.
       await db('estimates').where({ id: est.id }).update({ estimate_data: JSON.stringify({ deliveryState: { firstDeliveredAt: resent.toISOString(), lastDeliveredAt: resent.toISOString() } }) });
-      expect(await cc.resolveFulfillment(db, { kind: 'send_estimate' }, call)).toBeNull();
+      expect(await cc.resolveFulfillment(db, { kind: 'send_estimate' }, call)).toMatchObject({ record_id: est.id, matched_at: resent, basis: 'estimate_sent_to_caller_phone_after_14_days' });
       // Delivered BEFORE the call, resent inside the window, resent again
       // after it: first and last are both outside, the send history
       // (deliveryState.deliveredAt) carries the in-window handoff (codex
@@ -820,7 +820,7 @@ maybeDescribe('call_commitments (live Postgres)', () => {
     ['only a matching phone', { link: 'none' }],
     ['sent status without handoff', { link: 'fk', noHandoff: true }],
     ['handoff before call ended', { link: 'fk', beforeCallEnd: true }],
-    ['handoff outside association window', { link: 'mirror', outsideWindow: true }],
+    ['handoff after the association window still keeps it', { link: 'mirror', outsideWindow: true, match: true }],
     ['deleted foreign lead does not override live owner', { link: 'fk', foreignLink: 'mirror', deletedForeign: true, match: true }],
   ])('lead-linked estimate association: %s', async (_label, scenario) => {
     // Every trial rolls back all fixtures and refresh writes, including failures.
