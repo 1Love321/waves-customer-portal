@@ -382,7 +382,10 @@ async function applyVisitPromiseMarks(conn, { customerId, marks, visitDate = nul
           const combined = current ? `${current}\n${doneLine}` : doneLine;
           const note = combined.length <= MAX_HUMAN_NOTE_CHARS ? combined : undefined;
           if (promise.source === 'call') {
-            await require('../call-commitments').applyHumanUpdate(trx, promise.id, { action: 'fulfill', note, reviewedBy });
+            await require('../call-commitments').applyHumanUpdate(trx, promise.id, {
+              // Money, damage or a complaint: only the owner clears it, so the technician's line is a note.
+              action: await require('../promise-owner-only').isOwnerOnly(trx, promise.id) ? 'confirm' : 'fulfill', note, reviewedBy,
+            });
           } else {
             await require('../sms-operational-actions').applySmsCommitmentUpdate(trx, promise.id, {
               customerId, action: 'fulfill', note, reviewedBy,

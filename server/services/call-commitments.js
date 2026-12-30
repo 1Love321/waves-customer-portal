@@ -38,6 +38,8 @@
 const crypto = require('crypto');
 const logger = require('./logger');
 const { contactKeepingCallback, lapsedContactCloses, CONTACT_BASES } = require('./callback-contact-proof');
+const { untilVisitDone, visitBookedSql, VISIT_DONE_BASIS } = require('./promise-visit-done');
+const { ownerOnlySql } = require('./promise-owner-only');
 const MODELS = require('../config/models');
 const { anthropicMaxTokens } = require('./llm/anthropic-wire');
 const { levenshtein } = require('./intelligence-bar/name-match');
@@ -1322,7 +1324,8 @@ function asThirdPartyPromise(item) {
 
 // ── Reads ──────────────────────────────────────────────────────────────────
 async function listForCall(conn, callLogId) {
-  const rows = await conn('call_commitments').where({ call_log_id: callLogId }).orderBy([{ column: 'party' }, { column: 'created_at' }]);
+  const rows = await conn('call_commitments').where({ call_log_id: callLogId }).orderBy([{ column: 'party' }, { column: 'created_at' }])
+    .select('*', conn.raw(`${ownerOnlySql('call_commitments')} as owner_only`));
   return rows.map(normalizeRow);
 }
 
@@ -3291,6 +3294,18 @@ async function resolveScheduleVisit(ctx) {
   return proof && slot ? { ...proof, slot_bound: true } : proof;
 }
 
+// We reached them, or the visit is done (owner 2026-12-30).
+const FOLLOW_UP_VISIT_BASIS = "technician_visit_done_after_promise";
+async function resolveTechnicianFollowUp(ctx) {
+  const call = ctx.phone && ctx.commitment.party === "waves" ? await returnedOutboundCall(ctx.conn, { ...ctx.evidence, until: null }) : null;
+  if (call) return { kind: "outbound_call", record_type: "call_log", record_id: call.id, matched_at: call.at, strength: "direct", basis: "customer_reached_by_call" };
+  const visit = await resolveScheduleVisit(ctx);
+  if (visit?.strength === "direct" || visit?.basis === ARRIVED_BASIS) return visit;
+  const propertyId = await require("./schedule-visit-proof").promisedPropertyId(ctx.conn, { kind: "schedule_visit", call_log_id: ctx.call.id, customer_id: ctx.customerId });
+  const done = await completedVisit(ctx.conn, { ...ctx.evidence, after: associationFrom(ctx.commitment, ctx.after), propertyId });
+  return done ? { kind: "visit_completed", record_type: "scheduled_service", record_id: done.id, matched_at: done.at, strength: "association", basis: FOLLOW_UP_VISIT_BASIS } : visit;
+}
+
 async function resolveSendPhotos({ conn, after, until, phone }) {
   if (!phone) return null;
   const msg = await conn("messages as m")
@@ -3365,7 +3380,7 @@ const RESOLVERS = {
   callback: resolveCallback,
   call_back: resolveCallBack,
   schedule_visit: resolveScheduleVisit,
-  technician_follow_up: resolveScheduleVisit,
+  technician_follow_up: resolveTechnicianFollowUp,
   send_photos: resolveSendPhotos,
   make_payment: resolveMakePayment,
   send_report: resolveByFollowUp,
@@ -3394,7 +3409,8 @@ async function resolveFulfillment(conn, commitment, call) {
   const evidence = { callId: call.id, phone, customerId, after, until, promisedFrom: after };
   const from = associationCloses(commitment) ? associationFrom(commitment, after) : after;
   const associated = from === after ? evidence : { ...evidence, after: from };
-  return resolver({ conn, commitment, call, after, until, phone, customerId, leadIds: leadIdsOf(call), evidence, associated });
+  const found = await resolver({ conn, commitment, call, after, until, phone, customerId, leadIds: leadIdsOf(call), evidence, associated });
+  return untilVisitDone(conn, commitment, call, { found, from, closes: (proof) => proof.strength === "direct" || closesOnAssociation(commitment, proof) });
 }
 
 // Direct proof marks an open AI row fulfilled. Association proof is stored
@@ -3526,7 +3542,7 @@ async function judgeOpenRow(conn, commitment, call) {
 // updated_at, which a reprocess of the call rewrites on every untouched row.
 const CLOSED_BY_EVIDENCE = "promise_evidence";
 // Direct proofs found through the call's customer: written only while the call still has that customer.
-const CUSTOMER_BOUND_BASES = new Set([SLOT_BOOKING_BASIS, ...CONTACT_BASES]);
+const CUSTOMER_BOUND_BASES = new Set([SLOT_BOOKING_BASIS, VISIT_DONE_BASIS, ...CONTACT_BASES]);
 const storedProof = (proof, customerId, closedAt = new Date().toISOString()) => (proof.strength === "direct" ? proof
   : { ...proof, closed_by: CLOSED_BY_EVIDENCE, judged_customer_id: customerId || null, closed_at: closedAt });
 // A close a MODEL judged (call-commitment-contact-check.js, PROMISE_CONTACT_CHECK):
@@ -3549,9 +3565,9 @@ const closedAtSql = (cc = "cc") => `(${cc}.fulfillment ->> 'closed_at')`;
 // slot (resolveScheduleVisit), nor a hint_only proof (a reused lead's
 // estimate). A customer who left dismisses any promise the portal may close,
 // whatever its kind, unless it is still owed (OWED_AFTER_LEAVING_RE): the promise is moot, not kept. A technician who came on the promised day also keeps a promised
-// follow-up visit, which no other association closes.
+// follow-up visit, and so does a visit made for it and finished.
 function closesOnAssociation(commitment, proof) {
-  if (proof.kind === CUSTOMER_LEFT || (proof.basis === ARRIVED_BASIS && !proof.slot_bound)) return evidenceCloseApplies(commitment);
+  if (proof.kind === CUSTOMER_LEFT || proof.basis === FOLLOW_UP_VISIT_BASIS || (proof.basis === ARRIVED_BASIS && !proof.slot_bound)) return evidenceCloseApplies(commitment);
   return proof.strength === "association" && !proof.slot_bound && !proof.hint_only && associationCloses(commitment);
 }
 
@@ -3563,7 +3579,8 @@ async function refreshFulfillment(conn, callLogId, call = null) {
   // calling (callback-cards.actOnCallback, the callback bridge): that
   // confirm protects the promise from a later extraction withdrawing it,
   // and the card's own conversation evidence must still close it.
-  const open = await conn("call_commitments").where({ call_log_id: callLogId, status: "open" }).whereRaw(...refreshableVerdictSql());
+  const open = await conn("call_commitments").where({ call_log_id: callLogId, status: "open" }).whereRaw(...refreshableVerdictSql())
+    .whereRaw(`NOT ${ownerOnlySql("call_commitments")}`);
   // A promise kept by a booking for its promised slot rests on facts that
   // move after it is kept — the call's customer (a relink), the stated or
   // confirmed slot (a reprocess), the visit itself (cancelled, moved,
@@ -3676,6 +3693,11 @@ async function refreshFulfillment(conn, callLogId, call = null) {
         .whereRaw("date_trunc('milliseconds', updated_at) = ?", [c.updated_at])
         .whereRaw("(fulfillment IS NULL OR fulfillment ->> 'strength' = 'association')")
         .whereRaw("fulfillment IS DISTINCT FROM ?::jsonb", [JSON.stringify(proof)])
+        // A booked visit sets the promise's date, so it is written like a close: only while the call still has the
+        // customer it was found for, read under a share lock.
+        .modify((q) => proof.awaiting_visit && q.whereExists(
+          conn("call_log").where({ id: callLogId, customer_id: row.customer_id || null }).select(conn.raw("1")).forShare(),
+        ))
         .update({ fulfillment: JSON.stringify(proof), updated_at: new Date() });
     }
   }
@@ -3689,9 +3711,9 @@ async function refreshFulfillment(conn, callLogId, call = null) {
 // close or a customer-left dismissal (only the portal writes those, never a
 // person, so the human_state IS NULL fence above keeps human verdicts out).
 function autoClosedSql(evidenceClose) {
-  if (!evidenceClose) return ["status = 'fulfilled' AND fulfillment ->> 'basis' = ?", [SLOT_BOOKING_BASIS]];
-  return ["((status = 'fulfilled' AND fulfillment ->> 'basis' = ?) OR (status IN ('fulfilled', 'dismissed') AND fulfillment ->> 'closed_by' = ?))",
-    [SLOT_BOOKING_BASIS, CLOSED_BY_EVIDENCE]];
+  if (!evidenceClose) return ["status = 'fulfilled' AND fulfillment ->> 'basis' IN (?, ?)", [SLOT_BOOKING_BASIS, VISIT_DONE_BASIS]];
+  return ["((status = 'fulfilled' AND fulfillment ->> 'basis' IN (?, ?)) OR (status IN ('fulfilled', 'dismissed') AND fulfillment ->> 'closed_by' = ?))",
+    [SLOT_BOOKING_BASIS, VISIT_DONE_BASIS, CLOSED_BY_EVIDENCE]];
 }
 
 // The proof an automatically closed row still stands on, judged the way it
@@ -3825,7 +3847,15 @@ async function listSlotKeptCallIds(conn) {
           OR NOT COALESCE(
             cl.ai_extraction_enriched #>> '{scheduling,confirmed_start_at}' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+){0,1}){0,1}(-0[45]:{0,1}00){0,1}$'
             AND left(cl.ai_extraction_enriched #>> '{scheduling,confirmed_start_at}', 16)
-              = to_char(cc.due_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD"T"HH24:MI'), false))`,
+              = to_char(cc.due_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD"T"HH24:MI'), false))
+     UNION
+     -- A promise its visit kept (promise-visit-done.js): the visit is no longer done, or no longer this customer's.
+     SELECT cc.call_log_id
+       FROM call_commitments cc
+       JOIN call_log cl ON cl.id = cc.call_log_id
+       LEFT JOIN scheduled_services ss ON ss.id = CASE WHEN (cc.fulfillment ->> 'basis') = '${VISIT_DONE_BASIS}' THEN (cc.fulfillment ->> 'record_id')::uuid END
+      WHERE cc.status = 'fulfilled' AND cc.human_state IS NULL AND (cc.fulfillment ->> 'basis') = '${VISIT_DONE_BASIS}'
+        AND (ss.id IS NULL OR ss.status <> 'completed' OR ss.customer_id IS DISTINCT FROM COALESCE(cl.customer_id, ss.customer_id))`,
     [SLOT_OFF_BOOKS_STATUSES],
   );
   return (rows?.rows || []).map((r) => r.call_log_id);
@@ -4033,7 +4063,7 @@ function implicitDueAt(row) {
   const basis = row.source === 'human' ? row.created_at : (row.call_started_at || row.created_at);
   const from = basis ? new Date(basis) : null;
   if (!from || Number.isNaN(from.getTime())) return null;
-  if (DAY_KINDS.includes(row.kind)) return new Date(from.getTime() + OVERDUE_IMPLICIT_ESTIMATE_HOURS * 60 * 60 * 1000);
+  if (DAY_KINDS.includes(row.kind) || row.owner_only) return new Date(from.getTime() + OVERDUE_IMPLICIT_ESTIMATE_HOURS * 60 * 60 * 1000);
   // A callback card's staffed deadline; a card left undated (calendar or
   // configuration failure at preparation) keeps the legacy implicit
   // deadline — the end of the call's ET day — so it stays in the reminder
@@ -4045,8 +4075,11 @@ function implicitDueAt(row) {
 
 // The moment a promise becomes overdue: the stated due time, else the
 // implicit one; a snoozed callback card waits for the later of that and
-// its snooze (effectiveDueSql is the same rule in SQL).
+// its snooze; a promise whose visit is booked waits for the end of that day
+// (promise-visit-done.js). effectiveDueSql is the same rule in SQL.
 function overdueAt(row) {
+  const visitDay = row.fulfillment?.visit_due_at;
+  if (visitDay) return new Date(visitDay);
   const due = row.due_at ? new Date(row.due_at) : implicitDueAt(row);
   if (!due) return null;
   const snoozed = row.snoozed_until && require('./callback-cards').enabled() ? new Date(row.snoozed_until) : null;
@@ -4069,9 +4102,11 @@ function effectiveDueSql(cc = 'cc', cl = 'cl') {
   const legacyCallbackDue = `(((${basis}) AT TIME ZONE 'America/New_York')::date + 1)::timestamp AT TIME ZONE 'America/New_York'`;
   // An undated card keeps the legacy implicit deadline (implicitDueAt).
   const callbackDue = cardsEnabled ? `COALESCE(${cc}.callback_due_at, ${legacyCallbackDue})` : legacyCallbackDue;
-  const deadline = `CASE WHEN ${cc}.due_at IS NOT NULL THEN ${cc}.due_at`
+  const deadline = `CASE WHEN ${cc}.fulfillment ->> 'visit_due_at' IS NOT NULL THEN (${cc}.fulfillment ->> 'visit_due_at')::timestamptz`
+    + ` WHEN ${cc}.due_at IS NOT NULL THEN ${cc}.due_at`
     + ` WHEN ${cc}.party <> 'waves' THEN NULL`
     + ` WHEN ${cc}.kind IN (${DAY_KINDS.map((k) => `'${k}'`).join(', ')}) THEN (${basis}) + interval '${OVERDUE_IMPLICIT_ESTIMATE_HOURS} hours'`
+    + ` WHEN ${ownerOnlySql(cc)} THEN (${basis}) + interval '${OVERDUE_IMPLICIT_ESTIMATE_HOURS} hours'`
     + ` WHEN ${cc}.kind = 'callback' THEN ${callbackDue}`
     + ` WHEN ${cc}.kind IN (${promptKinds}) THEN (${basis}) + interval '${OVERDUE_IMPLICIT_DAYS} days'`
     + ' ELSE NULL END';
@@ -4146,7 +4181,7 @@ const quietCallSql = (cl = 'cl') => `(COALESCE(${cl}.disposition, '') IN ('vendo
 // The Owed tab reads listOpenCommitments directly and keeps every promise.
 const pagerRows = (rows) => rows.filter((r) => !r.quiet_call);
 
-async function listOpenCommitments(conn, { party = null, kind = null, kinds = null, customerId = null, leadId = null, phone = null, limit = 100, offset = 0, includeHints = true, prepare = false, now = new Date(), activeSince = null, customerScope = null, search } = {}) {
+async function listOpenCommitments(conn, { party = null, kind = null, kinds = null, customerId = null, leadId = null, phone = null, limit = 100, offset = 0, includeHints = true, prepare = false, now = new Date(), activeSince = null, customerScope = null, search, withBooked = false } = {}) {
   let leadSid = null;
   if (leadId) {
     // No local catch: a failed lookup must reach the route's error handler
@@ -4167,7 +4202,7 @@ async function listOpenCommitments(conn, { party = null, kind = null, kinds = nu
     .where('cc.status', 'open')
     .whereRaw(`NOT ${staleAiRowSql('cc')}`)
     .modify((b) => {
-      if (party === 'waves' || party === 'customer') b.where('cc.party', party);
+      if (['waves', 'customer'].includes(party)) b.where('cc.party', party);
       // Additive: kinds (a list) pushes a multi-kind filter into the QUERY
       // itself, page and limit both — a caller scanning for one of several
       // kinds on a shared/long-lived number must not have those rows
@@ -4182,6 +4217,9 @@ async function listOpenCommitments(conn, { party = null, kind = null, kinds = nu
       // search: { text, phones }, the words typed on the Promises screen.
       require('./commitment-search').applyCommitmentSearch(b, search);
       if (!includeHints) b.whereNull('cc.fulfillment');
+      // withBooked: the staff list and the overdue checks also want a promise whose visit is booked and not done yet.
+      // Every other reader means "not booked".
+      if (!withBooked) b.whereRaw(`NOT ${visitBookedSql('cc')}`);
       // activeSince (the follow-up pager): only promises made, dated or
       // snoozed since then — a large historical backlog must not page
       // recent work out of the scan.
@@ -4209,6 +4247,7 @@ async function listOpenCommitments(conn, { party = null, kind = null, kinds = nu
       conn.raw("NULLIF(cl.metadata->'gpt_live'->>'callback_phone', '') as phone"),
       'cl.customer_id', 'cu.first_name as customer_first_name', 'cu.last_name as customer_last_name', 'cu.phone as customer_phone',
       conn.raw(`${quietCallSql('cl')} as quiet_call`),
+      conn.raw(`${ownerOnlySql('cc')} as owner_only`),
     );
   // Only whether the caller's number is the customer's own leaves here, never the number on file.
   return rows.map(({ customer_phone: onFile, ...r }) => ({ ...normalizeRow(r), overdue: isOverdue(r, now), effective_due_at: overdueAt(r),
@@ -4620,7 +4659,8 @@ async function applyHumanUpdate(conn, id, { action, description, due_at, note, r
       // (Codex #3738 r13 P2). SQL-side so no pre-read races the update.
       if (description !== undefined || due_at !== undefined) {
         patch.status = conn.raw("CASE WHEN status = 'fulfilled' THEN 'open' ELSE status END");
-        patch.fulfillment = conn.raw("CASE WHEN status = 'fulfilled' THEN NULL ELSE fulfillment END");
+        // A booked visit's day (promise-visit-done.js) gives way to what the office just wrote.
+        patch.fulfillment = conn.raw(`CASE WHEN status = 'fulfilled' OR ${visitBookedSql('call_commitments')} THEN NULL ELSE fulfillment END`);
         patch.fulfilled_at = conn.raw("CASE WHEN status = 'fulfilled' THEN NULL ELSE fulfilled_at END");
       }
       break;

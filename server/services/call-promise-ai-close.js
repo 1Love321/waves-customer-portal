@@ -121,6 +121,8 @@ function candidateBase(conn, callIds) {
     .where({ 'cc.party': 'waves', 'cc.status': 'open' })
     .whereNull('cc.human_state')
     .whereRaw(`NOT ${staleAiRowSql('cc')}`)
+    .whereRaw(`NOT ${require('./promise-visit-done').visitBookedSql('cc')}`)
+    .whereRaw(`NOT ${require('./promise-owner-only').ownerOnlySql('cc')}`)
     .modify((b) => require('./voice-agent/relay-protocol').whereNotSandboxCall(b, 'cl.source'))
     .modify((b) => { if (callIds) b.whereIn('cc.call_log_id', callIds); })
     .select('cc.*', 'cl.customer_id as call_customer_id', 'cl.from_phone as call_from_phone', 'cl.to_phone as call_to_phone',
