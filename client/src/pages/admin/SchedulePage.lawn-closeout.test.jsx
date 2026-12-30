@@ -515,7 +515,7 @@ it.each(['after generation', 'during generation', 'with a recorded measurement']
   }
   await waitFor(() => expect(screen.getByPlaceholderText('Linear ft').value).toBe(measured ? '100' : '240'));
   await waitFor(() => expect(notes.value).toBe(measured ? report : originalNotes));
-  if (!measured) expect(screen.getByText(/the draft\s+was cleared/)).toBeTruthy();
+  if (!measured) expect(screen.getByText(/The draft\s+was cleared/)).toBeTruthy();
 }, 15000);
 
 it('prefills the engine mix and submits inspection actions once, with no finding box, with edited quantities', async () => {
@@ -646,7 +646,7 @@ it.each([
     selectedProtocolActionLabels: ['Earlier palm fertilizer'],
   });
   await restoreAndSubmit(visit, 'May palm fertilizer');
-  expect(screen.getByText(/the draft\s+was cleared/)).toBeTruthy();
+  expect(screen.getByText(/The draft\s+was cleared/)).toBeTruthy();
   expect(screen.queryByText(/Earlier palm fertilizer/)).toBeNull();
   const body = await submittedBody();
   expect(body.protocolActionsCompleted).toEqual([]);
@@ -687,7 +687,7 @@ it('a tree & shrub draft restored before its list arrives is reconciled once the
   render(<CompletionPanel service={visit} products={[]} onClose={() => {}} onSubmit={submit} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Restore', exact: true }));
   releaseList();
-  await screen.findByText(/the draft\s+was cleared/);
+  await screen.findByText(/The draft\s+was cleared/);
   const body = await submittedBody();
   expect(body.protocolActionsCompleted).toEqual([]);
   expect(body.technicianNotes).toBe('Checked the side-yard palms.');
@@ -704,7 +704,7 @@ it('a palm injection action its "Any" list doesn\'t offer is kept with its repor
   releaseList();
   await screen.findByRole('option', { name: /Injected palm trunk/ });
   const body = await submittedBody();
-  expect(screen.queryByText(/the draft\s+was cleared/)).toBeNull();
+  expect(screen.queryByText(/The draft\s+was cleared/)).toBeNull();
   expect(body.protocolActionsCompleted).toEqual(['Checked trunk ports']);
   expect(body.technicianNotes).toBe(report);
 });
