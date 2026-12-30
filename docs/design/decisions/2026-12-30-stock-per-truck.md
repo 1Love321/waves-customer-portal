@@ -11,7 +11,7 @@
 - Stock that names nobody asks which truck got it. It is never guessed, and a truck cannot be counted while the question is open.
 - Counting a truck sets that truck, and the company total becomes the trucks together. A technician's count of their own truck changes no company stock; a mismatch shows in red and rings the office.
 - A count, loss or correction for the whole company is refused while there are two trucks, in Edit, New product and Ask Waves: it names no truck.
-- When a truck gets a new driver, what the last driver had shows in red as on no truck. What a count finds on a truck comes out of it, and the rest stays in the total until every truck has been counted.
+- What no truck explains, such as the stock of a driver who left, shows in red. What a count finds comes out of it, and the rest stays in the total until every truck has been counted.
 - Finishing a visit never waits on a truck's count. It follows the same rules as before.
 - A truck page lists what was counted, moved or bought, and what today's visits use. The company's whole list at the start would bury them.
 

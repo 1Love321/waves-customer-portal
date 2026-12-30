@@ -225,10 +225,42 @@ postgres('stock split between two trucks', () => {
     expect([(await read()).difference, await total()]).toEqual([0, 148]);
   });
 
+  test('the new driver finds nothing: what the last one had stays in the total until the other truck is counted too', async () => {
+    await start();
+    await moveOver(48);
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 0 });
+    expect([await amounts(), await total()]).toEqual([[100, 0, 0, 48], 148]);
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect([await amounts(), await total()]).toEqual([[100, 0, 0, 0], 100]);
+  });
+
+  test('a loss saved while one truck was away is not undone by counting it when it is back', async () => {
+    await start();
+    await moveOver(48);
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
+    await adjust({ movementType: 'damaged_lost', quantity: 10 });
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    expect((await amounts())[3]).toBe(-10);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 48 });
+    expect(await total()).toBe(138);
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 90 });
+    expect([await amounts(), await total()]).toEqual([[48, 90, 0, 0], 138]);
+  });
+
+  test('with nothing in stock anywhere the split still starts, so the first delivery is asked about', async () => {
+    await trx('products_catalog').update({ inventory_on_hand: 0 });
+    expect(await start()).toBe(true);
+    const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 78 }, { trx, source: 'siteone_invoice' });
+    expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
+  });
+
   test('a delivery for a technician with no truck asks which truck, and one for a driver who left does not', async () => {
     await start();
     const kim = await technician('Kim Sample', '2026-04-01');
     const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 20 }, { trx, technicianId: kim, source: 'siteone_invoice' });
+    await insert('product_inventory_movements', { product_id: await newProduct(5), technician_id: kim, movement_type: 'usage', quantity: 1, unit: 'fl_oz', created_at: trx.raw('clock_timestamp()') }); // helped on a visit
     await adjust({ technicianId: alex, movementType: 'restock', quantity: 6 });
     await moveOver(4);
     await trx('equipment').where({ id: alexTruck }).update({ assigned_to: await technician('Joe Sample', '2026-03-01') });
@@ -257,6 +289,10 @@ postgres('stock split between two trucks', () => {
     await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '5 milliseconds'") });
     await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
     expect(await total()).toBe(148); // Alex's amount cannot be told
+    await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: -5 });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await total()).toBe(-5); // still below zero, with its alert
+    await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: 148 });
     await visit(sam, 10, { arrived: new Date(Date.now() - 3600000) });
     expect(await total()).toBe(138);
     await adjust({ technicianId: alex, movementType: 'correction', setTotal: 40 });

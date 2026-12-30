@@ -105,8 +105,8 @@ describe('the stock form', () => {
     expect(sent('/adjust')[0]).toMatchObject({ technicianId: 'sam', movementType: 'correction', setTotal: 100 });
   });
 
-  it.each([['148', 'Total 148 → 148'], ['0', 'Total 148 → 148'], ['160', 'Total 148 → 160']])('counts %s on a truck whose last driver left stock on it', async (typed, text) => {
-    product.truckStock = split({ trucks: [truck('sam', 'Sam', 0, { assumed: true }), truck('alex', 'Alex', 0, { assumed: true })], difference: 148, leftBehind: 148 });
+  it.each([['148', false, 'Total 148 → 148'], ['0', false, 'Total 148 → 148'], ['160', false, 'Total 148 → 160'], ['100', true, 'Total 148 → 100']])('counts %s on a truck whose last driver left stock on it (the other one counted since: %s)', async (typed, settled, text) => {
+    product.truckStock = split({ trucks: [truck('sam', 'Sam', 0), truck('alex', 'Alex', 0, { settled })], difference: 148, loose: 148 });
     await openProduct();
     choose('Type', 'count');
     choose('Truck', 'sam');

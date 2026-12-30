@@ -65,11 +65,11 @@ function latestCounts(conn, technicianIds, { productIds, since } = {}) {
     .select('m.technician_id', 'm.product_id', 'm.quantity', 'm.unit', 'm.created_at', 'm.metadata', 'p.name', 'p.inventory_unit', 'p.active');
 }
 
-// `fromStart`: what the truck began with, and nothing came in since. `assumed`: it began with none, as nobody counted it there.
+// `fromStart`: what the truck began with, and nothing came in since.
 const isUntouched = (count, moves) => count.metadata?.source === OPENING_SOURCE
   && !moves.some((move) => move.product_id === count.product_id && changeOf(move, count.technician_id) > 0);
 const amountRows = (counts, moves) => counts.map((count) => ({ technicianId: count.technician_id, productId: count.product_id, name: count.name,
-  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: isUntouched(count, moves), assumed: Boolean(count.assumed),
+  unit: count.inventory_unit, amount: amountNow(count, moves), fromStart: isUntouched(count, moves),
   countedAt: isCounted(count) ? count.created_at : null }));
 
 /** When the second truck started, or null. Set once, by the opening rows of truck-split.js. */
@@ -85,7 +85,7 @@ async function startedCounts(conn, technicianIds, products, startedAt) {
   const key = (technicianId, productId) => `${technicianId}:${productId}`;
   const have = new Map(counted.map((row) => [key(row.technician_id, row.product_id), row]));
   return products.flatMap((product) => technicianIds.map((technicianId) => have.get(key(technicianId, product.id))
-    || { assumed: true, technician_id: technicianId, product_id: product.id, quantity: 0, unit: product.inventory_unit, created_at: startedAt, name: product.name, inventory_unit: product.inventory_unit }));
+    || { technician_id: technicianId, product_id: product.id, quantity: 0, unit: product.inventory_unit, created_at: startedAt, name: product.name, inventory_unit: product.inventory_unit }));
 }
 
 /**
