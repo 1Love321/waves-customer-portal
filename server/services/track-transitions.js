@@ -466,7 +466,7 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
   }
   if (row && !row.visit_id) {
     const sibSync = await syncSameDrivewaySiblings(row, kind, {
-      actorType, actorId, transition: { markEnRoute, markOnProperty }, driveway: syncSameDriveway === true,
+      actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true,
     });
     if (sibSync.siblingIds.length > 0) result.sameDrivewaySiblingsMoved = sibSync.siblingIds.length;
     // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.

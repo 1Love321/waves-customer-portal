@@ -114,11 +114,11 @@ async function loadSameHomeRows(conn, primaryRow, { excludeHeld = false } = {}) 
   return (await q.select('*')).filter((row) => !row.visit_id && shareRequiredIdentity(primaryRow, row));
 }
 
-// The open jobs that go with `primaryRow`: those in its driveway bucket (`driveway`, a technician's own tap), and those
-// linked with it. A failed read of the links leaves the bucket alone.
-async function openSiblings(conn, primaryRow, statuses, driveway) {
+// The open jobs that go with `primaryRow`: those linked with it and, unless `linkedOnly` (any signal but a technician's own
+// tap), those in its driveway bucket. A failed read of the links leaves the bucket alone.
+async function openSiblings(conn, primaryRow, statuses, linkedOnly) {
   const rows = await loadSameHomeRows(conn, primaryRow, { excludeHeld: true });
-  const near = driveway ? bucketSiblingsOf(primaryRow, rows, statuses) : [];
+  const near = linkedOnly ? [] : bucketSiblingsOf(primaryRow, rows, statuses);
   const rest = rows.filter((row) => String(row.id) !== String(primaryRow.id) && statuses.includes(row.status) && !near.includes(row));
   if (!rest.length) return near;
   try {
@@ -153,13 +153,13 @@ function buildSiblingTransitionOpts(primaryRow, sib, kind, { actorType = 'tech',
 const OPEN_STATUSES_BY_KIND = { en_route: EN_ROUTE_OPEN_STATUSES, on_site: ON_SITE_OPEN_STATUSES };
 
 async function syncSameDrivewaySiblings(primaryRow, kind, {
-  actorType = 'tech', actorId = null, db = defaultDb, transition = null, driveway = true,
+  actorType = 'tech', actorId = null, db = defaultDb, transition = null, linkedOnly,
 } = {}) {
   const statuses = OPEN_STATUSES_BY_KIND[kind];
   if (!primaryRow || primaryRow.visit_id || !statuses) return { siblingIds: [] };
   let candidates;
   try {
-    candidates = await openSiblings(db, primaryRow, statuses, driveway);
+    candidates = await openSiblings(db, primaryRow, statuses, linkedOnly);
   } catch (err) {
     logger.warn(`[same-driveway] candidate lookup failed for ${primaryRow.id}: ${err.message}`);
     return { siblingIds: [] };

@@ -319,13 +319,8 @@ function buildStopUnits(rows, reminderMins = []) {
   const units = [];
   const groups = new Map();
   for (const s of [...rows].sort(stopOrder)) {
-    const linked = s.linkedBeside && units.find((unit) => unit.members[0].id === s.linkedBeside);
-    if (linked) {
-      linked.members.push(s);
-      linked.legs.push(s);
-      if (!hasGeo(linked.anchor) && hasGeo(s)) linked.anchor = s;
-      continue;
-    }
+    const linked = units.find((unit) => unit.members[0].id === s.linkedBeside);
+    if (linked) { linked.members.push(s); linked.legs.push(s); continue; }
     if (!s.visitId) { units.push({ anchor: s, members: [s], legs: [s] }); continue; }
     const prev = groups.get(s.visitId);
     const prevMin = prev ? minutesOf(prev.members[prev.members.length - 1].windowStart) : Infinity;

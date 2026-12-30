@@ -8610,7 +8610,7 @@ router.get('/week', async (req, res, next) => {
     // Same display-only order as the day feed, per tech per day, so week mode and day mode agree. Coordinates come from the
     // raw rows.
     await attachLinkedJobs(days.flatMap((day) => day.services));
-    for (const day of days) require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices);
+    days.forEach((day) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices));
 
     // Attach the office-point rain chance to each day (number|null). The NWS
     // outlook covers ~7 days; dates past its horizon simply stay null.
