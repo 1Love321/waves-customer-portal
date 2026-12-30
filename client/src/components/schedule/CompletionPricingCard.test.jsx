@@ -84,7 +84,7 @@ it('reads a covered_sibling_invoice prediction as covered — no charge', async 
   const coveredData = { ...data, serviceId: coveredSvc.id, currentAmount: 97.2, proposedAmount: 97.2, canApply: false, lines: [] };
   render(<CompletionPricingCard service={coveredSvc} adminFetch={vi.fn().mockResolvedValue({ completionPricing: coveredData })} onReviewChange={vi.fn()} />);
   expect(await screen.findByText('Covered application')).toBeInTheDocument();
-  expect(screen.getByText('Covered by sibling invoice — nothing to collect')).toBeInTheDocument();
+  expect(screen.getByText('Covered by sibling invoice. Nothing to collect')).toBeInTheDocument();
   expect(screen.getByText('$0.00')).toBeInTheDocument();
 });
 

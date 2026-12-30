@@ -240,7 +240,7 @@ export default function LawnVisitReview({ visitAssessment, value, onChange, disa
                     name: event.target.value || null,
                   })}
                 >
-                  <option value="">Original — {finding.label || title}</option>
+                  <option value="">Original: {finding.label || title}</option>
                   {CONDITION_LABEL_VALUES.map((label) => <option key={label} value={label}>{label}</option>)}
                 </Select>
               </Field>
