@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import React from "react";
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import TrenchingCard, { trenchingMix } from "./TrenchingCard";
+
+afterEach(cleanup);
+const TAURUS = { name: "Taurus SC", epa: "53883-279" };
+const show = (over) => render(<TrenchingCard card={{ soilFeet: 120, concreteFeet: 40, depthFt: 1, products: [TAURUS], pictures: {}, ...over }} />);
+const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
+const section = (name) => within(screen.getByRole("region", { name }));
+
+it("mixes 4 gallons for each 10 feet and foot of depth, soil and concrete together", () => {
+  const mix = trenchingMix(TAURUS, { soil: "120", concrete: "40", depth: "1" });
+  expect(mix.gallons).toBe(64);
+  expect(mix.ounces).toBeCloseTo(51.2);
+  expect(mix.sprayer.name).toBe("Tank #2");
+  expect(trenchingMix(TAURUS, { soil: "160", depth: "2" }).gallons).toBe(128);
+  expect(trenchingMix(TAURUS, { soil: "20", depth: "1" }).sprayer.name).toBe("FlowZone #2 or #3");
+});
+
+it("gives no amount until the depth is in", () => {
+  expect(trenchingMix(TAURUS, { soil: "120", concrete: "", depth: "" })).toMatchObject({ gallons: null, fills: [] });
+});
+
+it("walks the steps with one button, and starts with what the estimate sold", () => {
+  show();
+  expect(section("Spray").getByText("51.2 fl oz")).toBeInTheDocument();
+  for (const step of ["Check", "Mix", "Treat", "Finish"]) {
+    fireEvent.click(screen.getByRole("button", { name: step }));
+    expect(screen.getByRole("tab", { name: step })).toHaveAttribute("aria-selected", "true");
+  }
+  expect(section("Log").getByText("64")).toBeInTheDocument();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("shows drilling only on a job with concrete, and digging only on one with soil", () => {
+  show({ concreteFeet: null });
+  expect(screen.queryByText("Concrete patch")).toBeNull();
+  tab("Treat");
+  expect(screen.queryByRole("region", { name: "Concrete" })).toBeNull();
+  tab("Mix");
+  fireEvent.change(screen.getByLabelText("Soil ft"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Concrete ft"), { target: { value: "30" } });
+  tab("Treat");
+  expect(screen.queryByRole("region", { name: "Soil" })).toBeNull();
+  expect(section("Concrete").getByText("Drill through the concrete")).toBeInTheDocument();
+});
+
+it("shows both parts when no estimate says the feet", () => {
+  show({ soilFeet: null, concreteFeet: null, depthFt: null });
+  tab("Treat");
+  expect(screen.getByRole("region", { name: "Soil" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Concrete" })).toBeInTheDocument();
+});
+
+it("gives no mix for a product it has no directions for", () => {
+  show({ products: [], notReady: "Taurus SC at 0.125%" });
+  expect(screen.getByText(/Taurus SC at 0.125% was sold on this job.*Call the office/)).toBeInTheDocument();
+  expect(screen.queryByRole("tab")).toBeNull();
+});
