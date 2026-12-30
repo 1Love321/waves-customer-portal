@@ -67,4 +67,37 @@ jest.setTimeout(30000);
     await migration.up(trx);
     expect(await pairs(trx, 'Adjourn SC')).toEqual([]);
   }));
+
+  describe('label limits (20261230180000)', () => {
+    const limits = require('../models/migrations/20261230180000_new_generics_label_limits');
+    const ready = async (trx) => { await migration.up(trx); await limits.up(trx); };
+    // One earlier application on file, then the same check the closeout runs.
+    const audit = async (trx, name, earlier, day) => {
+      const { id: productId } = await product(trx, name);
+      const [customer] = await trx('customers').insert({ first_name: 'Sample', last_name: 'Person', phone: '9415550100' }).returning('id');
+      await trx('property_application_history').insert(earlier.map((date) => ({ customer_id: customer.id, product_id: productId, application_date: date })));
+      return (await require('../services/application-limits').auditHardCountLimits(customer.id, productId, day, trx)).map((row) => row.type);
+    };
+
+    test('a second Hexamite spray in a calendar year is reported, and one the next year is not', () => rolledBack(async (trx) => {
+      await ready(trx);
+      expect(await audit(trx, 'Hexamite 1AQ Select', ['2026-03-02'], '2026-11-20')).toEqual(['annual_max_apps']);
+      expect(await audit(trx, 'Hexamite 1AQ Select', ['2026-11-20'], '2027-01-10')).toEqual([]);
+    }));
+
+    test('Tide Paclo is reported inside 8 weeks and on a fifth spray in a year', () => rolledBack(async (trx) => {
+      await ready(trx);
+      expect(await audit(trx, 'Tide Paclo 2SC', ['2026-03-01'], '2026-04-25')).toEqual(['min_interval_days']);
+      expect(await audit(trx, 'Tide Paclo 2SC', ['2026-03-01'], '2026-04-26')).toEqual([]);
+      expect(await audit(trx, 'Tide Paclo 2SC', ['2026-01-05', '2026-03-05', '2026-05-05', '2026-07-05'], '2026-10-01')).toEqual(['annual_max_apps']);
+    }));
+
+    test('a second run adds nothing, and a limit the office changed stays', () => rolledBack(async (trx) => {
+      await ready(trx);
+      const own = async () => trx('product_limits').where({ product_id: (await product(trx, 'Tide Paclo 2SC')).id }).orderBy('limit_type').select('limit_type', 'limit_value', 'severity');
+      await trx('product_limits').where({ product_id: (await product(trx, 'Tide Paclo 2SC')).id, limit_type: 'annual_max_apps' }).update({ limit_value: 2 });
+      await limits.up(trx);
+      expect((await own()).map((row) => [row.limit_type, Number(row.limit_value), row.severity])).toEqual([['annual_max_apps', 2, 'hard_block'], ['min_interval_days', 56, 'hard_block']]);
+    }));
+  });
 });
