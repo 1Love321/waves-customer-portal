@@ -165,6 +165,7 @@ postgres('add_visit_service on real Postgres', () => {
       (v) => db('scheduled_services').where({ id: v.id }).update({ estimated_price: 130, primary_line_price: 130 }),
       (v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_name: 'Other line', estimated_price: null }),
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
+      (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVD-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
       // Edited in place: the visit's own row and the number of lines stay the same.
       (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
     ];
@@ -177,6 +178,29 @@ postgres('add_visit_service on real Postgres', () => {
       expect(await run(v, {}, card)).toMatchObject({ code: 'preview_changed' });
       expect((await stored(v)).lines.map(([name]) => name)).not.toContain(nest.name);
     }
+  });
+
+  test('a service that is always free is refused at any price', async () => {
+    const free = await service({ name: 'Test Rodent Trapping Follow-Up Visit' });
+    expect(await run(await booked(), { service_id: free.id })).toMatchObject({ code: 'service_free' });
+    await db('services').where({ id: free.id }).del();
+  });
+
+  test('the card says when finishing the visit makes no invoice on its own', async () => {
+    const quiet = await run(await booked({ create_invoice_on_complete: false, is_recurring: true }, { billing_mode: null }));
+    expect(quiet).toMatchObject({ preview: true, bills_itself: false });
+    expect(words(quiet)).toMatch(/does not make an invoice on its own\. Bill it by hand/);
+    const sure = await run(await booked());
+    expect(sure).toMatchObject({ bills_itself: true });
+    expect(words(sure)).not.toMatch(/on its own/);
+  });
+
+  test('a warning the Schedule save gives is passed on', async () => {
+    const v = await booked();
+    const card = await run(v);
+    const real = schedule.updateVisitDetails;
+    jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { const reply = await real(args); return { ...reply, json: { ...reply.json, warnings: ['Example Tech is not set up for this service.'] } }; });
+    expect(await run(v, {}, card)).toMatchObject({ success: true, note: expect.stringContaining('Example Tech is not set up') });
   });
 
   test('the save refuses any total but the one on the card', async () => {

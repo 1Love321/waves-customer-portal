@@ -1505,6 +1505,7 @@ const UNCONFIRMED_CALLS = [
         jest.spyOn(require('../services/annual-prepay-renewals'), 'refreshableTermsForCustomer').mockResolvedValue([]),
         jest.spyOn(require('../services/payer'), 'resolveForInvoice').mockResolvedValue({ payerId: null }),
         jest.spyOn(require('../services/intelligence-bar/earlier-bills'), 'findEarlierBills').mockResolvedValue([]),
+        jest.spyOn(require('../services/closeout-bill-preview'), 'previewCloseoutBill').mockResolvedValue({ will_invoice: true }),
       ] : [];
     const repriceCoverage = toolName === 'reprice_future_visits'
       ? jest.spyOn(require('../routes/admin-schedule'), 'findBillingCoveredVisits').mockResolvedValue(new Map()) : null;

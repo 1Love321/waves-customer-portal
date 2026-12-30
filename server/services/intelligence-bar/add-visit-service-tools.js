@@ -95,6 +95,7 @@ async function findService({ serviceId, serviceName }) {
 
 // The operator's price, else a fixed catalog price. Anything else is asked for.
 function priceOf(service, givenCents) {
+  if (isAlwaysFreeServiceType(service.name)) return refuse(`${service.name} is always free, so it can't be added at a price. Nothing was changed.`, 'service_free');
   if (isAreaAddOnCatalogKey(service.service_key)) return onSchedule(`${service.name} is priced by its estimate.`, 'service_priced_elsewhere');
   const catalogCents = service.pricing_type === 'fixed' && Number(service.base_price) > 0 ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -247,6 +248,8 @@ async function pricedPlan({ visit, service, price, billing }) {
   const held = await moneyRefusal(row, newTotal);
   if (held) return held;
   const bills = await findEarlierBills(db, { customer, payerId: billing.payer?.id || null, scheduledServiceId: row.id });
+  // What finishing the visit would do, by the completion's own rules (read only): true, false, or null when it cannot tell.
+  const { will_invoice: billsItself = null } = await require('../closeout-bill-preview').previewCloseoutBill(row.id);
   const preview = {
     preview: true,
     appointment_id: String(row.id),
@@ -263,12 +266,13 @@ async function pricedPlan({ visit, service, price, billing }) {
     one_of_a_plan: Boolean(row.is_recurring || row.recurring_parent_id),
     under_way: !['pending', 'confirmed'].includes(text(row.status).toLowerCase()) || !['scheduled', null, undefined].includes(row.track_state),
     billed_to: billing.payer?.name || null,
+    bills_itself: billsItself,
     also_booked: await ownVisits(row, service),
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
   };
-  const saved = { serviceId: String(service.id), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
-  const pins = { preview, saved, addons, bills: earlierBillsPin(bills) };
+  const saved = { serviceId: String(service.id), cents: price.cents, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
+  const pins = { preview, saved, addons };
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
 
@@ -283,6 +287,8 @@ function cardLines(p) {
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
+    ...(p.bills_itself === false ? [line('billing', 'Finishing this visit does not make an invoice on its own. Bill it by hand afterwards.')] : []),
+    ...(p.bills_itself === null ? [line('billing', 'It is not certain that finishing this visit makes the invoice on its own. Check the bill afterwards.')] : []),
     ...(p.one_of_a_plan ? [line('operational', 'This visit is part of a repeating plan. Only this one visit changes; later visits keep their services and price.')] : []),
     ...(p.under_way ? [line('operational', 'A technician is on the way or on site. The new total applies when they finish the visit.')] : []),
     ...(p.also_booked.length ? [line('billing', `Check it is not booked twice: ${p.added_service} is also its own visit on ${p.also_booked.join(', ')}.`)] : []),
@@ -304,8 +310,8 @@ async function readBack(plan) {
 
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
 
-// Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, and who the
-// visit bills on what terms, are still what the card showed. A line edited in place changes neither the visit nor the count.
+// Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, who the
+// visit bills on what terms, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
 async function recheckApproved(trx, { id, approved }) {
   const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
   const lines = await trx('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('id').forUpdate().select('id', rowVersion(trx));
@@ -316,6 +322,8 @@ async function recheckApproved(trx, { id, approved }) {
   if (payerIds.length) await trx('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
   const billing = await readBilling(customer, row, trx);
   if (billing.error || JSON.stringify(billing.payer) !== JSON.stringify(approved.payer)) throw drifted();
+  const bills = await findEarlierBills(trx, { customer, payerId: billing.payer?.id || null, scheduledServiceId: id });
+  if (JSON.stringify(earlierBillsPin(bills)) !== JSON.stringify(approved.bills)) throw drifted();
 }
 
 // The Schedule screen's save, once. A refusal is an answer; any other failure can come after its commit, so the visit is read back.
@@ -325,11 +333,11 @@ async function save(plan, actionContext) {
       id: plan.appointment_id, body: plan._save.body, actor: { technicianId: actionContext.technicianId || null },
       approvedVisitVersion: plan._save.rowVersion, approvedRepriceState: { ...plan._save.approved, recheck: (trx) => recheckApproved(trx, { id: plan.appointment_id, approved: plan._save }) },
     });
-    return status >= 400 && status < 500 ? { refusal: refusedBySave(json?.error, json?.code) } : { answered: true };
+    return status >= 400 && status < 500 ? { refusal: refusedBySave(json.error, json.code) } : { answered: true, warnings: (json.warnings || []).filter((w) => typeof w === 'string') };
   } catch (err) {
-    if (err?.code === 'VISIT_CHANGED_RETRY') return { refusal: changedSince() };
-    if (err?.statusCode < 500) return { refusal: refusedBySave(err.message, err.code) };
-    logger.error(`[intelligence-bar:add-visit-service] save threw (${err?.code || err?.name || 'error'})`);
+    if (err.code === 'VISIT_CHANGED_RETRY') return { refusal: changedSince() };
+    if (err.statusCode < 500) return { refusal: refusedBySave(err.message, err.code) };
+    logger.error(`[intelligence-bar:add-visit-service] save threw (${err.code || err.name})`);
     return { answered: false };
   }
 }
@@ -340,10 +348,10 @@ async function commit(input, actionContext) {
   const plan = await buildPlan(input);
   if (plan.error) return refuse(plan.error, plan.code, { preview_changed: true });
   if (plan._version !== pinned) return changedSince();
-  const { refusal, answered } = await save(plan, actionContext);
+  const { refusal, answered, warnings = [] } = await save(plan, actionContext);
   if (refusal) return refusal;
   const now = await readBack(plan).catch(() => ({}));
-  if (now.saved) return { success: true, appointment_id: plan.appointment_id, customer_name: plan.customer_name, old_total: plan.old_total, new_total: plan.new_total, note: `${plan.added_service} was added. The visit total is now ${plan.new_total}. ${NO_MESSAGE}` };
+  if (now.saved) return { success: true, appointment_id: plan.appointment_id, customer_name: plan.customer_name, old_total: plan.old_total, new_total: plan.new_total, note: `${plan.added_service} was added. The visit total is now ${plan.new_total}. ${[NO_MESSAGE, ...warnings].join(' ')}` };
   if (now.untouched && !answered) return refuse('The save failed, so nothing was changed. Try again.', 'save_failed');
   return { outcome_unknown: true, code: 'execution_interrupted', error: 'The service may or may not have been added. Check the visit on the Schedule screen before trying again.' };
 }
