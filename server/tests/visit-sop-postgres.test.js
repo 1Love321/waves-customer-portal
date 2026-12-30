@@ -232,6 +232,11 @@ describeDb('SOP on the job (PostgreSQL)', () => {
       expect(bahia.safetyRules).toEqual(['Celsius WG and Blindside: Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.', ...plain.safetyRules]);
       expect(plain.safetyRules.join(' ')).not.toMatch(/Not on Bahia/);
       expect(bahia.revision).not.toBe(plain.revision);
+      // A patch of Bahia in another lawn is not a Bahia lawn: Three-Way is not for St. Augustine.
+      const patchy = await visit('lawn_care_recurring', { scheduled_date: '2027-02-10', recurring_pattern: 'monthly' });
+      const { customer_id: patchyCustomer } = await mockPg('scheduled_services').where({ id: patchy }).first('customer_id');
+      await mockPg('customers').where({ id: patchyCustomer }).update({ lawn_type: 'St. Augustine with Bahia patches' });
+      expect((await loadVisitSop(patchy)).safetyRules).toEqual(plain.safetyRules);
       expect(await lawn({ grass: 'mixed' })).toEqual({ available: false, unavailableReason: 'The grass on file is mixed or unknown. Check the grass first, then use the job card.' });
       expect(await lawn({ lawn_protocol_key: 'fixture_older_program', lawn_protocol_version: '2020.01', lawn_protocol_window_key: 'feb' }))
         .toEqual({ available: false, unavailableReason: 'This visit is booked on another lawn program. Use the job card.' });

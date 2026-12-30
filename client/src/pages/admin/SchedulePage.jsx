@@ -134,7 +134,7 @@ import { ProductFacts } from "../../components/admin/YearUse";
 import StopSheet from "../../components/admin/StopSheet";
 import { OpenProductContext, OrderProductContext, stockProblem } from "../../components/admin/ProductName";
 import { ProductWarning, isPlanProblem, useProductWarnings, useRateWarning, useQuiet, useWarned } from "../../components/ProductWarnings";
-import { unreadOnly } from "../../lib/quiet-notes";
+import { bahiaStop, unreadOnly } from "../../lib/quiet-notes";
 import { LawnNitrogen, LawnPlanWarnings } from "../../components/schedule/LawnPlanChecks";
 import PestMixSheet, { usePickedHomeFeet } from "../../components/admin/PestMixSheet";
 import HomeNoteSection from "../tech/HomeNoteSection";
@@ -7016,9 +7016,10 @@ function NoMix({ mix }) {
 
 // What rides beside a searched product's amount (owner 2026-11-26): every check that used to withhold it as a warning (the dose's own, then
 // any chemical-group repeats), and each booked area add-on's rate under its service name in the same layout as the card's area add-on text.
-function JobCardMixNotes({ mix, D }) {
+// `stop`: that the product stays off this Bahia lawn, which shows with product warnings on or off (quiet-notes.js bahiaStop).
+function JobCardMixNotes({ mix, stop, D }) {
   const shown = useProductWarnings();
-  const notes = (shown ? [mix?.warnings, mix?.rotationWarnings] : [mix?.useNotes]).flat().filter(Boolean);
+  const notes = [stop, ...(shown ? [mix?.warnings, mix?.rotationWarnings] : [mix?.useNotes])].flat().filter(Boolean);
   return (
     <>
       {notes.length > 0 && (
@@ -7163,7 +7164,7 @@ function JobCardProduct({ p, serviceId, D, use = null, pending = false, rates, F
 }
 
 // `ticks`: the Use ticks (comma list) the card was read with; the search reads the same plan.
-function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
+function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", onBahia, D }) {
   const [gallons, setGallons] = useState(primaryGallons);
   // A rig row picked in place of the 110 / 1 gal presets: a full tank of
   // that rig, dosed on its own carrier and volume.
@@ -7323,7 +7324,7 @@ function JobCardTank({ tank, serviceId, primaryGallons, ticks = "", D }) {
             {!busy && mix?.amount != null && mix.sprayVolumeGalPer1000 > 0 && (
               <div style={{ fontSize: 14, color: D.text }}>Spray {mix.sprayVolumeGalPer1000} gal per 1,000 sq ft. More water per area puts down more than the label amount, less water puts down less.</div>
             )}
-            {!busy && <JobCardMixNotes mix={mix} D={D} />}
+            {!busy && <JobCardMixNotes mix={mix} stop={bahiaStop(picked.name, onBahia)} D={D} />}
             {mix && (mix.ratePer1000 != null || mix.ratePerGallon) && (
               <div style={{ fontSize: 14, color: D.muted }}>
                 Label rate {mix.ratePerGallon ? `${formatLabelRate(mix.ratePerGallon.lo, mix.ratePerGallon.hi, mix.ratePerGallon.unit)} per gallon` : `${fmtAmount(mix.ratePer1000, mix.unit)} per 1,000 sq ft`}{mix.rateVerified ? "" : " (not yet verified)"}
@@ -7401,6 +7402,7 @@ function JobCardMixSection({ card, lawn, D }) {
           serviceId={card.serviceId}
           primaryGallons={primaryGallons}
           ticks={ticks}
+          onBahia={card.lawnGrass?.grassType === "bahia"}
           D={D}
         />
       )}

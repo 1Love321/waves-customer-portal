@@ -11,7 +11,7 @@ const logger = require('./logger');
 const { estimateSavedSizesLive } = require('../config/feature-gates');
 const { canonicalAddressMatches } = require('./outline-reuse');
 const { grassConfirmedAfterMove, lawnSqftConfirmedAfterMove } = require('./irrigation-schedule-confirmation');
-const { KNOWN_TRACK_GRASS, normalizeGrassType } = require('./lawn-grass-context');
+const { KNOWN_TRACK_GRASS, normalizeGrassType, recordedGrassNamesBahia } = require('./lawn-grass-context');
 const { reviewedAreas, sameCustomerAddress, savedPalmSizes } = require('./property-service-areas');
 
 const MAX_AREA_SQFT = 1000000;
@@ -21,6 +21,9 @@ const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const pricedGrass = (grass) => (KNOWN_TRACK_GRASS.has(grass) ? grass : null);
 const firstSize = (max, ...values) => values.map(Number).find((n) => Number.isInteger(n) && n > 0 && n <= max) || null;
 
+// An older profile can name Bahia only by its track ('D').
+const profileGrass = (turf) => (recordedGrassNamesBahia(turf, null) ? 'bahia' : turf?.grass_type);
+
 // The turf profile belongs to the customer's own home, never a second property. A move keeps the same rows and stamps
 // the preferences (customer-address-fanout.js), so after one only a value confirmed since describes this home: the
 // plain columns are never confirmed, a review names its own address. `columns` are the rows whose plain columns count.
@@ -28,14 +31,14 @@ async function homeRecords(property, customer, conn) {
   if (!property.is_primary) return { turf: {}, columns: [property] };
   if (!sameCustomerAddress(customer, property)) return { turf: {}, columns: [] };
   const [turf, prefs] = await Promise.all([
-    conn('customer_turf_profiles').where({ customer_id: customer.id, active: true }).first('lawn_sqft', 'grass_type'),
+    conn('customer_turf_profiles').where({ customer_id: customer.id, active: true }).first('lawn_sqft', 'grass_type', 'track_key'),
     conn('property_preferences').where({ customer_id: customer.id }).first('irrigation_home_changed_at', 'irrigation_confirmed_fields'),
   ]);
   const { irrigation_home_changed_at: movedAt } = prefs || {};
   return {
     turf: {
       lawn_sqft: lawnSqftConfirmedAfterMove(prefs || {}) ? turf?.lawn_sqft : null,
-      grass_type: grassConfirmedAfterMove(prefs || {}) ? turf?.grass_type : null,
+      grass_type: grassConfirmedAfterMove(prefs || {}) ? profileGrass(turf) : null,
     },
     columns: movedAt ? [] : [property, customer],
   };

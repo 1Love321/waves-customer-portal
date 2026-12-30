@@ -65,6 +65,13 @@ postgres('sizes on file for a new estimate', () => {
     expect(await load({ customerId, address: HOME_LINE })).toEqual({ lawnSqFt: 4321, bedSqFt: 900, palmCount: 3, grassType: 'zoysia' });
   });
 
+  it('reads a profile that names Bahia only by its old track code, before the older customer text', async () => {
+    await db('customers').where({ id: customerId }).update({ lawn_type: 'St. Augustine' });
+    await property({ is_primary: true });
+    await turf({ track_key: 'D' });
+    expect((await load({ customerId, address: HOME_LINE })).grassType).toBe('bahia');
+  });
+
   it('does not take a size nobody recorded as a lawn: it can be the house', async () => {
     await property({ is_primary: true, property_sqft: 2000 });
     expect((await load({ customerId, address: HOME_LINE })).lawnSqFt).toBeNull();

@@ -52,7 +52,8 @@ async function lawnSelection(conn, visit, facts, ownMonth) {
   const stepMonth = windowMonth || planEngine().roundRouting(visit, trackKey)?.month || ownMonth;
   const { track, visit: recipe } = stepFor(stepMonth);
   const { visit: step } = await planEngine().visitForPlan(conn, recipe, visit, null, { track, trackKey });
-  const onBahia = require('./lawn-grass-context').recordedGrassNamesBahia(profile, customer?.lawn_type);
+  // The visit's own lawn as the visit card reads it: Bahia itself, never a patch of it in another lawn.
+  const onBahia = await require('./job-card-lawn-grass').visitGrassType(visit.id, conn) === 'bahia';
   return { grass: trackKey, month: String(stepMonth), planned: { program: onBahia ? require('../config/grass-notes').programOnBahia(track) : track, step } };
 }
 

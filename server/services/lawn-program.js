@@ -112,7 +112,8 @@ function lawnV13AnyGrassTrack() {
 const lawnV13NoBahiaProgram = () => false;
 const bahiaHasNoProgram = () => false;
 // The track a lawn PLANS from: its own, except that v13 files no copy of the program under bahia. The lawn keeps its bahia identity
-// everywhere else (the warnings, the record, old reports).
+// everywhere else (the warnings, the record, old reports). It takes the shared copy whole, its early March green-up step on a nine-round
+// plan included: a rule of its own for Bahia would be the separate track the owner ended (2026-12-30).
 function plannedLawnTrack(track) {
   return (isBahiaGrass(track) && lawnV13AnyGrassTrack()) || track;
 }
