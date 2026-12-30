@@ -16,6 +16,8 @@ jest.mock('../services/call-reschedule-proposals', () => ({
 }));
 // Its own database test is promise-finish-lines-db.test.js; mockDb's queued rows are the route's, not its.
 jest.mock('../services/promise-owner-only', () => ({ refuseUnlessOwner: jest.fn(async () => {}) }));
+// Its own database test is promise-finish-lines-db.test.js too.
+jest.mock('../services/promise-quotes', () => ({ withPromiseQuotes: jest.fn(async (_db, rows) => rows) }));
 jest.mock('../services/call-intelligence', () => ({ loadCallIntelligence: jest.fn() }));
 jest.mock('../services/callback-cards', () => ({
   enabled: jest.fn(() => false), prepareCallbackCards: jest.fn(), decorateCallbackRows: jest.fn(async (_db, rows) => rows), actOnCallback: jest.fn(),

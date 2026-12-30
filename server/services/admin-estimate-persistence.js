@@ -3937,6 +3937,11 @@ function expiredRowRecoverableUnderGate(row) {
     || !gate.rowClearOfLegacyAutofillHold(row || {});
 }
 
+// No customer holds the link to a draft that never went out, so its date closes nothing: a promised quote stays a draft
+// past it (estimate-expiration.js) and staff can still finish it. Sending gives it a new date.
+const pastDateStaysEditable = (row) => expiredRowRecoverableUnderGate(row)
+  || (row?.status === 'draft' && !row.sent_at && !row.viewed_at);
+
 function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   const parsed = estimateData === undefined
     ? parseStoredEstimateData(estimate?.estimate_data)
@@ -3971,7 +3976,7 @@ function estimateReviseBlock(estimate, estimateData, now = new Date()) {
   // timestamp, so a revise would report saved while the customer's link keeps
   // showing nothing new. Same verdict as status='expired'.
   const expiresAt = estimate?.expires_at ? new Date(estimate.expires_at) : null;
-  if (expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt <= now && !expiredRecovery) {
+  if (expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt <= now && !pastDateStaysEditable(estimate)) {
     return { message: 'This estimate has passed its expiration date and can no longer be edited. Extend it first, then edit.', statusCode: 409 };
   }
   return null;
@@ -4744,7 +4749,7 @@ async function reviseAdminEstimate({
       // row can pass its expires_at, and a commit after that would report
       // saved while the public link already serves the expired page.
       .modify((qb) => {
-        if (!expiredRowRecoverableUnderGate(lockedPrior)) qb.where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', now()));
+        if (!pastDateStaysEditable(lockedPrior)) qb.where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', now()));
       })
       .update({
         ...revisedFields,
