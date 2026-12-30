@@ -333,7 +333,6 @@ async function sendOwn(req, id, rawBody) {
 
 module.exports = {
   sendOwn,
-  hasUncertainAttempt,
   _private: {
     clock,
     refusalFor,

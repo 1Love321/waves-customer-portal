@@ -237,6 +237,19 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(delivered).not.toHaveBeenCalled();
   });
 
+  test('a second tap while the first is still sending does not ring the office', async () => {
+    const est = await officeEstimate((await client(mockStaff)).customerId);
+    const reviewed = { expectedEditVersion: await versionOf(est.id), idempotencyKey: randomUUID() };
+    delivered.mockImplementationOnce(async () => {
+      await send(`estimate-${est.id}`, reviewed).catch(() => {});
+      return { sent: true, channels: { sms: { ok: true } } };
+    });
+    expect(await send(`estimate-${est.id}`, reviewed)).toMatchObject({ sent: true });
+    expect(delivered).toHaveBeenCalledTimes(1);
+    expect(mockBell.ringSendFailed).not.toHaveBeenCalled();
+    expect((await stored(est.id)).last_send_error).toBeNull();
+  });
+
   test('a send that went by text but may not have by email tells the office about that send', async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId);
     const wentAt = new Date();

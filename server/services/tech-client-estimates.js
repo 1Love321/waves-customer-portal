@@ -348,11 +348,11 @@ function sendAnswer({ status, json }) {
 // A tap on Send. The same sender, claim and send record as the office's, with the technician's entry point.
 // The office takes it from here, so no phone sends it again. The bell reads the row as this send left it.
 async function handToOffice(database, id, technician, { uncertain, channels = {} }) {
-  const [estimate] = await database('estimates').where({ id }).update({
+  const [estimate] = await database('estimates').where({ id }).whereNot({ status: 'sending' }).update({
     status: database.raw("CASE WHEN status = 'draft' THEN 'send_failed' ELSE status END"),
     last_send_error: EARLIER_SEND[uncertain ? 0 : 1],
   }).returning('*');
-  await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate, technician, channels }), id);
+  if (estimate) await ring(() => require('./tech-estimate-office-bell').ringSendFailed({ estimate, technician, channels }), id);
 }
 
 async function sendClientEstimate({ database = db, scopeId, technician, isAdmin = false, channel, attemptKey, body = {}, sendEstimate = null }) {
@@ -378,14 +378,16 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
       sendFn: sendEstimate,
       body: {
         sendMethod: channel, idempotencyKey: attemptKey, expectedEditVersion,
-        ...(body.confirmedPalmCount !== undefined ? { confirmedPalmCount: body.confirmedPalmCount } : {}),
+        confirmedPalmCount: body.confirmedPalmCount,
       },
       extraSendOptions: { techEstimateSend: {} },
     }));
   } catch (err) {
     // It stopped with no answer: one that may have reached the customer is the office's to check.
-    const row = await database('estimates').where({ id: scope.estimate_id }).first();
-    if (require('./tech-estimate-send').hasUncertainAttempt(row)) await handToOffice(database, row.id, technician, { uncertain: true });
+    // A second tap while the first is still sending, or after a later send, is not one.
+    const { manualSendAttempts } = dataOf(await database('estimates').where({ id: scope.estimate_id }).first());
+    const stopped = (manualSendAttempts || []).slice(-1).some((attempt) => attempt.startedAt && !attempt.result);
+    if (stopped) await handToOffice(database, scope.estimate_id, technician, { uncertain: true });
     throw err;
   }
   if ((!answer.sent || answer.uncertain) && !answer.replayed) await handToOffice(database, scope.estimate_id, technician, answer);
