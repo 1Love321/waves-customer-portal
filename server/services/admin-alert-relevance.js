@@ -1726,6 +1726,7 @@ const smsQuoteSettled = (s) => (s.smsQuoteUnknown ? null : s.smsQuoteReason);
 // queued (`scheduled`), in flight (`sending`) or failed (`send_failed`) keeps the bell: the retirement is final, and the
 // estimate has not gone.
 const RELEASED_STATUSES = new Set(['sent', 'viewed']);
+const ESTIMATE_ENDED = new Map([['declined', 'Estimate was declined'], ['expired', 'Estimate expired']]);
 function techEstimateChecked(s) {
   if (!s.refs.estimateId) return null;
   const e = s.estimate;
@@ -1733,8 +1734,7 @@ function techEstimateChecked(s) {
   const status = String(e.status || '').toLowerCase();
   if (e.archived_at) return 'Estimate was archived';
   if (e.accepted_at || status === 'accepted') return 'Estimate was accepted';
-  if (status === 'declined') return 'Estimate was declined';
-  if (status === 'expired') return 'Estimate expired';
+  if (ESTIMATE_ENDED.has(status)) return ESTIMATE_ENDED.get(status);
   // A bell to send it again names the send before it (tech-estimate-office-bell.js), and waits for a later one.
   const sentBefore = Number(String(s.meta.dedupeKey).split(':')[2]);
   if (new Date(e.sent_at) <= sentBefore) return null;
