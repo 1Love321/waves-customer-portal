@@ -103,6 +103,14 @@ test('a spoken amount stands when a different mix is switched off', () => {
   expect(read(apply(rows, ownMixPatches(rows, rows[0], METHOD)))).toEqual([[1, 2, undefined]]);
 });
 
+test('a house product added at its catalog strength keeps that through a different mix and a typed amount', () => {
+  const row = { ...spray('t', 0, { sharedTank: false, tapGallons: false }), name: 'Taurus SC', product: { name: 'Taurus SC' }, mixRate: '0.2' };
+  const on = apply([row], ownMixPatches([row], row, METHOD));
+  expect(each(apply(on, ownMixPatches(on, on[0], METHOD))[0]).amount).toBe(0.2);
+  const typed = apply([row], amountPatches([row], row, METHOD, '0.4'));
+  expect(read(typed)).toEqual([[0.4, 2, undefined]]);
+});
+
 test('an added spray keeps its amount as typed in a different mix', () => {
   const row = spray('A', 1, { sharedTank: false, tapGallons: false, amountByHand: true, totalAmount: '3' });
   expect(ownMixPatches([row], row, METHOD).A).toMatchObject({ ownMix: true, amountTyped: true });

@@ -9,7 +9,7 @@ import { pestGallonsPatches, pestTankRows, productSizingBadge, topchoiceLimitNot
 import { gallonsText, pestHomeSize } from '../../lib/pest-tanks';
 import { amountText, hasAmount } from '../../lib/fast-complete-products';
 import { gallonsOf } from '../../lib/lawn-weed-gallons';
-import { gallonsPatch, needsLabel, perGallonOf } from '../../lib/spray-gallons';
+import { gallonsPatch, needsLabel, overLabelMix, perGallonOf } from '../../lib/spray-gallons';
 import { rowAmount } from '../../lib/fast-complete-products';
 import { gallonsShown, ownMixPatches, pickerRow } from '../../lib/amount-gallons';
 import { onPestLines } from '../../lib/protocol-sheet-rows';
@@ -56,7 +56,13 @@ export function SprayGallons({ row, method, locked, onChange }) {
 /** Lets such a product's amount and gallons be entered apart. */
 export function SprayOwnMix({ row, method, locked, onChange }) {
   if (!perGallonOf(row, method)) return null;
-  return <OwnMix label="Different mix" name={`Different mix: ${row.name}`} checked={!!row.ownMix} locked={locked} onChange={() => onChange(ownMixPatches([row], row, method)[row.productId])} />;
+  const over = overLabelMix(row);
+  return (
+    <>
+      <OwnMix label="Different mix" name={`Different mix: ${row.name}`} checked={!!row.ownMix} locked={locked} onChange={() => onChange(ownMixPatches([row], row, method)[row.productId])} />
+      {over && <ProductWarning><p className="tech-visit-warning" role="status">{over}</p></ProductWarning>}
+    </>
+  );
 }
 
 /** A line's amount with the gallons it is mixed in: the technician's own, else the ones worked out from the home. */

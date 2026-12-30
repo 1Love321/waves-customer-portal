@@ -80,3 +80,11 @@ test('two products in one tank: each amount goes by its product, under them one 
   expect(within(screen.getByRole('group', { name: 'Gentrol IGR' })).getByText('How much?')).toBeTruthy();
   expect(screen.queryByText('Same tank')).toBeNull();
 });
+
+test('a different mix over the label says so, and one at the label does not', () => {
+  const antapex = { ...ROWS[0], productId: 'm1', name: 'Atticus Antapex WSG', product: { name: 'Atticus Antapex WSG', default_rate: '10-30', default_unit: 'g/gal' }, dimension: 'weight', amountUnit: 'g', mixRate: '10', plannedGallons: null, sprayedGallons: 2, methodInput: 'spot_treatment', ownMix: true };
+  const { rerender } = render(sheet({ rows: [{ ...antapex, totalAmount: '70' }] }));
+  expect(screen.getByText(/> label max 30/)).toBeTruthy();
+  rerender(sheet({ rows: [{ ...antapex, totalAmount: '60' }] }));
+  expect(screen.queryByText(/label max/)).toBeNull();
+});

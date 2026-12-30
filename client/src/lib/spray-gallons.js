@@ -10,7 +10,7 @@ import { PER_GALLON } from './pest-tanks';
 import { visitGallonRate } from './visit-rates';
 import { testedBandRate } from './protocol-completion-defaults';
 import { SPRAYERS } from './protocol-mix-amounts';
-import { isPerBasisUnit, isPerGallonUnit, resolveRatePrefill } from './product-rate-prefill';
+import { isPerBasisUnit, isPerGallonUnit, prefillRateCeiling, resolveRatePrefill } from './product-rate-prefill';
 
 export const SPRAYED = new Set(['spot_treatment', 'perimeter_spray', 'broadcast_spray']);
 
@@ -66,6 +66,16 @@ export function perGallonOf(row, method) {
   // The house mix's rates are fluid ounces whatever the catalog keeps them in.
   const unit = perGallon || (row.mixRate && houseMixKey(row.name) ? 'fl_oz' : null);
   return unit && amount > 0 ? { amount, unit } : null;
+}
+
+/** What a different mix says when its amount over its gallons is stronger than the product's label allows; else null. */
+export function overLabelMix(row) {
+  const gallons = row.ownMix && gallonsOf(row);
+  if (!gallons) return null;
+  const catalog = resolveRatePrefill(row.product, { serviceLine: 'pest' });
+  const unit = isPerGallonUnit(catalog.rateUnit) && measureUnit(catalog.rateUnit, row.dimension);
+  const max = unit && prefillRateCeiling(catalog, row.product);
+  return max && convertAmount(Number(row.totalAmount), row.amountUnit, unit, row.dimension) / gallons > max + 1e-6 ? `> label max ${max}` : null;
 }
 
 const SQFT_PER_ACRE = 43560;

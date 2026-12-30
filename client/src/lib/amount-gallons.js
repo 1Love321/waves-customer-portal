@@ -58,8 +58,8 @@ function matesPatches(rows, row, method, first = false) {
   return forEach(mates.filter((item) => patches[item.productId]), (item) => ({ ...patches[item.productId], sprayedGallons: '', workedGallons: 'totalAmount' in patches[item.productId] ? gallons : null, amountPicked: false, ...(first && ON) }));
 }
 
-// A house mix line, or one opened blank: its strength is read as fluid ounces (eachGallon), so no other line is marked so.
-const tapsGallons = (row) => !!row.tapGallons || !!houseMixKey(row.name);
+// A planned house mix line, or one opened blank: read at the house strength (eachGallon). One added goes by its catalog strength, before and after.
+const tapsGallons = (row) => !!row.tapGallons || !!(row.plannedGallons && houseMixKey(row.name));
 const typed = (row, totalAmount) => ({ ...typedPatch(row, totalAmount), typedLast: true, tapGallons: tapsGallons(row), amountFilled: '', amountByHand: true, ...ON });
 
 /** What an amount typed on a spray changes: its own, and everything mixed in the same tank. */
@@ -77,11 +77,11 @@ const isSettled = (row) => isEnteredAmount(row) || !!gallonsOf(row) || !!row.own
 
 /** The rows once a note gave some of them amounts (`before` it did): the rest of each one's tank follows, but for what was entered itself. */
 export function afterSaid(before, rows) {
-  const filled = new Map(before.map((row) => [row.productId, row.amountFilled]));
-  const isSaid = (row) => row.active && !row.ownMix && row.amountFilled && row.amountFilled !== filled.get(row.productId);
+  const was = new Map(before.map((row) => [row.productId, row]));
+  const isSaid = (row) => row.active && !row.ownMix && row.amountFilled && row.amountFilled !== was.get(row.productId)?.amountFilled;
   // A strength left blank on purpose works nothing out.
   return rows.filter(isSaid).reduce((all, { productId }) => {
-    const next = all.map((row) => (row.productId === productId ? { ...row, tapGallons: row.mixRate !== '' && tapsGallons(row) } : row));
+    const next = all.map((row) => (row.productId === productId ? { ...row, tapGallons: row.mixRate !== '' && tapsGallons(was.get(productId) || row) } : row));
     const lead = next.find((row) => row.productId === productId);
     const patches = matesPatches(next, lead, lead.methodInput);
     return next.map((row) => (patches[row.productId] && !isSettled(row) ? { ...row, ...patches[row.productId] } : row));

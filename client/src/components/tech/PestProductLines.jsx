@@ -12,7 +12,7 @@ import { amountPatches, gallonsShown, onOffPatches, ownMixPatches, pickerRow, st
 import { fieldName } from '../../lib/field-names';
 import { PEST_TABS, boxedSurfactant, isOut, openingTab, pestCards, rowTab, stockWords, surfactantText } from '../../lib/pest-product-tabs';
 import { crosscheckWarning, eachGallon, gallonChoicesOf, pestAmountText, rateText, sharesGallons, tankMates, unitName, visitFeet } from '../../lib/pest-sheet-rows';
-import { needsLabel } from '../../lib/spray-gallons';
+import { needsLabel, overLabelMix } from '../../lib/spray-gallons';
 import AmountTile, { useAmountTap } from './AmountTile';
 import { ProductWarning } from '../ProductWarnings';
 import { ProductNote, ProductSlides, SlideName, useSlides } from './ProductList';
@@ -79,7 +79,7 @@ function SprayAmount({ row, rows, method, locked, onScale }) {
 
 // Under the last amount of the tank it is for.
 function TankMix({ row, rows, method, locked, onScale }) {
-  if (row.sharedTank && tankMates(rows, row).at(-1) !== row) return null;
+  if (row.sharedTank && tankMates(rows, row).filter((item) => eachGallon(item, method)).at(-1) !== row) return null;
   return <OwnMix label="Different mix" name={`Different mix: ${askedNames(rows, row)}`} checked={!!row.ownMix} locked={locked} onChange={() => onScale(ownMixPatches(rows, row, method))} />;
 }
 
@@ -124,10 +124,12 @@ const NOT_USED = { off: true, added: false };
 
 // What must stay in sight of a product, whichever tab is open.
 function LineWarnings({ row, method, each, warning }) {
+  const over = row.active && overLabelMix(row);
   return (
     <>
       {!each && needsLabel(row, method) && <ProductNote name={row.name} warning>Check the label for the amount.</ProductNote>}
       {warning && <ProductWarning><ProductNote name={row.name} warning>{warning}</ProductNote></ProductWarning>}
+      {over && <ProductWarning><ProductNote name={row.name} warning>{over}</ProductNote></ProductWarning>}
     </>
   );
 }
