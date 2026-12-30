@@ -941,6 +941,21 @@ async function saveOrReplaceLeadEstimate(send, ask) {
   return (await ask(question, { confirmLabel: "Replace" })) ? send({ replaceEstimateId: estimateId }) : null;
 }
 
+// What the server asks a technician before a save (409): why a price change came off, which has no box of its own, and that
+// they checked a flagged price the customer will see. The save keeps the answers.
+const SAVE_QUESTIONS = {
+  PRICE_CHANGE_REASON_REQUIRED: ["priceChangeReason", { input: "Reason", confirmLabel: "Save" }],
+  ENGINE_REVIEW_REQUIRED: ["acknowledgeEngineReview", { confirmLabel: "I checked it" }],
+};
+async function withSaveAnswers(payload, send, ask) {
+  const response = await send();
+  const data = response.ok ? null : await response.clone().json().catch(() => null);
+  const [field, options] = SAVE_QUESTIONS[data?.code] || [];
+  if (!field || payload[field]) return response;
+  payload[field] = await ask(data.error, options);
+  return payload[field] ? withSaveAnswers(payload, send, ask) : response;
+}
+
 async function summarizeEstimateResponseFailure(response, fallbackLabel) {
   try {
     const data = await response.clone().json();
@@ -2167,7 +2182,7 @@ function FirstVisitDiscountControl({
       data-testid="first-visit-discount-control"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PanelTitle className="mb-0">First-Visit-Only Discount (optional, admin)</PanelTitle>
+        <PanelTitle className="mb-0">First-Visit-Only Discount (optional)</PanelTitle>
         <div className="u-scroll-strip flex gap-2 [&>*]:shrink-0 [&>*]:whitespace-nowrap -m-1 p-1 max-md:grow max-md:[&:not(:has(>button:nth-child(3)))]:grid max-md:[&:not(:has(>button:nth-child(3)))]:grid-cols-2">
           <Button onClick={() => onApplyPreset("50", "$50 off first visit")}>$50 off first visit</Button>
           <Button onClick={() => onApplyPreset("50", "$50 off setup")}>$50 off setup</Button>
@@ -2231,7 +2246,7 @@ function hydratedDraftServicePrefillFields(d) {
   }
   if (d.serviceInterest) out.leadServiceInterest = d.serviceInterest;
   if (d.draftPriceRaises) out.linePriceOverrides = d.draftPriceRaises;
-  return out;
+  return Object.assign(out, d.draftPriceFields);
 }
 
 function hydratedTermitePlanFields(d) {
@@ -2711,8 +2726,8 @@ function EstimateToolViewV2({
 }) {
   const navigate = useNavigate();
   const transport = createEstimateTransport(walkupScope, useEstimateSend());
-  const { isWalkupScope, pricingConfigPrefix } = transport;
-  const isAdminOperator = useMemo(() => transport.isAdminOperator(isAdminOperatorSession), [isWalkupScope]);
+  const { isWalkupScope, pricingConfigPrefix, canRaisePrices, canDiscount, everyDiscountNeedsReason } = transport;
+  const isAdminOperator = useMemo(() => transport.isAdminOperator(isAdminOperatorSession), [isWalkupScope]), canWaive = transport.canWaive(isAdminOperator);
   // ── Google Maps script (verbatim from V1) ─────────────────────
   const addressRef = useRef(null);
   const autocompleteRef = useRef(null);
@@ -4806,7 +4821,7 @@ function EstimateToolViewV2({
     })();
   }, []);
 
-  function applyDiscountPreset(key) {
+  function applyDiscountPreset(key, reason = "") {
     setEstimate(null);
     setSavedId(null);
     setSavedViewUrl(null);
@@ -4847,7 +4862,7 @@ function EstimateToolViewV2({
       manualDiscountPreset: key,
       manualDiscountType: manualType,
       manualDiscountValue: isCustomDiscountTemplate(d) ? "" : String(d.amount || 0),
-      manualDiscountLabel: d.name,
+      manualDiscountLabel: d.name, ...transport.discountReason(reason),
     }));
   }
 
@@ -5388,10 +5403,10 @@ function EstimateToolViewV2({
       if (
         manualDiscountType !== "NONE" &&
         manualDiscountValue > 0 &&
-        (!selectedManualPreset || isCustomDiscountTemplate(selectedManualPreset)) &&
+        transport.discountNeedsReason(!selectedManualPreset || isCustomDiscountTemplate(selectedManualPreset)) &&
         !String(form.manualDiscountInternalReason || "").trim()
       ) {
-        await tell("Enter an internal reason for custom discounts.");
+        await tell("Enter a reason for the discount.");
         return null;
       }
       const manualDiscount = buildManualDiscountPayload({
@@ -5399,7 +5414,7 @@ function EstimateToolViewV2({
         selectedPreset: selectedManualPreset,
         valueOverride: manualDiscountValue,
       });
-      const firstVisitDiscountResolved = resolveOperatorFirstVisitDiscount(calcForm, isAdminOperator);
+      const firstVisitDiscountResolved = resolveOperatorFirstVisitDiscount(calcForm, canWaive);
       if (firstVisitDiscountResolved.invalid) {
         await tell("First-visit discount amount must be greater than zero.");
         return null;
@@ -5865,7 +5880,7 @@ function EstimateToolViewV2({
       const setupFeeWaiver = resolveManualSetupFeeWaiver(
         calcForm,
         { existingCustomerMatch, moveMode, editMoveEstimate },
-        isAdminOperator,
+        canWaive,
       );
       if (setupFeeWaiver.active && !setupFeeWaiver.reason) {
         await tell("Enter an internal reason to waive the $99 WaveGuard setup fee.");
@@ -6076,7 +6091,7 @@ function EstimateToolViewV2({
       const saveSetupFeeWaiver = resolveManualSetupFeeWaiver(
         savingInputs,
         { existingCustomerMatch, moveMode, editMoveEstimate },
-        isAdminOperator,
+        canWaive,
       );
       if (saveSetupFeeWaiver.active && !saveSetupFeeWaiver.reason) {
         await inform("Enter an internal reason to waive the $99 WaveGuard setup fee.");
@@ -6095,7 +6110,7 @@ function EstimateToolViewV2({
       if (!isEditRevision && !draftIdRef.current) draftIdRef.current = crypto.randomUUID();
       const savedFirstVisitDiscount = !quoteRequired
         && (E.recurring?.services || []).length > 0
-        ? resolveOperatorFirstVisitDiscount(savingInputs, isAdminOperator)
+        ? resolveOperatorFirstVisitDiscount(savingInputs, canWaive)
         : { active: false };
       const payload = {
         ...(isEditRevision ? { expectedEditVersion: editMode.editVersion } : { clientDraftId: draftIdRef.current }),
@@ -6163,11 +6178,11 @@ function EstimateToolViewV2({
       // A create lands as a draft and the send flow gates on the banner, so
       // it needs no preflight.
       if (isEditRevision) {
-        const pf = await transport.fetch(`/api/admin/estimates/${editMode.id}`, {
+        const pf = await withSaveAnswers(payload, () => transport.fetch(`/api/admin/estimates/${editMode.id}`, {
           method: "PUT",
           headers: authHeaders,
           body: JSON.stringify({ ...payload, dryRun: true }),
-        });
+        }), ask);
         if (!pf.ok) {
           const openQuestion = await scopeUnresolvedQuestion(pf);
           if (openQuestion) setScopeConflict(openQuestion);
@@ -6497,7 +6512,7 @@ function EstimateToolViewV2({
         onDiscardDraft={() => startNew("Discard this restored quote draft?")} onBack={async () => { if (!dirty || await confirmLeave()) onBack?.(); }}
         builder={{ form, set, toggle, ask, estimate, editMode, addressUnverified, dirty, savedId, savedViewUrl, saveError, reopenNotice, lookupStatus, generating, saving, sending, isWalkup: isWalkupScope, quoteRequired: presentQuoteRequired,
           generate: doGenerate, save: () => doSave(), send: reviewAndSend, openProposalBuilder, lookup: doLookup, busy: generateBusy, loadError: editLoadError, retryLoad: () => setEditLoadAttempt((n) => n + 1),
-          profile: enrichedProfile, satellite: satelliteData, lawnSqFt: effectiveTurfSqFt, lawnSource: lawnSizeSource(form), cageSizes: poolCageSizeOptions(cageTwoSizes, loadedCageSize).map((size) => [size.value, size.label]), commercial: commercialDetected, scopeQuestion, scopeStaleNotice: SCOPE_STALE_NOTICE, answerScope, discountPresets, discountsReady, applyDiscount: applyDiscountPreset, flags: { misting: mistingAvailability.available === true, deadAnimal: deadAnimalAvailable },
+          profile: enrichedProfile, satellite: satelliteData, lawnSqFt: effectiveTurfSqFt, lawnSource: lawnSizeSource(form), cageSizes: poolCageSizeOptions(cageTwoSizes, loadedCageSize).map((size) => [size.value, size.label]), commercial: commercialDetected, scopeQuestion, scopeStaleNotice: SCOPE_STALE_NOTICE, answerScope, discountPresets, discountsReady, applyDiscount: applyDiscountPreset, canDiscount, everyDiscountNeedsReason, flags: { misting: mistingAvailability.available === true, deadAnimal: deadAnimalAvailable },
           who: { search: customerSearch, setSearch: setCustomerSearch, customers, leads: leadMatches, status: customerSearchStatus, leadStatus: leadSearchStatus, paging: people.paging, canChange: canUnlink && !moveMode, canPickLead: canChangeLeadLink, pickCustomer: (row) => applyCustomerLink(row, { adoptAddress: true }), pickLead: applyLeadLink } }}>
       <OfficeOnly hide={isWalkupScope}>{form.customerPhone && <Button variant="primary" className="mb-3" onClick={(event) => { event.currentTarget.focus(); void openEstimateMessages(form, openMessages); }}>Message contact</Button>}</OfficeOnly>
       <EstimateSections />
@@ -9137,7 +9152,7 @@ function EstimateToolViewV2({
                       onChange={(on) => set("billByInvoice", on)}
                     /></OfficeOnly>{" "}
                 </div>{" "}
-            <OfficeOnly hide={isWalkupScope}>{E && (
+            <OfficeOnly hide={!canRaisePrices}>{E && (
               <LinePriceOverridesCard
                 estimate={E}
                 appliedOverrides={form.linePriceOverrides}
@@ -9148,7 +9163,7 @@ function EstimateToolViewV2({
                 }}
               />
             )}</OfficeOnly>
-            {isAdminOperator
+            {canWaive
               && !moveMode
               && !editMoveEstimate
               && (isWaveGuardSetupFeeCandidate(form, { existingCustomerMatch, moveMode, editMoveEstimate }) || form.waiveWaveGuardSetupFee) && (
@@ -9164,7 +9179,7 @@ function EstimateToolViewV2({
                 />
               )}
             {/* Manual / Custom Discount */}
-            <OfficeOnly hide={isWalkupScope}><div>
+            <OfficeOnly hide={!canDiscount}><div>
               {" "}
               <PanelTitle>Manual / Custom Discount (optional)</PanelTitle>{" "}
               <Field label="Preset" className="mb-4">
@@ -9232,7 +9247,7 @@ function EstimateToolViewV2({
                   <Field label="Internal reason" id="estimate-manualDiscountInternalReason" className="mb-4">
                     <InputV2
                       k="manualDiscountInternalReason"
-                      placeholder="Required for custom discounts"
+                      placeholder={transport.discountReasonHint}
                     />
                   </Field>{" "}
                 </div>{" "}
@@ -9242,7 +9257,7 @@ function EstimateToolViewV2({
                 one-time services. Re-click Generate Estimate to recalculate.
               </div>{" "}
             </div></OfficeOnly>
-            {isAdminOperator
+            {canWaive
               && (hasAnyRecurringServiceSelected(form) || String(form.firstVisitDiscountAmount || "").trim() !== "") && (
                 <FirstVisitDiscountControl
                   amount={form.firstVisitDiscountAmount}
