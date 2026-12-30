@@ -324,8 +324,11 @@ async function changeCredit(id, body, { now = new Date(), conn = db } = {}) {
     if (samePlan && !taken) {
       // Kept on charges nobody named too: the credit can now have a price or a day that no longer finds them.
       const rows = allCharges(sub).filter((c) => !c.label?.account || c.label.account.toLowerCase() === sub.credit.account.toLowerCase())
-        .flatMap((c) => c.ids.map((expense_id) => ({ expense_id, account: next.account, updated_at: now })));
-      if (rows.length) await trx('ai_subscription_labels').insert(rows).onConflict('expense_id').merge(['account', 'updated_at']);
+        // The plan's name goes to the charges at its price. After an upgrade the old ones keep their own.
+        .flatMap((c) => c.ids.map((expense_id) => ({
+          expense_id, plan: samePrice(c.amount, next.price) ? next.plan : c.label?.plan || null, account: next.account, updated_at: now,
+        })));
+      if (rows.length) await trx('ai_subscription_labels').insert(rows).onConflict('expense_id').merge(['plan', 'account', 'updated_at']);
     }
     return saved;
   });
