@@ -135,6 +135,7 @@ function visitRefusal(row) {
   if (status === 'completed') return refuse('That visit is finished. Draft an invoice for the extra service instead (create_invoice). Nothing was changed.', 'visit_finished');
   if (!LIVE_STATUSES.has(status)) return refuse(`That visit is ${status.replace(/_/g, ' ') || 'not open'}, so nothing can be added to it. Book a new visit from the Schedule screen. Nothing was changed.`, 'visit_not_open');
   if (!LIVE_TRACK_STATES.has(row.track_state || 'scheduled')) return refuse(`The visit tracker shows ${String(row.track_state).replace(/_/g, ' ')}, so nothing can be added to it. Check the visit on Dispatch. Nothing was changed.`, 'visit_not_open');
+  if (row.held_at) return refuse('That visit is on hold, so its time is not booked. Book it first on the Schedule screen. Nothing was changed.', 'visit_not_open');
   if (row.is_callback || isAlwaysFreeServiceType(row.service_type)) return onSchedule('That is a free type of visit, so it would not be billed.', 'visit_free');
   // Its frozen price, less every line on this visit, is what the plan's later visits are priced from.
   if (require('../nest-addon').pricesThePlan(row)) return onSchedule("This visit sets the price of the plan's later visits, so a service added here would change them too. Add it to a later visit instead.", 'visit_prices_the_plan');
@@ -152,6 +153,17 @@ async function moneyRefusal(row, newTotal) {
   if (await Schedule.findCompletingCardRequestVisitId(db, [row.id])) return refuse('The customer is confirming a card for this visit right now. Try again in a moment. Nothing was changed.', 'visit_busy');
   const { findActiveCompletionVisits } = require('../staged-service-completion');
   if ((await findActiveCompletionVisits(db, [row.id])).size) return refuse('That visit is being completed right now. Check it on Dispatch. Nothing was changed.', 'visit_completing');
+  return null;
+}
+
+// Finishing the visit has to make one plain bill, by the completion's own rules (closeout-bill-preview.js, read only): not one
+// that reuses an earlier invoice, waits for the office, carries a plan's setup fee too, or cannot be told beforehand.
+async function billRefusal(id, conn = db) {
+  const bill = await require('../closeout-bill-preview').previewCloseoutBill(id, { database: conn });
+  if (bill.existing_invoice) return onSchedule('That visit is already on an invoice.', 'visit_money_committed');
+  const { rides_on_this_invoice: riding, never_invoiced: owed } = bill.setup_fee || {};
+  if (riding || owed) return onSchedule('A setup fee is waiting to be billed with that visit.', 'setup_fee_waiting');
+  if (bill.will_invoice !== true) return onSchedule('Finishing that visit may not make a bill on its own, so the added service could go unbilled.', 'bill_uncertain');
   return null;
 }
 
@@ -228,7 +240,7 @@ async function ownVisits(row, service) {
   const { etDateString } = require('../../utils/datetime-et');
   const rows = await db('scheduled_services').where({ customer_id: row.customer_id }).whereNot({ id: row.id })
     .where((q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw('LOWER(TRIM(service_type)) = ?', [text(service.name).toLowerCase()]))
-    .whereNotIn('status', [...TERMINAL_ROW_STATUSES, 'rescheduled']).where('scheduled_date', '>=', etDateString()).orderBy('scheduled_date').orderBy('id').limit(3).select('id', 'scheduled_date');
+    .modify((q) => require('../visit-hold').excludeHeld(q, 'scheduled_services')).whereNotIn('status', [...TERMINAL_ROW_STATUSES, 'rescheduled']).where('scheduled_date', '>=', etDateString()).orderBy('scheduled_date').orderBy('id').limit(3).select('id', 'scheduled_date');
   return rows.map((r) => `${dateOnly(r.scheduled_date)}`);
 }
 
@@ -262,8 +274,8 @@ async function pricedPlan({ visit, service, price, billing }) {
   const held = await moneyRefusal(row, newTotal);
   if (held) return held;
   const bills = await findEarlierBills(db, { customer, payerId: billing.payer?.id || null, scheduledServiceId: row.id });
-  // What finishing the visit would do, by the completion's own rules (read only): true, false, or null when it cannot tell.
-  const { will_invoice: billsItself = null, setup_fee: setupFee } = await require('../closeout-bill-preview').previewCloseoutBill(row.id);
+  const unsure = await billRefusal(row.id);
+  if (unsure) return unsure;
   const preview = {
     preview: true,
     appointment_id: String(row.id),
@@ -280,8 +292,6 @@ async function pricedPlan({ visit, service, price, billing }) {
     one_of_a_plan: Boolean(row.is_recurring || row.recurring_parent_id),
     under_way: !['pending', 'confirmed'].includes(text(row.status).toLowerCase()) || !['scheduled', null, undefined].includes(row.track_state),
     billed_to: billing.payer?.name || null,
-    bills_itself: billsItself,
-    setup_fee_too: Number(setupFee?.rides_on_this_invoice) > 0 ? dollars(toCents(setupFee.rides_on_this_invoice)) : null,
     also_booked: await ownVisits(row, service),
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
@@ -307,10 +317,7 @@ function cardLines(p) {
     line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
-    ...(p.setup_fee_too ? [line('billing', `A setup fee of ${p.setup_fee_too} is waiting on this plan. ${p.bills_itself ? 'It is billed with this visit, on top of the new total.' : 'It is not in the new total.'}`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
-    ...(p.bills_itself === false ? [line('billing', 'Finishing this visit does not make an invoice on its own. Bill it by hand afterwards.')] : []),
-    ...(p.bills_itself === null ? [line('billing', 'It is not certain that finishing this visit makes the invoice on its own. Check the bill afterwards.')] : []),
     ...(p.one_of_a_plan ? [line('operational', 'This visit is part of a repeating plan. Only this one visit changes; later visits keep their services and price.')] : []),
     ...(p.under_way ? [line('operational', 'A technician is on the way or on site. The new total applies when they finish the visit.')] : []),
     ...(p.also_booked.length ? [line('billing', `Check it is not booked twice: ${p.added_service} is also its own visit on ${p.also_booked.join(', ')}.`)] : []),
@@ -333,7 +340,7 @@ async function readBack(plan) {
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
 
 // Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, the
-// catalog service, who the visit bills on what terms, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
+// catalog service, who the visit bills on what terms, and that it makes one plain bill, and the earlier bills are still what the card showed. A line edited in place changes neither the visit nor the count.
 async function recheckApproved(trx, { id, approved }) {
   const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
   const lines = await trx('scheduled_service_addons').where({ scheduled_service_id: id }).orderBy('id').forUpdate().select('id', rowVersion(trx));
@@ -346,6 +353,7 @@ async function recheckApproved(trx, { id, approved }) {
   if (payerIds.length) await trx('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
   const billing = await readBilling(customer, row, trx);
   if (billing.error || JSON.stringify(billing.payer) !== JSON.stringify(approved.payer)) throw drifted();
+  if (await billRefusal(id, trx)) throw drifted();
   const bills = await findEarlierBills(trx, { customer, payerId: billing.payer?.id || null, scheduledServiceId: id });
   if (JSON.stringify(earlierBillsPin(bills)) !== JSON.stringify(approved.bills)) throw drifted();
 }

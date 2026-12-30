@@ -106,7 +106,7 @@ postgres('add_visit_service on real Postgres', () => {
   });
 
   test('a finished, cancelled, free or unpriced visit is refused', async () => {
-    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ service_type: 'Pest Follow-Up' }, 'visit_free'], [{ service_type: 'Estimate' }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
+    const cases = [[{ status: 'completed' }, 'visit_finished'], [{ status: 'cancelled' }, 'visit_not_open'], [{ status: 'no_show' }, 'visit_not_open'], [{ held_at: new Date() }, 'visit_not_open'], [{ is_callback: true }, 'visit_free'], [{ service_type: 'Pest Follow-Up' }, 'visit_free'], [{ service_type: 'Estimate' }, 'visit_free'], [{ estimated_price: null, primary_line_price: null }, 'visit_unpriced'], [{ estimated_price: 0, primary_line_price: 0 }, 'visit_unpriced'], [{ prepaid_amount: 120, prepaid_at: new Date() }, 'visit_money_committed']];
     for (const [over, code] of cases) expect(await run(await booked(over))).toMatchObject({ code });
   });
 
@@ -168,6 +168,7 @@ postgres('add_visit_service on real Postgres', () => {
       (v) => db('customers').where({ id: v.customerId }).update({ billing_mode: 'monthly_membership', monthly_rate: 60 }),
       (v) => db('invoices').insert({ token: randomUUID(), invoice_number: `AVD-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' }),
       () => db('services').where({ id: nest.id }).update({ is_active: false }),
+      (v) => db('scheduled_services').where({ id: v.id }).update({ pending_setup_fee: 50 }),
       // Edited in place: the visit's own row and the number of lines stay the same.
       (v) => db('scheduled_service_addons').where({ scheduled_service_id: v.id }).update({ service_name: 'Edited line', estimated_duration_minutes: 45 }),
     ];
@@ -203,22 +204,14 @@ postgres('add_visit_service on real Postgres', () => {
     await db('services').where({ id: free.id }).del();
   });
 
-  test('the card says when finishing the visit makes no invoice on its own', async () => {
-    const quiet = await run(await booked({ create_invoice_on_complete: false, is_recurring: true }, { billing_mode: null }));
-    expect(quiet).toMatchObject({ preview: true, bills_itself: false });
-    expect(words(quiet)).toMatch(/does not make an invoice on its own\. Bill it by hand/);
-    const sure = await run(await booked());
-    expect(sure).toMatchObject({ bills_itself: true });
-    expect(words(sure)).not.toMatch(/on its own/);
-  });
-
-  test('a setup fee waiting on the plan is shown apart from the new total', async () => {
-    const v = await booked({ is_recurring: true, pending_setup_fee: 50 });
-    const card = await run(v);
-    expect(card).toMatchObject({ new_total: '$215.00', setup_fee_too: '$50.00' });
-    expect(JSON.stringify(card)).not.toMatch(/_save|row_version|rowVersion/);
-    expect(words(card)).toMatch(/A setup fee of \$50\.00 is waiting on this plan\. It is billed with this visit, on top of the new total/);
-    expect(Tool.cardLines({ ...card, bills_itself: null }).map((l) => l.text).join()).toMatch(/A setup fee of \$50\.00 is waiting on this plan\. It is not in the new total\./);
+  test('a visit that would not make one plain bill is refused: no bill of its own, a setup fee waiting, or an invoice it would reuse', async () => {
+    expect(await run(await booked({ create_invoice_on_complete: false, is_recurring: true }, { billing_mode: null }))).toMatchObject({ code: 'bill_uncertain' });
+    expect(await run(await booked({ is_recurring: true, pending_setup_fee: 50 }))).toMatchObject({ code: 'setup_fee_waiting' });
+    const v = await booked();
+    const closeout = require('../services/closeout-bill-preview');
+    jest.spyOn(closeout, 'previewCloseoutBill').mockResolvedValueOnce({ found: true, will_invoice: false, existing_invoice: { id: 'x' } });
+    expect(await run(v)).toMatchObject({ code: 'visit_money_committed' });
+    expect(JSON.stringify(await run(v))).not.toMatch(/_save|row_version|rowVersion/);
   });
 
   test('a service retired for new sales is not offered or added', async () => {
