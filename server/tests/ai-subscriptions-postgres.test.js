@@ -332,6 +332,16 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     expect((await read(later)).subscriptions).toMatchObject([{ plan: 'Pro 500', account: 'a@example.com', amount: 500, due: '2035-08-14' }]);
   });
 
+  test('a plan whose bill went missing stays one plan when the next bill comes, named or not', async () => {
+    const id = await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    await AiCredits.add({ ...CREDIT, expiresOn: '2035-08-01' }, { now: new Date('2035-07-20T15:00:00Z'), conn });
+    const next = await book('2035-08-01', 'ANTHROPIC* CLAUDE SUB', 200);
+    const august = async () => (await read(new Date('2035-08-02T15:00:00Z'))).subscriptions;
+    expect(await august()).toMatchObject([{ id: next, account: 'a@example.com', due: '2035-09-01' }]);
+    await conn('ai_subscription_labels').insert({ expense_id: id, plan: 'Big', account: 'a@example.com' });
+    expect(await august()).toMatchObject([{ id: next, account: 'a@example.com', due: '2035-09-01' }]);
+  });
+
   test('with two paid plans on one account, a credit goes with the one at its price', async () => {
     for (const [day, amount] of [['05-02', 100], ['05-15', 200], ['06-02', 100], ['06-15', 200]]) {
       await label(await book(`2035-${day}`, 'ANTHROPIC* CLAUDE SUB', amount), { account: 'a@example.com' }, { now: NOW, conn });

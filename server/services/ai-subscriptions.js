@@ -193,12 +193,10 @@ const nearest = (subs, credit) => subs.filter((s) => daysApart(s, credit) !== nu
 function planFor(credit, subs) {
   const latest = subs.filter((s) => !s.credit && s.charges[0]?.kind.name === PRODUCTS[credit.company]).sort((a, b) => lastDay(b).localeCompare(lastDay(a)));
   const mine = latest.filter((s) => accountOf(s) === credit.account.toLowerCase());
-  const exact = nearest(mine, credit);
-  if (exact) return { sub: exact };
-  const own = mine.find((s) => samePrice(priceOf(s), credit.price)) || mine[0];
+  const own = nearest(mine, credit) || mine.find((s) => samePrice(priceOf(s), credit.price)) || mine[0];
   const near = nearest(latest.filter((s) => !accountOf(s)), credit);
   if (!own || !near) return { sub: own || near };
-  // An upgrade's first bill can come on another day than the old plan's, so it began where his old plan stopped.
+  // The same plan began again where his old one stopped: an upgrade billed on another day, or a bill missing from the books.
   if (near.charges[0].day > lastDay(own)) return { sub: near, replaced: own };
   // His other plan is still paid at its own price, so the credit is not an upgrade of it.
   return { sub: stillPaid(own, near) && !samePrice(priceOf(own), credit.price) ? near : own };
