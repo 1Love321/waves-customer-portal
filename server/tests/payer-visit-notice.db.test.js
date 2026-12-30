@@ -135,7 +135,7 @@ postgres('telling the payer about a booked visit', () => {
       expect((await book()).body.warnings.join(' ')).toContain('check the address and service name');
     }
     await db('customers').where({ id: customerId }).update({ address_line1: '1200 Garden Gate Dr' });
-    for (const serviceType of ['Pest Control, gate code 4411', 'Pest Control - Unit 4B', 'Pest Control Apt B']) {
+    for (const serviceType of ['Pest Control, gate code 4411', 'Pest Control - Unit 4B', 'Pest Control Apt B', 'Pest Control - $89', 'Pest Control for Synthetic']) {
       expect((await book({ serviceType })).body.warnings.join(' ')).toContain('check the address and service name');
     }
     expect(await notices()).toHaveLength(0);
@@ -252,6 +252,24 @@ postgres('telling the payer about a booked visit', () => {
     await Promise.all([book({ windowStart: '14:00' }), book({ windowStart: '14:00' })]);
     expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
     expect(await bells()).toEqual([]);
+  });
+
+  test('booked today for a time already over: nothing goes out', async () => {
+    const { etDateString, etParts } = require('../utils/datetime-et');
+    if (etParts().hour < 3) return; // too early for a window to be over
+    const res = await book({ scheduledDate: etDateString(), windowStart: '00:00', windowEnd: '01:00' });
+    expect(res.body.warnings.join(' ')).toContain('its time has passed');
+    expect(mockEmail).not.toHaveBeenCalled();
+    expect(mockText).not.toHaveBeenCalled();
+  });
+
+  test('two units of one street address are two visits, each told', async () => {
+    await db('customers').where({ id: customerId }).update({ address_line2: 'Apt 1' });
+    await book();
+    await db('customers').where({ id: customerId }).update({ address_line2: 'Apt 2' });
+    await book();
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([2, 2]);
+    expect(JSON.stringify([mockEmail.mock.calls, mockText.mock.calls])).not.toMatch(/Apt/);
   });
 
   test('a visit canceled and booked again is told again', async () => {

@@ -15,7 +15,7 @@ const logger = require('./logger');
 const { fitAction } = require('./admin-alert-names');
 const { excludeHeld } = require('./visit-hold');
 const { nextSendWindowOpenET } = require('./messaging/send-window');
-const { etDateString, dateOnlyString } = require('../utils/datetime-et');
+const { etDateString, dateOnlyString, sameDayWindowElapsed } = require('../utils/datetime-et');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
 const { splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
 const { PAYER_VISIT_NOTICE_CATEGORY } = require('../constants/email-replay-exclusions');
@@ -62,9 +62,12 @@ function billsPayer(visit, customer) {
 // "Gate Rd" beside a service name is not mistaken for one.
 const UNIT = /#|\b(apt|apartment|unit|ste|suite|bldg|building|lot|spc|space|floor)\b\.?\s*([a-z]{0,3}\d|[a-z]\b)/i;
 const UNIT_WORD = /\b(apt|apartment|unit|ste|suite|bldg|building)\b/i;
-function plainEnough({ service, street, property }) {
+const NOT_A_SERVICE = /[$@]|https?:|www\.|\d\s*(dollars|usd)\b/i;
+function plainEnough({ service, street, property }, customer) {
   const { redactFreeTextAccessCodes } = require('./technician-visit-scope');
   const road = street.replace(/^\d+[A-Za-z]?\s+/, '');
+  const words = service.toLowerCase().split(/[^a-z']+/);
+  if (NOT_A_SERVICE.test(service) || [customer.first_name, customer.last_name].some((name) => clean(name) && words.includes(clean(name).toLowerCase()))) return false;
   if (!service || road === street || UNIT_WORD.test(road)) return false;
   return [service, road, property.slice(street.length)].every((part) => !/\d{4,}/.test(part) && !UNIT.test(part) && redactFreeTextAccessCodes(part) === part);
 }
@@ -72,9 +75,10 @@ function plainEnough({ service, street, property }) {
 // Why the notice may not go for this visit as it is now, or null. It says a visit is coming and that its bill goes to the payer.
 function refusalOf({ visit, customer, payer, facts, payerId, to }) {
   if (!payer || String(payer.id) !== String(payerId)) return `${NOT_TOLD}: who pays changed while you were booking.`;
-  if (dateOnlyString(visit.scheduled_date) < etDateString()) return `${NOT_TOLD}: its date has passed.`;
+  const day = dateOnlyString(visit.scheduled_date);
+  if (day < etDateString() || (facts.until && sameDayWindowElapsed(day, facts.until))) return `${NOT_TOLD}: its time has passed.`;
   if (!billsPayer(visit, customer)) return `${NOT_TOLD}: it has no price, so no bill goes to them.`;
-  if (!plainEnough(facts)) return `${NOT_TOLD}: check the address and service name.`;
+  if (!plainEnough(facts, customer)) return `${NOT_TOLD}: check the address and service name.`;
   return to ? null : `${NOT_TOLD}: they have no email or phone of their own.`;
 }
 
@@ -143,17 +147,19 @@ const streetOf = (line) => splitStreetLineUnit(splitUnitFirstLine(line)?.rest ||
 
 // The visit's facts as the payer reads them: the service name exactly as stored, the home as the technician's stop shows it.
 async function factsOf({ visit, customer }, conn = db) {
-  const { line1, city } = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
+  const home = require('./service-report/report-identity-snapshot').resolveVisitAddress({ visit, customer });
   const start = await require('./reservation-arrival').arrivalStartForService(conn, visit);
-  const street = streetOf(clean(line1));
+  const street = streetOf(clean(home.line1));
   return {
     service: clean(visit.service_type),
     street,
-    property: [street, city].map(clean).filter(Boolean).join(', '),
+    property: [street, home.city].map(clean).filter(Boolean).join(', '),
     dateLabel: visit.is_recurring ? 'First visit' : 'Date',
     date: new Date(`${dateOnlyString(visit.scheduled_date)}T12:00:00Z`)
       .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
     arrival: arrivalText(start),
+    until: arrivalWindowRange(start)?.split('-')[1] || '', // not said: when the arrival time is over
+    home, // not said: tells two units of one street address apart
   };
 }
 
