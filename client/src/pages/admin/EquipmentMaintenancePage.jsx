@@ -658,6 +658,16 @@ const entryForm = record => {
   const form = Object.fromEntries(saved);
   return { ...form, performedAt: etDateString(new Date(record.performed_at)), followUpDate: String(form.followUpDate).slice(0, 10) };
 };
+// What a save sends: a blank text or reading is nothing, a blank cost is zero.
+const BLANK_IS_NOTHING = ["scheduleId", "description", "performedBy", "vendorName", "followUpNotes", "followUpDate"];
+const BLANK_IS_ZERO = ["partsCost", "laborCost", "vendorCost", "downtimeHours"];
+const entryBody = form => ({
+  ...form,
+  ...Object.fromEntries(BLANK_IS_NOTHING.map(key => [key, form[key] || null])),
+  ...Object.fromEntries(BLANK_IS_ZERO.map(key => [key, parseFloat(form[key]) || 0])),
+  milesAtService: parseInt(form.milesAtService) || null,
+  hoursAtService: parseFloat(form.hoursAtService) || null,
+});
 export function MaintenanceForm({
   record,
   equipmentId,
@@ -702,21 +712,7 @@ export function MaintenanceForm({
   };
   const submit = () => form.taskName.trim() && send("Save", {
     method: record ? "PUT" : "POST",
-    body: JSON.stringify({
-      ...form,
-      scheduleId: form.scheduleId || null,
-      description: form.description || null,
-      performedBy: form.performedBy || null,
-      vendorName: form.vendorName || null,
-      milesAtService: form.milesAtService ? parseInt(form.milesAtService) : null,
-      hoursAtService: form.hoursAtService ? parseFloat(form.hoursAtService) : null,
-      partsCost: parseFloat(form.partsCost) || 0,
-      laborCost: parseFloat(form.laborCost) || 0,
-      vendorCost: parseFloat(form.vendorCost) || 0,
-      downtimeHours: parseFloat(form.downtimeHours) || 0,
-      followUpNotes: form.followUpNotes || null,
-      followUpDate: form.followUpDate || null
-    })
+    body: JSON.stringify(entryBody(form))
   }, record ? "Entry saved" : "Maintenance recorded");
   const remove = async () => {
     if (await confirm(`Delete “${record.task_name}” from ${formatETDate(record.performed_at)}?`, { confirmLabel: "Delete" })) send("Delete", { method: "DELETE" }, "Entry deleted");
