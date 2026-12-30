@@ -99,7 +99,7 @@ function Amount({ entry, lawnSqft, locked, onArea, onAmount, onOwnMix }) {
       <AmountEntry id={id} label={fieldName(row.name)} row={shown} locked={locked} oneUnit onChange={(patch) => onAmount(entry, patch)} />
       {(!byGallons || sqft?.over) && rate && <p className="tech-visit-muted">{rate}</p>}
       {!byGallons && sqft && <SqftTreated sqft={sqft} lawnSqft={lawnSqft} locked={locked} onChange={(text) => onArea(entry, text)} />}
-      {!tankKeyOf(row) && sqft && entry.strong && <OwnMix label="Different rate" name={`Different rate: ${fieldName(row.name)}`} checked={!!row.ownMix} locked={locked} onChange={() => onOwnMix(entry, !row.ownMix)} />}
+      {!tankKeyOf(row) && sqft && entry.strong && <OwnMix label="Different rate" name={`Different rate: ${fieldName(row.name)}`} checked={row.tankEntry === 'mix'} locked={locked} onChange={() => onOwnMix(entry, !row.ownMix)} />}
     </div>
   );
 }
@@ -108,7 +108,7 @@ function Amount({ entry, lawnSqft, locked, onArea, onAmount, onOwnMix }) {
 // `names`: said when there are more tanks. `boxed`, the surfactant the boxes add, goes by the gallons: one line, unless the mix is its own.
 function TankAsks({ tank, names, boxed, lawnSqft, locked, onArea, onGallons, onAmount, onOwnMix }) {
   const [first] = tank;
-  const ownMix = first.row.tankEntry === 'mix' && !!first.row.ownMix;
+  const ownMix = first.row.tankEntry === 'mix';
   const quiet = tank.includes(boxed) && !ownMix && tank.length > 1;
   const ask = (words) => (names ? `${words}: ${names}` : words);
   return (

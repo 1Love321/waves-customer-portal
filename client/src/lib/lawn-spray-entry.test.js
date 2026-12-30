@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { entryRecord, fromDraft, heirOf, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, isPastRate, recordedSqft, sizeKept, sqftBox, stampEntries, withEntries, withGallonsArea } from './lawn-spray-entry';
 
 const row = (productId, category, extra = {}) => ({ productId, product: { category, name: productId }, method: 'broadcast_spray', ...extra });
 
@@ -65,6 +65,22 @@ describe('working out the other two', () => {
     expect(heirOf(sizeless, sizeless[0])).toBeNull();
     expect(kept.treatedSqft).toBe(125);
     expect(entryRecord(kept)).toEqual({ entered: 'amount', typed: [], gallons: 0.25, estimatedSqft: 125 });
+  });
+
+  test('worked-out feet past the lawn are past the rate however little; only offered gallons have room for their rounding', () => {
+    const feet = { areaWorked: true, treatedSqft: 5200 };
+    expect(isPastRate({ ...feet, tankEntry: 'gallons', gallonsOther: true }, 5000)).toBe(true);
+    expect(isPastRate({ ...feet, tankEntry: 'amount' }, 5000)).toBe(true);
+    expect(isPastRate({ ...feet, tankEntry: 'gallons' }, 5000)).toBe(false);
+    expect(isPastRate({ ...feet, tankEntry: 'amount', treatedSqft: 5000.0000001 }, 5000)).toBe(false);
+  });
+
+  test('a product that leaves its tank does not take along a number that was replaced', () => {
+    const A = row('A', 'herbicide', { entered: 'amount', enteredSeq: 1, totalAmount: '3', amountEntered: true, amountPicked: true });
+    const B = row('B', 'herbicide', { entered: 'amount', enteredSeq: 2, totalAmount: '1', amountEntered: true, amountPicked: true });
+    const moved = (a, b) => stampEntries([a, b], [{ ...a, method: 'spot_treatment' }, b])[0];
+    expect(moved(A, B)).toMatchObject({ totalAmount: '', entered: '' });
+    expect(moved({ ...A, enteredSeq: 3 }, B)).toMatchObject({ totalAmount: '3', entered: 'amount' });
   });
 
   test('an older draft with an amount and a size entered apart keeps both', () => {

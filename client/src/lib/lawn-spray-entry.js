@@ -42,9 +42,30 @@ const numbersOf = ({ entered, enteredSeq, treatedSqft, sprayedGallons, gallonsOt
 const sizeEntered = (row) => ['gallons', 'sqft'].includes(entryKind(row));
 const latest = (rows) => rows.reduce((last, row) => (!last || (row.enteredSeq || 0) > (last.enteredSeq || 0) ? row : last), null);
 
+// What turning Different mix on changes in a row, and turning it off untouched puts back.
+const MIX_CHANGES = ['totalAmount', 'amountUnit', 'fromPlan', 'rateChanged', 'amountByHand', 'amountFilled', 'amountEntered', 'amountPicked', 'amountCarried', 'tankSize', 'treatedSqft', 'sprayedGallons', 'gallonsOther', 'entered', 'enteredSeq'];
+
+// `entering: 'mix'` marks the switch itself. Anything entered in the tank after it, or a product that joins or leaves, and there is no going back.
+function withWayBack(before, after, rows) {
+  const isEdited = (row) => {
+    const [was, now] = [sameProduct(before, row), sameProduct(rows, row)];
+    if (!was || !now || tankOrOwn(was) !== tankOrOwn(now)) return true;
+    return !!was.ownMix === !!now.ownMix && was.enteredSeq !== now.enteredSeq;
+  };
+  const edited = new Set([...before, ...rows].filter(isEdited).map(tankOrOwn));
+  return rows.map((row) => {
+    const was = sameProduct(before, row);
+    if (sameProduct(after, row).entering === 'mix') return { ...row, beforeMix: Object.fromEntries(MIX_CHANGES.map((key) => [key, was[key] ?? ''])) };
+    if (!row.beforeMix) return row;
+    if (edited.has(tankOrOwn(row))) return { ...row, beforeMix: null };
+    return row.ownMix ? row : { ...row, ...row.beforeMix, beforeMix: null };
+  });
+}
+
 /**
  * The rows after a change, each one that was entered marked with what (`entered`) and when (`enteredSeq`). Gallons or square feet entered
- * for a tank stay with it when the product they were entered on leaves; a product that moves to a tank with its own takes those.
+ * for a tank stay with it when the product they were entered on leaves; a product that moves to a tank with its own takes those, and
+ * leaves behind a number that something entered later had replaced.
  * `entering`: what a box is setting, so the number it already held counts as entered again.
  */
 export function stampEntries(before, after) {
@@ -57,15 +78,16 @@ export function stampEntries(before, after) {
   const movedFrom = (row) => { const now = sameProduct(rows, row); return !now || tankKeyOf(now) !== tankKeyOf(row); };
   const gone = before.filter((row) => tankKeyOf(row) && sizeEntered(row) && movedFrom(row));
   const arrived = (row) => { const was = sameProduct(before, row); return !!was && tankKeyOf(was) !== tankKeyOf(row); };
-  return rows.map((row) => {
+  const replaced = (row) => !row.ownMix && before.some((other) => other.productId !== row.productId && tankKeyOf(other) === tankKeyOf(sameProduct(before, row)) && (other.enteredSeq || 0) > (row.enteredSeq || 0));
+  return withWayBack(before, after, rows.map((row) => {
     const key = tankKeyOf(row);
     const mates = rows.filter((other) => other !== row && key && tankKeyOf(other) === key);
     if (arrived(row) && entryKind(row)) {
-      return mates.some(entryKind) || !key ? { ...row, ...NO_AMOUNT, ...NO_SIZE, entered: '', ownMix: false } : { ...row, ownMix: false };
+      return mates.some(entryKind) || !key || replaced(row) ? { ...row, ...NO_AMOUNT, ...NO_SIZE, entered: '', ownMix: false } : { ...row, ownMix: false };
     }
     const left = latest(gone.filter((other) => key && tankKeyOf(other) === key));
     return left && (!entryKind(row) || (left.enteredSeq || 0) > (row.enteredSeq || 0)) ? { ...row, ...numbersOf(left) } : row;
-  });
+  }));
 }
 
 // What an amount comes to: the square feet at the product's rate, and the gallons at its strength. Null when that is not on file.
@@ -155,8 +177,14 @@ export function tankGallons(row, asEntered) {
   return gallons && gallons !== asEntered ? rounded(gallons, 100) : gallons;
 }
 
-/** Whether the square feet are more than the lawn has. */
-export const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
+// Only the gallons offered are rounded: any other worked-out feet past the lawn's own are really past it.
+const isOffered = (row) => row.tankEntry === 'gallons' && !row.gallonsOther;
+
+/** Whether worked-out square feet are more than the lawn has, so it got more than the normal rate. */
+export const isPastRate = (row, lawnSqft) => !!row.areaWorked && lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (isOffered(row) ? OVER_LAWN : 1.0001);
+
+/** Whether the square feet are enough over the lawn's to say so. */
+const isOverLawn = (row, lawnSqft) => lawnSqft > 0 && treatedSqftOf(row) > lawnSqft * (row.areaWorked ? OVER_LAWN : 1);
 
 /**
  * The square feet that go on the record for what was put down. Worked-out feet always come to exactly the normal rate, so any past the
@@ -195,7 +223,7 @@ export function entryRecord(row) {
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
     const amount = { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount };
-    return { ownMix: true, ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), ...(row.tankEntry === 'sqft' && { treatedSqft: row.treatedSqft }) };
+    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), ...(row.tankEntry === 'sqft' && { treatedSqft: row.treatedSqft }) };
   }
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };

@@ -149,7 +149,7 @@ import { grassWarningsForProduct } from '../../lib/lawn-product-grass-warnings';
 import { surfactantSpotPlan, tankWarningsForRow } from '../../lib/lawn-tank-warnings';
 import { MAX_GALLONS, convertAmount, gallonsDose, gallonsOf, isGallonSpot, withLawnGallons } from '../../lib/lawn-weed-gallons';
 import { inSharedWater, surfactantOf, takesSurfactant, tankKeyOf, withSurfactantMethod } from '../../lib/lawn-product-tabs';
-import { entryRecord, fromDraft, heirOf, isOverLawn, ownMixPatch, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
+import { entryRecord, fromDraft, heirOf, isPastRate, ownMixPatch, recordedSqft, sizeKept, sqftBox, stampEntries, tankGallons, withEntries, withGallonsArea } from '../../lib/lawn-spray-entry';
 import LawnProductTabs from './LawnProductTabs';
 import { areaRateOf, tankRateOf } from '../../lib/spray-gallons';
 import { MOST_LAWN_GALLONS, atLawnSize, dialText, inUsageUnit, lawnRateText, lawnSizeWarnings, lawnTank, rateWorkedOut, spotAmountText, treatedSqftOf, visitLawnSqft } from '../../lib/lawn-sheet-rows';
@@ -1065,7 +1065,7 @@ function workedRows(stored, { lawnSqft, wholeLawn, spotRules, weedMix }) {
     const shown = inUsageUnit(row);
     return surfactantSpotPlan(row) ? row.derivedRate : { ...rateWorkedOut(shown, lawnSqft), unit: shown.amountUnit };
   };
-  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (row.areaWorked && isOverLawn(row, lawnSqft) ? { ...row, derivedRate: overRate(row), rateChanged: true } : row));
+  return withGallonsArea(sized.map((row) => withDerivedAmount(row, lawnSqft))).map((row) => (isPastRate(row, lawnSqft) ? { ...row, derivedRate: overRate(row), rateChanged: true } : row));
 }
 
 // A row as the sheet reads, checks and sends it: its figured amount in place
@@ -2196,7 +2196,7 @@ function sqftBoxOf(row, lawnSqft) {
 function rateLine(row, { shown, over, lawnSqft }) {
   const area = requirementOf(row)?.unit === 'sqft' ? recordedSqft(row, areaOf(row, lawnSqft), lawnSqft) : null;
   // Worked-out feet come from the rate, so the rate shown is that one, not the amount divided back.
-  const putDown = (row.areaWorked && !over && areaStrengthOf(row)) || rateOf(row) || rateWorkedOut(shown, area);
+  const putDown = (row.areaWorked && !isPastRate(row, lawnSqft) && areaStrengthOf(row)) || rateOf(row) || rateWorkedOut(shown, area);
   const ownArea = area && area !== lawnSqft && !row.tankEntry ? `Planned area, ${area.toLocaleString('en-US')} sq ft` : '';
   // Past the whole lawn, the rate is what the lawn's own square feet got.
   const onLawn = over && area === lawnSqft ? `${lawnRateText(shown, putDown)} on ${area.toLocaleString('en-US')}` : lawnRateText(shown, putDown);
@@ -2267,13 +2267,20 @@ function ProductsSection({ ctx, request, newSod = null, weedMix, gov, rows, prod
     if (heir) updateRow(heir.productId, sizeKept(gone));
   };
   const taps = useProductTaps({ ctx, catalog, products, surfactant, handOver });
-  const onRow = ({ row }, patch) => { if ('method' in patch) handOver(row.productId); updateRow(row.productId, patch); };
+  const onRow = ({ row }, patch) => { updateRow(row.productId, patch); if ('method' in patch) handOver(row.productId); };
+  // The products of a tank. Amounts said for them that do not agree are a mix of their own from here on, until it is taken off.
+  const mixOf = ({ row }) => {
+    const tank = entries.filter((entry) => entry.row === row || (tankKeyOf(row) && tankKeyOf(entry.row) === tankKeyOf(row)));
+    if (row.tankEntry === 'mix' && !row.ownMix) tank.forEach((entry) => updateRow(entry.row.productId, { ownMix: true }));
+    return tank;
+  };
+  const enter = (entry, patch) => { mixOf(entry); updateRow(entry.row.productId, patch); };
   // Whichever is entered last works out the other two for its whole tank (lawn-spray-entry.js).
-  const onGallons = ({ row }, patch) => updateRow(row.productId, { gallonsOther: !!row.gallonsOther, ...patch, amountPicked: true, entering: 'gallons' });
-  const onArea = ({ row }, treatedSqft) => updateRow(row.productId, { treatedSqft, amountPicked: true, entering: 'sqft' });
-  const onAmount = ({ row, shown: usage }, patch) => updateRow(row.productId, { amountUnit: usage.amountUnit, amountPicked: true, entering: 'amount', ...patch });
+  const onGallons = (entry, patch) => enter(entry, { gallonsOther: !!entry.row.gallonsOther, ...patch, amountPicked: true, entering: 'gallons' });
+  const onArea = (entry, treatedSqft) => enter(entry, { treatedSqft, amountPicked: true, entering: 'sqft' });
+  const onAmount = (entry, patch) => enter(entry, { amountUnit: entry.shown.amountUnit, amountPicked: true, entering: 'amount', ...patch });
   // Every product in the tank, one that is not entered in gallons too.
-  const onOwnMix = ({ row }, on) => entries.filter((entry) => entry.row === row || (tankKeyOf(row) && tankKeyOf(entry.row) === tankKeyOf(row)))
+  const onOwnMix = (first, on) => mixOf(first)
     // Back to one answer: the amount typed last is the last one put back, so it is the one that stands.
     .sort((a, b) => (a.row.enteredSeq || 0) - (b.row.enteredSeq || 0))
     .forEach((entry) => updateRow(entry.row.productId, ownMixPatch(entry, on)));

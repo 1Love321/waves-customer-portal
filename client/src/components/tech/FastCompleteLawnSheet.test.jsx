@@ -2733,6 +2733,19 @@ describe('weed spots and the spot area', () => {
       expect([cardAmount('Blind Herbicide'), cert()]).toEqual(['4 fl oz', '2 fl oz']);
     });
 
+    test('Different mix on and off again with nothing entered leaves everything as it was', async () => {
+      await joined();
+      typeAmount('Blind Herbicide', '3');
+      const was = [cardAmount('Blind Herbicide'), cert()];
+      const box = () => screen.getByRole('switch', { name: /^Different mix/ });
+      fireEvent.click(box());
+      fireEvent.click(box());
+      expect([cardAmount('Blind Herbicide'), cert()]).toEqual(was);
+      await analyzeAndComplete();
+      expect(sentProduct(P_BLIND).sprayEntry).toMatchObject({ entered: 'amount', typed: ['amount'] });
+      expect(sentProduct(P_CERT).sprayEntry).toMatchObject({ entered: 'amount', typed: [] });
+    });
+
     test('Different mix does not bring back an amount that was emptied', async () => {
       await joined();
       typeAmount('Blind Herbicide', '3');
