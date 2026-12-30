@@ -474,6 +474,7 @@ postgres('one text for a run of homes', () => {
     // Owner 2026-12-30: "Yes, one arrival should mark both. There should only be one text message for en route, on site".
     describe('two at one home', () => {
       const { setTechJobStatus } = require('../services/tech-status');
+      const PEOPLE = { GATE_CALL_GIVEN_VISIT_TEXTS: 'true', GATE_ONSITE_CONTACT_AUTO_TEXTS: 'true' };
       const read = (row) => mockPg('scheduled_services').where({ id: row.id }).first();
       // 8:00 and 1:00 at one home, linked by hand, with another customer's stop between.
       const pair = async (more = {}) => {
@@ -515,6 +516,21 @@ postgres('one text for a run of homes', () => {
         expect(await states(rows)).toEqual(['on_property', 'on_property']);
         await onSite(rows[1]); await onSite(rows[0]); await onSite(rows[1]);
         expect(sentFor('tech_arrived')).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
+      });
+
+      test('a person named for the other job alone still gets their own on-the-way text; one named for both gets one', async () => {
+        const rows = await pair();
+        const named = (row, first, phone) => mockPg('visit_text_recipients').insert({ scheduled_service_id: row.id, customer_id: rows.customer.id,
+          first_name: first, phone_key: phone.slice(-10), phone_e164: phone, consent_version: 'test' });
+        await named(rows[0], 'Amy', '+19415550171'); await named(rows[1], 'Amy', '+19415550171'); await named(rows[1], 'Bob', '+19415550172');
+        Object.assign(process.env, PEOPLE);
+        try {
+          await enRoute(rows[0]); await enRoute(rows[1]);
+          const to = sendCustomerMessage.mock.calls.map(([m]) => m).filter((m) => /is on the way/.test(m.body)).map((m) => m.to);
+          expect(to.filter((phone) => phone === '+19415550171')).toHaveLength(1);
+          expect(to.filter((phone) => phone === '+19415550172')).toHaveLength(1);
+          expect(to).toHaveLength(3);
+        } finally { Object.keys(PEOPLE).forEach((g) => delete process.env[g]); }
       });
 
       test('driving past marks neither', async () => {

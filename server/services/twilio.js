@@ -140,7 +140,7 @@ async function dispatchAdminOnSiteEnRoute({ scheduledServiceId, customerId, tech
   if (callbackNumberHoldActive === true || (typeof holdFn === 'function' && await holdFn(scheduledServiceId))) return;
   const origin = publicPortalUrl();
   const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: (t) => buildVisitRecipientTrackUrl(origin, t) };
-  await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [], adminOnSiteOnly: true, context, coveredPhones });
+  await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [...(coveredPhones || [])], adminOnSiteOnly: true, context, coveredPhones });
 }
 
 // Who among the people named for one visit gets its on-the-way text. A quiet home that speaks for its run of homes
@@ -158,7 +158,7 @@ async function dispatchVisitPeopleEnRoute({ scheduledServiceId, customerId, tech
     if (await require('./appointment-reminders').callbackNumberHoldActiveForVisit?.(scheduledServiceId)) return;
     const origin = publicPortalUrl();
     const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: (t) => buildVisitRecipientTrackUrl(origin, t) };
-    await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [], context, coveredPhones });
+    await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [...(coveredPhones || [])], context, coveredPhones });
   } catch (err) {
     logger.error(`[twilio] on-the-way text to the people named for visit ${scheduledServiceId} failed: ${err.message}`);
   }

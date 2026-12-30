@@ -476,6 +476,9 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
       } catch (err) {
         logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
       }
+      // The people named for a sibling alone were not on the customer's one text: each still gets their own.
+      const { _enRouteCtx: ctx } = result;
+      for (const id of ctx ? sibSync.siblingIds : []) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: true });
     }
   }
 }

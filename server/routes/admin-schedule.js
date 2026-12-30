@@ -8061,8 +8061,7 @@ router.get('/', async (req, res, next) => {
     // order badge can break a window-start tie by drive-time proximity to
     // the previous stop, instead of booking order. Nothing is written to the
     // DB and no stop is physically reordered here — `enriched` (and every
-    // response field built from it) keeps its DB-query order; only the new
-    // `displayOrder` field is added, in place. Linked jobs first: at one home they sit together.
+    // response field built from it) keeps its DB-query order; only `displayOrder` is added. Linked jobs first: they sit together.
     await attachLinkedJobs(enriched);
     Object.values(byTech).forEach((tech) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(tech.services));
 
@@ -8606,8 +8605,7 @@ router.get('/week', async (req, res, next) => {
       });
     }
 
-    // The day feed's display-only order, per tech per day. Coordinates come from the raw rows.
-    await attachLinkedJobs(days.flatMap((day) => day.services));
+    await attachLinkedJobs(days.flatMap((day) => day.services)); // then the day feed's display-only order; coordinates from the raw rows
     days.forEach((day) => require('../services/schedule-tie-proximity').stampTieProximityDisplayOrder(day.services, allServices));
 
     // Attach the office-point rain chance to each day (number|null). The NWS
