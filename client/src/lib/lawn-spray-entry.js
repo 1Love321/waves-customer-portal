@@ -218,12 +218,12 @@ export function entryRecord(row) {
 /**
  * The change that lets a tank's amounts and gallons be entered apart, or puts the tank back to one answer. The amounts start at what
  * their boxes show, still as worked out (`amountCarried`). Gallons and square feet nobody entered do not come along: they would be
- * recorded as sprayed and as measured.
+ * recorded as sprayed and as measured. A granule keeps the lawn's square feet it was going down on.
  */
 export function ownMixPatch({ row, shown, gallons, sqft, strong }, on) {
   if (on) {
     const amount = { totalAmount: shown.totalAmount, amountUnit: shown.amountUnit, amountPicked: true, amountCarried: !row.typedAmount };
-    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), ...(row.tankEntry === 'sqft' && { treatedSqft: row.treatedSqft }) };
+    return { ownMix: true, entering: 'mix', ...amount, ...NO_SIZE, ...(row.tankEntry === 'gallons' && { sprayedGallons: row.sprayedGallons }), treatedSqft: tankKeyOf(row) ? (row.tankEntry === 'sqft' && row.treatedSqft) || '' : sqft?.value || '' };
   }
   const entered = gallonsOf({ sprayedGallons: gallons }, MOST_LAWN_GALLONS) ? 'gallons' : (sqft?.value && 'sqft') || (row.typedAmount ? 'amount' : '');
   return { ownMix: false, entered, ...(strong && entered !== 'amount' && NO_AMOUNT), ...(entered === 'gallons' && { treatedSqft: '' }) };

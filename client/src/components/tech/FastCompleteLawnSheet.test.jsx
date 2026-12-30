@@ -1008,13 +1008,21 @@ describe('products', () => {
     expect(amountBlock('Green Granules').textContent).toContain('3 lb per 1,000 sq ft · Dial 10½, walk 8 ft apart');
     // Another setting on the same lawn: the pounds and the square feet stand apart, and the rate is what they come to.
     fireEvent.click(screen.getByRole('switch', { name: 'Different rate: Green Granules' }));
-    // The lawn's size was not entered, so it does not come along as if it were.
-    expect(sqftTreated('Green Granules').value).toBe('');
-    fireEvent.change(sqftTreated('Green Granules'), { target: { value: '5000' } });
     typeAmount('Green Granules', '11.5');
+    expect(sqftTreated('Green Granules').value).toBe('5000');
     expect(amountBlock('Green Granules').textContent).toContain('2.3 lb per 1,000 sq ft · Dial 9½');
     typeAmount('Green Granules', '25');
     expect(amountBlock('Green Granules').textContent).not.toContain('Dial');
+  });
+
+  test('Different rate on and off again with nothing entered keeps the plan\'s own pounds, not the catalog\'s', async () => {
+    await openSheet({ request: makeRequest({ ctx: plannedOne('granular_broadcast', { productId: P_GRANULE, name: 'Green Granules', amount: 20, amountUnit: 'lb' }) }), props: { catalog: RATED } });
+    tapCard('Green Granules');
+    const was = cardAmount('Green Granules');
+    const box = () => screen.getByRole('switch', { name: 'Different rate: Green Granules' });
+    fireEvent.click(box());
+    fireEvent.click(box());
+    expect([was, cardAmount('Green Granules')]).toEqual(['20 lb', '20 lb']);
   });
 
   test('a tiny liquid dose is rounded once, to the record\'s precision, and still recorded (never zeroed by a two-decimal pre-round)', async () => {
