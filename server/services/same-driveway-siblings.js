@@ -116,19 +116,20 @@ async function loadSameHomeRows(conn, primaryRow, { excludeHeld = false } = {}) 
 
 // The open jobs that go with `primaryRow`: those linked with it and, unless `linkedOnly` (any signal but a technician's own
 // tap), those in its driveway bucket. `linkedIds` are the linked ones. A failed read of the links leaves the bucket alone.
-// `textFailed`: the first job's on-the-way text did not go out, so its linked jobs are left out: their own En route texts.
-async function openSiblings(conn, primaryRow, statuses, { linkedOnly = false, textFailed = false } = {}) {
+// `textOpen`: the first job's on-the-way text was not settled by this tap, so its linked jobs are left out (with the links
+// unreadable, every job): their own En route texts.
+async function openSiblings(conn, primaryRow, statuses, { linkedOnly = false, textOpen = false } = {}) {
   const rows = await loadSameHomeRows(conn, primaryRow, { excludeHeld: true });
   const near = linkedOnly ? [] : bucketSiblingsOf(primaryRow, rows, statuses);
   const open = rows.filter((row) => String(row.id) !== String(primaryRow.id) && statuses.includes(row.status));
   if (!open.length) return { siblings: near, linkedIds: [] };
   try {
     const linkedIds = await require('./linked-day-arrival').linkedIdsToWatch(conn, primaryRow.technician_id, primaryRow.id);
-    const goes = (row) => (linkedIds.includes(row.id) ? !textFailed : near.includes(row));
+    const goes = (row) => (linkedIds.includes(row.id) ? !textOpen : near.includes(row));
     return { siblings: open.filter(goes), linkedIds };
   } catch (err) {
     logger.warn(`[same-driveway] linked jobs unreadable for ${primaryRow.id}: ${err.message}`);
-    return { siblings: near, linkedIds: [] };
+    return { siblings: textOpen ? [] : near, linkedIds: [] };
   }
 }
 
@@ -151,7 +152,7 @@ function buildSiblingTransitionOpts(primaryRow, sib, kind, { actorType = 'tech',
     actorId: actorId || null,
     _visitSibling: true,
     expectTechnicianId: primaryRow.technician_id,
-    expect: { visitId: '', scheduledDate: expectScheduledDateOf(sib), status: sib.status },
+    expect: { visitId: '', scheduledDate: expectScheduledDateOf(sib), status: sib.status, propertyId: primaryRow.property_id },
   };
   if (kind === 'en_route') {
     return { ...baseOpts, syncOperationalStatus: true, suppressCustomerSms: true };
@@ -163,13 +164,13 @@ const OPEN_STATUSES_BY_KIND = { en_route: EN_ROUTE_OPEN_STATUSES, on_site: ON_SI
 
 // `onlyIds`: the jobs a confirmation card listed; no other one moves.
 async function syncSameDrivewaySiblings(primaryRow, kind, {
-  actorType = 'tech', actorId = null, db = defaultDb, transition = null, linkedOnly, textFailed, onlyIds,
+  actorType = 'tech', actorId = null, db = defaultDb, transition = null, linkedOnly, textOpen, onlyIds,
 } = {}) {
   const statuses = OPEN_STATUSES_BY_KIND[kind];
   if (!primaryRow || primaryRow.visit_id || !statuses) return { siblingIds: [] };
   let found;
   try {
-    found = await openSiblings(db, primaryRow, statuses, { linkedOnly, textFailed });
+    found = await openSiblings(db, primaryRow, statuses, { linkedOnly, textOpen });
   } catch (err) {
     logger.warn(`[same-driveway] candidate lookup failed for ${primaryRow.id}: ${err.message}`);
     return { siblingIds: [] };

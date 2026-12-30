@@ -104,7 +104,7 @@ describe('same-driveway-siblings (PR 1A)', () => {
         expectTechnicianId: 'tech-1',
         syncOperationalStatus: true,
         suppressCustomerSms: true,
-        expect: { visitId: '', scheduledDate: '2026-12-04', status: 'confirmed' },
+        expect: { visitId: '', scheduledDate: '2026-12-04', status: 'confirmed', propertyId: 'prop-1' },
       });
 
       const resOnSite = await syncSameDrivewaySiblings(primary, 'on_site', {
@@ -121,8 +121,19 @@ describe('same-driveway-siblings (PR 1A)', () => {
         expectTechnicianId: 'tech-1',
         _visitSibling: true,
         suppressArrivalSms: true,
-        expect: { visitId: '', scheduledDate: '2026-12-04', status: 'confirmed' },
+        expect: { visitId: '', scheduledDate: '2026-12-04', status: 'confirmed', propertyId: 'prop-1' },
       });
+    });
+
+    it('with the text still open and the links unreadable, marks nobody', async () => {
+      const markEnRoute = jest.fn(async () => ({ ok: true }));
+      const spy = jest.spyOn(require('../services/linked-day-arrival'), 'linkedIdsToWatch').mockRejectedValue(new Error('down'));
+      const sync = (textOpen) => syncSameDrivewaySiblings(base, 'en_route', {
+        db: dbReturning([base, { ...base, id: 'near', status: 'confirmed' }]), transition: { markEnRoute }, textOpen,
+      });
+      expect((await sync(true)).siblingIds).toEqual([]);
+      expect((await sync(false)).siblingIds).toEqual(['near']);
+      spy.mockRestore();
     });
 
     it('never advances held siblings, non-transitive outside-bucket rows, or rows refused by canonical hold/stale guards', async () => {

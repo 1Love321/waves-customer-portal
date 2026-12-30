@@ -422,13 +422,13 @@ function enRouteOutcome(result) {
   return result.success ? 'sent' : 'retry';
 }
 
-async function finalizeEnRouteOnSite(svc, { senderRan, coveredByRun, coveredPhones, techName, etaMinutes }) {
+async function finalizeEnRouteOnSite(svc, { senderRan, coveredByRun, coveredPhones, techName, etaMinutes, noTrackLink }) {
   if (coveredByRun) {
-    await TwilioService.dispatchVisitPeopleEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones });
+    await TwilioService.dispatchVisitPeopleEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones, noTrackLink });
   }
   if (!coveredPhones) return null;
   if (!senderRan) {
-    await TwilioService.dispatchAdminOnSiteEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones });
+    await TwilioService.dispatchAdminOnSiteEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones, noTrackLink });
   }
   return { techName, etaMinutes, coveredPhones };
 }
@@ -465,10 +465,10 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
     return;
   }
   if (!row || row.visit_id) return;
-  // Not sent now, nor stamped as sent before (another tap after a failed text).
-  const textFailed = kind === 'en_route' && (smsOutcome === 'retry' || (smsOutcome === 'already_handled' && !row.track_sms_sent_at));
+  // Only the tap that settled the text marks linked jobs En route; after any other, their own En route does it all.
+  const textOpen = kind === 'en_route' && !['sent', 'covered', 'suppressed'].includes(smsOutcome);
   const { siblingIds, linkedIds } = await syncSameDrivewaySiblings(row, kind, {
-    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed, onlyIds: onlySiblingIds,
+    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textOpen, onlyIds: onlySiblingIds,
   });
   if (!siblingIds.length) return;
   result.sameDrivewaySiblingsMoved = siblingIds.length;
@@ -485,9 +485,10 @@ async function settleQuietSiblings(row, linkedIds, ctx, smsOutcome) {
   }
   if (!ctx) return;
   // The people named for a linked job alone were not on the customer's one text: each still gets their own. When that text
-  // was stopped (settings, or nobody to text), only an on-site contact does, as for the first job.
+  // was stopped (settings, or nobody to text), only an on-site contact does, as for the first job. No tracker link: it
+  // would show the truck only while their own job is the current one.
   const told = ['sent', 'covered'].includes(smsOutcome);
-  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: told });
+  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: told, noTrackLink: true });
 }
 
 /**
@@ -675,16 +676,27 @@ function matchesExpectedTechnician(row, opts) {
   return !opts.expectTechnicianId || String(row?.technician_id || '') === String(opts.expectTechnicianId);
 }
 
+// A sibling row that is no longer the one the fan-out read: rescheduled, detached, or moved to another home (`propertyId`,
+// sent for jobs at one home only).
+function siblingStateChanged(svc, opts) {
+  const e = opts._visitSibling && opts.expect;
+  if (!e) return false;
+  return String(svc.visit_id || '') !== String(e.visitId || '')
+    || (scheduledDayOf(svc) || '') !== String(e.scheduledDate || '')
+    || String(svc.status) !== String(e.status)
+    || Boolean(e.propertyId && String(svc.property_id || '') !== String(e.propertyId));
+}
+
+// The same home and technician again, in the write itself.
+function fenceFlip(flip, opts) {
+  if (opts.expectTechnicianId) flip.where('technician_id', opts.expectTechnicianId);
+  if (opts.expect?.propertyId) flip.where('property_id', opts.expect.propertyId);
+  return flip;
+}
+
 function enRouteExpectFailure(svc, opts) {
   if (!matchesExpectedTechnician(svc, opts)) return 'technician_changed';
-  if (opts._visitSibling && opts.expect) {
-    const e = opts.expect;
-    if (String(svc.visit_id || '') !== String(e.visitId || '')
-        || (scheduledDayOf(svc) || '') !== String(e.scheduledDate || '')
-        || String(svc.status) !== String(e.status)) {
-      return 'sibling_state_changed';
-    }
-  }
+  if (siblingStateChanged(svc, opts)) return 'sibling_state_changed';
   return null;
 }
 
@@ -693,8 +705,7 @@ function enRouteFlipQuery(trx, { serviceId, svc, opts, staleFlipClears, now }) {
     .where({ id: serviceId, track_state: 'scheduled' })
     .where('status', svc.status)
     .where('scheduled_date', svc.scheduled_date);
-  if (opts.expectTechnicianId) flip.where('technician_id', opts.expectTechnicianId);
-  return flip.update({ ...staleFlipClears, track_state: 'en_route', en_route_at: now, updated_at: now });
+  return fenceFlip(flip, opts).update({ ...staleFlipClears, track_state: 'en_route', en_route_at: now, updated_at: now });
 }
 
 async function markEnRouteCore(serviceId, opts = {}) {
@@ -1138,14 +1149,7 @@ async function markOnProperty(serviceId, opts = {}) {
   // Visit-sibling expected-state fence (codex #3603 r9): a fan-out write
   // for a row that no longer is the row the fan-out locked (rescheduled /
   // detached in between) is refused rather than applied to the new attempt.
-  if (opts._visitSibling && opts.expect) {
-    const e = opts.expect;
-    if (String(svc.visit_id || '') !== String(e.visitId || '')
-        || (scheduledDayOf(svc) || '') !== String(e.scheduledDate || '')
-        || String(svc.status) !== String(e.status)) {
-      return { ok: false, reason: 'sibling_state_changed' };
-    }
-  }
+  if (siblingStateChanged(svc, opts)) return { ok: false, reason: 'sibling_state_changed' };
 
   if (svc.cancelled_at) return { ok: false, reason: 'already_cancelled' };
   // A technician's own start passes expectTechnicianId: a reassignment that
@@ -1294,8 +1298,7 @@ async function markOnProperty(serviceId, opts = {}) {
     const updated = await flipUnlessStreetLevelHeld(serviceId, (trx) => {
       const flip = trx('scheduled_services')
         .where({ id: serviceId, status: svc.status, scheduled_date: svc.scheduled_date ?? null });
-      if (opts.expectTechnicianId) flip.where('technician_id', opts.expectTechnicianId);
-      return applyTrackLifecycleCas(flip.whereIn('track_state', ['scheduled', 'en_route']), svc)
+      return applyTrackLifecycleCas(fenceFlip(flip, opts).whereIn('track_state', ['scheduled', 'en_route']), svc)
         .update({
           track_state: 'on_property',
           ...onSiteUpdates,

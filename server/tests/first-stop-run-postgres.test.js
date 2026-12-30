@@ -535,6 +535,8 @@ postgres('one text for a run of homes', () => {
           expect(toldOnTheWay().filter((to) => to === AMY)).toHaveLength(1);
           expect(toldOnTheWay().filter((to) => to === BOB)).toHaveLength(1);
           expect(toldOnTheWay()).toHaveLength(3);
+          // Bob's tracker could not show the truck while the first job is the current one.
+          expect(sendCustomerMessage.mock.calls.map(([m]) => m).find((m) => m.to === BOB).body).not.toMatch(/Track live/);
         });
 
       test('a person named for a job the office unlinked is not told by the first job\'s tap', async () => {
@@ -595,6 +597,19 @@ postgres('one text for a run of homes', () => {
           expect(await ask(rows[0], await ask(rows[0]))).toMatchObject({ success: true });
           expect(await states(rows)).toEqual(['en_route', 'en_route']);
         });
+      });
+
+      test('a job moved to another home while the first one is marked stays as it is', async () => {
+        const rows = await pair();
+        const marked = [];
+        for (const mark of [TrackTransitions.markEnRoute, TrackTransitions.markOnProperty]) {
+          const { status, scheduled_date: date } = await read(rows[1]);
+          const day = require('../utils/date-only').dateOnlyString(date);
+          marked.push(await mark(rows[1].id, { _visitSibling: true, suppressCustomerSms: true, suppressArrivalSms: true, expectTechnicianId: tech,
+            expect: { visitId: '', scheduledDate: day, status, propertyId: rows.customer.props[1] } }));
+        }
+        expect(marked).toEqual([{ ok: false, reason: 'sibling_state_changed' }, { ok: false, reason: 'sibling_state_changed' }]);
+        expect(await states(rows)).toEqual(['scheduled', 'scheduled']);
       });
 
       test('driving past marks neither', async () => {
