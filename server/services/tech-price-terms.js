@@ -46,19 +46,21 @@ function raisesFrom(raw) {
   )));
 }
 
-// A credit on one service, where this estimate holds it. One kept only with the priced result is given again: a free
-// service at whatever it now costs, any other for the dollars it was.
+// A credit on one service, where this estimate holds it. One kept only with the priced result is given again: a service the
+// list gives free, at whatever it now costs; any other for the dollars asked for, never more.
 function creditsOf(data) {
   const lists = (from) => [from?.serviceSpecificDiscounts, from?.serviceSpecificCredits];
   const held = (all) => all.find((list) => Array.isArray(list) && list.length);
   const priced = held([data.engineResult?.summary, data.result, data.result?.totals].flatMap(lists)) || [];
-  const free = (service) => {
-    const rows = (data.engineResult?.lineItems || []).filter((line) => line?.service === service);
-    return rows.length > 0 && rows.every((line) => line.serviceSpecificDiscountApplied === true);
-  };
+  // The engine calls every credit free_service unless told otherwise, so its name alone proves nothing.
+  const free = ({ service, presetKey, discountType, amount, requestedAmount }) => Boolean(presetKey) && discountType === 'free_service'
+    && cents(requestedAmount ?? amount) === cents(amount)
+    && (data.engineResult?.lineItems || []).some((line) => line?.service === service && line.serviceSpecificDiscountApplied === true);
   return held([data.engineRequest?.options, data.engineInputs].flatMap(lists))
-    || priced.filter((credit) => Number(credit?.amount) > 0)
-      .map(({ amount, requestedAmount: _r, capped: _c, capReason: _cr, serviceLineId: _s, ...credit }) => ({ ...credit, ...(free(credit.service) ? {} : { requestedAmount: amount }) }));
+    || priced.filter((credit) => Number(credit?.amount) > 0).map((credit) => {
+      const { amount, requestedAmount = amount, capped: _c, capReason: _cr, serviceLineId: _s, ...rest } = credit;
+      return free(credit) ? rest : { ...rest, requestedAmount };
+    });
 }
 
 // What the office reviews an AI draft by. It stays flagged after a technician's save, until somebody checks it at the send.

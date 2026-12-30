@@ -561,14 +561,15 @@ async function reconcilePublishedGroupSiblings(estimate, ordinaryGroupExpiry) {
 
 // What delivery's assertEstimateSendable refuses on a never-issued sibling, so the schedule hears it now (pre-push P1):
 // a barrel tile roof with no eave footage, or a termite station count nobody checked.
-function unreadySiblingCode(sibling) {
+function unreadySiblingCode(sibling, homesReviewed) {
   const data = parseEstimateData(sibling.estimate_data);
   if (data?.proposal?.enabled !== true && estimateNeverIssued(sibling)
     && require('../services/estimate-roof-style-replay').estimateHasUnmeasuredBarrelExclusion(data)) return 'BARREL_EAVE_FOOTAGE_REQUIRED';
-  return require('../services/termite-bait-length-source').siblingBaitUnchecked(sibling, data) ? 'BAIT_COUNT_UNCHECKED' : null;
+  // `homesReviewed`: a technician's check named every home, at the versions the group lock compared.
+  return homesReviewed !== true && require('../services/termite-bait-length-source').siblingBaitUnchecked(sibling, data) ? 'BAIT_COUNT_UNCHECKED' : null;
 }
 
-async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend = false, forUpdate = false, sendAt = null } = {}) {
+async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend = false, forUpdate = false, sendAt = null, homesReviewed } = {}) {
   if (!estimate?.estimate_group_id) return null;
   // Two sets are judged (never re-claimed): the PUBLISHABLE siblings this
   // send would publish (draft / scheduled / send_failed, unlocked) and every
@@ -613,7 +614,7 @@ async function findGroupSiblingBlockingSend(estimate, { database = db, autoSend 
     // group claim would refuse it at delivery, so a schedule hears it now.
     if (['draft', 'scheduled', 'send_failed'].includes(sibling.status)) {
       try { assertSatellitePalmCountTyped(sibling, palmCountGateFor(sibling)); } catch (err) { return { sibling, statusCode: 409, code: err.code }; }
-      const code = unreadySiblingCode(sibling);
+      const code = unreadySiblingCode(sibling, homesReviewed);
       if (code) return { sibling, statusCode: 409, code };
     }
     // A sibling under a clarify re-price hold blocks the group at REQUEST
@@ -3226,7 +3227,7 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
     // gate before this send hands the customer the group link. Same verdict
     // the schedule route applied at request time; here it runs under the
     // group lock on the rows the claims below will actually publish beside.
-    const blockingSibling = await findGroupSiblingBlockingSend(estimate, { database: trx, autoSend, sendAt: new Date() });
+    const blockingSibling = await findGroupSiblingBlockingSend(estimate, { database: trx, autoSend, sendAt: new Date(), homesReviewed });
     if (blockingSibling) {
       const err = new Error(blockingSiblingMessage(blockingSibling, 'sending this group (the group link shows every property together)'));
       err.statusCode = blockingSibling.statusCode;

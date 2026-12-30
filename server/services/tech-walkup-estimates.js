@@ -1268,14 +1268,15 @@ function stopEmailAnswer(json) {
 
 // The email goes instead of the text only while the estimate still says what the technician reviewed. The text try left its
 // own marks on the row, so the offer is compared, and the send then holds the row to this exact version.
-async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions }) {
+async function tryStopEmailFallbackViaOfficeHandler({ executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions, replayed }) {
   const { estimateOfferVersion } = require('./estimate-offer-version');
   const current = await database('estimates').where({ id: reserved.intake.estimate_id }).first();
   const key = `${attemptKey}:stop-email`;
   // A second tap after a lost answer: the email this send already tried says how it went.
   const earlier = (parseStoredEstimateJson(current?.estimate_data).manualSendAttempts || []).find((attempt) => attempt.key === key);
   if (earlier) return stopEmailAnswer(earlier.result || { channels: { email: { ok: false, uncertain: true } } });
-  if (!current || estimateOfferVersion(current) !== estimateOfferVersion(reserved.estimate)) return { fallbackEmailed: false, emailChannels: {} };
+  // A repeated tap that finds no email tried cannot tell what was reviewed back then, so it starts none.
+  if (replayed || !current || estimateOfferVersion(current) !== estimateOfferVersion(reserved.estimate)) return { fallbackEmailed: false, emailChannels: {} };
   const expectedEditVersion = require('./admin-estimate-persistence').estimateEditVersion(current);
   const fb = await executeEstimateSend({
     database,
@@ -1398,7 +1399,7 @@ async function sendWalkupEstimate(opts) {
   let fallbackEmailed = false;
   if (shouldAttemptStopEmailFallback({ primarySent: primaryJson.sent, smsChannel, hitStop, channel, intake: reserved.intake })) {
     const fb = await tryStopEmailFallbackViaOfficeHandler({
-      executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions,
+      executeEstimateSend, database, reserved, technician, attemptKey, body, sendEstimate, extraSendOptions, replayed: primaryJson.replayed === true,
     });
     fallbackEmailed = fb.fallbackEmailed;
     channels = { ...channels, ...fb.emailChannels };

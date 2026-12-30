@@ -289,6 +289,41 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(await send(scopeId, { expectedEditVersion })).toMatchObject({ sent: true });
   });
 
+  async function stopQuote() {
+    const { customerId } = await client(mockStaff);
+    const est = await officeEstimate(customerId);
+    await trx('tech_walkup_intakes').insert({ ...walkup(mockStaff, customerId), estimate_id: est.id });
+    return { est, reviewed: { expectedEditVersion: await versionOf(est.id), idempotencyKey: randomUUID() } };
+  }
+  const emailTries = async (est) => ((await stored(est.id)).estimate_data.manualSendAttempts || []).filter((attempt) => attempt.key.endsWith(':stop-email')).length;
+
+  test('a text the real sender finds refused by STOP is tried by email', async () => {
+    const { est, reviewed } = await stopQuote();
+    const words = jest.spyOn(require('../routes/admin-sms-templates'), 'getTemplate').mockImplementation(async (_key, vars) => `Your estimate: ${vars.estimate_url}`);
+    const mail = jest.spyOn(require('../services/sendgrid-mail'), 'isConfigured').mockReturnValue(false);
+    mockText.mockResolvedValueOnce({ sent: false, blocked: true, code: 'SMS_OPTED_OUT', reason: 'STOP' });
+    const answer = await send(`estimate-${est.id}`, reviewed, null);
+    expect(answer).toMatchObject({ stoppedSms: true });
+    expect(await emailTries(est)).toBe(1);
+    words.mockRestore();
+    mail.mockRestore();
+  });
+
+  test('a second tap after the office changed the price starts no email of the new one', async () => {
+    const { est, reviewed } = await stopQuote();
+    delivered.mockResolvedValueOnce({ sent: false, channels: { sms: { ok: false, code: 'SMS_OPTED_OUT', error: 'STOP' } } });
+    await send(`estimate-${est.id}`, reviewed);
+    expect(await emailTries(est)).toBe(1);
+    // The phone lost the answer before the email was tried, and the office then changed the price.
+    const { estimate_data: data } = await stored(est.id);
+    data.manualSendAttempts = data.manualSendAttempts.filter((attempt) => !attempt.key.endsWith(':stop-email'));
+    await trx('estimates').where({ id: est.id }).update({ monthly_total: 99, status: 'draft', estimate_data: data });
+    delivered.mockClear();
+    expect(await send(`estimate-${est.id}`, reviewed)).toMatchObject({ sent: false, stoppedSms: true, replayed: true, fallbackEmailed: false });
+    expect(delivered).not.toHaveBeenCalled();
+    expect(await emailTries(est)).toBe(0);
+  });
+
   test("a note to the customer never replaces the office's hidden note, or shows it", async () => {
     const est = await officeEstimate((await client(mockStaff)).customerId, { notes: 'Office: dog bites' });
     const path = `/intakes/estimate-${est.id}/estimates/${est.id}`;
@@ -512,8 +547,9 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     evidence.mockRestore();
   });
 
-  test("the office's own group sender lets a flagged home go only on that check", async () => {
-    const { est, other } = await twoHomes(null, yellow());
+  const unsettledStations = () => ({ estimate_data: JSON.stringify({ ...quote(), engineResult: { lineItems: [{ service: 'termite_bait', price: 300, pricingKnobs: { baitLength: { source: 'county_walls', feet: 300, reviewReasons: ['termite_bait_county_photo_disagree'] } } }] } }) });
+  test.each([['an AI draft', yellow()], ['an unsettled termite station count', unsettledStations()]])("the office's own group sender lets another home with %s go only on that check", async (_label, fields) => {
+    const { est, other } = await twoHomes(null, fields);
     // This suite's own connection reads times to the millisecond, and the sender's claim compares them.
     await trx('estimates').whereIn('id', [est.id, other.id]).update({ updated_at: new Date() });
     const words = jest.spyOn(require('../routes/admin-sms-templates'), 'getTemplate').mockImplementation(async (_key, vars) => `Your estimate: ${vars.estimate_url}`);
@@ -772,6 +808,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     'a retired discount from the list': [['PEST'], (data) => { data.engineRequest.options.manualDiscount = { ...office, source: 'catalog_preset', presetKey: 'gone_2025', value: 15 }; }],
     'a lawn discount the office let go under the floor': [['LAWN'], (data) => { data.engineRequest.options.manualDiscount = { ...office, source: 'legacy_custom', value: 60, floorBreachAcknowledged: true }; }],
     'a free service': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.serviceSpecificDiscounts = [{ service: 'one_time_pest', discountType: 'free_service', label: 'Free visit' }]; }],
+    'a service the list gives free': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.serviceSpecificDiscounts = [{ service: 'one_time_pest', presetKey: 'free_visit', discountType: 'free_service', label: 'Free visit' }]; }],
     'a credit for part of a service': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.serviceSpecificDiscounts = [{ service: 'one_time_pest', requestedAmount: 40, label: '$40 credit' }]; }],
     'a raise': [['PEST'], (data) => { data.engineRequest.options.linePriceOverrides = { pest_control: { raiseAmount: 12, reason: 'office reason' } }; }],
     'a set price': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.linePriceOverrides = { one_time_pest: 50 }; }],
@@ -779,7 +816,7 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     'money off the first visit': [['PEST'], (data) => { data.firstVisitDiscount = { amount: 25, label: 'First visit', internalReason: 'office reason' }; }],
   };
   const totals = async (est) => { const row = await stored(est.id); return [row.monthly_total, row.annual_total, row.onetime_total].map(Number); };
-  const discountsOnly = ['a discount', 'a retired discount from the list', 'a lawn discount the office let go under the floor', 'a free service', 'a credit for part of a service'];
+  const discountsOnly = ['a discount', 'a retired discount from the list', 'a lawn discount the office let go under the floor', 'a free service', 'a service the list gives free', 'a credit for part of a service'];
 
   test.each([
     ...Object.keys(HELD).map((name) => [name, 'the request', () => {}]),
@@ -802,6 +839,19 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect([saved.status, saved.body.error]).toEqual([200, undefined]);
     expect(await totals(est)).toEqual(before);
     expect(await notices()).toEqual([]);
+  });
+
+  test('only a service the list gives free stays free when it costs more; a credit never grows past its dollars', () => {
+    const { termsOf, withTerms } = require('../services/tech-price-terms');
+    const replayed = (credit) => {
+      const saved = { engineResult: { lineItems: [{ service: 'one_time_pest', price: 100, priceAfterDiscount: 0, serviceSpecificDiscountApplied: true }], summary: { serviceSpecificDiscounts: [{ service: 'one_time_pest', discountType: 'free_service', capped: true, ...credit }] } } };
+      return withTerms(quote(2000, ['OT_PEST']), saved, termsOf(saved)).engineRequest.options.serviceSpecificDiscounts[0].requestedAmount;
+    };
+    expect(replayed({ presetKey: 'free_visit', requestedAmount: 100, amount: 100 })).toBeUndefined();
+    expect(replayed({ presetKey: 'credit_120', requestedAmount: 120, amount: 100 })).toBe(120);
+    expect(replayed({ presetKey: 'credit_100', discountType: 'fixed_amount', requestedAmount: 100, amount: 100 })).toBe(100);
+    expect(replayed({ requestedAmount: 100, amount: 100 })).toBe(100);
+    expect(replayed({ presetKey: 'old', amount: 40, discountType: 'fixed_amount' })).toBe(40);
   });
 
   test('the notice reads each price from its own estimate when the home changes size too', async () => {
