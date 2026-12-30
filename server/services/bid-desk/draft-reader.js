@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Bid drafting: reads a bid's PDFs once and returns what the agency asks for, each with its page. The model sees only the
+ * Bid drafting: reads a bid's files (draft-files.js) once and returns what the agency asks for, each with its page. The model sees only the
  * agency's documents, never the Bid kit or any company fact: draft-view.js fills the answers from the kit in code, so an
  * answer is a signed-off kit item or something a person typed, never the model's guess.
  */
@@ -11,6 +11,7 @@ const MODELS = require('../../config/models');
 const { dispatchWithFallback } = require('../llm/call');
 const catalog = require('../../../shared/bid-kit-catalog.cjs');
 const { SERVICE_KEYS } = require('./draft-quote');
+const { toPdf, plainName } = require('./draft-files');
 
 const MAX_PAGES = 120; // about $2 for one read at the flagship's price (owner 2026-12-30: "$1 to $2 per bid")
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -88,10 +89,18 @@ function distinct(files) {
   const byHash = new Map();
   for (const { name, data, attachment_id: id } of files) {
     const hash = createHash('sha256').update(data).digest('hex');
-    if (!byHash.has(hash)) byHash.set(hash, { name: catalog.detectTaxId(name, { fileName: true }) ? `File ${byHash.size + 1}.pdf` : name, data, attachment_ids: [] });
+    if (!byHash.has(hash)) byHash.set(hash, { name: catalog.detectTaxId(name, { fileName: true }) ? plainName(name, byHash.size + 1) : name, data, attachment_ids: [] });
     if (id) byHash.get(hash).attachment_ids.push(id);
   }
   return [...byHash.values()];
+}
+
+async function asPdf(file) {
+  try {
+    return await toPdf(file);
+  } catch {
+    throw new DraftReadError(`${file.name} could not be opened. Take it off, or save it as a PDF and add that.`);
+  }
 }
 
 async function pageCount(file) {
@@ -102,8 +111,10 @@ async function pageCount(file) {
   }
 }
 
-/** Each file with its page count; refuses a set that is too big to read for the price the owner agreed to. */
-async function countPages(files) {
+/** Each file as a PDF with its page count; refuses a set that is too big to read for the price the owner agreed to. */
+async function countPages(given) {
+  const files = [];
+  for (const file of given) files.push(await asPdf(file));
   if (files.reduce((sum, file) => sum + file.data.length, 0) > MAX_BYTES) throw new DraftReadError('These files are over 20 MB together. Take one off.');
   const counted = [];
   for (const file of files) counted.push({ ...file, pages: await pageCount(file) });
@@ -119,11 +130,12 @@ const clean = (value, max) => {
 const slug = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 const numbersIn = (value) => String(value).match(/\d[\d,.]*/g)?.map((n) => n.replace(/[,.]+$/, '').replace(/,/g, '')) || [];
 
-// The cited place, or nulls when it is not a page of these files (the page then shows no number instead of a wrong one).
+// The cited place, or nulls when it is not a page of these files (the page then shows no number instead of a wrong one). An
+// email, a Word or an Excel file has no pages of its own, so only the file is named.
 function placeOf(entry, documents) {
   const file = documents[entry.document - 1];
   const ok = file && Number.isInteger(entry.page) && entry.page >= 1 && entry.page <= file.pages;
-  return { document: ok ? entry.document : null, page: ok ? entry.page : null, quote: clean(entry.quote, 400) };
+  return { document: ok ? entry.document : null, page: ok && !file.words ? entry.page : null, quote: clean(entry.quote, 400) };
 }
 
 // A drafted answer may carry only numbers the documents were quoted on; anything else is dropped and a person writes it.
@@ -187,7 +199,7 @@ function normalize(reply, documents) {
   const rules = reply.rules
     .map((entry) => ({ kind: entry.kind, label: clean(entry.label, 120), value: clean(entry.value, 300), required: entry.required, ...placeOf(entry, documents) }))
     .filter((rule) => rule.label && rule.value);
-  return { documents: documents.map(({ name, pages, attachment_ids: ids }) => ({ name, pages, attachment_ids: ids || [] })), requirements: [...requirements.values()], rules, scope: scopeOf(reply.scope) };
+  return { documents: documents.map(({ name, pages, words, attachment_ids: ids }) => ({ name, pages, attachment_ids: ids || [], ...(words ? { words } : {}) })), requirements: [...requirements.values()], rules, scope: scopeOf(reply.scope) };
 }
 
 function rejectReply({ json }) {
