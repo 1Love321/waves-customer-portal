@@ -1941,8 +1941,10 @@ postgres('visit completion packet records on PostgreSQL', () => {
   test('a bermuda removal Recognition spray that brings the year past its label-rate warning still completes: the response carries the warning in completionAdvisories, never a block', async () => {
     const recognition = await mockPg('products_catalog').where({ name: 'Recognition Post Emergent Herbicide' }).first('id');
     expect(recognition).toBeTruthy(); // the migrations seed it (20261006190400)
-    const priorDate = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
-    await mockPg('property_application_history').insert({ customer_id: fixture.customerId, product_id: recognition.id, application_date: priorDate, application_rate: 0.12, rate_unit: 'oz' });
+    // 60 days ago, or 60 days ahead when that was last year: the total is for one calendar year and reads both sides.
+    const [today, before, after] = [0, -60, 60].map((days) => etDateString(addETDays(new Date(), days)));
+    const otherSpray = before.slice(0, 4) === today.slice(0, 4) ? before : after;
+    await mockPg('property_application_history').insert({ customer_id: fixture.customerId, product_id: recognition.id, application_date: otherSpray, application_rate: 0.12, rate_unit: 'oz' });
     const childId = randomUUID();
     const savedGate = process.env.GATE_LAWN_BERMUDA_REMOVAL;
     process.env.GATE_LAWN_BERMUDA_REMOVAL = 'true';
