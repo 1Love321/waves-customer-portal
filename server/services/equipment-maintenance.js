@@ -211,8 +211,7 @@ async function recordMaintenance({
       follow_up_date: followUpDate || null,
       warranty_claim: warrantyClaim,
       warranty_claim_status: warrantyClaim ? 'submitted' : null,
-      created_at: db.fn.now(),
-      updated_at: db.fn.now(),
+      created_at: db.fn.now(), updated_at: db.fn.now(),
     }).returning('*');
     await keepReadings(recordId, equipmentId);
 
