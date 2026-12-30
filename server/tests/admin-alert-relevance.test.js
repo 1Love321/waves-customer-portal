@@ -2612,9 +2612,10 @@ describe('customer-contact classes', () => {
       });
 
       test('a bell to send it again stays until it is sent after the bell', async () => {
-        const again = heldBell();
+        const before = new Date('2026-09-27T11:59:00Z');
+        const again = heldBell({ dedupeKey: `tech-estimate-office-first:${TECH_EST}:${before.getTime()}` });
         mockTables.notifications = [again];
-        mockTables.estimates = [held({ status: 'sent', sent_at: new Date(new Date(again.created_at).getTime() - 60000) })];
+        mockTables.estimates = [held({ status: 'sent', sent_at: before })];
         await runAdminAlertRelevanceSweep({ now: NOW_AFTER });
         expect(again.done_at ?? null).toBeNull();
         mockTables.estimates[0].sent_at = new Date(new Date(again.created_at).getTime() + 60000);

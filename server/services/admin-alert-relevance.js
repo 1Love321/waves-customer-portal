@@ -1735,9 +1735,10 @@ function techEstimateChecked(s) {
   if (e.accepted_at || status === 'accepted') return 'Estimate was accepted';
   if (status === 'declined') return 'Estimate was declined';
   if (status === 'expired') return 'Estimate expired';
-  // Sent before the bell rang is why it rang: the technician tapped Send again on one the customer has.
-  const sentAgain = !(e.sent_at && s.bellAt) || new Date(e.sent_at) > s.bellAt;
-  return sentAgain && (e.sent_at || RELEASED_STATUSES.has(status)) ? 'Estimate was sent' : null;
+  // A bell to send it again names the send before it (tech-estimate-office-bell.js), and waits for a later one.
+  const [, sentBefore] = String(s.meta?.dedupeKey || '').match(/^tech-estimate-office-first:[^:]+:(\d+)$/) || [];
+  if (sentBefore && !(new Date(e.sent_at).getTime() > Number(sentBefore))) return null;
+  return e.sent_at || RELEASED_STATUSES.has(status) ? 'Estimate was sent' : null;
 }
 
 function termiteHotAnswered(s) {
