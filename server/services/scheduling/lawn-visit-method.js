@@ -9,7 +9,7 @@ const { lawnV13Live } = require('../../config/feature-gates');
 const { dateOnlyString } = require('../../utils/date-only');
 const { roundStepForVisit } = require('../lawn-rounds');
 
-const SPREADER_MONTHS = Object.freeze([2, 4, 5, 10]);
+const SPREADER_MONTHS = Object.freeze([2, 4, 5, 7, 10]);
 
 // `property_sizing` carries the stored pattern and date (property-sizing-sync.js) for a row that has neither: the row's own date wins,
 // so a visit tried on another day takes that day's method.

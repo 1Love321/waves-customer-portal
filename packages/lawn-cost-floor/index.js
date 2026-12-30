@@ -126,6 +126,7 @@ function lawnSpotVisitMinutes(turfSqFt) {
 
 // The average visit of a plan: the program spreads granules in February, April, May and October, 4 visits a year on the
 // 9-visit and the 12-visit plan alike, and sprays on the rest. Shorter plans take the 12-visit share.
+// Not counted, for the reported cost only: the 12-visit plan's July potassium (owner 2026-12-30), neither its product nor its shorter visit.
 function lawnPlanVisitMinutes(turfSqFt, visits) {
   const granularShare = 4 / (Number(visits) === 9 ? 9 : 12);
   return granularShare * lawnVisitMinutes(turfSqFt, 'granular') + (1 - granularShare) * lawnVisitMinutes(turfSqFt, 'spray');
