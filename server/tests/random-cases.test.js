@@ -33,6 +33,13 @@ describe('the weekly run of new random cases', () => {
     expect(text).toContain('Cannot find module');
   });
 
+  test('Jest failing with every test passed is not a clean week, and says why', () => {
+    const { code, text } = verdict(report([passed]), FILES, 5, { status: 1, output: 'Cannot log after tests are done.' });
+    expect(code).toBe(2);
+    expect(text).toContain('Cannot log after tests are done.');
+    expect(verdict(report([passed]), FILES, 5, { status: null, output: '' }).code).toBe(2);
+  });
+
   test('a run that proves nothing is never a clean week', () => {
     expect(verdict(null, FILES, 5).code).toBe(2);
     expect(verdict(report([passed]), [], 5).code).toBe(2);

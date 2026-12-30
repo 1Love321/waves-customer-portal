@@ -32,14 +32,18 @@ function brokenRules(report) {
   }).map((rule) => ({ ...rule, why: rule.why.replace(/\x1b\[[0-9;]*m/g, '').split('\n').filter((line) => line.trim() && !/^\s+at /.test(line)).slice(0, 12).join('\n') }));
 }
 
-function verdict(report, files, seed) {
-  if (!report) return { code: 2, text: 'The random cases did not run: Jest left no report.' };
+function verdict(report, files, seed, jest = { status: 0, output: '' }) {
+  if (!report) return { code: 2, text: `The random cases did not run: Jest left no report.\n${jest.output.trim().split('\n').slice(-20).join('\n')}`.trim() };
   const broken = brokenRules(report);
   if (broken.length) {
     return { code: 1, text: broken.map((rule) => `${rule.file}: ${rule.test}\n${rule.why}\nAgain: node scripts/random-cases.js ${seed}`).join('\n\n') };
   }
   if (!files.length || report.testResults.length !== files.length || !report.numPassedTests) {
     return { code: 2, text: `The random cases did not all run: ${report.testResults.length} of ${files.length} files, ${report.numPassedTests} tests passed.` };
+  }
+  // Jest also fails when work was still running after a file ended, with every test passed.
+  if (jest.status !== 0) {
+    return { code: 2, text: `Every rule held, but Jest ended with ${jest.status ?? 'a kill'}:\n${jest.output.trim().split('\n').slice(-20).join('\n')}` };
   }
   return { code: 0, text: '' };
 }
@@ -51,12 +55,12 @@ function run(seed) {
   const slot = path.join(os.homedir(), '.claude', 'bin', 'jest-slot');
   const jest = fs.existsSync(slot) ? slot : path.resolve(SERVER, '..', 'node_modules', '.bin', 'jest');
   const { DATABASE_URL: _never, ...env } = process.env; // these rules need no database
-  spawnSync(jest, ['--runInBand', '--silent', '--testTimeout=120000', '--json', `--outputFile=${reportFile}`, ...files.map((name) => `tests/${name}`)], {
-    cwd: SERVER, env: { ...env, PBT_SEED: String(seed), PBT_RUNS: String(RUNS) }, stdio: 'ignore',
+  const ended = spawnSync(jest, ['--runInBand', '--silent', '--testTimeout=120000', '--json', `--outputFile=${reportFile}`, ...files.map((name) => `tests/${name}`)], {
+    cwd: SERVER, env: { ...env, PBT_SEED: String(seed), PBT_RUNS: String(RUNS) }, encoding: 'utf8', maxBuffer: 1 << 28,
   });
   const report = fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null;
   fs.rmSync(out, { recursive: true, force: true });
-  return verdict(report, files, seed);
+  return verdict(report, files, seed, { status: ended.status, output: `${ended.stderr || ended.error || ''}` });
 }
 
 if (require.main === module) {
