@@ -354,9 +354,7 @@ async function undoManualPayment(invoiceId, { reason, paymentId, undoneBy = 'adm
     const { refusal: refused, marker, payment, isPart } = await manualPaymentUndoRefusal(trx, locked);
     if (refused) throw refusal(409, refused.message, { code: refused.code });
     // The caller confirmed the payment it was shown. Another operator may have undone it and recorded a different one since.
-    if (String(payment.id) !== String(paymentId)) {
-      throw refusal(409, 'This invoice\'s payment changed since you opened this. Close and try again.', { code: 'payment_changed' });
-    }
+    if (String(payment.id) !== String(paymentId)) throw refusal(409, 'This invoice\'s payment changed since you opened this. Close and try again.', { code: 'payment_changed' });
 
     await refuseOthersPayment(trx, billingTech, locked, payment);
     await voidAutomaticCheck(trx, payment);
