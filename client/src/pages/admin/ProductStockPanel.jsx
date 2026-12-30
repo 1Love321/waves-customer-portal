@@ -60,7 +60,7 @@ function stockAfter(onHand, { movementType, quantity }) {
 }
 
 // Refused before anything was saved, for a reason the message names: the draft stays.
-const NOT_SAVED = ["restock_needs_truck", "trucks_changed"];
+const NOT_SAVED = ["restock_needs_truck", "count_changed_truck", "trucks_changed"];
 
 function useStockDraft({ product, showToast, onSaved }) {
   const [draft, setDraft] = useState(() => newDraft());
@@ -200,7 +200,7 @@ function MovementList({ movements, product, onSaved, showToast }) {
             <span className="inv-line-meta u-nums">
               {[
                 m.createdAt && formatETDate(m.createdAt),
-                m.movementType !== "tech_transfer" && `${shownThen(m, product, m.stockBefore).amount ?? "—"} → ${shownThen(m, product, m.stockAfter).amount ?? "—"}`,
+                m.movementType !== "tech_transfer" && `${trucksOf(product).length ? "Total " : ""}${shownThen(m, product, m.stockBefore).amount ?? "—"} → ${shownThen(m, product, m.stockAfter).amount ?? "—"}`,
                 movementTruck(m, trucksOf(product)),
                 m.customerName || m.metadata?.reason || m.metadata?.note,
               ].filter(Boolean).join(" · ")}

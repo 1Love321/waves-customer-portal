@@ -200,6 +200,35 @@ postgres('stock split between two trucks', () => {
     expect(await total()).toBe(148);
   });
 
+  test('a truck with a new driver is counted first, so the stock left on it is never written off', async () => {
+    await start();
+    await moveOver(48);
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await expect(adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 })).rejects.toMatchObject({ statusCode: 409, code: 'count_changed_truck' });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 48 });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect([await amounts(), await total()]).toEqual([[100, 48, 0, 0], 148]);
+  });
+
+  test('a delivery in a unit that does not convert still blocks the count', async () => {
+    await start();
+    await insert('product_inventory_movements', { product_id: product, movement_type: 'restock', quantity: 2, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw('clock_timestamp()') });
+    await expect(adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 })).rejects.toMatchObject({ code: 'restock_needs_truck' });
+  });
+
+  test('Ask Waves cannot set one number for the whole company, and the first count of a new product is not lost', async () => {
+    await start();
+    const count = { movementType: 'correction', setTotal: 20, unit: 'fl_oz' };
+    await expect(operations.previewStockAdjustment(product, count, { source: 'intelligence_bar_adjust_stock' })).rejects.toMatchObject({ code: 'count_a_truck' });
+    await expect(operations.adjustStock(product, count, { trx, source: 'intelligence_bar_adjust_stock' })).rejects.toMatchObject({ code: 'count_a_truck' });
+    expect(await total()).toBe(148);
+    product = await newProduct(null);
+    await recordTruckCount({ technicianId: sam, truckId: samTruck, productId: product, quantity: 6, unit: 'fl oz', actor: { id: sam, role: 'technician' } }, trx);
+    expect((await stockOnTrucks([{ id: samTruck, technicianId: sam }], trx))[sam]).toContainEqual(expect.objectContaining({ productId: product, amount: 6 }));
+    expect(await bells('truck-count:')).toHaveLength(1);
+  });
+
   test('stock that names nobody asks which truck, and blocks a count until it is answered', async () => {
     await start();
     const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 78 }, { trx, source: 'siteone_invoice' });

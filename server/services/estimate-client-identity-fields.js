@@ -93,6 +93,8 @@ const CLIENT_IDENTITY_FIELDS = Object.freeze([
   'legacyWholeHomeSizing',
   // One lawn price lane (new quotes only, owner 2026-11-26): server-derived from its own stamp, same rule.
   'legacyLawnOneLane',
+  // Bahia on the one lawn price (new quotes only, owner 2026-12-30): server-derived from its own stamp, same rule.
+  'legacyBahiaLawnPrice',
   // Specialty prices stamp (bed bug rooms, mosquito above 2 acres, wasp level; 2026-11-26): server-derived from its own stamp, same rule.
   'legacySpecialty1126',
   'specialty1126CurrentServices',

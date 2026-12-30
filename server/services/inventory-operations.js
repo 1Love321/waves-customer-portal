@@ -299,8 +299,14 @@ function adjustmentPreview(product, input, options) {
   return { ...preview, _version: versionFor(product, preview) };
 }
 
+// With two trucks in use a count is of one of them (truck-split-changes.js names it), whoever sends it.
+async function refuseCompanyCount(conn, input, options) {
+  if (input.setTotal !== undefined && !options.extraMetadata?.truckId) await require('./truck-split').refuseTotal(conn);
+}
+
 async function previewStockAdjustment(productId, raw, options = {}) {
   const input = validated(adjustmentSchema, raw);
+  await refuseCompanyCount(db, input, options);
   return adjustmentPreview(await loadProduct(productId), input, options);
 }
 
@@ -383,6 +389,7 @@ async function adjustStock(productId, raw, options = {}) {
     const product = await loadProduct(productId, trx, true);
     const replay = await savedAdjustment(trx, product, idempotencyKey && { idempotencyKey, idempotencyDigest: digest });
     if (replay) return replay;
+    await refuseCompanyCount(trx, input, options);
     const preview = adjustmentPreview(product, input, options);
     assertVersion(preview._version, options.expectedVersion);
     const plan = adjustmentPlan(product, input, options);
@@ -427,6 +434,8 @@ async function attributeMovementTechnician(movementId, technicianId, options = {
     : requireUuid(technicianId, 'technicianId', 'invalid_technician_id');
 
   const run = async (trx) => {
+    // The product first, as every stock change takes it: a truck's count never reads this restock half named.
+    await trx('products_catalog').whereIn('id', trx('product_inventory_movements').where({ id }).select('product_id')).forUpdate().select('id');
     const movement = await trx('product_inventory_movements').where({ id }).forUpdate().first();
     if (!movement) throw inventoryError('Inventory movement not found', 404, 'movement_not_found');
     if (movement.movement_type !== 'restock') {

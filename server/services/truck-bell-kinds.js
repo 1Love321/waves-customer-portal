@@ -50,7 +50,7 @@ async function loadLowTrucks(alreadyLow) {
 }
 
 async function loadDifferences() {
-  const products = await db('products_catalog').where('active', true).whereNotNull('inventory_on_hand').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
+  const products = await db('products_catalog').where('active', true).select('id', 'name', 'inventory_unit', 'inventory_on_hand');
   const splits = await splitOf(products);
   return products.map((product) => ({ product, why: whyCount(product, splits.get(product.id)) })).filter(({ why }) => why)
     .map(({ product, why }) => item({

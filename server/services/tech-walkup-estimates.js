@@ -34,6 +34,7 @@ const {
   resolveLeadCityAndLocation,
   createLeadCustomer,
 } = require('./lead-webhook-intake');
+const clientEstimates = require('./tech-client-estimates');
 const { ringExistingMatchAlert, ringSendFailedAlert } = require('./tech-walkup-alerts');
 const {
   assertNoOperatorPriceAdjustments,
@@ -465,7 +466,11 @@ async function createWalkupIntake({ database = db, technician, body, now = () =>
   return { ok: true, intakeId: outcome.intake.id, expiresAt: outcome.intake.expires_at };
 }
 
-async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin = false, now = () => new Date(), forUpdate = false }) {
+// `onRoute`: the caller has read that this customer is on the technician's route, so whose intake it is and its 24 hours do not matter.
+async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin, now = () => new Date(), forUpdate = false, onRoute }) {
+  if (clientEstimates.isClientScopeId(intakeId)) {
+    return clientEstimates.loadClientScope({ database, scopeId: intakeId, technicianId, isAdmin, forUpdate });
+  }
   if (typeof intakeId !== 'string' || !UUID_RE.test(intakeId)) {
     throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
   }
@@ -473,11 +478,11 @@ async function loadScopedIntake({ database = db, intakeId, technicianId, isAdmin
   if (forUpdate) query.forUpdate();
   const intake = await query.first();
   if (!intake) throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
-  if (!isAdmin && String(intake.technician_id) !== String(technicianId)) {
+  if (!isAdmin && !onRoute && String(intake.technician_id) !== String(technicianId)) {
     throw new WalkupError(404, 'Walk-up intake not found.', 'INTAKE_NOT_FOUND');
   }
   if (intake.revoked_at) throw new WalkupError(410, 'This walk-up intake was revoked.', 'INTAKE_REVOKED');
-  if (new Date(intake.expires_at).getTime() <= now().getTime()) {
+  if (!onRoute && new Date(intake.expires_at).getTime() <= now().getTime()) {
     throw new WalkupError(410, 'This walk-up intake has expired (24-hour limit).', 'INTAKE_EXPIRED');
   }
   return intake;
@@ -498,6 +503,7 @@ function intakeContactSnapshot(intake) {
 
 async function resolveIntakeCustomerBinding(intake, database = db) {
   if (!intake?.customer_id) return { effectiveCustomerId: null, identityConflict: false };
+  if (intake.client_scope) return { effectiveCustomerId: intake.customer_id, identityConflict: false };
   const target = await database('customers').where({ id: intake.customer_id }).whereNull('deleted_at').first();
   if (!target || !consentedPhoneMatches(target.phone, intake.consent_phone_normalized)) {
     return { effectiveCustomerId: null, identityConflict: true };
@@ -537,6 +543,7 @@ function presentScopedIntake(intake, { canRaiseEstimatePrices = false } = {}) {
     firstSentAt: intake.first_sent_at || null,
     expiresAt: intake.expires_at,
     canRaiseEstimatePrices,
+    ...(intake.client_scope ? clientEstimates.presentClientScope(intake, canRaiseEstimatePrices) : {}),
   };
 }
 
@@ -587,7 +594,7 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
         ...rawOpts,
         address: intake.submitted_address,
         existingCustomerId: effectiveCustomerId || undefined,
-        propertyId: null,
+        propertyId: intake.property_id || null,
         moveId: undefined,
         moveEstimateId: undefined,
         groupWithEstimateId: undefined,
@@ -607,9 +614,10 @@ function scopeEstimateDataToIntake(rawEstimateData, intake, { isAdmin, leadIdFor
       customerPhone: intake.consent_phone_normalized,
       customerEmail: intake.submitted_email || '',
       address: intake.submitted_address,
-      propertyId: null,
-      billByInvoice: false,
-      notes: isAdmin ? (ed.inputs.notes || '') : clientNote(ed.inputs.notes),
+      propertyId: intake.property_id || null,
+      billByInvoice: intake.bill_by_invoice === true,
+      notes: isAdmin ? (ed.inputs.notes || '') : technicianNote(intake, ed.inputs.notes),
+      ...(!isAdmin && clientEstimates.keptOfficeNote(intake) ? { clientNoteShown: false } : {}),
     };
   }
   return sanitizePersistedEstimateDataForDisallowedAdjustments(ed, Boolean(isAdmin));
@@ -629,6 +637,26 @@ function resolveEffectiveCustomerForScope(intake, opts) {
   return intake.customer_id ?? null;
 }
 
+// The page sends the saved note back with every change. It stays as the office wrote it, however long.
+function technicianNote(intake, note) {
+  const written = clientNote(note);
+  const stored = intake.client_scope ? intake.estimate?.notes : '';
+  if (!stored) return written;
+  if (clientNote(stored) === written) return stored;
+  return written;
+}
+
+function savedNote(intake, raw, isAdmin) {
+  if (isAdmin) return String(raw.notes || '');
+  const written = technicianNote(intake, raw.notes);
+  const kept = clientEstimates.keptOfficeNote(intake, written);
+  if (kept) return kept;
+  // The page holds the first part of a long note, so saving a change to it would lose the rest.
+  const stored = String((intake.client_scope && intake.estimate?.notes) || '').trim();
+  if (written !== stored && stored.length > clientNote(stored).length) throw new WalkupError(409, 'The note on this estimate is long. Ask the office to change it.', 'OFFICE_NOTE');
+  return written;
+}
+
 function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
   const { isAdmin = false, leadIdForCreate = undefined, isRevise = false } = opts;
   const effectiveCustomerId = resolveEffectiveCustomerForScope(intake, opts);
@@ -641,7 +669,7 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     clientDraftId: _cd, confirmAddress: _ca,
     ...rest
   } = raw;
-  const draftField = !isRevise && intake.id ? { clientDraftId: walkupDraftEstimateId(intake.id) } : {};
+  const draftField = !isRevise && intake.id ? { clientDraftId: walkupDraftEstimateId(intake.draft_seed || intake.id) } : {};
   const adminConfirmField = isAdmin && raw.confirmAddress === true ? { confirmAddress: true } : {};
   return {
     ...rest,
@@ -653,12 +681,15 @@ function buildScopedEstimateBody(intake, rawBody = {}, opts = {}) {
     customerPhone: intake.consent_phone_normalized,
     customerEmail: intake.submitted_email || '',
     address: intake.submitted_address,
-    propertyId: null,
-    billByInvoice: false,
-    notes: isAdmin ? String(raw.notes || '') : clientNote(raw.notes),
-    estimateData: scopeEstimateDataToIntake(raw.estimateData, intake, {
-      isAdmin, leadIdForCreate, isRevise, effectiveCustomerId,
-    }),
+    propertyId: intake.property_id || null,
+    billByInvoice: intake.bill_by_invoice === true,
+    notes: savedNote(intake, raw, isAdmin),
+    estimateData: {
+      ...scopeEstimateDataToIntake(raw.estimateData, intake, {
+        isAdmin, leadIdForCreate, isRevise, effectiveCustomerId,
+      }),
+      ...clientEstimates.visitLink(intake),
+    },
   };
 }
 
@@ -706,10 +737,11 @@ function intakeEarnsCreatorCredit(intake) {
 async function assertOwnedWalkupEstimateResult(trx, intake, saved) {
   const est = saved?.estimate;
   if (!est?.id) return;
-  const expectedId = walkupDraftEstimateId(intake.id);
+  const expectedId = walkupDraftEstimateId(intake.draft_seed || intake.id);
   if (String(est.id) !== expectedId) {
     throw new WalkupError(409, 'Walk-up save resolved to an unrelated estimate draft.', 'UNRELATED_DRAFT_REUSE');
   }
+  if (intake.client_scope) return;
   const otherIntake = await trx('tech_walkup_intakes')
     .where({ estimate_id: est.id })
     .whereNotIn('id', [intake.id])
@@ -745,6 +777,7 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
+  if (intake.client_scope) clientEstimates.assertClientEditable(intake, isAdmin, body?.expectedEditVersion);
   const dryRun = body?.dryRun === true;
   const binding = await resolveIntakeCustomerBinding(intake, trx);
   const scopedBody = buildScopedEstimateBody(intake, body, {
@@ -767,13 +800,25 @@ async function runLockedReviseSave(trx, { intake, estimateId, body, technician, 
     waiveSetupFeeAllowed: false,
     priceRaiseAllowed: isAdmin,
   });
+  if (intake.client_scope && !isAdmin && !dryRun) saved.estimate = await clientEstimates.finishTechnicianSave(trx, intake, technician, saved.estimate);
+  if (intake.client_scope) await clientEstimates.assertLiveRevisionAllowed(intake, saved.estimate, isAdmin);
   if (!dryRun && intakeEarnsCreatorCredit(intake) && saved.estimate?.id) {
     await creditCreator(trx, saved.estimate, { technicianId: intake.technician_id, now });
   }
   return { ...saved, dryRun };
 }
 
+// The office can move the visit to another home while the page is open, and the page's sizes are for the first one.
+function assertSameHome(intake, body) {
+  const shown = body?.address || body?.estimateData?.inputs?.address;
+  if (!intake.client_scope || !shown || require('./estimate-walkthrough-snapshot').sameHome(shown, intake.submitted_address)) return;
+  throw new WalkupError(409, 'The address on this visit changed. Open it again before saving.', 'ADDRESS_CHANGED');
+}
+
 async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now, persistence }) {
+  // Never answered with the other estimate: the page would take it for the quote on its screen, and send it.
+  if (intake.client_scope && intake.estimate_id) throw new WalkupError(409, 'This visit already has an estimate. Open it from the visit.', 'ESTIMATE_EXISTS');
+  assertSameHome(intake, body);
   if (intake.estimate_id) {
     const existing = await trx('estimates').where({ id: intake.estimate_id }).whereNull('archived_at').first();
     if (existing) return { estimate: existing, reused: true, dryRun: false };
@@ -799,7 +844,7 @@ async function runLockedCreateSave(trx, { intake, body, technician, isAdmin, now
     });
   }
   await assertOwnedWalkupEstimateResult(trx, intake, saved);
-  if (saved.estimate?.id) {
+  if (saved.estimate?.id && !intake.client_scope) {
     await trx('tech_walkup_intakes')
       .where({ id: intake.id })
       .update({ estimate_id: saved.estimate.id, updated_at: now() });
@@ -877,8 +922,9 @@ function editSourceNote(estimate, inputs, isAdmin) {
 function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVersion, isAdmin, effectiveCustomerId }) {
   const { stripInternalMarginFieldsDeep } = require('../routes/estimate-public');
   const inputs = asObjOrNull(estData.inputs);
-  const cleanResult = inputs && estData.result ? stripInternalMarginFieldsDeep(estData.result) : null;
-  const rawReq = asObjOrNull(estData.engineRequest);
+  const shown = isAdmin ? (value) => value : clientEstimates.forTechnician;
+  const cleanResult = inputs && estData.result ? shown(stripInternalMarginFieldsDeep(estData.result)) : null;
+  const rawReq = shown(asObjOrNull(estData.engineRequest));
   const engineProfile = rawReq ? asObjOrNull(rawReq.profile) : null;
   const priceRaiseAvailable = isAdmin
     ? Boolean(require('./pricing-engine/line-price-raises').isAdminPriceRaiseAvailable('admin'))
@@ -905,10 +951,11 @@ function buildScopedEditSourcePayload({ intake, estimate, estData, block, editVe
     sealSpotPrice: require('./pricing-engine/seal-spot-price').savedSealSpotPrice(estimate),
     billByInvoice: false,
     satelliteUrl: estimate.satellite_url || null,
-    inputs,
+    inputs: intake.client_scope && !isAdmin ? clientEstimates.inputsForTechnician(inputs) : inputs,
     result: cleanResult,
     engineRequest: inputs ? rawReq : null,
     engineProfile,
+    ...(intake.client_scope ? { draftRequestedServices: require('./estimate-draft-requested-services').draftRequestedServicesFromEstimate(estimate, estData, inputs) } : {}),
     addressUnverified: formatAddressUnverifiedForEditSource(estData),
     customer: null,
   };
@@ -919,12 +966,16 @@ async function loadScopedEditSource({ database = db, intakeId, estimateId, techn
   if (!intake.estimate_id || String(intake.estimate_id) !== String(estimateId)) {
     throw new WalkupError(404, 'Estimate not found for this walk-up intake.', 'ESTIMATE_NOT_FOUND');
   }
-  const estimate = await database('estimates').where({ id: estimateId }).first();
+  // The row the checks below were made on, never a newer one.
+  const estimate = intake.client_scope ? intake.estimate : await database('estimates').where({ id: estimateId }).first();
   if (!estimate) throw new WalkupError(404, 'Estimate not found.', 'ESTIMATE_NOT_FOUND');
   const binding = await resolveIntakeCustomerBinding(intake, database);
   const persistence = require('./admin-estimate-persistence');
   const estData = estimateDataForReopen(parseStoredEstimateJson(estimate.estimate_data));
-  const block = persistence.estimateReviseBlock(estimate, estData, now());
+  const officeBlock = intake.client_scope && !isAdmin ? clientEstimates.officeEditBlock(intake) : null;
+  const block = persistence.estimateReviseBlock(estimate, estData, now()) || (officeBlock && { message: officeBlock });
+  // Nothing opens in the builder, so the office's own inputs and prices stay on the server.
+  if (block && intake.client_scope) return { id: estimate.id, status: estimate.status, editable: false, blockReason: block.message, editVersion: persistence.estimateEditVersion(estimate) };
   return buildScopedEditSourcePayload({
     intake,
     estimate,
@@ -1116,10 +1167,10 @@ async function assertWalkupEstimateSendableForIntake(trx, intake, estimate, bind
   return { expectedCustomerId, identityConflictUnresolved: !resolvedByOffice };
 }
 
-async function reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at }) {
+async function reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at, onRoute }) {
   return database.transaction(async (trx) => {
     const intake = await loadScopedIntake({
-      database: trx, intakeId, technicianId: technician.id, isAdmin, now, forUpdate: true,
+      database: trx, intakeId, technicianId: technician.id, isAdmin, now, forUpdate: true, onRoute,
     });
     validateSendChannelForIntake(intake, channel, { checkCap: false });
     if (!intake.estimate_id) throw new WalkupError(400, 'Save an estimate before sending.', 'ESTIMATE_NOT_SAVED');
@@ -1234,6 +1285,7 @@ function normalizeWalkupSendArgs(opts) {
     body: opts.body || {},
     now: opts.now || (() => new Date()),
     sendEstimate: opts.sendEstimate || null,
+    onRoute: opts.onRoute === true,
   };
 }
 
@@ -1252,10 +1304,13 @@ function buildWalkupSendResponse({ delivered, uncertain, replayed, fallbackEmail
 }
 
 async function sendWalkupEstimate(opts) {
-  const { database, intakeId, technician, isAdmin, channel, body, now, sendEstimate } = normalizeWalkupSendArgs(opts);
+  const { database, intakeId, technician, isAdmin, channel, body, now, sendEstimate, onRoute } = normalizeWalkupSendArgs(opts);
   const at = now();
   const attemptKey = resolveWalkupAttemptKey(body);
-  const reserved = await reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at });
+  if (clientEstimates.isClientScopeId(intakeId)) {
+    return clientEstimates.sendClientEstimate({ database, scopeId: intakeId, technician, isAdmin, channel, attemptKey, body, sendEstimate });
+  }
+  const reserved = await reserveWalkupSendSlot({ database, intakeId, technician, isAdmin, channel, attemptKey, now, at, onRoute });
   const { executeEstimateSend } = require('../routes/admin-estimates');
   const extraSendOptions = {
     now,
@@ -1349,6 +1404,7 @@ module.exports = {
   isCustomerCorroboratedByContact,
   pickCorroboratedWalkupCustomer,
   resolveIntakeCustomerBinding,
+  estimateMatchesConsentedRecipients,
   verifyWalkupDeliveryUnderClaim,
   throwWalkupClaimAbort,
   walkupEstimateSmsOverrides,

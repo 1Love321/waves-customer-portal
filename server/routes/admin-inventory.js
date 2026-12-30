@@ -260,7 +260,7 @@ function assertSupportedInventoryUnit(unit, field = 'Inventory unit') {
 // count it started from, and a start that no longer matches the live count is
 // refused (daily-work audit 11-05).
 async function assertStockEditStart(body, stockBefore, trx) {
-  await truckSplitChanges.refuseTotal(trx); // with two trucks a count names its truck
+  await truckSplit.refuseTotal(trx); // with two trucks a count names its truck
   if (body.inventoryOnHandBefore === undefined) {
     const err = new Error('inventoryOnHandBefore (the count the edit started from) is required to change stock');
     err.statusCode = 400;
@@ -3932,7 +3932,7 @@ router.post('/', async (req, res, next) => {
     } = req.body;
     if (!name) return res.status(400).json({ error: 'Product name is required' });
     const initialStock = numberOrNull(inventoryOnHand);
-    if (initialStock) await truckSplitChanges.refuseTotal();
+    if (initialStock) await truckSplit.refuseTotal();
     const lowStock = numberOrNull(lowStockThreshold);
     if ((initialStock != null || lowStock != null) && !inventoryUnit) {
       return res.status(400).json({ error: 'Inventory unit is required when stock values are set' });

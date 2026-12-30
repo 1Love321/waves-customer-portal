@@ -5340,7 +5340,7 @@ Lead call/text follow-up (owner 2026-10-24; always on): on `POST /api/webhooks/t
 
 Settings gate switch (staff-only, not public): `POST /api/admin/settings/gates/:name/preview` and `/commit` (owner login) still change any gate the page lists as switchable, `GATE_IB_*` included. They share `set_railway_gate` with the Intelligence Bar and pass it `fromSettings`; without that option the tool refuses every `GATE_IB_*` gate with `by_owner_rule` (owner 2026-12-24). No public or token route changes.
 
-A technician's own estimates (staff-only, not public): `GET /api/tech/walkup-estimates/mine` (staff sign-in; `GATE_WALKUP_TECH_ESTIMATE` and `technicians.can_create_estimates`, else 404) lists the newest 50 estimates that person made, never anyone else's: name, street, status, dates, monthly and one-time totals. `token` is there only for their own walk-up estimates while the customer's page opens for staff, and `editIntakeId` only while they may still change one. No public or token route changes.
+A technician's estimates (staff-only, not public; owner 2026-12-30): `GET /api/tech/walkup-estimates/mine` (staff sign-in; `GATE_WALKUP_TECH_ESTIMATE` and `technicians.can_create_estimates`, else 404) lists the newest 200 estimates of customers on their route, whoever made them, and the ones that person made: name, street, status, dates, monthly and one-time totals. `token` is there only while the customer's page opens for staff, and `editIntakeId` only while they may still change one. Every `/api/tech/walkup-estimates/intakes/:intakeId/*` route also takes `estimate-<estimate id>` (a customer on their route) or `visit-<visit id>` (a Waves Assessment of theirs) as the intake id; the route is checked on every request, else 404. On those, `GET /intakes/:intakeId` adds `clientEstimate`, `maxSends: null` and, when they may not edit it, `readOnly` (`reason`, `token`, `editVersion`, `canSend`, status, dates, totals). A save is 409 `OFFICE_EDITS` when the office set the price, it is commercial, a move or for several homes, or the customer already has it and the change needs the office. A send needs the current `expectedEditVersion` and is 409 `OFFICE_SENDS` for one-time work over $1,000, termite, commercial, several homes, a price flagged for review, and one whose last send from a phone failed or may have gone. Their own walk-up quote has none of these holds (owner 2026-12-20). A first save is 409 `ADDRESS_CHANGED` when the visit moved to another home. An estimate that came from a walk-up quote keeps that quote's consent and three sends. The one public change: `GET /api/estimates/:token/data` sends `estimate.notes` only for a note written to the customer (`customerNote`); an older staff note is null.
 
 Technician booking from a stop (staff-only, not public; `GATE_TECH_BOOK_VISIT`, owner 2026-12-26): `GET /api/admin/schedule/:id/next-visit?serviceId=` answers `{ price, place }` (`place` is the saved home it will book at: `propertyId`, `lat`, `lng`; `{}` = the customer's own address), and `POST` to the same path books one one-time visit from `{ serviceId, date, start, note, price }`. Only a technician, only from a visit on their own route, else 404; gate off is 404 too. It runs the office's create handler with a fixed list of fields, so a typed price, discount, series, prepayment or confirmation in the body is ignored. A price that no longer matches, a visit already booked for that day, or an unknown home is a 409. No public or token route changes.
 
@@ -6929,7 +6929,11 @@ table, and the one-time lawn treatment and the lawn pest knockdown price at
 fungus work; the posted track still picks the program, the bahia review and
 the grass the line reports; a draft stored before that keeps its own grass
 rows and the old one-time multiple, estimate stamp `legacyLawnOneLane` (kept
-on the wizard's stored draft, not in the response)). Service-menu phase 2 (2026-09-03) widened the instant
+on the wizard's stored draft, not in the response); since 2026-12-30, new
+quotes only, a bahia lawn plan prices from the St. Augustine rows too: a draft
+stored before that keeps the bahia rows for the plan, estimate stamp
+`legacyBahiaLawnPrice`, kept the same way, and its one-time lawn price follows
+`legacyLawnOneLane` alone). Service-menu phase 2 (2026-09-03) widened the instant
 set by two keys: `oneTimeMosquito` (menu `mosquito_one_time`; priced by
 treatable lot area; station / dunk add-ons are staff-scoped and never
 site-selectable) and menu `lawn_pest_knockdown` → `lawnPestControl`
@@ -6998,9 +7002,9 @@ shortly." (the same copy as `unknown_grass_type_priced_st_augustine`; both
 reasons are in `RESIDENTIAL_VERIFICATION_REASONS`, so the lead is a residential
 verification, not a commercial one). The lead is captured with zero totals and
 no self-book handoff. One-time lawn requests are unchanged (not the recurring
-program), and with the gate off a bahia lawn prices exactly as before. Already
-sent estimates are not affected: a stored estimate replayed as sold keeps its
-price.
+program), and with the gate off a new bahia lawn prices from the St. Augustine
+rows like every lawn (since 2026-12-30). Already sent estimates are not
+affected: a stored estimate replayed as sold keeps its price.
 
 Keyed quote-on-request (a catalog `serviceKey`/`service_key` whose row is
 `public_quote_selectable=true` but carries NO `PUBLIC_QUOTE_REQUESTS` entry,
