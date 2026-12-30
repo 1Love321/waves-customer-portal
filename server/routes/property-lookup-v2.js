@@ -2886,6 +2886,7 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
   // an EMPTY record count only, so a looked-up or verified count never moves.
   const permitFacts = rc?._permitBuildingFacts === undefined ? undefined : (estimatesWithheld ? null : permitBuildingFactsEstimate(rc));
   const permitStories = !(Number(rc?.stories) > 0) && Number(permitFacts?.stories) >= 1 ? Number(permitFacts.stories) : null;
+  const homeStories = rc?.stories || permitStories || 1;
   if (residentialCondoUnitLookup) {
     // One propertyType flag per profile: win/loss tallies every flag, so a
     // source-conflict warning on the same field would double-count (codex
@@ -2990,8 +2991,7 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
 
   const landscapeComplexity = ai?.landscapeComplexity || 'MODERATE';
   const footprintSf = rc?.squareFootage
-    ? Math.round(rc.squareFootage / (rc.stories || 1))
-    : 0;
+    ? Math.round(rc.squareFootage / homeStories) : 0;
   // Rough structure perimeter from the ground-floor footprint — the same
   // 4·√area·layout formula the pricing engine applies for termite bait and
   // the trenching "estimate from footprint" checkbox. Pre-fills the
@@ -3144,7 +3144,7 @@ function buildEnrichedProfile(rc, ai, lat, lng, avm = null, addressAuditParam = 
     // parcel — land-lease mobile-home park or similar; the roll vouches for
     // the address but not for any per-unit dimension).
     multiSitusMasterParcel: detectMultiSitusMasterParcel(rc) ? true : undefined,
-    stories: rc?.stories || permitStories || 1,
+    stories: homeStories,
     // Provenance for the `stories` value so the client can decide whether to
     // amber-nudge the estimator to eyeball the photos. 'ai' = verified public
     // record/search source; 'permit' = the home's own building permit filled

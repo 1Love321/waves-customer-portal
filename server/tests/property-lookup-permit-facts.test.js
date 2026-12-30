@@ -330,6 +330,13 @@ describe('a web size on a new home the county has no size for (owner 2026-12-30)
     expect(sizeFlags(result)[0].reason).toContain('The web says 3,000 sq ft, so the two disagree');
   });
 
+  it('divides the permit size by the permit story count for the ground floor', async () => {
+    trioRecord.current = webSize('listing');
+    const { enriched } = await performPropertyLookup(ADDRESS, OPTED_IN);
+    expect(enriched.stories).toBe(2);
+    expect(enriched).toMatchObject({ footprint: 1157, estimatedSlabSqFt: 1157, estimatedAtticSqFt: 1157 });
+  });
+
   it('does not call two close sizes a disagreement', async () => {
     trioRecord.current = webSize('listing', 2300);
     const result = await performPropertyLookup(ADDRESS, OPTED_IN);
