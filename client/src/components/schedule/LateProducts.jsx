@@ -4,15 +4,16 @@
 // "Products" on a finished pest or lawn visit (owner 2026-12-30): what was recorded, and the sheet to add, correct or take one off. The same
 // card on the phone's appointment sheet, the side panel and the Edit appointment window, for the office and the visit's own technician.
 // GET /admin/dispatch/:id/late-products says whether the visit has one.
-import { Suspense, lazy, useCallback, useEffect, useId, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { adminFetch } from '../../utils/admin-fetch';
 import { fieldName } from '../../lib/field-names';
 import { inCardOrder, mayHaveProducts, recordedAmount } from '../../lib/late-products';
+import { lazyPanel } from '../LazyPanel';
 import { BesideProductPhoto } from '../ProductPhoto';
 import { ActionFeedback, Button } from '../ui';
 
-const LateProductsSheet = lazy(() => import('../tech/LateProductsSheet'));
+const LateProductsSheet = lazyPanel(() => import('../tech/LateProductsSheet'), { dialog: 'Products' });
 
 function useLateProducts(visitId) {
   const [state, setState] = useState({ view: null, failed: false });
