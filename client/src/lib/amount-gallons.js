@@ -91,6 +91,14 @@ export function strengthPatches(rows, row, level, method) {
 // The plan's own amount: none of its gallons were sprayed yet, as far as anyone said.
 const asPlanned = (row, patch) => ({ ...patch, ...(row.kind === 'tank' && { totalAmount: String(floor2(patch.totalAmount)) }), sprayedGallons: '', amountPicked: false });
 
+// The gallons of a tank by one product in it: worked out from an amount, else entered, else planned.
+function tankSays(row, method) {
+  const worked = workedGallons(row, eachGallon(row, method));
+  const entered = gallonsOf(row);
+  const planned = !worked && !entered && !isEntered(row) && !!row.plannedGallons;
+  return { worked, planned, gallons: worked || entered || (planned && row.plannedGallons) };
+}
+
 /** Taking a product off or back on: one that goes back in a tank takes its gallons, and is in its mix or out of it with the others. */
 export function onOffPatches(rows, row, method) {
   const patches = tapPatches(rows, row);
@@ -103,11 +111,9 @@ export function onOffPatches(rows, row, method) {
   }
   if (mate.ownMix) return { [row.productId]: { ...ON, ownMix: true, ...NO_STRENGTH, workedGallons: null, sprayedGallons: mate.sprayedGallons, gallonsOther: mate.gallonsOther } };
   const outOfMix = row.ownMix ? { ownMix: false, rateInput: null } : {};
-  const worked = workedGallons(mate, eachGallon(mate, method));
+  const { gallons, worked, planned } = tankSays(mate, method);
   // The amount the tank was worked out from, unchanged since.
   if (worked && row.amountTyped && workedGallons(row, eachGallon(row, method)) === worked) return patches;
-  const planned = !worked && !gallonsOf(mate) && !isEntered(mate) && mate.plannedGallons;
-  const gallons = worked || gallonsOf(mate) || planned;
   if (!gallons) return { ...patches, [row.productId]: { ...outOfMix, ...patches[row.productId] } };
   const { [row.productId]: own } = gallonsPatches([row], { ...row, sharedTank: false }, eachGallon(row, method), { sprayedGallons: gallons, gallonsOther: !!mate.gallonsOther });
   return { [row.productId]: { ...outOfMix, ...(planned ? asPlanned(row, own) : own), ...(worked && { sprayedGallons: '', workedGallons: worked }) } };
