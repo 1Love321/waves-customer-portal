@@ -14668,13 +14668,11 @@ export function CompletionPanel({
         lawnPlanVerifiedRef.current = service.id;
         // The plan's own bermuda removal warnings (why the mix is not offered) ride with the completion
         // defaults, so the drawer shows them beside the Additional work selector like the actions list's.
-        const planWarnings = (Array.isArray(data?.plan?.propertyGate?.warnings) ? data.plan.propertyGate.warnings : [])
+        const plan = data?.plan;
+        const planWarnings = (Array.isArray(plan?.propertyGate?.warnings) ? plan.propertyGate.warnings : [])
           .filter((warning) => String(warning?.code || "").startsWith("lawn_bermuda_"));
-        setLawnCompletionDefaults({ ...(data?.plan?.completionDefaults || { enabled: false }), serviceId: service.id, grassType: data?.plan?.grassType, ...(planWarnings.length ? { planWarnings } : {}) });
-        const blocks =
-          data?.plan?.propertyGate?.blocks ||
-          data?.plan?.protocol?.blocked ||
-          [];
+        setLawnCompletionDefaults({ ...(plan?.completionDefaults || { enabled: false }), serviceId: service.id, grassType: plan?.grassType, ...(planWarnings.length ? { planWarnings } : {}) });
+        const blocks = plan?.propertyGate?.blocks || plan?.protocol?.blocked || [];
         setTreatmentPlanBlocks(Array.isArray(blocks) ? blocks : []);
         setTreatmentPlanCalibrationBlocks(
           (Array.isArray(data?.plan?.equipmentCalibration?.blocks)
