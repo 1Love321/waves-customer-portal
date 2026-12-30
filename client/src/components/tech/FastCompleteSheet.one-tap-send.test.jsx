@@ -434,6 +434,18 @@ describe('PR 2A: 1-tap Screen 1 Send and finish + quiet 60s Undo pill', () => {
     expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '10', rateUnit: 'g/gal' });
   });
 
+  test('Undo brings back the strength picked before the amount was typed', () => {
+    const product = { name: 'Atticus Antapex WSG', default_rate: '10-30', default_unit: 'g/gal' };
+    const fresh = { productId: 'antapex', name: product.name, product, dimension: 'weight', active: true, totalAmount: '', amountUnit: 'g', mixRate: '10', rateInput: null };
+    const body = oneTapVisitCompletionBody({
+      form: { note: '' }, rows: [{ ...fresh, totalAmount: '45', mixRate: '30', rateInput: '', amountTyped: true }], trace: { loaded: true }, visitPhotos: { photos: [] }, customerText: {},
+      recordedApplication: () => ({ applicationMethod: 'spot_treatment' }), followsVisitMethod: () => true,
+    });
+    const [back] = hydrateProductRowsFromUndo([fresh], { ...body, autoGenerateReport: true });
+    expect(back).toMatchObject({ totalAmount: '45', amountTyped: true });
+    expect(shownStrength(back, 'spot_treatment')).toEqual({ rate: '30', rateUnit: 'g/gal' });
+  });
+
   test('Undo brings back a typed spray amount as typed, so the house rate is not sent beside it', () => {
     const restored = (rateInput) => hydrateProductRowsFromUndo(
       [{ productId: 'taurus', name: 'Taurus SC', active: true, totalAmount: '0.3', amountUnit: 'fl_oz', plannedGallons: 0.75, rateAutoSized: true, takesFeet: true }],

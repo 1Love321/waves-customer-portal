@@ -73,8 +73,8 @@ export function initialReportFormFromUndo(service, defaultCustomerHome) {
 const restoredTyping = (row, saved, rate) => (rate === '' && !gallonsOf(saved) ? typedPatch(row, String(saved.totalAmount ?? '')) : { amountTyped: false });
 
 function patchRestoredProductRow(row, saved, meta = null) {
-  const explicitMethod = meta ? (meta.methodInput || null) : (saved.applicationMethod || null);
-  const explicitRate = meta ? meta.rateInput : null;
+  // mixRate: the strength picked on the line, which an amount typed after it leaves with no rate box of its own.
+  const { methodInput, rateInput, mixRate = row.mixRate } = meta || { methodInput: saved.applicationMethod };
   const gallons = gallonsOf(saved);
   const amountUnit = saved.amountUnit || row.amountUnit;
   return {
@@ -86,10 +86,11 @@ function patchRestoredProductRow(row, saved, meta = null) {
     dimension: row.dimension === 'block' && amountUnit !== 'each' ? 'weight' : row.dimension,
     sprayedGallons: gallons ?? '',
     gallonsOther: gallons != null && !GALLON_CHOICES.some(([value]) => value === gallons),
-    // With gallons, that rate is also the strength for any picked next.
-    ...(explicitRate != null ? { rateInput: String(explicitRate), ...(gallons ? { mixRate: String(explicitRate) } : {}) } : {}),
-    ...(explicitMethod ? { methodInput: explicitMethod } : {}),
-    ...restoredTyping(row, saved, explicitRate),
+    // With gallons, the rate sent is also the strength for any picked next.
+    mixRate: gallons ? rateInput ?? mixRate : mixRate,
+    ...(rateInput != null ? { rateInput: String(rateInput) } : {}),
+    ...(methodInput ? { methodInput } : {}),
+    ...restoredTyping(row, saved, rateInput),
   };
 }
 
@@ -168,6 +169,7 @@ export function oneTapVisitCompletionBody({
         catalogMethod: row.catalogMethod,
         methodInput: row.methodInput || null,
         rateInput: sentRateInput(row),
+        mixRate: row.mixRate,
         ...(typeof rowRate === 'function' ? {
           spotRate: ratePayloadOf(rowRate(row, 'spot_treatment')),
           perimeterRate: ratePayloadOf(rowRate(row, 'perimeter_spray')),
