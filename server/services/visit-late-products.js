@@ -197,9 +197,12 @@ function planOf({ rows, record }, { products, removed }) {
   };
 }
 
+// The amount column keeps three decimals: anything under half of the last one would be saved as nothing.
+const SMALLEST = 0.0005;
+
 // A lawn product needs its amount, and any amount its unit: without one neither stock nor nutrients could be counted.
 function requireAmounts(line, inputs) {
-  const empty = inputs.find((p) => (Number(p.totalAmount) > 0 ? !p.amountUnit : line === 'lawn'));
+  const empty = inputs.find((p) => (Number(p.totalAmount) > 0 ? !p.amountUnit || Number(p.totalAmount) < SMALLEST : line === 'lawn'));
   if (empty) throw new LateProductsError(400, 'amount_required', 'Enter an amount for each product.', { productId: empty.productId });
 }
 
@@ -226,7 +229,6 @@ async function undoStock(trx, { svc, record, actor }, row) {
   const movements = await standingMovements(trx, row);
   if (!movements.length) return { ids: [] };
   const { stockHoldFor } = require('./inventory-count-guard');
-  const { clearStockShortfallAlert } = require('./inventory-operations');
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
   const hold = await stockHoldFor(trx, product.id, { scheduledService: svc, serviceRecord: record });
@@ -250,9 +252,19 @@ async function undoStock(trx, { svc, record, actor }, row) {
   }
   if (stock !== numberOrNull(product.inventory_on_hand)) {
     await trx('products_catalog').where({ id: product.id }).update({ inventory_on_hand: stock, updated_at: new Date() });
-    await clearStockShortfallAlert(trx, product.id, stock, product.inventory_unit, { stockBefore: Number(product.inventory_on_hand), product });
   }
   return { ids: movements.map((movement) => movement.id), stockHold };
+}
+
+// Stock that ended higher than it was closes its shortage alert: judged once, on what the whole save left.
+async function settleShelf(trx, ctx) {
+  const { clearStockShortfallAlert } = require('./inventory-operations');
+  const now = await trx('products_catalog').whereIn('id', [...ctx.catalogById.keys()]).select('*');
+  for (const product of now) {
+    const before = numberOrNull(ctx.catalogById.get(String(product.id).toLowerCase()).inventory_on_hand);
+    const after = numberOrNull(product.inventory_on_hand);
+    if (after > before) await clearStockShortfallAlert(trx, product.id, after, product.inventory_unit, { stockBefore: before, product });
+  }
 }
 
 // A line's nutrient rows. The table has no retraction, so a corrected line's row is replaced; the audit row keeps the old one.
@@ -419,14 +431,15 @@ function touchesReport(visit, changes) {
 // Two lines of one product (its own, and an add-on's) share that product's limit for the visit, so a change to one judges both again.
 async function withSharedLimits(trx, visit, ctx, plan) {
   const { canonicalizeProductLines, vetProductAmounts, productLineRow } = completion();
-  const before = savedLines(visit);
+  // A line saved with no amount at all has no limit to be over.
+  const before = savedLines(visit).filter((p) => p.totalAmount !== 0);
   canonicalizeProductLines(before);
   await vetProductAmounts(trx, { products: before, rowIdentity: (p) => p.id });
   const quiet = { ...ctx, onFinding: () => {} };
   const over = new Map(before.map((p) => [p.id, !!productOf(ctx, p) && productLineRow(quiet, p, productOf(ctx, p)).overCeiling]));
   const touched = new Set([...plan.added, ...plan.edited.map(({ input }) => input)].map((p) => p.productId).concat(plan.removed.map((row) => row.product_id)));
   const named = new Set([...plan.edited.map(({ row }) => row), ...plan.removed].map((row) => row.id));
-  const siblings = visit.rows.filter((row) => touched.has(row.product_id) && !named.has(row.id))
+  const siblings = visit.rows.filter((row) => touched.has(row.product_id) && !named.has(row.id) && over.has(row.id))
     .map((row) => ({ row, input: savedLine(row, visit.record.structured_notes) }));
   return { ...plan, edited: [...plan.edited, ...siblings].map((edit) => ({ ...edit, wasOver: over.get(edit.row.id) })) };
 }
@@ -457,12 +470,13 @@ async function writeChanges(trx, visit, sent, saveKey) {
   for (const row of plan.removed) changes.push(await removeLine(trx, visit, row));
   const removedIds = plan.removed.map((row) => row.id);
   if (removedIds.length) {
-    await require('./lawn-protocol-completion').syncLateProductActuals(trx, { serviceRecord: record, removedIds });
+    await require('./lawn-protocol-completion').dropLateProductActuals(trx, { serviceRecord: record, removedIds });
     await trx('service_products').whereIn('id', removedIds).del();
   }
   for (const edit of plan.edited) changes.push(await editLine(trx, visit, ctx, edit));
   for (const input of plan.added) changes.push(await addLine(trx, visit, ctx, input));
   const made = changes.filter(Boolean);
+  await settleShelf(trx, ctx);
   if (made.length) await saveRecord(trx, { ...visit, actor }, made, saveKey);
   const now = savedLines({ rows: await linesOf(trx, record.id), record });
   return { changes: made, findings: [...ctx.findings, ...(made.length && visit.line === 'lawn' ? await lawnFindings(trx, visit.svc, now) : [])] };

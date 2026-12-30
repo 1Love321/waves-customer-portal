@@ -67,7 +67,10 @@ async function nitrogenBlocks(svc, record, saved) {
   ];
 }
 
-async function ruleAlerts({ svc, record, line }, changes, findings) {
+async function ruleAlerts({ svc: visit, record, line }, changes, findings) {
+  // The lawn or home it was applied at, as recorded: the appointment may name another one since.
+  const treated = await db('property_application_history').where({ service_record_id: record.id }).whereNotNull('property_id').first('property_id');
+  const svc = { ...visit, ...treated };
   const { notifyOfficeOfLimitFindings, notifyOfficeOfRuleFindings, recordedProductLimitFindings } = completion();
   const saved = changes.map((change) => change.saved).filter((row) => row?.product_id);
   const limits = [...findings, ...await recordedProductLimitFindings({ svc, record, addOnRows: saved.some((row) => row.area_addon_key) || undefined })];

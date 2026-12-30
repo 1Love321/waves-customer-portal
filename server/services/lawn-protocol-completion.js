@@ -703,23 +703,32 @@ async function windowProductRows(trx, completion, serviceRecord) {
   return step ? roundWindowProducts(trx, completion.lawn_protocol_id, { id: windowId }, rows, { ...step, realMonth: Number(day.slice(5, 7)) }) : rows;
 }
 
+/** Lawn products taken off after a visit was finished (visit-late-products.js), read before their lines are deleted. */
+async function dropLateProductActuals(trx, { serviceRecord, removedIds }) {
+  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id');
+  if (!completion) return;
+  const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
+  // One of the window's defaults taken off was left out, unless another row still answers for it. Any other product was never due.
+  const gone = await rows().whereIn('service_product_id', removedIds).whereNotNull('protocol_product_id').select('id', 'protocol_product_id');
+  const due = new Set(await trx('lawn_protocol_products').whereIn('id', gone.map((row) => row.protocol_product_id)).where({ default_in_plan: true }).pluck('id'));
+  const others = await rows().where((q) => q.whereNull('service_product_id').orWhereNotIn('service_product_id', removedIds)).whereNotNull('protocol_product_id').pluck('protocol_product_id');
+  for (const id of others) due.delete(id);
+  const left = [...due].map((id) => gone.find((row) => row.protocol_product_id === id).id);
+  await rows().whereIn('id', left).update({
+    service_product_id: null, status: 'skipped', skip_reason: 'Taken off after the visit', updated_at: new Date(),
+    actual_rate_per_1000: null, actual_rate_unit: null, actual_amount: null, actual_amount_unit: null,
+  });
+  await rows().whereIn('service_product_id', removedIds).del();
+}
+
 /**
- * Products added, corrected or taken off after a lawn visit was finished: only their own rows change, so what the completion
+ * Products added or corrected after a lawn visit was finished: only their own rows change, so what the completion
  * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
  */
-async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedIds = [] }) {
+async function syncLateProductActuals(trx, { serviceRecord, saved }) {
   const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_id', 'lawn_protocol_window_id', 'metadata');
   if (!completion) return;
   const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
-  if (removedIds.length) {
-    // A planned product taken off was left out, unless another line still answers for it; one outside the plan was never there.
-    const standing = rows().whereNotIn('service_product_id', removedIds).whereNotNull('protocol_product_id').select('protocol_product_id');
-    await rows().whereIn('service_product_id', removedIds).whereNotNull('protocol_product_id').whereNotIn('protocol_product_id', standing).update({
-      service_product_id: null, status: 'skipped', skip_reason: 'Taken off after the visit', updated_at: new Date(),
-      actual_rate_per_1000: null, actual_rate_unit: null, actual_amount: null, actual_amount_unit: null,
-    });
-    await rows().whereIn('service_product_id', removedIds).del();
-  }
   const windowId = completion.lawn_protocol_window_id;
   const planned = rowsInMatchingOrder(await windowProductRows(trx, completion, serviceRecord), saved);
   // The substitutes approved for the visit, as the completion recorded them.
@@ -773,6 +782,7 @@ module.exports = {
   loadProtocolRows,
   recordLawnProtocolCompletion,
   syncLateProductActuals,
+  dropLateProductActuals,
   normalizeChecklist,
   missingRequiredTasks,
   normalizeCompletionForStructuredNotes,

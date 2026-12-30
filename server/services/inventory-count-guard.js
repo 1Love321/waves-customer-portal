@@ -83,7 +83,7 @@ function countTime(movement) {
 async function latestCount(conn, productId) {
   if (!productId) return null;
   const rows = await conn('product_inventory_movements')
-    .where({ product_id: productId, movement_type: 'correction' })
+    .where((q) => q.where({ product_id: productId, movement_type: 'correction' }).whereRaw("metadata->>'source' IS DISTINCT FROM 'late_products'"))
     .orderBy('created_at', 'desc')
     .limit(RECENT_CORRECTIONS)
     .select('id', 'movement_type', 'metadata', 'created_at');

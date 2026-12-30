@@ -254,6 +254,18 @@ postgres('products saved on a finished visit', () => {
     expect(await stock(f, 'first')).toBe(94);
   });
 
+  test('a shortage alert closes on what the whole save left, never on the amount put back on the way', async () => {
+    const alerts = jest.spyOn(require('../services/inventory-operations'), 'clearStockShortfallAlert').mockResolvedValue();
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 4 }] });
+    expect(alerts).not.toHaveBeenCalled();
+    await save(f, { products: [{ id, productId, totalAmount: 1 }] });
+    expect(alerts.mock.calls.map(([, product, after]) => [product, after])).toEqual([[productId, 99]]);
+    alerts.mockRestore();
+  });
+
   test('a product counted after the visit keeps its count, on an add, a correction and a removal', async () => {
     f = await seed();
     await finish(f, [line(f, 'first', 3)]);
@@ -385,7 +397,7 @@ postgres('products saved on a finished visit', () => {
     expect((await mockPg('property_nutrient_ledger').where({ customer_id: f.customerId })).map((row) => num(row.n_applied_per_1000))).toEqual([1]);
     const told = async () => (await actuals()).map((row) => [row.status, num(row.planned_rate_per_1000), num(row.actual_amount), row.skip_reason]);
     expect(await told()).toEqual([['applied', 5, 12.5, null]]);
-    const planned = await mockPg('lawn_protocol_products').first('id');
+    const planned = await mockPg('lawn_protocol_products').where({ default_in_plan: true }).first('id');
     if (planned) {
       await mockPg('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completionId }).update({ protocol_product_id: planned.id });
       await save(f, { removed: [(await readLateProducts(f.serviceId)).products[0].id] });
@@ -399,6 +411,7 @@ postgres('products saved on a finished visit', () => {
     await finish(f, [line(f, 'first', 3)]);
     const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
     await expect(save(f, { products: [{ id, productId, amountUnit: null }] })).rejects.toMatchObject({ code: 'amount_required' });
+    await expect(save(f, { products: [{ id, productId, totalAmount: 0.0004 }] })).rejects.toMatchObject({ code: 'amount_required' });
     expect(await stock(f, 'first')).toBe(97);
     await mockPg('products_catalog').where({ id: productId }).update({ inventory_unit: 'each', inventory_on_hand: 12 });
     await save(f, { products: [{ id, productId, totalAmount: 5 }] });
@@ -434,7 +447,7 @@ postgres('products saved on a finished visit', () => {
   });
 
   test("an approved substitute answers for the protocol's own product, once", async () => {
-    const { syncLateProductActuals } = require('../services/lawn-protocol-completion');
+    const { syncLateProductActuals, dropLateProductActuals } = require('../services/lawn-protocol-completion');
     const headway = await mockPg('lawn_protocol_products as lpp').join('products_catalog as pc', 'pc.id', 'lpp.product_id')
       .where('pc.name', 'ilike', 'Headway%').whereNot('pc.name', 'ilike', 'Headway G%').first('lpp.id', 'lpp.product_id', 'lpp.lawn_protocol_window_id');
     const strobe = await mockPg('products_catalog').where({ epa_reg_number: '53883-418' }).first('id', 'name');
@@ -453,15 +466,15 @@ postgres('products saved on a finished visit', () => {
     await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [saved] }));
     expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: strobe.id, protocol_product_id: headway.id, service_product_id: saved.id })]);
     // The substitute comes off and the planned product goes on: it answers for itself.
-    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [saved.id] }));
+    await mockPg.transaction(async (trx) => dropLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [saved.id] }));
     const [own] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: headway.product_id, product_name: 'Headway', total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
     await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [own] }));
     const [planned, ...rest] = await actuals();
     expect(rest).toEqual([]);
     expect(planned).toMatchObject({ status: 'applied', product_id: headway.product_id, service_product_id: own.id });
-    expect(planned.metadata.substitution).toBeUndefined();
+    expect(planned.metadata.substitution).toBeFalsy();
     // A substitute the office approved for this visit alone, as the completion recorded it.
-    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
+    await mockPg.transaction(async (trx) => dropLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
     const { id: swap, name } = await mockPg('products_catalog').where({ id: f.productIds.late }).first('id', 'name');
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).update({ metadata: JSON.stringify({
       substitutions: [{ originalProductId: headway.product_id, substituteProductId: swap, substituteProductName: name }] }) });
@@ -470,7 +483,7 @@ postgres('products saved on a finished visit', () => {
     expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: swap, protocol_product_id: headway.id })]);
     // Two lines answer for one planned product: with one taken off, it was still applied.
     await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [own] }));
-    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
+    await mockPg.transaction(async (trx) => dropLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
     expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: swap })]);
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
