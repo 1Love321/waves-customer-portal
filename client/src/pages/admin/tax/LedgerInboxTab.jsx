@@ -19,6 +19,7 @@ import {
   TD,
 } from "../../../components/ui";
 import { formatETDateOnly } from "../../../lib/timezone";
+import { requestReason } from "../../../lib/requestReason";
 
 // Tax ledger Inbox: bank rows the rules could not settle on their own.
 // Built on the shared V2 primitives (same surface as the rest of the Tax
@@ -49,7 +50,7 @@ function adminFetch(path, options = {}) {
       } catch {
         /* non-JSON error body */
       }
-      throw new Error(detail || `HTTP ${r.status}`);
+      throw new Error(requestReason(detail, r.status, options.method));
     }
     return r.json();
   });

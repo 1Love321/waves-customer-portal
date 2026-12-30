@@ -47,6 +47,7 @@ import { HoldUntilFresh, PhoneListLoading } from "../../hooks/usePhoneListReturn
 import CashForecastTab, { useCashForecastAvailable } from "../../components/admin/CashForecastTab";
 import { bankingSlides } from "./banking-slides";
 import { reportError } from "../../lib/reportError";
+import { requestReason } from "../../lib/requestReason";
 const API = import.meta.env.VITE_API_URL || "/api";
 
 function adminFetch(path, options = {}) {
@@ -66,7 +67,7 @@ function adminFetch(path, options = {}) {
         /* response body was not JSON — fall through to HTTP status */
       }
       // The status travels with the error: a payout has to tell "refused" from "no clear answer".
-      throw Object.assign(new Error(detail || `HTTP ${r.status}`), { status: r.status });
+      throw Object.assign(new Error(requestReason(detail, r.status, options.method)), { status: r.status });
     }
     return r.json();
   });
@@ -625,7 +626,7 @@ function ExportsTab() {
         const resp = await adminFetchRaw(
           `/admin/banking/export?format=${format}&start_date=${startDate}&end_date=${endDate}`,
         );
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (!resp.ok) throw new Error(requestReason("", resp.status));
         const blob = await resp.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");

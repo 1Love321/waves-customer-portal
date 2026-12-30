@@ -2,7 +2,7 @@
 import { OpenRecordForAsk } from "../../hooks/useIntelligenceBarPageData";
 import { byName } from "../../lib/by-name";
 import { NO_ANSWER } from "../../lib/portalVersion";
-import { hasReason, requestReason } from "../../lib/requestReason";
+import { hasReason, midSentence, requestReason } from "../../lib/requestReason";
 import {
   ActionFeedback,
   Badge,
@@ -1081,7 +1081,7 @@ export function invoiceCreatedSendFailedToast(
   recovery = "Use Resend on the invoice.",
 ) {
   const label = invoiceNumber ? `Invoice ${invoiceNumber}` : "Invoice";
-  return `${label} created but not ${action} — ${err?.message || "send failed"}. ${recovery}`;
+  return `${label} created but not ${action} — ${midSentence(err?.message || "send failed")}. ${recovery}`;
 }
 export function buildInvoiceListParams({
   pageNo = 1,
@@ -3217,7 +3217,7 @@ function SendInvoiceModal({
             }}
             className="rounded-md text-alert-fg text-ui-body"
           >
-            {loadError}. You can still send using the saved invoice delivery
+            {midSentence(loadError)}. You can still send using the saved invoice delivery
             settings.
           </div>
         ) : (
