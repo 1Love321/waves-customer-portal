@@ -80,12 +80,34 @@ postgres('earlier bills for the same job', () => {
   });
 
   test('another street that starts the same, or another house on this street, is not this address', async () => {
-    for (const notes of ['Work at 4120 Example Lake Ave', 'Work at 4120 Example Heron Lake Ave', 'Work at 4120 Example Heron Ave', 'Work at 4121 Example Heron Dr', 'Work at 14120 Example Heron Dr']) {
+    for (const notes of ['Work at 4120 Example Lake Ave', 'Work at 4120 Example Heron Lake Ave', 'Work at 4120 Example Heron Ave', 'Work at 4120 Example Heron Bay Ave', 'Work at 4121 Example Heron Dr', 'Work at 14120 Example Heron Dr']) {
       await bill(stranger, { payer_id: payerId, notes });
     }
     expect(await found()).toEqual([]);
     await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Heron', status: 'scheduled' });
     expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))).toEqual([{ kind: 'billing', text: expect.stringMatching(/\(\$95\.00, set to send, made .*\) is on another customer record and seems to name this address\./) }]);
+  });
+
+  test('north and south are different streets, and a direction left out still matches', async () => {
+    await trx('customers').where({ id: home.id }).update({ address_line1: '4120 N Example Main Rd' });
+    home.address_line1 = '4120 N Example Main Rd';
+    await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 S Example Main Road' });
+    await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Main Rd S' });
+    expect(await found()).toEqual([]);
+    const same = await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 Example Main Rd' });
+    const north = await bill(stranger, { payer_id: payerId, notes: 'Work at 4120 North Example Main' });
+    expect((await found()).map((b) => b.id).sort()).toEqual([same, north].sort());
+  });
+
+  test('a part payment is said, and one recorded since the card is a change', async () => {
+    const id = await bill(home);
+    const pin = async () => earlierBillsPin(await findEarlierBills(trx, { customer: home, payerId }));
+    const before = await pin();
+    await trx('invoices').where({ id }).update({ status: 'viewed' });
+    expect(await pin()).toEqual(before);
+    await trx('invoices').where({ id }).update({ amount_paid: 40 });
+    expect(await pin()).not.toEqual(before);
+    expect(earlierBillLines(await findEarlierBills(trx, { customer: home, payerId }))[0].text).toMatch(/\(\$95\.00, \$40\.00 paid so far, made /);
   });
 
   test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {

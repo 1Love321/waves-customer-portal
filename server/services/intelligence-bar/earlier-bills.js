@@ -19,6 +19,13 @@ const MAX_SHOWN = 5;
 const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
 // A bill that was only sent, opened or went overdue since the card is not a change, so the card says one word for those.
 const STATE = { draft: 'draft', scheduled: 'set to send', sending: 'unpaid', sent: 'unpaid', viewed: 'unpaid', overdue: 'unpaid', processing: 'payment on its way', paid: 'paid', prepaid: 'paid' };
+const toCents = (amount) => Math.round(Number(amount || 0) * 100);
+const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+function stateOf(invoice) {
+  const state = STATE[invoice.status] || invoice.status;
+  const paid = toCents(invoice.amount_paid);
+  return paid > 0 && !['paid', 'payment on its way'].includes(state) ? `${dollars(paid)} paid so far` : state;
+}
 const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
 
 const words = (value) => ` ${canonicalizeStreetWords(String(value || '').replace(/[^a-z0-9]+/gi, ' ')).trim()} `;
@@ -27,24 +34,31 @@ const lower = (value) => String(value || '').trim().toLowerCase();
 const SUFFIXES = new Set(Object.values(STREET_SUFFIX_CANON));
 const DIRECTIONS = new Set(Object.values(DIRECTIONAL_CANON));
 
-// "120 Sample Creek Dr" -> " 120 sample creek ": the house number and the whole street name without its last "Drive", which
-// a bill typed by hand often leaves out. Null without a house number and a name.
+// "120 Sample Creek Dr E" -> house 120, name "sample creek", suffix drive, direction east. Null without a house number and a name.
 function streetMark(line1) {
   const parts = words(stripTrailingUnit(line1)).trim().split(' ');
   if (!/^\d+[a-z]?$/.test(parts[0]) || parts.length < 2) return null;
-  if (parts.length > 2 && DIRECTIONS.has(parts[1])) parts.splice(1, 1);
-  const drop = (endings) => (parts.length > 2 && endings.has(parts.at(-1)) ? parts.pop() : null);
-  drop(DIRECTIONS);
-  const suffix = drop(SUFFIXES);
-  return { house: parts[0], suffix, text: ` ${parts.join(' ')} ` };
+  const drop = (from, at) => (parts.length > 2 && from.has(parts.at(at)) ? parts.splice(at, 1)[0] : null);
+  const direction = drop(DIRECTIONS, 1) || drop(DIRECTIONS, -1);
+  const suffix = drop(SUFFIXES, -1);
+  return { house: parts[0], name: parts.slice(1).join(' '), suffix, direction };
 }
 
-const withoutDirection = (text) => text.replace(/ (\d+[a-z]?) (?:north|south|east|west|northeast|northwest|southeast|southwest) /g, ' $1 ');
-// "Heron" with no ending, or with this street's own, is this street; "Heron Lake Ave" and "Heron Ave" are not Heron Drive.
-const sameEnding = (next, suffix) => !suffix || !SUFFIXES.has(next) || next === suffix;
+// A bill typed by hand often leaves the "Drive" or the "East" out, so a missing one still matches; a different one ("Heron
+// Ave", "South Heron Dr") or a longer street name ("Heron Bay Ave") does not.
+function mentions(text, mark) {
+  const written = new RegExp(` ${mark.house} (?:(${[...DIRECTIONS].join('|')}) )?${mark.name} (\\S*) ?(\\S*)`, 'g');
+  const differs = (said, own) => Boolean(said && own && said !== own);
+  return [...text.matchAll(written)].some(([, before, next, after]) => {
+    const suffix = SUFFIXES.has(next) ? next : null;
+    if (!suffix && SUFFIXES.has(after)) return false;
+    return !differs(suffix, mark.suffix) && !differs(before || [next, after].find((word) => DIRECTIONS.has(word)), mark.direction);
+  });
+}
+
 const namesStreet = (value, marks) => {
-  const text = withoutDirection(words(typeof value === 'string' ? value : JSON.stringify(value ?? '')));
-  return marks.some((mark) => text.split(mark.text).slice(1).some((rest) => sameEnding(rest.trim().split(' ')[0], mark.suffix)));
+  const text = words(typeof value === 'string' ? value : JSON.stringify(value ?? ''));
+  return marks.some((mark) => mentions(text, mark));
 };
 
 async function recordsAtAddress(conn, addresses) {
@@ -101,22 +115,22 @@ async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceI
   const invoices = await conn('invoices')
     .where((bill) => { bill.whereIn('customer_id', customerIds); if (payerId) bill.orWhere({ payer_id: payerId }); })
     .whereNotIn('status', NO_LONGER_OWED).where('created_at', '>=', since).orderBy('created_at', 'desc').orderBy('id')
-    .select('id', 'customer_id', 'invoice_number', 'status', 'total', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id');
+    .select('id', 'customer_id', 'invoice_number', 'status', 'total', 'amount_paid', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id');
   const context = {
     customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))), neighborIds: new Set(neighbors.map((r) => String(r.id))),
     marks: addresses.map(({ line1 }) => streetMark(line1)).filter(Boolean),
   };
   const except = new Set(exceptInvoiceIds.map(String));
   return invoices.filter((row) => !except.has(String(row.id))).map((row) => ({
-    id: String(row.id), number: row.invoice_number || 'an invoice with no number', state: STATE[row.status] || row.status,
-    cents: Math.round(Number(row.total || 0) * 100), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
+    id: String(row.id), number: row.invoice_number || 'an invoice with no number', state: stateOf(row),
+    cents: toCents(row.total), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
   })).filter((bill) => bill.tie);
 }
 
 // The card's lines: one per bill, at most five, then how many more there are.
 function earlierBillLines(bills) {
   const shown = bills.slice(0, MAX_SHOWN).map((bill) => ({
-    kind: 'billing', text: `Check it is not billed twice: ${bill.number} ($${(bill.cents / 100).toFixed(2)}, ${bill.state}, made ${bill.date}) ${bill.tie}.`,
+    kind: 'billing', text: `Check it is not billed twice: ${bill.number} (${dollars(bill.cents)}, ${bill.state}, made ${bill.date}) ${bill.tie}.`,
   }));
   const more = bills.length - shown.length;
   return more > 0 ? [...shown, { kind: 'billing', text: `Check it is not billed twice: ${more} more bill${more === 1 ? '' : 's'} from the last ${WINDOW_DAYS} days also match${more === 1 ? 'es' : ''}.` }] : shown;
