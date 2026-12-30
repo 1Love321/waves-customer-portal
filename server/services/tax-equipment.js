@@ -115,10 +115,12 @@ async function updateTaxEquipment(conn, id, update, purchaseDate) {
 // not sold is in no report, so it keeps its saved figures and stays out of that check.
 const inReport = (asset) => asset.active || asset.disposed || asset.disposal_date;
 function withWrittenOff(assets, through = etDateString()) {
-  const reported = annotateMidQuarter(assets.filter(inReport)).values();
+  const reported = annotateMidQuarter(assets.filter(inReport)); // same order
+  let position = 0;
   return assets.map((row) => {
     if (!inReport(row)) return row;
-    const asset = reported.next().value;
+    const asset = reported[position];
+    position += 1;
     const cost = parseFloat(asset.purchase_cost || 0);
     const start = asset.placed_in_service_date || asset.purchase_date;
     const saved = parseFloat(asset.accumulated_depreciation || 0);
