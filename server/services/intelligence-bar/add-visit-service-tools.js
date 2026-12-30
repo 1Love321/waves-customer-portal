@@ -27,6 +27,7 @@ const { isAlwaysFreeServiceType } = require('../no-cost-visit-types');
 const { isPackageFollowUpServiceKey } = require('../package-followup-booking');
 const { BILLING_ONLY_KEYS } = require('../job-card');
 const Profiles = require('../service-completion-profiles');
+const Refill = require('../misting-refill');
 const { isAreaAddOnCatalogKey } = require('../pricing-engine/constants');
 const { ibAddVisitServiceLive } = require('../../config/feature-gates');
 const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('./earlier-bills');
@@ -113,7 +114,7 @@ function priceOf(service, givenCents) {
   // A plan can have its own setup fee waiting, which the visit bills by itself when it is finished.
   if (/(^|_)setup$/.test(service.service_key)) return onSchedule(`${service.name} is a setup fee, which a plan can bill on its own.`, 'service_priced_elsewhere');
   // These need more than a line: a second treatment booked with them, a check of the job they ride on, or a report of their own.
-  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport, service.followUp, service.category === 'inspection'].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
+  if ([isPackageFollowUpServiceKey(service.service_key), BILLING_ONLY_KEYS.has(service.service_key), service.ownReport, service.followUp, Refill.isRefillKey(service.service_key) && !Refill.refillLive(), service.category === 'inspection'].some(Boolean)) return refuse(`${service.name} can't be added as one line: it comes with a second visit, a report or another job. Book it on its own from the Schedule screen. Nothing was changed.`, 'service_booked_on_its_own');
   const setPrice = [service.pricing_type === 'fixed', !require('../../routes/admin-schedule').bookingLineIsServerPriced(service), Number(service.base_price) > 0].every(Boolean);
   const catalogCents = setPrice ? toCents(service.base_price) : null;
   if (givenCents == null && catalogCents == null) return refuse(`${service.name} has no set price. Ask the operator what to charge for it. Nothing was changed.`, 'price_needed');
@@ -323,7 +324,7 @@ async function pricedPlan({ visit, service, price, billing, perk }) {
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
   };
-  const saved = { serviceId: String(service.id), service: JSON.stringify(service), address: visitAddress(visit), cents: price.cents, listPrice: price.given ? null : price.cents / 100, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), booked: preview.also_booked.join(), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
+  const saved = { serviceId: String(service.id), service: JSON.stringify(service), address: visitAddress(visit), cents: price.cents, perk: perk ? String(perk.row.id) : null, customerId: String(customer.id), payer: billing.payer, lines: lineVersions(addons), bills: earlierBillsPin(bills), booked: preview.also_booked.join(), body: { ...body, expectedTotal: newTotal }, rowVersion: row.row_version, approved: { addonCount: addons.length, billingLane: billing.lane, refreshablePrepayTerm: false } };
   const pins = { preview, saved, addons };
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
@@ -343,7 +344,7 @@ function cardLines(p) {
     line('operational', `Already on it: ${v.services.join(', ')}`),
     ...(p.sold_together ? [line('billing', `Its accepted estimate sold: ${p.sold_together}. Check ${p.added_service} is not one of these.`)] : []),
     line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
-    ...(p.member_discount ? [line('billing', `This customer gets a discount on one-time services (${p.member_discount}). It is not taken off here, so check the price allows for it.`)] : []),
+    ...(p.member_discount && !discounted ? [line('billing', `This customer gets a discount on one-time services (${p.member_discount}). It is not taken off here, so check the price allows for it.`)] : []),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
@@ -369,7 +370,7 @@ async function readBack(plan) {
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');
 
 // Run by the save inside its transaction, with the customer and the visit locked: every line already on the visit, the
-// catalog service, the address, who the visit bills on what terms, and that it makes one plain bill, a new member discount, the earlier bills and the
+// catalog service, the address, who the visit bills on what terms, and that it makes one plain bill, the member discount, the earlier bills and the
 // same service on other visits are still what the card showed. A line edited in place changes neither the visit nor the count.
 async function recheckApproved(trx, { id, approved }) {
   const drifted = () => Object.assign(new Error('The visit changed after the card was shown.'), { statusCode: 409, isOperational: true, code: 'VISIT_CHANGED_RETRY' });
@@ -386,7 +387,8 @@ async function recheckApproved(trx, { id, approved }) {
   const billing = await readBilling(customer, row, trx);
   if (billing.error || JSON.stringify(billing.payer) !== JSON.stringify(approved.payer)) throw drifted();
   if (await billRefusal(row, trx)) throw drifted();
-  if (approved.listPrice && await require('./tools').memberOneOffDiscount({ customer, catalogRow: service, listPrice: approved.listPrice, conn: trx })) throw drifted();
+  const perk = await require('./tools').memberOneOffDiscount({ customer, catalogRow: service, listPrice: approved.cents / 100, conn: trx });
+  if ((perk ? String(perk.row.id) : null) !== approved.perk) throw drifted();
   const bills = await findEarlierBills(trx, { customer, payerId: billing.payer?.id || null, scheduledServiceId: id });
   if (JSON.stringify(earlierBillsPin(bills)) !== JSON.stringify(approved.bills)) throw drifted();
   if ((await ownVisits(row, service, trx)).join() !== approved.booked) throw drifted();

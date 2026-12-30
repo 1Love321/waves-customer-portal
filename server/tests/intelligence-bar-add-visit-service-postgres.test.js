@@ -261,17 +261,24 @@ postgres('add_visit_service on real Postgres', () => {
     expect(stated).toMatchObject({ preview: true, new_total: '$171.00' });
     expect(words(stated)).toMatch(/gets a discount on one-time services .* check the price allows for it/);
     // Joining a plan between the last check and the save counts too.
-    const joins = await booked(); const catalog = { service_id: fixed.id, price: undefined };
-    const card = await run(joins, catalog);
     const real = schedule.updateVisitDetails;
-    jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await db('customers').where({ id: joins.customerId }).update({ waveguard_tier: 'Gold' }); return real(args); });
-    expect(await run(joins, catalog, card)).toMatchObject({ code: 'preview_changed' });
-    expect(await stored(joins)).toEqual(PLAIN);
+    for (const price of [undefined, 51]) {
+      const joins = await booked(); const catalog = { service_id: fixed.id, price };
+      const card = await run(joins, catalog);
+      jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await db('customers').where({ id: joins.customerId }).update({ waveguard_tier: 'Gold' }); return real(args); });
+      expect(await run(joins, catalog, card)).toMatchObject({ code: 'preview_changed' });
+      expect(await stored(joins)).toEqual(PLAIN);
+    }
+    // The visit's own discount already comes off the new line, so the card does not ask for it again.
+    const off = await booked({ estimated_price: 108, discount_type: 'percentage', discount_amount: 10, discount_dollars: 12 }, { waveguard_tier: 'Gold' });
+    const both = words(await run(off, { service_id: fixed.id, price: 60 }));
+    expect(both).toMatch(/own discount applies to it too/);
+    expect(both).not.toMatch(/gets a discount on one-time services/);
   });
 
   test('a two-treatment package, a billing-only guarantee and services with their own report are refused at any price', async () => {
     const v = await booked();
-    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat', 'rodent_inspection', 'rodent_trapping']) {
+    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat', 'rodent_inspection', 'rodent_trapping', 'mosquito_misting_refill']) {
       const { id } = await db('services').where({ service_key }).first();
       expect(await run(v, { service_id: id })).toMatchObject({ code: 'service_booked_on_its_own' });
     }
