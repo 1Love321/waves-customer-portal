@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import WdoCard from "./WdoCard";
 
 afterEach(cleanup);
-const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", gloves: "Gloves", wdo_notice: "WDO inspection notice" };
+const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "WDO inspection notice" };
 const gear = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [key, { name, photo: null }]));
 const card = { parts: ["Bring", "Check", "Inspect", "Identify", "Finish"], gear };
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
@@ -26,7 +26,14 @@ it("walks the report in the order of the state form's five sections", () => {
 it("probes only where there are signs, and writes down what was blocked", () => {
   tab("Inspect");
   expect(part("How").getByText("Look first. Probe or tap only where you see signs")).toBeInTheDocument();
-  expect(part("How").getByText("Blocked or locked: photo, place and reason")).toBeInTheDocument();
+  expect(part("How").getByText(/^Blocked, locked, too hot or not safe: photo, place and reason/)).toBeInTheDocument();
+});
+
+it("goes in where the industry baseline says there is room, and looks in from the opening where there is not", () => {
+  tab("Inspect");
+  const room = part("Big enough to go in");
+  for (const size of [/^20 by 20 in/, "48 in high, 22 in wide", "16 in high, 24 in wide", "24 in"]) expect(room.getByText(size)).toBeInTheDocument();
+  expect(room.getByText(/^Look in with the light/)).toBeInTheDocument();
 });
 
 it("reports the five the state counts, and leaves mold and carpenter ants off", () => {
@@ -34,6 +41,12 @@ it("reports the five the state counts, and leaves mold and carpenter ants off", 
   expect(part("Goes on the report").getAllByRole("listitem")).toHaveLength(5);
   expect(part("Not a WDO").getByText("Surface mold")).toBeInTheDocument();
   expect(part("Not a WDO").getByText("Carpenter ants and carpenter bees")).toBeInTheDocument();
+});
+
+it("puts an exit hole under both evidence and damage, and an old bait station under neither", () => {
+  tab("Identify");
+  expect(part("Which box").getByText("Exit holes go in both").parentElement).toHaveTextContent("Evidence and Damage");
+  expect(part("Which box").getByText(/^Bait stations, drill holes or stickers/).parentElement).toHaveTextContent("Old treatment");
 });
 
 it("finishes with the notice posted and no guarantee or disclaimer on the form", () => {
