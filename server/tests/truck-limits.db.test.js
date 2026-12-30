@@ -189,6 +189,41 @@ postgres('each truck on its own', () => {
     expect((await buildTruckCardsPayload()).counts.inStock).toBeGreaterThan(1);
   });
 
+  test("a technician's forecast reads their own visits alone, before the limit", async () => {
+    const customer_id = await insert('customers', { first_name: 'Sample', last_name: 'Client', phone: '+12025550199', email: `${randomUUID()}@example.invalid`, waveguard_tier: 'Gold' });
+    const lawn = (technician_id, window_start) => insert('scheduled_services', { customer_id, technician_id, service_type: 'Lawn Care', scheduled_date: weekBounds().fromDate, window_start, status: 'confirmed' });
+    await lawn(alex, '15:00');
+    await lawn(sam, '08:00');
+    await start();
+    const visits = async () => (await get('/waveguard-forecast?days=7')).forecast.serviceCount;
+    as('admin', sam);
+    const all = await visits();
+    as('technician', alex);
+    expect(all).toBeGreaterThan(1);
+    expect(await visits()).toBe(1);
+  });
+
+  test('the close-out picker tells a technician whether there is any, not how much', async () => {
+    const dispatch = require('express')().use('/dispatch', require('../routes/admin-dispatch'));
+    const listening = await new Promise((resolve) => { const on = dispatch.listen(0, '127.0.0.1', () => resolve(on)); });
+    const picker = async () => {
+      const { products } = await (await fetch(`http://127.0.0.1:${listening.address().port}/dispatch/products/catalog`)).json();
+      const { inventory_on_hand: onHand, low_stock_threshold: low } = products.find(({ id }) => id === product);
+      return [Number(onHand), Number(low)];
+    };
+    try {
+      as('technician', alex);
+      expect(await picker()).toEqual([148, 82]);
+      await start();
+      booked({ [alex]: { need: 48, held: 18 } });
+      expect(await picker()).toEqual([1, 1]);
+      as('technician', sam);
+      expect(await picker()).toEqual([1, 0]);
+      as('admin', sam);
+      expect(await picker()).toEqual([148, 82]);
+    } finally { await new Promise((resolve) => { listening.close(resolve); }); }
+  });
+
   test('Low Stock lists and counts what is low on their truck', async () => {
     await start();
     booked({ [alex]: { need: 48, held: 18 } });

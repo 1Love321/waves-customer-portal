@@ -27,6 +27,8 @@ function withMark(truck, product, typed, booked) {
   return { ...truck, typedLowAt, suggestedLowAt, lowAt, low: truck.amount != null && !truck.countIt && lowAt != null && has <= lowAt };
 }
 
+// The booked visits take many seconds to read after a restart, too long to hold a page or a job card for: until then a truck
+// shows no suggested mark. The bell waits for them (truck-bell-kinds.js).
 /** splitOf(), with each truck's { typedLowAt, suggestedLowAt, lowAt, low }. `products`: products_catalog rows, as splitOf reads them. */
 async function splitWithMarks(products, conn = db) {
   const splits = await splitOf(products, conn);
@@ -57,6 +59,16 @@ async function ownTruck(technicianId, products, conn = db) {
 async function withOwnStock(technicianId, products, conn = db) {
   const own = technicianId ? await ownTruck(technicianId, products, conn) : null;
   return own ? products.map((product) => ({ ...product, inventory_on_hand: own.get(product.id).amount, low_stock_threshold: own.get(product.id).lowAt ?? null })) : products;
+}
+
+/**
+ * Catalog rows for the close-out forms, which hold what /complete would refuse and never show an amount: with two trucks a
+ * technician's say only whether the company has any (1), none (0) or no count (null), and low by their own truck.
+ */
+async function withStockSigns(technicianId, products, conn = db) {
+  const own = await ownTruck(technicianId, products, conn);
+  const any = ({ inventory_on_hand: onHand }) => (onHand == null ? null : Number(Number(onHand) > 0));
+  return own ? products.map((product) => ({ ...product, inventory_on_hand: any(product), low_stock_threshold: Number(own.get(product.id).low) })) : products;
 }
 
 const stocked = (conn) => conn('products_catalog').whereRaw('active IS NOT FALSE').select('id', 'name', 'inventory_unit', 'inventory_on_hand');
@@ -99,4 +111,4 @@ async function saveMarks(trx, product, marks, actorId) {
   });
 }
 
-module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, withOwnStock, saveMarks };
+module.exports = { splitWithMarks, lowTrucks, lowTruckIds, ownTruck, ownTruckIds, withOwnStock, withStockSigns, saveMarks };

@@ -39,6 +39,7 @@ const hasContent = (group) => group.items.length > 0 || group.warnings.length > 
 const inWords = (item) => ({ ...item, unit: String(item.unit || '').replace(/_/g, ' ') });
 const moveText = ({ move, unit, shortQty }) => {
   if (!move) return '';
+  if (move.untilOrder) return `, ${move.from} has ${num(move.spare)} ${unit} to spare until it comes`;
   if (move.quantity < shortQty) return `, ${move.from} has ${num(move.spare)} ${unit} to spare, which leaves ${num(shortQty - move.quantity)} ${unit} short`;
   return `, or move ${num(move.quantity)} ${unit} from ${move.from}, who has ${num(move.spare)} to spare`;
 };

@@ -4121,7 +4121,7 @@ router.get('/products/catalog', async (req, res, next) => {
       .orderBy('category')
       .orderBy('name');
     const isAdminRequest = req.techRole === 'admin';
-    const shown = isAdminRequest ? products : products.map(stripCatalogOwnerPricing);
+    const shown = isAdminRequest ? products : (await require('../services/truck-limits').withStockSigns(req.technicianId, products)).map(stripCatalogOwnerPricing);
     res.json({ products: shown.map((product) => ({ ...product, dial_rates: dialRatesFor(product.name), spot_water: spotWater(product.name), treats: lawnTargets(product) })) });
   } catch (err) { next(err); }
 });

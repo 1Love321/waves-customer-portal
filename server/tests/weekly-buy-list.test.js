@@ -225,6 +225,15 @@ describe('demand per technician', () => {
     expect(spare.covered).toEqual([]);
   });
 
+  test('two trucks: a move that would use up the spare pack is only until the order comes', () => {
+    const trucks = new Map([['p1', { unnamed: 0, trucks: [{ technicianId: 'a', name: 'Alex', amount: 130 }, { technicianId: 'b', name: 'Blake', amount: 18 }] }]]);
+    const move = (over) => planGroups({ groups: new Map([['b', group([['p1', demand(50)]])]]), products: new Map([['p1', plan({ onHand: 148, ...over })]]), techs, trucks }).get('b').items[0].move;
+    expect(move()).toEqual({ from: 'Alex', spare: 130, quantity: 32 });
+    const spare = { floorKey: PEST_HOUSE_MIX.find((entry) => entry.floor).key };
+    expect(move(spare)).toMatchObject({ untilOrder: true });
+    expect(move({ ...spare, pack: { pack: 78 } })).not.toHaveProperty('untilOrder');
+  });
+
   test('a bare pest label that resolves to the one-time pest service gets the mix; one that resolves to nothing is unplanned', () => {
     const mix = resolveHouseMix([{ id: 'cross', name: 'LESCO CrossCheck Plus', inventory_unit: 'fl_oz' }]);
     const groups = deriveDemand({

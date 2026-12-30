@@ -2862,6 +2862,8 @@ router.get('/waveguard-forecast', async (req, res, next) => {
     const forecast = await buildWaveGuardInventoryForecast({
       days: req.query.days || DEFAULT_FORECAST_DAYS,
       limit: req.query.limit || 150,
+      // With two trucks a technician's forecast is their own visits, so the limit counts those alone.
+      ...(req.techRole !== 'admin' && await truckSplit.splitTrucks() && { narrow: { technicianId: req.technicianId } }),
     });
     // Product totals for everyone; customer names only on the technician's own visits.
     res.json({ forecast: req.techRole === 'admin' ? forecast : await forecastForTechnician(forecast, { technicianId: req.technicianId }) });

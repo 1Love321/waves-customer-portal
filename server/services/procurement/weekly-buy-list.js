@@ -394,6 +394,8 @@ function applySpareFloor({ order, lines, groups }) {
     const bought = entries.reduce((sum, l) => sum + (l.packs || 0) * sizeOf(l), 0);
     const need = entries.reduce((sum, l) => sum + l.need, 0);
     const remaining = Math.max(0, product.onHand ?? 0) + product.onOrder + bought - need;
+    // Moving instead of buying would use the spare up: the other truck only helps out until the order comes.
+    if (exact((remaining - bought) / sizeOf(entries[0])) < 1 - NOISE) entries.filter((l) => l.move).forEach((l) => { l.move.untilOrder = true; });
     const first = entries[0];
     if (exact(remaining / sizeOf(first)) >= 1 - NOISE) continue;
     first.packs = (first.packs || 0) + 1;

@@ -157,7 +157,9 @@ function addPlanItem({ item, service, plan, customerName, ensureRow }) {
 // Extra narrowing a caller wants applied BEFORE the limit (the weekly buy list drops rescheduled, skipped and no-show
 // visits and estimate-slot holds; filtering them after the limit would let them push booked visits out of the window).
 // `excludeStatuses`: more statuses to leave out; `bookedOnly`: no estimate-slot hold (no customer with a reservation stamp).
-function narrowBooked(query, { excludeStatuses = [], bookedOnly = false } = {}) {
+// `technicianId`: one technician's visits.
+function narrowBooked(query, { excludeStatuses = [], bookedOnly = false, technicianId = null } = {}) {
+  if (technicianId) query.where('ss.technician_id', technicianId);
   if (excludeStatuses.length) query.whereNotIn('ss.status', excludeStatuses);
   if (bookedOnly) query.where((q) => q.whereNotNull('ss.customer_id').orWhereNull('ss.reservation_expires_at'));
   return query;
