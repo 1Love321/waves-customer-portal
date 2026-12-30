@@ -792,9 +792,10 @@ function EditSubscriberDialog({ target, onClose, onDone }) {
       setSaving(false);
     }
   };
+  const close = () => { if (!saving) onClose(); };
   return (
-    <Dialog open onClose={() => { if (!saving) onClose(); }} size="sm">
-      <DialogHeader>
+    <Dialog open onClose={close} size="sm">
+      <DialogHeader onClose={close} closeDisabled={saving}>
         <DialogTitle>Edit subscriber</DialogTitle>
       </DialogHeader>
       <form onSubmit={save}>

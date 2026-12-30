@@ -280,6 +280,7 @@ describe('Newsletter subscriber dialogs', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit subscriber' });
     expect(within(dialog).queryByLabelText(/email/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /close/i })).toBeEnabled();
     fireEvent.change(within(dialog).getByLabelText('First name'), { target: { value: 'Jordan' } });
     fireEvent.change(within(dialog).getByLabelText('Last name'), { target: { value: 'Sample' } });
     fireEvent.submit(within(dialog).getByRole('button', { name: 'Save' }).closest('form'));
