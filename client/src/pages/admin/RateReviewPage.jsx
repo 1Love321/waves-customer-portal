@@ -19,7 +19,7 @@ import { matchesAllCatalogTokens, tokenizeCatalogText } from "../../lib/catalog-
 import { adminFetch } from "../../utils/admin-fetch";
 import RateReviewSendPanel from "../../components/admin/RateReviewSendPanel";
 import {
-  ActionFeedback, Badge, Button, CloseButton, Card, Checkbox, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle,
+  ActionFeedback, Badge, Button, CloseButton, Card, Switch, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle,
   Field, Input, SearchInput, Select, Sheet, SheetBody, SheetHeader, Table, TBody, TD, TH, THead, TR, Textarea, UiSurface,
 } from "../../components/ui";
 
@@ -395,7 +395,7 @@ function RateReviewRow({ row, batchLocked, saving, busy, draft, onDraft, onCommi
         <ProposedInput row={row} disabled={locked || row.band === "A"} draft={draft} onDraft={onDraft} onCommit={onCommit} />
       </TD>
       <TD data-label="+ / yr" align="right" nums className={letterRow ? NUM : `${NUM} text-ink-tertiary`}>{letterRow ? signedDollars(row.annual_delta_cents) : "—"}</TD>
-      <TD data-label="Include"><Checkbox checked={included} disabled={locked} aria-label={`Include ${name}`} onChange={(e) => onToggle(e.target.checked)} /></TD>
+      <TD data-label="Include"><Switch checked={included} disabled={locked} aria-label={`Include ${name}`} onChange={onToggle} /></TD>
       <TD data-label="Letter" align="right" className={`${NUM} items-center`}><LetterCell row={row} onLetter={onLetter} /></TD>
     </TR>
   );

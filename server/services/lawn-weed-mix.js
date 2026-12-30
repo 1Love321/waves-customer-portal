@@ -375,7 +375,9 @@ function withoutEstimatedAreas(rows, structuredNotes) {
  * (0.602 g in half a gallon = 1.204 g/gal). A line with a treated area, no gallons or an amount over its limit gets none: never a guess.
  */
 function recordedStrength(line, { amount, unit, overCeiling = false }) {
-  const sent = { application_rate: line.rate ? parseFloat(line.rate) : null, rate_unit: line.rateUnit || null };
+  const rate = line.rate ? parseFloat(line.rate) : null;
+  // One the column cannot hold is left off: the amount and the area still say it.
+  const sent = Math.abs(rate) > MAX_RECORDED_RATE ? { application_rate: null, rate_unit: null } : { application_rate: rate, rate_unit: line.rateUnit || null };
   const gallons = measuredGallons(line.sprayedGallons);
   if (sent.application_rate || overCeiling || Number(line.areaValue) > 0 || !gallons) return sent;
   // The column keeps three decimals.

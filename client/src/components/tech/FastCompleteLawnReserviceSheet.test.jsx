@@ -703,7 +703,7 @@ describe('Phase 1 handoff, 60-second Undo Send, and Tech #2 30-day preview guard
     expect(completeBtn.disabled).toBe(true);
     expect(screen.getByText('Confirm report details reviewed above before sending.')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /First 30 days: I reviewed notes, products, and amounts/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /First 30 days: I reviewed notes, products, and amounts/i }));
     expect(completeBtn.disabled).toBe(false);
 
     fireEvent.click(completeBtn);

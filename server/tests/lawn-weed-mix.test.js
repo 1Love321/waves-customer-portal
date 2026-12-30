@@ -454,6 +454,9 @@ describe('recordedStrength: the rate a product line goes on the record with', ()
   test('a rate that was sent stands', () => {
     expect(recordedStrength(line({ rate: '10', rateUnit: 'g/gal' }), { amount: 0.602, unit: 'g' })).toEqual({ application_rate: 10, rate_unit: 'g/gal' });
   });
+  test('a rate larger than its column holds is left off, so the visit still completes', () => {
+    expect(recordedStrength(line({ rate: '100010', rateUnit: 'fl_oz', areaValue: 100, areaUnit: 'sqft' }), { amount: 10001, unit: 'fl_oz' })).toEqual({ application_rate: null, rate_unit: null });
+  });
   test('nothing is guessed: no gallons, no amount, a measured area, an unusable unit or an amount over the limit', () => {
     const none = { application_rate: null, rate_unit: null };
     expect(recordedStrength(line({ sprayedGallons: undefined }), { amount: 1, unit: 'g' })).toEqual(none);

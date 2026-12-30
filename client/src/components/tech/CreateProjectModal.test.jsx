@@ -1363,7 +1363,7 @@ describe('CreateProjectModal pre-treatment invoice-first completion', () => {
       expect(input(key)).toBeNull();
     }
     // The applicator's own statement is never ticked for them.
-    expect(screen.getByRole('checkbox').checked).toBe(false);
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
   });
 
   it('leaves the time blank for another day, and the renewal date for a builder’s lot', async () => {
@@ -1396,7 +1396,7 @@ describe('CreateProjectModal pre-treatment invoice-first completion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'No' }));
     await waitFor(() => expect(input('gallons_applied').value).toBe('240'));
     expect(input('linear_feet')).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('switch'));
     fireEvent.click(screen.getByRole('button', { name: 'Save and send certificate' }));
     await waitFor(() => expect(saved.length).toBe(1));
     expect(saved[0]).toMatchObject({ linear_feet: '', trench_depth_ft: '', gallons_applied: '240', applicator_attestation: expect.stringContaining('I am the licensed Florida applicator') });
