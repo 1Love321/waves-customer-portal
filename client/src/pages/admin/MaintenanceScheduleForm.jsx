@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionFeedback, Button, Field, Input, Select, useConfirmDialog } from "../../components/ui";
 import { swipeHold } from "../../components/admin/PageSwipe";
 import { adminFetch } from "../../lib/adminFetch";
+import { requestReason } from "../../lib/requestReason";
 // admin-ui-standard: v1
 
 // Saves or deletes one record, one request at a time. A refusal stays on the open form.
@@ -20,7 +21,7 @@ export function useRecordSave({ onDone, onPendingChange }) {
     setSaving(true);
     try {
       const reply = await adminFetch(path, { method, body });
-      if (!reply.ok) throw new Error((await reply.json().catch(() => ({})))?.error || `HTTP ${reply.status}`);
+      if (!reply.ok) throw new Error(requestReason((await reply.json().catch(() => ({})))?.error, reply.status, method));
       onDone(message);
     } catch (e) {
       setError(`${method === "DELETE" ? "Delete" : "Save"} failed: ${e.message || "Request failed"}`);
@@ -58,7 +59,7 @@ export default function MaintenanceScheduleForm({ record, equipmentId, vehicle, 
     ? send("PUT", own, form, "Schedule saved")
     : send("POST", `/admin/equipment-maintenance/${equipmentId}/schedules`, form, "Schedule added");
   const remove = async () => {
-    if (await confirm(`Delete the “${record.task_name}” schedule?`, { confirmLabel: "Delete" })) send("DELETE", own, undefined, "Schedule deleted");
+    if (await confirm(`Delete the “${record.task_name}” schedule? Its alerts close. Past maintenance stays.`, { confirmLabel: "Delete" })) send("DELETE", own, undefined, "Schedule deleted");
   };
   return <div {...swipeHold(true)} className="mt-4">
       {error && <ActionFeedback error className="mb-4">{error}</ActionFeedback>}
