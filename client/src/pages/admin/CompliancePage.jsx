@@ -253,6 +253,7 @@ function TrainingLogDialog({ token, technician, onClose }) {
     setForm({ training_date: day.trainingDate, hours: String(day.hours), category: day.category, topics: day.topics, trainer_name: day.trainerName, materials: day.materials || "" });
     // The form sits under the list, so a long list would leave it off the screen.
     dateRef.current?.focus();
+    dateRef.current?.form?.scrollIntoView?.({ block: "start" });
   };
   const stopEdit = () => { setEditing(null); setForm(emptyTrainingDay()); };
   const saveDay = async (event) => {
@@ -281,7 +282,7 @@ function TrainingLogDialog({ token, technician, onClose }) {
                 <TD data-label="Category">{day.category}</TD>
                 <TD data-label="Topics" className="text-ink-secondary">{day.topics}{day.materials ? ` (materials: ${day.materials})` : ""}</TD>
                 <TD data-label="Trainer" className="text-ink-secondary">{day.trainerName}</TD>
-                <TD className="text-right"><Button variant="ghost" disabled={saving} onClick={() => startEdit(day)}>Edit</Button><RemoveDayButton day={day} disabled={saving || Boolean(editing)} onRemove={removeDay} /></TD>
+                <TD className="whitespace-nowrap text-right"><Button variant="ghost" disabled={saving} onClick={() => startEdit(day)}>Edit</Button><RemoveDayButton day={day} disabled={saving || Boolean(editing)} onRemove={removeDay} /></TD>
               </TR>)}</TBody>
             </Table>}
           </>}
