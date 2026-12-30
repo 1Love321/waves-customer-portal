@@ -49,7 +49,14 @@ function scheduledRun(now = new Date()) {
   const { hour } = etParts(now);
   const day = hour < RUN_HOUR ? addETDays(now, -1) : now;
   // The quoted prices are checked by the scheduled run only: a scan started by hand is for new prices.
-  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes };
+  return { day, monday: etParts(day).dayOfWeek === 1, tellBrokenQuotes: require('./quote-alert').tellBrokenQuotes, searchShopping };
+}
+
+// Everything we bought from SiteOne and its approved generics, looked up on Google Shopping (shopping.js).
+async function searchShopping(db, { siteoneId, genericSpecs }) {
+  const { runShopping, MAX_SEARCHES } = require('./shopping');
+  const bought = await selectScanProducts(db, { limit: MAX_SEARCHES, siteoneId });
+  return runShopping([...genericSpecs, ...bought].map(({ product }) => product), { conn: db });
 }
 
 // Every day checks the ten products we spend most on, and a share of the others: over four days, all of them, or
@@ -483,7 +490,7 @@ function throwIfScanFailed(result) {
 
 // Run one scan. Returns a summary; never throws. deps are injectable for tests:
 //   { db, scanMany, createDraft, keepPrices, selectSpecs, scrapableVendors, vendorByName, specs,
-//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes }   (day, monday: scheduledRun)
+//     genericSpecs, vendors, pastAsks, limit, selectOnly, day, monday, tellBrokenQuotes, searchShopping }   (day, monday: scheduledRun)
 async function runWeeklyScan(opts = {}) {
   const db = opts.db || dbModule;
   const scanMany = opts.scanMany || runScanMany;
@@ -515,6 +522,8 @@ async function runWeeklyScan(opts = {}) {
     await noteAlone(db, opts);
     return { ok: true, evaluated: 0, scanned: 0, opportunities: 0, draftId: null, vendors: vendors.map((v) => v.name) };
   }
+
+  await opts.searchShopping?.(db, { siteoneId: siteone.id, genericSpecs });
 
   // From here the browser runs. Observe SIGTERM / SIGINT for the whole scan so a deploy
   // that kills Chromium mid-run is recorded as interrupted, not as an empty success.
