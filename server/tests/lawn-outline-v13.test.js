@@ -198,14 +198,32 @@ describe('the grass is the one the estimate recorded', () => {
     ['form inputs, D', formLawn('D')],
     ['form inputs, Argentine bahia', formLawn('Argentine bahia')],
     ['engine inputs, bahia', engineLawn('bahia')],
-  ])('bahia (%s) gets the same customer page as a St. Augustine lawn, with no grass on it', async (_label, estimateData) => {
+  ])('bahia (%s) gets the same customer page as a St. Augustine lawn, less the two products kept off Bahia, with no grass on it', async (_label, estimateData) => {
     await withGates(V13_ON, async () => {
       const result = await build(estimateWith(estimateData), { month: 10 });
       expect(result.meta.turf.turfType).toBe('bahia');
       expect(result.validation.status).toBe('passed');
       const plain = await build(ST_AUG_ESTIMATE, { month: 10 });
-      expect(result.content.sections).toEqual(plain.content.sections);
+      const others = ({ content }) => content.sections.filter(({ key }) => key !== 'products');
+      expect(others(result)).toEqual(others(plain));
+      expect(JSON.stringify(section(plain, 'products'))).toMatch(/Celsius WG.*Blindside/);
+      expect(JSON.stringify(section(result, 'products'))).toMatch(/Certainty/);
+      expect(JSON.stringify(result.content)).not.toMatch(/Celsius|Blindside/);
       expect(JSON.stringify(result.content.sections)).not.toMatch(/bahia|no lawn program/i);
+    });
+  });
+
+  test.each([['bahia', ['Certainty Turf Herbicide']], ['st_augustine', ['Celsius WG', 'Certainty Turf Herbicide']]])('the optional product cards for %s leave out only what stays off Bahia', async (grass, names) => {
+    await withGates(V13_ON, async () => {
+      const base = makeDb();
+      const cards = ['Celsius WG', 'Certainty Turf Herbicide'].map((name) => ({ id: name, name, category: 'herbicide', epa_reg_number: '1-1', public_summary: 'Fixture summary.' }));
+      const withCards = (table) => {
+        const chain = base(table);
+        if (table === 'products_catalog') chain.then = (resolve, reject) => Promise.resolve(cards).then(resolve, reject);
+        return chain;
+      };
+      const result = await outline.buildOutline({ db: Object.assign(withCards, base), estimate: estimateWith(formLawn(grass)), input: { month: 10, includeProductCards: true }, now: new Date('2026-10-24T12:00:00Z') });
+      expect(result.content.productCards.map(({ name }) => name)).toEqual(names);
     });
   });
 

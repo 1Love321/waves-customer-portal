@@ -4,9 +4,9 @@
  * price, +20% for insect or fungus work, the Bermuda removal concept kept). New quotes only.
  *
  * Recurring lawn care: a new bermuda or zoysia plan reads the St. Augustine rows of the market table. The grass stays a real input
- * everywhere else (the program and its products, the cost floor and cost-plus list, the Bermuda add-ons, the bahia review, the
+ * everywhere else (the program and its products, the cost floor and cost-plus list, the Bermuda add-ons, the
  * track a line reports). Bahia joined on 2026-12-30 (owner: "remove the buy [bahia] lower price
- * thing") and still parks for review under GATE_LAWN_V13; its own stamp, pricingMetadata.legacyBahiaLawnPrice, keeps older quotes.
+ * thing") and needs no review; its own stamp, pricingMetadata.legacyBahiaLawnPrice, keeps older quotes.
  * One-time lawn and the lawn pest knockdown: 1.8 x the St. Augustine 6-visit per-application price for every grass, fertilizer
  * and weed work at one price, +20% for insect or fungus work (ONE_TIME.lawn.newRule, code constants).
  *

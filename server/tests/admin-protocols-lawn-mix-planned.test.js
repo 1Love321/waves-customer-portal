@@ -125,6 +125,25 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers());
 
+// The fixture track is served under both keys, so only the lawn asked for differs.
+test.each([['D_Bahia', 1], ['D', 1], ['bahia', 1], ['A_St_Aug_Sun', 0]])('a sheet for track %s names what stays off Bahia and what to use instead: %s', async (track, times) => {
+  protocols.lawn.bahia = protocols.lawn.st_augustine;
+  protocols.lawn.D = protocols.lawn.st_augustine;
+  visit.primary = 'Celsius WG ($5.20)';
+  const celsius = { ...CATALOG[0], id: 'celsius', name: 'Celsius WG', aliases: ['Celsius'] };
+  const base = db.getMockImplementation();
+  db.mockImplementation((table) => (table === 'products_catalog' ? readQuery([...CATALOG, celsius]) : base(table)));
+  try {
+    const body = await lawnMix({ track });
+    expect(body.items[0]).toMatchObject({ selected: true, product: { id: 'celsius' } });
+    expect(body.warnings.filter((warning) => warning.code === 'not_on_bahia')).toEqual(times
+      ? [{ code: 'not_on_bahia', message: 'Celsius WG: Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.' }] : []);
+    expect(body.track.lawnGrass).toBe(times ? 'Bahia' : undefined);
+    // A warning, never a block: the amount stays.
+    expect(body.items[0].jobMix.amount).toBeGreaterThan(0);
+  } finally { delete protocols.lawn.bahia; delete protocols.lawn.D; }
+});
+
 describe('lawn-mix response for optional products', () => {
   test('unselected rescue and premium products retain previews without entering actual costs', async () => {
     const body = await lawnMix();

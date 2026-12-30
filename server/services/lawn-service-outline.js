@@ -1036,6 +1036,9 @@ function v13MonthLines(visual) {
 const NOT_PROGRAM_LINE_RE = /optional add-on/i;
 const NOT_PROGRAM_NAME_RE = /nonionic surfactant/i;
 
+// A Bahia lawn runs the shared program, less the products its label keeps off Bahia: its outline never lists one as used there.
+const keptOffBahia = (name, turfType) => turfType === 'bahia' && require('../config/grass-notes').grassNotes(name)?.bahia?.stop === true;
+
 function v13TrackProducts(trackKey, rule) {
   const byName = new Map();
   for (const visit of lawnProtocols()?.[trackKey]?.visits || []) {
@@ -1090,8 +1093,8 @@ async function loadActiveCatalogRows(db, names) {
 
 // The catalog read is one query by exact name (the v13 recipe uses catalog names). A failed read leaves the section
 // out rather than showing names without their ingredients.
-async function loadV13ProductList(db, trackKey, rule) {
-  const products = v13TrackProducts(trackKey, rule);
+async function loadV13ProductList(db, trackKey, rule, turfType) {
+  const products = v13TrackProducts(trackKey, rule).filter((product) => !keptOffBahia(product.name, turfType));
   if (!products.length) return [];
   let rows;
   try {
@@ -1232,8 +1235,8 @@ async function buildOutline({ db, estimate, input = {}, now = new Date() }) {
   const track = protocolTrack(trackKey);
   const visit = monthlyOutlineVisit(protocolVisitForMonth(trackKey, month), jurisdictionRule);
   const includeProductCards = input.includeProductCards === true;
-  const productCards = await loadEligibleProductCards(db, { turfType: turf.turfType, visit, includeProductCards, productCardReason: variant.productCardReason });
-  const productList = outlineV13Live() ? await loadV13ProductList(db, trackKey, jurisdictionRule) : [];
+  const productCards = (await loadEligibleProductCards(db, { turfType: turf.turfType, visit, includeProductCards, productCardReason: variant.productCardReason })).filter(({ name }) => !keptOffBahia(name, turf.turfType));
+  const productList = outlineV13Live() ? await loadV13ProductList(db, trackKey, jurisdictionRule, turf.turfType) : [];
   const visualPlan = visualPlanFor(estimateData);
   const seasonText = approvedModuleText(modules, SEASON_MODULE_KEYS[seasonBand]);
   const turfText = approvedModuleText(modules, TURF_MODULE_KEYS[turf.turfType], approvedModuleText(modules, 'unknown_turf_summary'));

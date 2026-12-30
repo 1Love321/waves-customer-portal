@@ -418,8 +418,8 @@ function softenApprovalWording(text) {
 // Rig-calibration states worth a closeout advisory line. A missing or
 // ambiguous rig is not one (the plan falls back to the protocol's default
 // carrier); only a calibration that exists but is stale or unverified is.
-// Lawn mix lines about the sprayer or an unmatched line: not product warnings (ProductWarnings.jsx).
-const HOW_TO_MIX = /calibration|sprayer|tank|unmatched/;
+// Lawn mix lines about the sprayer or an unmatched line: not product warnings (ProductWarnings.jsx). The Bahia line always shows.
+const HOW_TO_MIX = /calibration|sprayer|tank|unmatched|not_on_bahia/;
 const CALIBRATION_ADVISORY_CODES = new Set([
   "expired_calibration",
   "calibration_not_field_verified",

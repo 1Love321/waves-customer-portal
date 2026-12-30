@@ -1229,8 +1229,16 @@ function rigNeutralItems(items, equipment) {
 // The sheet's warnings: a missing rig, unmatched priced lines, the required v13 gate notes of the
 // selected items (as in the plan), the city hold (or, with no city resolved on the reference tab,
 // the restriction on every gated row), then the cadence and limit warnings.
-function lawnMixWarnings({ calibration, backpack, bigTanks = [], items, selectedItems, municipality, cadenceWarnings, limitCheck }) {
-  const warnings = [];
+// A Bahia lawn plans from the shared program, so its sheet keeps the lawn's own grass and says which products stay off it and what to use
+// instead. A warning, never a block (owner 2026-12-30).
+const sheetGrass = (track) => (isBahiaGrass(track) ? 'bahia' : null);
+const notOnBahiaWarnings = (lawnGrass, items) => (lawnGrass !== 'bahia' ? [] : items.flatMap(({ product }) => {
+  const note = product && require('../config/grass-notes').grassNotes(product.name)?.bahia;
+  return note?.stop ? [{ code: 'not_on_bahia', message: `${product.name}: ${note.text}` }] : [];
+}));
+
+function lawnMixWarnings({ lawnGrass, calibration, backpack, bigTanks = [], items, selectedItems, municipality, cadenceWarnings, limitCheck }) {
+  const warnings = notOnBahiaWarnings(lawnGrass, items);
   if (!calibration) {
     warnings.push({
       code: 'missing_calibration',
@@ -1305,10 +1313,10 @@ async function sheetMixCheck(items) {
   }
 }
 
-function lawnMixResponse({ seesPricing, trackKey, track, month, visit, equipment, areaSqft, materialCostSummary, items, selectedItems, products, warnings, blocks, limitCheck, mixable = () => true, mixInput = null, bermudaOrder = {}, extraBlocks = [], mixCheck = null }) {
+function lawnMixResponse({ seesPricing, lawnGrass, trackKey, track, month, visit, equipment, areaSqft, materialCostSummary, items, selectedItems, products, warnings, blocks, limitCheck, mixable = () => true, mixInput = null, bermudaOrder = {}, extraBlocks = [], mixCheck = null }) {
   const view = seesPricing ? (list) => list : (list) => list.map(stripLawnMixItemPricing);
   const payload = {
-    track: { key: trackKey, name: track.name },
+    track: { key: trackKey, name: track.name, ...(lawnGrass === 'bahia' ? { lawnGrass: 'Bahia' } : {}) },
     month,
     viewerRole: seesPricing ? 'admin' : 'technician',
     visit: {
@@ -1383,6 +1391,7 @@ async function sendLawnMix(req, res, plan) {
 router.get('/lawn-mix', async (req, res, next) => {
   try {
     const trackKey = plannedLawnTrack(TRACK_MAP[req.query.track] || req.query.track || 'st_augustine');
+    const lawnGrass = sheetGrass(req.query.track);
     const track = lawnProtocols()?.[trackKey];
     if (!track) return res.status(404).json({ error: 'Lawn protocol track not found' });
 
@@ -1574,11 +1583,10 @@ router.get('/lawn-mix', async (req, res, next) => {
       product: item.product,
       mix: item.jobMix,
     })));
-    const warnings = [...settled.warnings, ...catchUp.warnings, ...lawnMixWarnings({ calibration, backpack, bigTanks, items, selectedItems, municipality, cadenceWarnings, limitCheck })];
+    const warnings = [...settled.warnings, ...catchUp.warnings, ...lawnMixWarnings({ lawnGrass, calibration, backpack, bigTanks, items, selectedItems, municipality, cadenceWarnings, limitCheck })];
 
     await sendLawnMix(req, res, lawnMixResponse({
-      seesPricing: viewerSeesPricing(req),
-      trackKey, track, month, visit, equipment, areaSqft, materialCostSummary, items, selectedItems, products, warnings, blocks, limitCheck,
+      seesPricing: viewerSeesPricing(req), lawnGrass, trackKey, track, month, visit, equipment, areaSqft, materialCostSummary, items, selectedItems, products, warnings, blocks, limitCheck,
       // The bermuda step: its lines stay out of the base mixing order, its own order and its blocks ride beside.
       mixable: (item) => bermuda.mixable(item) && !heldIds.has(String(item.product?.id)), mixInput, bermudaOrder: bermuda.mixOrderField(items.map(mixInput), blocks.length > 0), extraBlocks: settled.blocks,
       mixCheck: await sheetMixCheck(items),
