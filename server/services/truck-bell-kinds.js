@@ -7,7 +7,8 @@
 
 const db = require('../models/db');
 const { fitAction } = require('./admin-alert-names');
-const { unnamedRestocks, splitOf, splitTrucks } = require('./truck-split');
+// Loaded when the bells run: payments load this file for their own bells and must not load the truck screens with it.
+const truckSplit = () => require('./truck-split');
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const amount = (n, unit) => `${Number(Number(n).toFixed(2))} ${String(unit || '').replace(/_/g, ' ')}`.trim();
@@ -22,8 +23,8 @@ function item({ id, productId, name, templates, why, doneWhen }) {
 }
 
 async function loadUnnamed() {
-  const split = await splitTrucks(db);
-  const rows = split ? await unnamedRestocks(db, split) : [];
+  const split = await truckSplit().splitTrucks(db);
+  const rows = split ? await truckSplit().unnamedRestocks(db, split) : [];
   return rows.map((row) => item({
     id: row.id, productId: row.product_id, name: row.name, templates: [(name) => `which truck got ${name}?`],
     why: `${amount(row.quantity, row.unit)} came in with no truck named.`, doneWhen: 'truck_named',
@@ -42,7 +43,7 @@ function whyCount(product, split) {
 
 async function loadDifferences() {
   const products = await db('products_catalog').where('active', true).select('id', 'name', 'inventory_unit', 'inventory_on_hand');
-  const splits = await splitOf(products);
+  const splits = await truckSplit().splitOf(products);
   return products.map((product) => ({ product, why: whyCount(product, splits.get(product.id)) })).filter(({ why }) => why)
     .map(({ product, why }) => item({
       id: product.id, productId: product.id, name: product.name, templates: [(name) => `count ${name} on a truck`],
