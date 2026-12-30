@@ -601,6 +601,17 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(memberPick(data)).toEqual({ tierExtensionKeys: ['mosquito'], tierExtensionKeptKeys: ['lawn_care'] });
   });
 
+  test("the office's free termite setup and matched yearly price stay, whatever a technician's page sends", async () => {
+    const est = await priced();
+    const terms = { waiveSetup: true, otherYearlyPrice: 199 };
+    const row = await stored(est.id);
+    await trx('estimates').where({ id: est.id }).update({ estimate_data: JSON.stringify({ ...row.estimate_data, operatorTermiteTerms: terms }) });
+    for (const posted of [{ operatorTermiteTerms: { waiveSetup: true, otherYearlyPrice: 1 } }, {}]) {
+      expect((await save(est, { ...quote(), ...posted })).status).toBe(200);
+      expect((await stored(est.id)).estimate_data.operatorTermiteTerms).toMatchObject(terms);
+    }
+  });
+
   test('with the two switches off, a price stays as the office saved it', async () => {
     const est = await priced(typed(10, 'office gave it'));
     delete process.env.GATE_TECH_ESTIMATE_DISCOUNTS;
