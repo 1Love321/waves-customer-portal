@@ -67,7 +67,7 @@ async function claimDay(conn, day) {
 }
 
 async function ask(products, { client, conn, now }) {
-  const wanted = products.slice(0, MAX_SEARCHES);
+  const wanted = [...new Map(products.map((product) => [product.product_id, product])).values()].slice(0, MAX_SEARCHES); // a generic can be bought from SiteOne too
   if (!client.configured || !wanted.length || !(await claimDay(conn, etDateString(now)))) return 0;
   const tasks = wanted.map((product) => ({ keyword: product.name, location_code: 2840, language_code: 'en', tag: `${TAG}${product.product_id}` }));
   let asked = 0;

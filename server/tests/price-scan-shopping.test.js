@@ -63,6 +63,10 @@ describe('a daily run', () => {
     expect(posted(client).flatMap(([, tasks]) => tasks)).toHaveLength(MAX_SEARCHES);
     expect(MAX_SEARCHES).toBe(240);
   });
+  test('a product on both lists is paid for once', async () => {
+    const client = clientOf();
+    expect(await runShopping([PRODUCT, { ...PRODUCT }], { conn: connOf(true), now: NOW, client })).toMatchObject({ asked: 1 });
+  });
   test('pays once a day, also when the check runs again', async () => {
     const client = clientOf();
     expect(await runShopping([PRODUCT], { conn: connOf(false), now: NOW, client })).toMatchObject({ asked: 0 });
