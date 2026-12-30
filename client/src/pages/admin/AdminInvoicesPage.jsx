@@ -2927,7 +2927,7 @@ function InvoiceFileList({ invoiceId, files, showToast }) {
   };
   const deleteAttachment = async (attachment) => {
     if (deletingIdRef.current) return;
-    if (!(await confirm(`Remove ${attachment.file_name}?`, { confirmLabel: "Remove" }))) return;
+    if (!(await confirm(`Remove ${attachment.file_name}? It’s deleted from the invoice for good.`, { confirmLabel: "Remove" }))) return;
     deletingIdRef.current = true;
     setDeletingId(attachment.id);
     try {
@@ -7988,13 +7988,13 @@ function FollowupPanel({ invoiceId, showToast }) {
           </TapButton>
           <TapButton
             disabled={busy}
-            onClick={() => askThenAct("pause", "Pause the reminders for this invoice?", "Pause")}
+            onClick={() => askThenAct("pause", "Pause the reminders for this invoice? None go out until you tap Resume.", "Pause")}
           >
             Pause
           </TapButton>
           <TapButton
             disabled={busy}
-            onClick={() => askThenAct("stop", "Stop the reminders for this invoice?", "Stop")}
+            onClick={() => askThenAct("stop", "Stop the reminders for this invoice? You can’t turn them back on here. Use Pause to hold them for now.", "Stop")}
             variant="ghost"
           >
             Stop
