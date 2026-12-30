@@ -150,7 +150,7 @@ const CONNECTION_PLACES = [
     submit_gsc_sitemap score_page_refresh_priority get_semantic_concept_map seo_experiment_results scan_url_issues intent_routing_report
     get_content_decay_alerts`],
   ['search_console dataforseo', 'get_content_workflow_brief'],
-  ['sendgrid', 'get_email_suppressions check_email_suppression accept_estimate update_customer bulk_update_customers'],
+  ['sendgrid', 'get_email_suppressions check_email_suppression update_customer bulk_update_customers'],
   ['stripe sendgrid', 'refund_payment'],
   ['sentry', 'get_sentry_top_issues get_sentry_new_issues get_sentry_issue_detail resolve_sentry_issue ignore_sentry_issue assign_sentry_issue'],
   ['stripe', `get_stripe_balance get_payout_history get_payout_details get_cash_flow get_fee_analysis list_pending_payouts get_unreconciled_payouts
@@ -161,7 +161,7 @@ const CONNECTION_PLACES = [
     schedule_sms approve_agent_review_draft revise_agent_review_draft place_call`],
   ['twilio sendgrid', `trace_message trigger_review_request send_autopay_setup_link send_invoice send_estimate send_contract new_contract resend_receipt
     send_invoice_reminder_now schedule_invoice_send create_appointment reschedule_appointment move_stops_to_day quick_move
-    book_plan_visits mark_en_route repair_closeout`],
+    book_plan_visits mark_en_route repair_closeout accept_estimate`],
   ['stripe twilio sendgrid', 'charge_saved_card record_payment create_payment_plan cancel_plan cancel_appointment complete_visit'],
 ];
 // Where a social post goes decides what it needs. A page not named here needs every switch.

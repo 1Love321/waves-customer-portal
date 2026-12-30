@@ -70,7 +70,7 @@ test.each([
 test.each([
   ['send_sms', 'twilio'], ['reply_via_sms', 'twilio'], ['place_call', 'twilio'], ['send_invoice', 'sendgrid'], ['refund_payment', 'stripe'], ['charge_saved_card', 'stripe'],
   ['score_page_refresh_priority', 'search_console'], ['get_content_workflow_brief', 'dataforseo'], ['get_content_decay_alerts', 'search_console'], ['trace_message', 'twilio'], ['list_agent_review_drafts', 'twilio'],
-  ['complete_visit', 'stripe'], ['cancel_appointment', 'twilio'], ['compose_email', 'gmail'], ['submit_review_reply', 'google_business'], ['submit_gsc_sitemap', 'search_console'], ['publish_blog_post', 'github'],
+  ['accept_estimate', 'twilio'], ['accept_estimate', 'sendgrid'], ['complete_visit', 'stripe'], ['cancel_appointment', 'twilio'], ['compose_email', 'gmail'], ['submit_review_reply', 'google_business'], ['submit_gsc_sitemap', 'search_console'], ['publish_blog_post', 'github'],
 ])('%s is closed while the connection %s is off', (id, connection) => {
   expect(areasFor(action(id))).toContain(connection);
 });
