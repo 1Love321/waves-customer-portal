@@ -824,6 +824,18 @@ describe("Finance workflow preservation", () => {
       }],
     }));
   };
+  it("holds a swipe while an account's Import switch is changed and not saved", async () => {
+    activePlaidItem();
+    open(TaxPage);
+    await taxSection("Expenses", "Import");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit accounts" }));
+    const turn = await screen.findByRole("switch", { name: "Import Checking" });
+    expect(document.querySelector("[data-swipe-hold]")).toBeNull();
+    fireEvent.click(turn);
+    expect(turn.closest("[data-swipe-hold]")).not.toBeNull();
+    fireEvent.click(turn);
+    expect(document.querySelector("[data-swipe-hold]")).toBeNull();
+  });
   it("adds accounts to a connection: Link opens with account selection, then a new account waits for confirmation", async () => {
     activePlaidItem();
     overrides.set("POST /api/admin/tax/bank-import/plaid/link-token", () => response({ linkToken: "link-sandbox-2" }));
@@ -841,7 +853,7 @@ describe("Finance workflow preservation", () => {
     open(TaxPage);
     await taxSection("Expenses", "Import");
     fireEvent.click(await screen.findByRole("button", { name: "Add accounts" }));
-    await screen.findByText(/^Confirm the accounts below: tick Import for each account to sync/);
+    await screen.findByText(/^Confirm the accounts below: turn on Import for each account to sync/);
     expect(requests.find((r) => r.key === "POST /api/admin/tax/bank-import/plaid/link-token").body)
       .toEqual({ itemId: "item-1", addAccounts: true });
     // a bank's OAuth redirect resumes this session as Add accounts, not as a re-login

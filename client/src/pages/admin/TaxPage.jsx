@@ -36,6 +36,7 @@ import {
   MoneySectionNav,
   MoneySummaryGrid,
 } from "../../components/admin/MoneyLayout";
+import { swipeHold } from "../../components/admin/PageSwipe";
 import LedgerInboxTab from "./tax/LedgerInboxTab";
 import TaxIncome from "./tax/TaxIncome";
 import SharedBillsPanel from "./tax/SharedBillsPanel";
@@ -2702,7 +2703,7 @@ function accountsChangedNotice(r) {
   const them = lost.length === 1 ? "it" : "them";
   const text = [
     r?.setup
-      ? "Confirm the accounts below: tick Import for each account to sync, check its start date, then click Save and sync."
+      ? "Confirm the accounts below: turn on Import for each account to sync, check its start date, then click Save and sync."
       : `No new account was shared.${r?.sync ? ` ${syncSummary(r.sync)}.` : ""}`,
     lost.length
       ? `The bank no longer shares ${lost.join(", ")}, so no new transactions arrive for ${them} — click Add accounts again and tick ${them}.`
@@ -2714,9 +2715,7 @@ function accountsChangedNotice(r) {
 }
 
 function PlaidAccountsForm({ item, existingLabels, busy, onSave, onCancel }) {
-  const [draft, setDraft] = useState(() =>
-    item.accounts.map((a) => ({ ...a })),
-  );
+  const [draft, setDraft] = useState(() => item.accounts.map((a) => ({ ...a })));
   const listId = `plaid-labels-${item.id}`;
   const tomorrow = nextDay(etDateString(new Date()));
   const a0SyncFrom = (id) => draft.find((r) => r.id === id)?.syncFrom;
@@ -2740,8 +2739,10 @@ function PlaidAccountsForm({ item, existingLabels, busy, onSave, onCancel }) {
         : { accountLabel: value },
     );
   };
+  // The other boxes hold the page themselves; a switch in a list does not.
+  const turned = draft.some((r) => r.enabled !== item.accounts.find((a) => a.id === r.id)?.enabled);
   return (
-    <div className="mt-3">
+    <div className="mt-3" {...swipeHold(turned)}>
       <datalist id={listId}>
         {existingLabels.map((l) => (
           <option key={l.label} value={l.label} />
