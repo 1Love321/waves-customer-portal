@@ -18,7 +18,8 @@ const logger = require('../services/logger');
 const { addETDays, etDateString } = require('../utils/datetime-et');
 const { syncContractAlerts, stepOf } = require('../services/bid-desk/contracts');
 
-const describeDb = process.env.DATABASE_URL ? describe : describe.skip;
+const SKIP = !process.env.DATABASE_URL;
+const describeDb = SKIP ? describe.skip : describe;
 jest.setTimeout(60000);
 
 const dayIn = (days) => etDateString(addETDays(new Date(), days));

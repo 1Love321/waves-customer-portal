@@ -3,13 +3,13 @@ const Joi = require('joi');
 const { adminAuthenticate, requireAdmin } = require('../middleware/admin-auth');
 const contracts = require('../services/bid-desk/contracts');
 const { errorTag } = require('../services/bid-kit-log');
-const { validCalendarDate } = require('../utils/datetime-et');
+const { validDateOnly } = require('../utils/date-only');
 
 // Bids > Contracts. Admins only.
 const router = express.Router();
 router.use(adminAuthenticate, requireAdmin);
 
-const day = Joi.string().custom((value, helpers) => (/^\d{4}-\d{2}-\d{2}$/.test(value) && validCalendarDate(value) ? value : helpers.error('any.invalid')));
+const day = Joi.string().custom((value, helpers) => (validDateOnly(value) ? value : helpers.error('any.invalid')));
 const words = Joi.string().trim().max(200);
 const email = Joi.string().trim().email({ tlds: false }).max(254);
 const contractSchema = Joi.object({
