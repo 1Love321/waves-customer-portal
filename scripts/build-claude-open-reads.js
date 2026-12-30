@@ -88,6 +88,18 @@ function answersItself(route) {
 }
 const hiddenBy = (route, other) => other.file === route.file && other.line > route.line && !/[*?()+]/.test(route.full) && answersItself(route);
 
+// Filters the scan cannot see, because the handler hands its whole query to something else: `period` in sendCharts, the
+// names in the file's own Joi schema, or a service's list of names (listSchema, payroll-pay-lines.js).
+const FILTERS_BY_HAND = { '/admin/payroll/pay-lines': ['status', 'technicianId'] };
+function filtersHandedOn(route) {
+  const handler = route.route.args.at(-1);
+  if (handler?.callee?.name === 'sendCharts') return ['period'];
+  const source = fs.readFileSync(path.resolve(__dirname, '..', route.file), 'utf8');
+  const schema = /\b(\w+)\.validate\(\s*req\.query\b/.exec(source.slice(handler?.start, handler?.end))?.[1];
+  const names = schema && new RegExp(`const ${schema} = Joi\\.object\\(\\{([\\s\\S]*?)\\}\\)`).exec(source)?.[1];
+  return [...(names || '').matchAll(/(\w+): Joi\b/g)].map(match => match[1]);
+}
+
 // Other routes a parameter value could spell (`/x/:key` and `/x/export`): the reader refuses a value that lands on one.
 function blockedBy(segments, table) {
   return [...new Set(table.map(route => route.full).filter((full) => {
@@ -107,7 +119,8 @@ function buildOpenReads({ routes = scan.routeTable(), reviewed = scan.loadReview
     const endpoint = `/${segments.join('/')}`;
     const answering = table.filter(other => mayAnswer(other, segments) && !hiddenBy(route, other));
     if (listed.has(endpoint) || rules.denyReason(endpoint) || !answering.every(isOpen)) continue;
-    const query = [...new Set(answering.flatMap(other => judged.get(other).queryKeys))].filter(key => !NOT_A_FILTER_RE.test(key)).sort();
+    const seen = answering.flatMap(other => [...judged.get(other).queryKeys, ...filtersHandedOn(other)]);
+    const query = [...new Set([...seen, ...(FILTERS_BY_HAND[endpoint] || [])])].filter(key => !NOT_A_FILTER_RE.test(key)).sort();
     listed.set(endpoint, { endpoint, blocked: blockedBy(segments, table), query });
   }
   return [...listed.values()].sort((a, b) => (a.endpoint < b.endpoint ? -1 : 1));

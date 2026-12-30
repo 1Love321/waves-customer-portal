@@ -103,6 +103,20 @@ test('a raw UPDATE reads as a write and a waiting lock keeps a screen shut; a tr
   }
 });
 
+test('filters a handler hands on are declared, so a chart period, a builder name or a status reaches the screen', async () => {
+  const filters = endpoint => listed.find(entry => entry.endpoint === endpoint).query;
+  const charts = listed.filter(entry => entry.endpoint.endsWith('/charts'));
+  expect(charts.length).toBeGreaterThan(5);
+  expect(charts.filter(entry => !entry.query.includes('period'))).toEqual([]);
+  expect(filters('/admin/prospects/builders/permits')).toEqual(['builder', 'kind']);
+  expect(filters('/admin/requests')).toEqual(['customerId', 'limit', 'openOnly', 'page', 'status']);
+  const payLines = require('fs').readFileSync(require.resolve('../services/payroll-pay-lines'), 'utf8').match(/const listSchema = Joi\.object\(\{([\s\S]*?)\n\}\)/)[1];
+  expect(filters('/admin/payroll/pay-lines')).toEqual([...payLines.matchAll(/^ {2}(\w+): Joi/gm)].map(match => match[1]).sort());
+  await read({ endpoint: '/admin/customers/charts', query: { period: 'last_year' } });
+  expect(String(global.fetch.mock.calls[0][0])).toContain('/admin/customers/charts?period=last_year');
+  expect(await read({ endpoint: '/admin/customers/charts', query: { perod: 'year' } })).toMatchObject({ code: 'invalid_input' });
+});
+
 test('sign-in, credential and file paths are never listed', () => {
   expect(extra.length).toBeGreaterThan(200);
   expect(listed.filter(entry => rules.denyReason(entry.endpoint))).toEqual([]);
