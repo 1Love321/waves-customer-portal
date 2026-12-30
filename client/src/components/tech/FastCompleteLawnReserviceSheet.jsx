@@ -385,6 +385,8 @@ function useProductRows(ctx) {
         // tech typed is no longer a fact the sheet filled in.
         ...('totalAmount' in patch || 'amountUnit' in patch ? { fromLast: false, amountByHand: true } : {}),
         ...('area' in patch ? { areaFrom: '' } : {}),
+        // A size the tech entered makes the amount theirs too: a later note does not take it back.
+        ...('entering' in patch ? { amountByHand: true, amountFilled: '' } : {}),
         ...('method' in patch ? { methodPicked: true } : {}),
       };
       if ('totalAmount' in patch) {
@@ -452,7 +454,8 @@ function useProductRows(ctx) {
       return latest ? { ...row, product: { ...row.product, inventory_on_hand: latest.inventory_on_hand, inventory_unit: latest.inventory_unit } } : row;
     }));
   }, []);
-  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => strengthRate(row, ctx.visit)).map(withGallonsDose), [rows, ctx]);
+  // A spot with no water on file is asked no square feet, so none are worked out for it.
+  const shown = useMemo(() => workedRows(rows.map((row) => readRow(row, ctx)), (row) => (row.byGallons || showsSqft(ctx, row) ? strengthRate(row, ctx.visit) : NO_RATE)).map(withGallonsDose), [rows, ctx]);
   return { rows: shown, updateRow, activate, addProduct, addMix, removeRow, applyStock, makeRow, applyVoiceFill, takeBack };
 }
 

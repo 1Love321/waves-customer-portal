@@ -93,8 +93,8 @@ function rateFindings(rows) {
       out.push({ code: 'application_limit_exceeded', limitType: UNCHECKED_LIMIT_TYPE, productId: row.product_id, productName: row.product_name,
         reason, current: null, max: CAP_LB_PER_1000,
         message: `Recorded. The office will review: ${row.product_name || '13-0-13'} ${uncheckedClause(reason)}. Enter the amount in lb and the treated sq ft.` });
-    } else if (rate > CAP_LB_PER_1000) {
-      // The RAW rate is compared to the cap; only the displayed figure is rounded.
+    } else if (rate > CAP_LB_PER_1000 + 1e-6) {
+      // The RAW rate is compared to the cap; only the displayed figure is rounded. 7.2 lb over 960 sq ft divides out a hair past 7.5.
       out.push({ code: 'application_limit_exceeded', limitType: RATE_LIMIT_TYPE, productId: row.product_id, productName: row.product_name,
         current: round2(rate), max: CAP_LB_PER_1000,
         message: `Recorded. The office will review: ${row.product_name || '13-0-13'} was applied at ${round2(rate)} lb per 1,000 sq ft, over the ${CAP_LB_PER_1000} lb per 1,000 sq ft (0.75 lb per 100 sq ft) county limit.` });
