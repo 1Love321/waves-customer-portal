@@ -109,7 +109,7 @@ async function checkMaintenanceDue() {
           alert_type: 'follow_up_due',
           severity: 'medium',
           title: `Follow-up Due: ${fu.task_name} — ${equipment.name} ${equipment.asset_tag || ''}`.trim(),
-          description: fu.follow_up_notes || `Follow-up inspection due for ${fu.task_name}`,
+          description: followUpText(fu),
           status: 'new',
           created_at: db.fn.now(),
           updated_at: db.fn.now(),
@@ -341,16 +341,37 @@ function readingAfter({ now, was, is, later, prior, miles }) {
   return miles ? Math.max(is, later, prior) : is || later || prior;
 }
 
+const keptReadings = async (trx, entryId) => (await trx('audit_log')
+  .where({ action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: entryId }).first('metadata'))?.metadata;
+
+// What stood before an entry, with nothing taken from a reading since corrected or deleted: that one gives way to
+// what its own entry says now, or to what stood before it.
+async function standingBefore(trx, entry, column, reading) {
+  const kept = await keptReadings(trx, entry.id);
+  if (!kept) return null;
+  let value = Number(kept[column]) || 0;
+  const seen = [entry.id];
+  while (value) {
+    const change = await trx('audit_log').where({ resource_type: 'maintenance_records' }).whereIn('action', ['service_entry_edited', 'service_entry_deleted'])
+      .whereNotIn('resource_id', seen).whereRaw("metadata->>'equipment_id' = ?", [entry.equipment_id])
+      .whereRaw("(metadata->'before'->>?)::numeric = ?", [reading, value]).orderBy('created_at', 'desc').first('resource_id');
+    if (!change) return value;
+    seen.push(change.resource_id);
+    const source = await trx('maintenance_records').where({ id: change.resource_id }).first(reading);
+    value = Number(source?.[reading] || (await keptReadings(trx, change.resource_id))?.[column]) || 0;
+  }
+  return value;
+}
+
 async function correctReadings(trx, before, saved) {
   const item = () => trx('equipment').where({ id: before.equipment_id });
   const equipment = await item().forUpdate().first('current_miles', 'current_hours');
-  const kept = await trx('audit_log').where({ action: 'service_entry_readings', resource_type: 'maintenance_records', resource_id: before.id }).first('metadata');
   const updates = {};
   for (const [column, reading] of [['current_miles', 'miles_at_service'], ['current_hours', 'hours_at_service']]) {
     const { later } = await trx('maintenance_records').where({ equipment_id: before.equipment_id }).whereNot({ id: before.id })
       .where('created_at', '>=', before.created_at).max({ later: reading }).first();
     const [now, was, is] = [equipment[column], before[reading], saved?.[reading]].map(Number).map((value) => value || 0);
-    const next = readingAfter({ now, was, is, later: Number(later), prior: kept ? Number(kept.metadata[column]) : null, miles: column === 'current_miles' });
+    const next = readingAfter({ now, was, is, later: Number(later), prior: await standingBefore(trx, before, column, reading), miles: column === 'current_miles' });
     if (was !== is && next !== now) updates[column] = next || null;
   }
   if (Object.keys(updates).length) await item().update({ ...updates, updated_at: trx.fn.now() });
@@ -358,13 +379,14 @@ async function correctReadings(trx, before, saved) {
 
 // Closes the follow-up alert this entry raised (checkMaintenanceDue ties the two by the task's name alone), unless
 // another entry for that task still asks for it. A follow-up that is only moved is raised again on its new day.
+const openFollowUp = (trx, entry) => trx('maintenance_alerts').where({ equipment_id: entry.equipment_id, alert_type: 'follow_up_due' })
+  .whereIn('status', ['new', 'acknowledged']).whereRaw('starts_with(title, ?)', [`Follow-up Due: ${entry.task_name} — `]);
+const followUpText = (entry) => entry.follow_up_notes || `Follow-up inspection due for ${entry.task_name}`;
 async function closeFollowUp(trx, entry) {
   const asking = await trx('maintenance_records').where({ equipment_id: entry.equipment_id, task_name: entry.task_name, follow_up_needed: true })
     .where('follow_up_date', '<=', etDateString()).first('id');
   if (asking) return;
-  await trx('maintenance_alerts').where({ equipment_id: entry.equipment_id, alert_type: 'follow_up_due' }).whereIn('status', ['new', 'acknowledged'])
-    .whereRaw('starts_with(title, ?)', [`Follow-up Due: ${entry.task_name} — `])
-    .update({ status: 'resolved', resolved_at: trx.fn.now(), resolved_by: 'system', updated_at: trx.fn.now() });
+  await openFollowUp(trx, entry).update({ status: 'resolved', resolved_at: trx.fn.now(), resolved_by: 'system', updated_at: trx.fn.now() });
 }
 
 const auditEntry = (trx, action, entry, actorId, metadata) => recordAuditEvent({
@@ -384,6 +406,7 @@ async function updateMaintenance({ equipmentId, entryId, body, actorId }) {
     if (changed('miles_at_service', 'hours_at_service')) await correctReadings(trx, entry, saved);
     if (changed('downtime_hours', 'performed_at', 'task_name')) await saveEntryDowntime(trx, saved, Number(saved.downtime_hours));
     if (entry.follow_up_needed && changed('follow_up_needed', 'follow_up_date', 'task_name')) await closeFollowUp(trx, entry);
+    if (changed('follow_up_notes')) await openFollowUp(trx, entry).where({ description: followUpText(entry) }).update({ description: followUpText(saved), updated_at: trx.fn.now() });
     if (changed('schedule_id', 'performed_at', 'miles_at_service', 'hours_at_service')) {
       const day = [entry, saved].map((row) => etCalendarDayOf(row.performed_at)).sort().pop();
       const cleared = { miles: entry.miles_at_service && !saved.miles_at_service, hours: entry.hours_at_service && !saved.hours_at_service };

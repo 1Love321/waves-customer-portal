@@ -172,6 +172,31 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect((await readings(one))[0]).toBe(34000);
   });
 
+  test('a typo already deleted or corrected never comes back from a later entry', async () => {
+    const one = await setup();
+    const typo = await log(one, { milesAtService: 339000 });
+    const next = await log(one, { milesAtService: 33100 });
+    await remove(one, typo);
+    await remove(one, next);
+    expect((await readings(one))[0]).toBe(33000);
+    const wrong = await log(one, { milesAtService: 339000 });
+    const later = await log(one, { milesAtService: 339001 });
+    await edit(one, wrong, { milesAtService: 33900 });
+    await remove(one, later);
+    expect((await readings(one))[0]).toBe(33900);
+  });
+
+  test('corrected follow-up notes reach the open alert', async () => {
+    const one = await setup();
+    const entry = await log(one, { followUpNeeded: true, followUpDate: daysAgo(1), followUpNotes: 'Check the left side' });
+    await db('maintenance_alerts').insert({ equipment_id: one.truck.id, alert_type: 'follow_up_due', severity: 'medium', status: 'new', title: 'Follow-up Due: Oil change — Synthetic entry truck', description: 'Check the left side' });
+    const text = async () => (await db('maintenance_alerts').where({ equipment_id: one.truck.id }).first()).description;
+    await edit(one, entry, { followUpNotes: 'Check the right side' });
+    expect(await text()).toBe('Check the right side');
+    await edit(one, entry, { followUpNotes: null });
+    expect(await text()).toBe('Follow-up inspection due for Oil change');
+  });
+
   test('refuses an empty task, a future day, another item\'s task and an entry of another item, changing nothing', async () => {
     const one = await setup();
     const other = await setup();
