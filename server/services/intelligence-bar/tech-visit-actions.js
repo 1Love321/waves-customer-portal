@@ -77,7 +77,8 @@ const ownOpenVisit = (who, serviceId) => technicianCurrentVisitFilter(callerOf(w
   .join('customers', 'customers.id', 'scheduled_services.customer_id')
   .where('scheduled_services.id', serviceId).whereNot('scheduled_services.status', 'completed')
   .first('scheduled_services.id', 'scheduled_services.status', 'scheduled_services.service_type', 'scheduled_services.scheduled_date',
-    'scheduled_services.window_start', 'scheduled_services.estimated_price', 'scheduled_services.is_recurring', 'customers.first_name', 'customers.last_name');
+    'scheduled_services.window_start', 'scheduled_services.estimated_price', 'scheduled_services.is_recurring',
+    'scheduled_services.recurring_parent_id', 'scheduled_services.is_callback', 'scheduled_services.followup_included', 'customers.first_name', 'customers.last_name');
 const NOT_OPEN = refusal('That is not an open visit of theirs. Look at their route and pick the right stop.', 'not_your_visit');
 const visitFacts = (visit) => ({
   name: nameOf(visit), service: visit.service_type, date: dateOnlyString(visit.scheduled_date), start: visit.window_start ? String(visit.window_start).slice(0, 5) : null,
@@ -98,18 +99,21 @@ function feeOf(fee, waive) {
   return { fee: fee.feeApplies ? `${amount} late-cancel fee is charged to the saved card` : 'A late-cancel fee may be charged to the saved card' };
 }
 
-/** What the app's own save takes along with this visit, as the card says it: linked visits, unpaid bills, an inspection credit.
+/** What the app's own save takes along with this visit, as the card says it: linked visits, unpaid bills, an inspection credit, a make-up visit.
  * Of the linked visits a skip takes only the second one of a package. A read that fails throws: it never passes for "nothing". */
-async function takenAlong(serviceId, skip) {
+async function takenAlong(visit, skip) {
+  const serviceId = visit.id;
   const { applyCallFollowUpCancelFilter, PACKAGE_FOLLOWUP_SOURCE_ACTION } = require('../call-booking-catalog');
   const linked = applyCallFollowUpCancelFilter(db('scheduled_services'), serviceId).orderBy('id').select('scheduled_date', 'service_type');
   if (skip) linked.where({ source_action: PACKAGE_FOLLOWUP_SOURCE_ACTION });
   const visits = (await linked).map((row) => `Also cancels the linked visit on ${dateOnlyString(row.scheduled_date)}: ${row.service_type}`);
   const bills = await require('../invoice').previewInvoiceVoidForCancelledService(serviceId);
   const credits = await require('../inspection-credit').previewInspectionCreditReversalForBooking(serviceId, { voidedInvoiceIds: bills.map(({ id }) => id) }) || [];
+  const makeUp = !skip && require('../recurring-series-cancel-reseed').cancelMayReseedPlan(visit);
   return [
     ...visits, ...bills.map((bill) => `Voids the unpaid bill ${bill.invoice_number}`),
     ...credits.filter((credit) => credit.would_reverse).map((credit) => `Takes back the ${money(credit.amount)} inspection credit`),
+    ...(makeUp ? ['The plan may add a make-up visit at the end. A skip does not'] : []),
   ];
 }
 
@@ -123,7 +127,7 @@ async function previewCancel(input, who, signIn) {
   const { fee, ask } = skip ? { fee: null } : feeOf(answer, input.waive_fee);
   if (ask) return ask;
   const texts = !skip && input.text_customer !== false;
-  const also = await takenAlong(visit.id, skip);
+  const also = await takenAlong(visit, skip);
   return {
     preview: true, tool: 'cancel_my_visit', skip, ...visitFacts(visit), fee, also, visit_note: input.note, notifies_customer: texts,
     next_visit: skip ? answer.skip.nextVisitDate : null,
@@ -135,9 +139,9 @@ async function previewCancel(input, who, signIn) {
 
 /** Between the card and the tap the late-cancel window can start, or a visit or bill be added: what the card did not show is
  * never charged or canceled. */
-async function moreThanShown(approved, input, signIn) {
+async function moreThanShown(visit, approved, input, signIn) {
   const skip = input.action === 'skip';
-  if (JSON.stringify(await takenAlong(approved.serviceId, skip)) !== JSON.stringify(approved.also)) return OUTDATED;
+  if (JSON.stringify(await takenAlong(visit, skip)) !== JSON.stringify(approved.also)) return OUTDATED;
   if (skip) return null;
   const { answer, ...failed } = await callApp('GET', `/api/admin/dispatch/${approved.serviceId}/card-hold`, signIn);
   if (!answer) return failed;
@@ -150,7 +154,7 @@ async function cancelVisit(input, who, signIn) {
   const visit = approved?.serviceId && await ownOpenVisit(who, approved.serviceId);
   if (!visit || visit.status !== approved.status || dateOnlyString(visit.scheduled_date) !== approved.date) return OUTDATED;
   const skip = input.action === 'skip';
-  const changed = await moreThanShown(approved, input, signIn);
+  const changed = await moreThanShown(visit, approved, input, signIn);
   if (changed) return changed;
   const { answer, ...failed } = await callApp('PUT', `/api/admin/dispatch/${visit.id}/status`, signIn, {
     status: skip ? 'skipped' : 'cancelled', notes: input.note || `${skip ? 'Skipped' : 'Cancelled'} from Ask Waves`,

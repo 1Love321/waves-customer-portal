@@ -103,6 +103,26 @@ const GATES = ['GATE_TECH_CANCEL_VISITS', 'GATE_TECH_PRICE_CHANGES', 'GATE_TECH_
     expect(asked).toEqual([]);
   });
 
+  test('canceling a plan visit says a make-up visit may be added; a skip and a one-time visit do not', async () => {
+    const MAKE_UP = 'The plan may add a make-up visit at the end';
+    const ask = { service_id: mine.id, action: 'cancel' };
+    process.env.GATE_CANCEL_RESEEDS_RECURRING = 'true';
+    try {
+      expect(words(await run('cancel_my_visit', ask))).not.toContain(MAKE_UP);
+      await trx('scheduled_services').where({ id: mine.id }).update({ is_recurring: true });
+      const card = await run('cancel_my_visit', ask);
+      expect(words(card)).toContain(MAKE_UP);
+      await trx('scheduled_services').where({ id: mine.id }).update({ is_callback: true }); // a free callback is not a plan visit
+      expect(words(await run('cancel_my_visit', ask))).not.toContain(MAKE_UP);
+      await trx('scheduled_services').where({ id: mine.id }).update({ is_callback: false, is_recurring: null, recurring_parent_id: theirs.id }); // an old plan visit
+      expect(words(await run('cancel_my_visit', ask))).toContain(MAKE_UP);
+      app['/card-hold?skip=1'] = [200, { skip: { eligible: true } }];
+      expect(words(await run('cancel_my_visit', { ...ask, action: 'skip' }))).not.toContain(MAKE_UP);
+      process.env.GATE_CANCEL_RESEEDS_RECURRING = 'false';
+      expect(await run('cancel_my_visit', { ...ask, confirmed: true, _verified_visit: card._version })).toMatchObject({ code: 'preview_changed' });
+    } finally { delete process.env.GATE_CANCEL_RESEEDS_RECURRING; }
+  });
+
   test('a visit that changed since the card is not canceled, and a text that did not go out is said', async () => {
     const card = await run('cancel_my_visit', { service_id: mine.id, action: 'cancel' });
     const tap = { service_id: mine.id, action: 'cancel', confirmed: true, _verified_visit: card._version };
