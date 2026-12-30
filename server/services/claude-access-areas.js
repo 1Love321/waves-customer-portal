@@ -107,7 +107,7 @@ const CHANGE_PLACES = [
   ['money', 'send_payout cancel_payout enter_expense run_tax_advisor set_learned_price'],
   ['staff', 'staff_login draft_staff_document issue_staff_document'],
   ['equipment', 'adjust_stock save_shelf_counts create_restock_request update_restock_request'],
-  ['marketing', 'submit_gsc_sitemap hold_newsletter open_blog_preview publish_blog_post post_to_social unschedule_social_post'],
+  ['marketing', 'submit_gsc_sitemap score_page_refresh_priority hold_newsletter open_blog_preview publish_blog_post post_to_social unschedule_social_post'],
   ['systems', `redeploy_railway_service restart_railway_service set_railway_gate resolve_sentry_issue ignore_sentry_issue assign_sentry_issue purge_cloudflare_cache
     retry_cloudflare_pages_build rerun_failed_github_checks add_github_pr_label request_codex_review set_growthbook_feature_environment save_field_dev_note`],
   ['customers schedule', 'switch_appointment_property optimize_all_routes optimize_tech_route assign_technician swap_tech_assignments resolve_dispatch_alert label_visit_photo'],
@@ -147,7 +147,9 @@ const CONNECTION_PLACES = [
   ['railway', `get_railway_status get_railway_deployments get_railway_logs get_railway_variable_names redeploy_railway_service restart_railway_service
     set_railway_gate`],
   ['search_console', `query_gsc_performance query_top_queries query_top_pages compare_domains inspect_url indexation_report canonical_conflicts
-    submit_gsc_sitemap`],
+    submit_gsc_sitemap score_page_refresh_priority get_semantic_concept_map seo_experiment_results scan_url_issues intent_routing_report
+    get_content_decay_alerts`],
+  ['search_console dataforseo', 'get_content_workflow_brief'],
   ['sendgrid', 'get_email_suppressions check_email_suppression accept_estimate update_customer bulk_update_customers'],
   ['stripe sendgrid', 'refund_payment'],
   ['sentry', 'get_sentry_top_issues get_sentry_new_issues get_sentry_issue_detail resolve_sentry_issue ignore_sentry_issue assign_sentry_issue'],
@@ -155,9 +157,9 @@ const CONNECTION_PLACES = [
     export_payouts get_stripe_webhook_endpoints get_stripe_webhook_failures get_stripe_payment_intents send_payout cancel_payout
     remove_saved_payment_method void_invoice unvoid_invoice merge_customers`],
   ['twilio', `get_twilio_alerts get_twilio_failed_messages get_sms_stats get_conversation_thread get_unanswered_threads search_messages get_customer_texts
-    get_customer_text_status get_call_log get_partner_call_history list_call_partners draft_sms draft_sms_reply list_queued_messages send_sms reply_via_sms
+    get_customer_text_status get_call_log get_partner_call_history list_call_partners get_todays_activity list_agent_review_drafts draft_sms draft_sms_reply list_queued_messages send_sms reply_via_sms
     schedule_sms approve_agent_review_draft revise_agent_review_draft place_call`],
-  ['twilio sendgrid', `trigger_review_request send_autopay_setup_link send_invoice send_estimate send_contract new_contract resend_receipt
+  ['twilio sendgrid', `trace_message trigger_review_request send_autopay_setup_link send_invoice send_estimate send_contract new_contract resend_receipt
     send_invoice_reminder_now schedule_invoice_send create_appointment reschedule_appointment move_stops_to_day quick_move
     book_plan_visits mark_en_route repair_closeout`],
   ['stripe twilio sendgrid', 'charge_saved_card record_payment create_payment_plan cancel_plan cancel_appointment complete_visit'],

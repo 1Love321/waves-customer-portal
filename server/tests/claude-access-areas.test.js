@@ -69,6 +69,7 @@ test.each([
 
 test.each([
   ['send_sms', 'twilio'], ['reply_via_sms', 'twilio'], ['place_call', 'twilio'], ['send_invoice', 'sendgrid'], ['refund_payment', 'stripe'], ['charge_saved_card', 'stripe'],
+  ['score_page_refresh_priority', 'search_console'], ['get_content_workflow_brief', 'dataforseo'], ['get_content_decay_alerts', 'search_console'], ['trace_message', 'twilio'], ['list_agent_review_drafts', 'twilio'],
   ['complete_visit', 'stripe'], ['cancel_appointment', 'twilio'], ['compose_email', 'gmail'], ['submit_review_reply', 'google_business'], ['submit_gsc_sitemap', 'search_console'], ['publish_blog_post', 'github'],
 ])('%s is closed while the connection %s is off', (id, connection) => {
   expect(areasFor(action(id))).toContain(connection);
@@ -97,4 +98,16 @@ test.each([
 ])('the screen %s needs the connections %j', (endpoint, needs) => {
   const connections = CONNECTIONS.map(({ id }) => id);
   expect(areasFor(action('read_admin_data'), { endpoint: `/admin/${endpoint}` }).filter((id) => connections.includes(id))).toEqual(needs);
+});
+
+// A new look-up that reads a service's saved copy cannot be left off the list: these tables hold nothing else.
+test('every SEO look-up that reads a Search Console or ranking table needs that connection', () => {
+  const source = require('fs').readFileSync(require.resolve('../services/intelligence-bar/seo-tools.js'), 'utf8');
+  const missing = [...source.matchAll(/\nasync function (\w+)\([^]*?\n\}\n/g)].flatMap(([body, name]) => {
+    const row = action(name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`));
+    if (!row) return [];
+    return [['search_console', /db\('gsc_/], ['dataforseo', /db\('seo_(target_keywords|rank_history|backlinks)/]]
+      .filter(([id, table]) => table.test(body) && !areasFor(row).includes(id)).map(([id]) => `${row.id} needs ${id}`);
+  });
+  expect(missing).toEqual([]);
 });
