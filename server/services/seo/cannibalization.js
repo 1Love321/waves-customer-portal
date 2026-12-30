@@ -2,6 +2,19 @@ const db = require('../../models/db');
 const logger = require('../logger');
 const { etDateString, addETDays } = require('../../utils/datetime-et');
 
+const flagKey = (row) => JSON.stringify([row.domain, row.query]);
+
+// Closes the open flags this run did not find again. Only for sites with search numbers from the last week: when the
+// import stops, every overlap seems to be gone.
+async function closeOutdated(found, domain) {
+  const reporting = db('gsc_query_page_map').where('date_from', '>=', etDateString(addETDays(new Date(), -7))).select('domain');
+  let open = db('seo_cannibalization_flags').where('status', 'open').whereIn('domain', reporting);
+  if (domain) open = open.where('domain', domain);
+  const outdated = (await open.select('id', 'domain', 'query')).filter((flag) => !found.has(flagKey(flag)));
+  return db('seo_cannibalization_flags').whereIn('id', outdated.map((flag) => flag.id)).where('status', 'open')
+    .update({ status: 'resolved', updated_at: db.fn.now() });
+}
+
 class CannibalizationDetector {
   async detect(domain) {
     logger.info('Cannibalization detection running...');
@@ -21,7 +34,7 @@ class CannibalizationDetector {
       .having(db.raw('count(distinct page_url) >= 2'))
       .having(db.raw('sum(impressions) > 20'));
 
-    let flagged = 0;
+    const found = new Set();
     for (const q of queries) {
       // Get all pages for this query
       const pages = await db('gsc_query_page_map')
@@ -79,12 +92,13 @@ class CannibalizationDetector {
         } else {
           await db('seo_cannibalization_flags').insert(row);
         }
-        flagged++;
+        found.add(flagKey(q));
       }
     }
 
-    logger.info(`Cannibalization: ${flagged} new flags`);
-    return { flagged };
+    const resolved = await closeOutdated(found, domain);
+    logger.info(`Cannibalization: ${found.size} flagged, ${resolved} resolved`);
+    return { flagged: found.size, resolved };
   }
 
   async getDashboard() {
