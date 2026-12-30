@@ -450,15 +450,18 @@ function scheduleChanges(body) {
 }
 
 // A due point typed by the office stands. One left as it was is counted again when its interval changed, one left
-// blank always: from the last time the task was done, or from today when it never was.
+// blank always: from the last time the task was done, or from today when it never was. Past work with no reading has
+// no mile or hour point until the office types one.
 function duePoints(before, after, equipment) {
   const day = after.last_performed_at ? etCalendarDayOf(after.last_performed_at) : etDateString();
-  const counted = nextDueAfter(after, day, equipment, { miles: after.last_performed_miles || equipment.current_miles, hours: after.last_performed_hours || equipment.current_hours });
+  const counted = nextDueAfter(after, day, equipment, { miles: after.last_performed_miles, hours: after.last_performed_hours });
+  // A meter still at zero counts its first interval from there.
+  const fromZero = (key, [interval]) => (!after.last_performed_at && key !== 'next_due_at' && after[interval]) || null;
   const plain = (row, key) => (key === 'next_due_at' ? row[key] && etCalendarDayOf(row[key]) : Number(row[key])) || null;
   const due = Object.entries(DUE_POINTS).map(([key, intervals]) => {
     const typed = plain(after, key) !== plain(before, key);
     const recount = !typed && intervals.some((interval) => (after[interval] || null) !== (before[interval] || null));
-    return [key, plain(after, key) && !recount ? plain(after, key) : counted[key] ?? null];
+    return [key, plain(after, key) && !recount ? plain(after, key) : counted[key] ?? fromZero(key, intervals)];
   });
   return Object.fromEntries(due);
 }
@@ -481,7 +484,7 @@ async function saveSchedule({ equipmentId, scheduleId, body, actorId }) {
     const after = { ...before, ...changes };
     if (!String(after.task_name || '').trim()) refuse('Task is required');
     Object.assign(changes, duePoints(before, after, equipment));
-    if (!Object.keys(DUE_POINTS).some((key) => changes[key])) refuse('Enter how often, or when it is next due');
+    if (!Object.entries(DUE_POINTS).flat(2).some((key) => ({ ...after, ...changes })[key])) refuse('Enter how often, or when it is next due');
     changes.is_overdue = dueStateOf({ ...equipment, ...after, ...changes }).isOverdue;
     const table = trx('maintenance_schedules');
     const [saved] = await (scheduleId ? table.where({ id: scheduleId }).update({ ...changes, updated_at: trx.fn.now() }) : table.insert({ ...changes, equipment_id: equipmentId })).returning('*');

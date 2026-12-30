@@ -53,6 +53,22 @@ const { addMonthsSameDay } = require('../utils/date-only');
     expect(due(await edit(schedule, { interval_months: '' }))).toEqual([37000, null, false]);
   });
 
+  test('a new item at zero counts its first interval from zero', async () => {
+    const item = await truck();
+    await db('equipment').where({ id: item.id }).update({ current_miles: 0, current_hours: 0 });
+    const schedule = await add(item, { task_name: 'Engine oil', interval_hours: 50, interval_miles: 5000 });
+    expect([Number(schedule.next_due_hours), ...due(schedule)]).toEqual([50, 5000, null, false]);
+  });
+
+  test('past work with no reading never gets a due point from today, and can still be edited', async () => {
+    const item = await truck();
+    const schedule = await add(item, { task_name: 'Oil change', interval_miles: 5000 });
+    await service.recordMaintenance({ equipmentId: item.id, scheduleId: schedule.id, taskName: 'Oil change', performedAt: daysAgo(30) });
+    expect(due(await edit(schedule, { estimated_cost: 80 }))).toEqual([null, null, false]);
+    expect(due(await edit(schedule, { interval_miles: 6000, next_due_miles: '' }))).toEqual([null, null, false]);
+    expect(due(await edit(schedule, { next_due_miles: 36000 }))).toEqual([36000, null, false]);
+  });
+
   test('a due point moved ahead closes its alert; a new cost does not', async () => {
     const item = await truck();
     const schedule = await add(item, { task_name: 'Oil change', interval_miles: 7500, next_due_miles: 33200 });
