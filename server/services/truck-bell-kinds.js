@@ -23,7 +23,7 @@ function item({ id, productId, name, templates, why, doneWhen }) {
 
 async function loadUnnamed() {
   const split = await splitTrucks(db);
-  const rows = split ? await unnamedRestocks(db, split.startedAt) : [];
+  const rows = split ? await unnamedRestocks(db, split) : [];
   return rows.map((row) => item({
     id: row.id, productId: row.product_id, name: row.name, templates: [(name) => `which truck got ${name}?`],
     why: `${amount(row.quantity, row.unit)} came in with no truck named.`, doneWhen: 'truck_named',

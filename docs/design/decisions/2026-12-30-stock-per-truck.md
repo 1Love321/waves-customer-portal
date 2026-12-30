@@ -10,8 +10,8 @@
 - A truck's amount is worked out from the stock history (`server/services/truck-stock.js`). There is no second balance to keep.
 - Stock that names nobody asks which truck got it. It is never guessed, and a truck cannot be counted while the question is open.
 - Counting a truck sets that truck, and the company total becomes the trucks together. A technician's count of their own truck changes no company stock; a mismatch shows in red and rings the office.
-- One number for the whole company is refused while there are two trucks, in Edit, New product and Ask Waves: it names no truck.
-- When a truck gets a new driver, that truck is counted first. Its last driver's stock is still on it, and counting another truck would write it off.
+- A count, loss or correction for the whole company is refused while there are two trucks, in Edit, New product and Ask Waves: it names no truck.
+- When a truck gets a new driver, what the last driver had shows in red as on no truck. It stays in the total until every truck has been counted, so counting one truck never writes it off.
 - Finishing a visit never waits on a truck's count. It follows the same rules as before.
 - A truck page lists what was counted, moved or bought, and what today's visits use. The company's whole list at the start would bury them.
 

@@ -89,14 +89,14 @@ export function TruckPreview({ product, draft, after }) {
 }
 
 const asksTruck = ({ movementType, createdAt }, product) => movementType === "restock" && trucksOf(product).length > 0 && createdAt >= product.truckStock.since;
-export const needsTruck = (movement, product) => !movement.technicianId && asksTruck(movement, product);
+export const needsTruck = (movement, product) => movement.needsTruck && asksTruck(movement, product);
 
 /** In Movement History: the truck a restock went to. Picking one saves it. */
 export function RestockTruck({ movement, product, onSaved, showToast }) {
   const [saving, setSaving] = useState(false);
   const trucks = trucksOf(product);
   if (!asksTruck(movement, product)) return null;
-  const gone = movement.technicianId && !trucks.some(({ technicianId }) => technicianId === movement.technicianId);
+  const gone = !movement.needsTruck && movement.technicianId && !trucks.some(({ technicianId }) => technicianId === movement.technicianId);
   const save = async (technicianId) => {
     setSaving(true);
     try {
@@ -111,6 +111,6 @@ export function RestockTruck({ movement, product, onSaved, showToast }) {
   };
   return (
     <TruckSelect trucks={gone ? [...trucks, { technicianId: movement.technicianId, name: movement.technicianName || "Technician" }] : trucks}
-      value={movement.technicianId} onChange={save} prompt="Which truck?" disabled={saving} />
+      value={movement.needsTruck ? "" : movement.technicianId} onChange={save} prompt="Which truck?" disabled={saving} />
   );
 }

@@ -60,7 +60,7 @@ function stockAfter(onHand, { movementType, quantity }) {
 }
 
 // Refused before anything was saved, for a reason the message names: the draft stays.
-const NOT_SAVED = ["restock_needs_truck", "count_changed_truck", "trucks_changed"];
+const NOT_SAVED = ["restock_needs_truck", "trucks_changed"];
 
 function useStockDraft({ product, showToast, onSaved }) {
   const [draft, setDraft] = useState(() => newDraft());
