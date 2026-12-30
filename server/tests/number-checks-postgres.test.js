@@ -106,6 +106,14 @@ postgres('The numbers against migrated PostgreSQL', () => {
     expect(rows).toEqual([{ kind: 'not_at_stripe', table: 'payments', id: alone }, { kind: 'not_in_portal', table: 'stripe_payout_transactions', id: listed }, { kind: 'no_deposit', table: 'payments', id: typed }]);
   });
 
+  test('money in: an estimate deposit with no payment row is named by its own record', async () => {
+    await ownFeed();
+    await bank('2003-06-28', 1);
+    const estimate_id = await add('estimates', { customer_id: await customer('Pat'), token: randomUUID() });
+    const id = await add('estimate_deposits', { estimate_id, amount: 41, status: 'received', received_at: '2003-06-19T15:00:00Z', stripe_payment_intent_id: `pi_${randomUUID()}` });
+    expect((await check('number_money_in')).rows).toEqual([{ kind: 'not_at_stripe', table: 'estimate_deposits', id }]);
+  });
+
   test('money in: a Zelle typed in 12 days after it reached the bank has its deposit, one from the month before does not', async () => {
     await ownFeed();
     await bank('2003-06-28', 1);
@@ -338,7 +346,9 @@ postgres('The numbers against migrated PostgreSQL', () => {
     await visit(owes.customer_id, '2003-05-10', 'completed');
     const sent = await bill(owes.customer_id);
     expect(await check('number_won')).toEqual({ off: false, rows: [], line: 'Leads won 1 to 3 months ago: 3, 2 cancelled before a first visit. The others had a visit and paid or were billed.' });
-    await trx('invoices').where({ id: sent }).update({ status: 'draft' });
+    await trx('invoices').where({ id: sent }).update({ created_at: '2003-04-01T15:00:00Z' }); // a bill from before they asked is for other work
+    expect((await check('number_won')).rows).toEqual([{ kind: 'no_payment', table: 'leads', id: owes.id }]);
+    await trx('invoices').where({ id: sent }).update({ status: 'draft', created_at: '2003-05-11T15:00:00Z' });
     await visit(left.customer_id, '2003-05-12', 'skipped');
     expect((await check('number_won')).rows).toEqual(expect.arrayContaining([{ kind: 'no_visit', table: 'leads', id: left.id }, { kind: 'no_payment', table: 'leads', id: owes.id }]));
   });

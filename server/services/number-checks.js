@@ -54,7 +54,7 @@ function take(pool, fits) {
 function chargesOf(payments) {
   const charges = new Map();
   for (const p of payments) {
-    const charge = charges.get(p.charge) || { ids: [], cents: 0, day: p.day, status: p.status };
+    const charge = charges.get(p.charge) || { ids: [], source: p.source, cents: 0, day: p.day, status: p.status };
     charge.ids.push(p.id);
     charge.cents += cents(p.amount);
     charges.set(p.charge, charge);
@@ -114,9 +114,9 @@ async function moneyIn(conn, now) {
   const feeds = await lastDays(conn, now);
   const [[{ total }], payments, listed, payouts, checks, typed, deposits] = await Promise.all([
     rowsOf(conn, "SELECT SUM(amount) AS total FROM payments WHERE status = 'paid' AND payment_date BETWEEN ? AND ?", [from, to]),
-    rowsOf(conn, `SELECT id, amount, status, payment_date::text AS day, COALESCE(stripe_payment_intent_id, stripe_charge_id, id::text) AS charge FROM payments
+    rowsOf(conn, `SELECT id, 'payments' AS source, amount, status, payment_date::text AS day, COALESCE(stripe_payment_intent_id, stripe_charge_id, id::text) AS charge FROM payments
       WHERE processor = 'stripe' AND status IN ('paid', 'refunded', 'disputed', 'processing') AND payment_date BETWEEN ? AND ?
-      UNION ALL SELECT d.id, d.amount + d.card_surcharge, d.status, ${ET_DAY('d.received_at')}::text, d.stripe_payment_intent_id FROM estimate_deposits d
+      UNION ALL SELECT d.id, 'estimate_deposits', d.amount + d.card_surcharge, d.status, ${ET_DAY('d.received_at')}::text, d.stripe_payment_intent_id FROM estimate_deposits d
         WHERE d.status IN ('received', 'credited', 'refunded') AND d.stripe_payment_intent_id IS NOT NULL AND ${ET_DAY('d.received_at')} BETWEEN ? AND ?
           AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.stripe_payment_intent_id = d.stripe_payment_intent_id)
       ORDER BY day, id`, [daysBefore(now, 44), etDateString(now), daysBefore(now, 44), etDateString(now)]),
@@ -146,7 +146,7 @@ async function moneyIn(conn, now) {
     noDeposit.length && `${many(noDeposit.length, 'check, Zelle or cash payment', 'check, Zelle or cash payments')} with no deposit of that amount${some(noDeposit.map((row) => row.name))}`,
   ].filter(Boolean);
   const rows = [
-    ...[...missing, ...differ].flatMap((charge) => behind(differ.includes(charge) ? 'other_amount' : 'not_at_stripe', 'payments', charge.ids)),
+    ...[...missing, ...differ].flatMap((charge) => behind(differ.includes(charge) ? 'other_amount' : 'not_at_stripe', charge.source, charge.ids)),
     ...behind('not_in_portal', 'stripe_payout_transactions', extra), ...behind('check_not_bills', 'check_deposits', split), ...behind('no_payout', 'stripe_payouts', noPayout),
     ...noDeposit.flatMap((row) => behind('no_deposit', row.source, [row])),
   ];
@@ -249,7 +249,7 @@ async function wonNotPaid(conn, now) {
   const rows = await rowsOf(conn, `SELECT l.id, l.customer_id, COALESCE(NULLIF(${NAME}, ''), NULLIF(TRIM(CONCAT(l.first_name, ' ', l.last_name)), ''), 'no name') AS name,
       EXISTS (SELECT 1 FROM scheduled_services s WHERE s.customer_id = l.customer_id AND s.status = 'completed' AND s.service_type !~* 'assessment' AND s.scheduled_date >= ${ET_DAY('l.first_contact_at')}) AS visited,
       (SELECT COUNT(*) > 0 AND BOOL_AND(s.status = 'cancelled') FROM scheduled_services s WHERE s.customer_id = l.customer_id AND s.service_type !~* 'assessment' AND s.scheduled_date >= ${ET_DAY('l.first_contact_at')}) AS cancelled,
-      EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = l.customer_id AND i.archived_at IS NULL AND i.status = ANY(?)) AS owes,
+      EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id = l.customer_id AND i.archived_at IS NULL AND i.status = ANY(?) AND ${ET_DAY('i.created_at')} >= ${ET_DAY('l.first_contact_at')}) AS owes,
       EXISTS (SELECT 1 FROM payments p WHERE p.customer_id = l.customer_id AND p.status = 'paid' AND p.payment_date >= ${ET_DAY('l.first_contact_at')})
         OR EXISTS (SELECT 1 FROM estimate_deposits d JOIN estimates e ON e.id = d.estimate_id WHERE l.customer_id IN (d.customer_id, e.customer_id) AND d.status IN ('received', 'credited') AND ${ET_DAY('d.received_at')} >= ${ET_DAY('l.first_contact_at')}) AS paid
     FROM leads l LEFT JOIN customers c ON c.id = l.customer_id WHERE l.id IN (?) ORDER BY l.converted_at`,
