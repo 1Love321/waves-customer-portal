@@ -1,0 +1,93 @@
+/**
+ * Which earlier bills a money card warns about (services/intelligence-bar/earlier-bills.js), on real PostgreSQL.
+ * The real case (Dec 28): a job at a customer's house was billed by hand on the property manager's OWN customer record, tied
+ * to no visit, so a check by visit alone missed it. Synthetic people and addresses; everything rolls back.
+ */
+const { randomUUID } = require('crypto');
+
+// CI's DB-gated step selects suites by this exact line (.github/workflows/tests.yml).
+const SKIP = !process.env.DATABASE_URL;
+const postgres = SKIP ? describe.skip : describe;
+
+postgres('earlier bills for the same job', () => {
+  const { findEarlierBills, earlierBillLines, earlierBillsPin } = require('../services/intelligence-bar/earlier-bills');
+  let db; let trx; let home; let manager; let stranger; let payerId;
+
+  const person = async (over) => {
+    const id = randomUUID();
+    const [row] = await trx('customers').insert({ id, first_name: 'Test', last_name: `Example${id.slice(0, 6)}`, phone: `+1941555${String(Math.floor(Math.random() * 9000) + 1000)}`, ...over }).returning('*');
+    return row;
+  };
+  const bill = async (customer, over = {}) => {
+    const id = randomUUID();
+    await trx('invoices').insert({ id, customer_id: customer.id, invoice_number: `TST-${id.slice(0, 8)}`, token: id.replace(/-/g, ''), status: 'sent', subtotal: 95, total: 95, title: 'Pest visit', ...over });
+    return id;
+  };
+  const found = async (over) => (await findEarlierBills(trx, { customer: home, payerId, ...over })).map(({ id, tie }) => ({ id, tie }));
+
+  beforeAll(() => { db = require('../models/db'); });
+  afterAll(async () => { await db.destroy(); });
+  beforeEach(async () => {
+    trx = await db.transaction();
+    const email = `ap-${randomUUID().slice(0, 8)}@example.invalid`;
+    [{ id: payerId }] = await trx('payers').insert({ display_name: `Example Group ${email.slice(3, 11)}`, ap_email: email, payment_terms: 'due_on_receipt' }).returning('id');
+    home = await person({ address_line1: '4120 Example Heron Drive', zip: '34205', payer_id: payerId });
+    manager = await person({ email: ` ${email.toUpperCase()}`, address_line1: '9 Sample Office Way', zip: '34236' });
+    stranger = await person({ address_line1: '77 Sample Finch Ct', zip: '34205' });
+  });
+  afterEach(() => trx.rollback());
+
+  test('a bill on the payer’s own record counts when it is tied to no visit or names the address, however it was typed', async () => {
+    const byHand = await bill(manager);
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and is linked to no visit' }]);
+    await trx('invoices').where({ id: byHand }).update({ notes: 'Visit at 4120 Example Heron Dr., paid on receipt' });
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and names this address' }]);
+    await trx('invoices').where({ id: byHand }).update({ notes: null, line_items: JSON.stringify([{ description: 'Ants, 4120 example heron', amount: 95 }]) });
+    expect(await found()).toEqual([{ id: byHand, tie: 'is on the payer’s own customer record and names this address' }]);
+  });
+
+  test('the payer’s record is also found by name or phone; a shared surname is not the payer', async () => {
+    await trx('customers').where({ id: manager.id }).update({ email: null });
+    const byHand = await bill(manager);
+    expect(await found()).toEqual([]);
+    await trx('payers').where({ id: payerId }).update({ ap_phone: '(941) 555-0142' });
+    await trx('customers').where({ id: manager.id }).update({ phone: '+19415550142' });
+    expect((await found()).map((b) => b.id)).toEqual([byHand]);
+    await trx('payers').where({ id: payerId }).update({ ap_phone: null, display_name: `Test ${manager.last_name}` });
+    expect((await found()).map((b) => b.id)).toEqual([byHand]);
+    await trx('payers').where({ id: payerId }).update({ display_name: manager.last_name });
+    expect(await found()).toEqual([]);
+  });
+
+  test('the payer’s bill for another customer’s home is not this job; this customer’s own, a neighbour record’s and a saved property’s are', async () => {
+    const elsewhere = await bill(stranger, { payer_id: payerId, notes: 'Work at 77 Sample Finch Ct' });
+    expect(await found()).toEqual([]);
+    await trx('invoices').where({ id: elsewhere }).update({ notes: 'Work at 4120 Example Heron Drive' });
+    expect(await found()).toEqual([{ id: elsewhere, tie: 'is on another customer record and names this address' }]);
+    await trx('invoices').where({ id: elsewhere }).del();
+    const own = await bill(home);
+    expect(await found()).toEqual([{ id: own, tie: 'is already on this customer’s account' }]);
+    expect(await found({ exceptInvoiceIds: [own] })).toEqual([]);
+    const previous = await person({ address_line1: '4120 EXAMPLE HERON DR', zip: '34205-1234' });
+    const theirs = await bill(previous, { customer_address_snapshot: JSON.stringify({ address_line1: '4120 EXAMPLE HERON DR' }) });
+    expect((await found({ exceptInvoiceIds: [own] })).map((b) => b.id)).toEqual([theirs]);
+    await trx('customer_properties').insert({ customer_id: home.id, address_line1: '15 Sample Egret Lane', city: 'Bradenton', zip: '34205', address_key: `t-${randomUUID()}` });
+    await trx('invoices').whereIn('id', [own, theirs]).del();
+    const second = await bill(manager, { title: 'Ant job 15 Sample Egret Ln' });
+    expect(await found()).toEqual([{ id: second, tie: 'is on the payer’s own customer record and names this address' }]);
+  });
+
+  test('voided, refunded and older bills do not count, and the card shows five and counts the rest', async () => {
+    await bill(home, { status: 'void' });
+    await bill(home, { status: 'refunded' });
+    await bill(home, { created_at: new Date(Date.now() - 61 * 86400000) });
+    expect(await found()).toEqual([]);
+    for (let i = 0; i < 7; i += 1) await bill(home, { status: i ? 'draft' : 'paid' });
+    const bills = await findEarlierBills(trx, { customer: home, payerId: null });
+    const lines = earlierBillLines(bills).map((l) => l.text);
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toMatch(/^Check it is not billed twice: TST-\w+ \(\$95\.00, (draft|paid), made \d{4}-\d\d-\d\d\) is already on this customer’s account\.$/);
+    expect(lines[5]).toBe('Check it is not billed twice: 2 more bills from the last 60 days also match.');
+    expect(earlierBillsPin(bills)).toHaveLength(7);
+  });
+});

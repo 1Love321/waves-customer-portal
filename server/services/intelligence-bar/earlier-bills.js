@@ -1,0 +1,115 @@
+/**
+ * Bills that may already cover the same job, for a money card's "check before approving" lines. Read only.
+ *
+ * A check by visit alone misses the real case (Dec 28): a job at a customer's house was billed by hand on the property
+ * manager's OWN customer record, linked to no visit, with the address only in the invoice's text. So this reads the live
+ * bills of the last 60 days on
+ *   - this customer;
+ *   - every other customer record at the same street address;
+ *   - the payer's own customer record (same billing email, phone or name);
+ *   - and any bill addressed to that payer,
+ * and keeps the ones that are this customer's, that name this address, or that sit on the payer's own record with no visit.
+ * It only warns. A read that fails throws, so the card is refused rather than shown without the check.
+ */
+const { canonicalizeStreetWords, normalizeZip } = require('../customer-property-address-keys');
+const { addETDays, etDateString, etCalendarDayOf } = require('../../utils/datetime-et');
+
+const WINDOW_DAYS = 60;
+const MAX_SHOWN = 5;
+const NO_LONGER_OWED = ['void', 'canceled', 'cancelled', 'refunded'];
+const RECORD_COLUMNS = ['id', 'first_name', 'last_name', 'company_name', 'address_line1', 'zip'];
+
+const words = (value) => ` ${canonicalizeStreetWords(String(value || '').replace(/[^a-z0-9]+/gi, ' ')).trim()} `;
+const lower = (value) => String(value || '').trim().toLowerCase();
+
+// "120 Sample Creek Dr" -> " 120 sample ": the house number and the first word of the street, which is how a bill typed by
+// hand still names the place when the rest is shortened. Null without a house number.
+function streetMark(line1) {
+  const match = words(line1).match(/^ (\d+[a-z]?) (?:(?:north|south|east|west) )?([a-z0-9]+) /);
+  return match ? { house: match[1], text: ` ${match[1]} ${match[2]} ` } : null;
+}
+
+const withoutDirection = (text) => text.replace(/ (\d+[a-z]?) (?:north|south|east|west) /g, ' $1 ');
+const namesStreet = (value, marks) => {
+  const text = withoutDirection(words(typeof value === 'string' ? value : JSON.stringify(value ?? '')));
+  return marks.some((mark) => text.includes(mark.text));
+};
+
+async function recordsAtAddress(conn, addresses) {
+  const found = [];
+  for (const { line1, zip } of addresses) {
+    const mark = streetMark(line1);
+    if (!mark || !normalizeZip(zip)) continue;
+    const rows = await conn('customers').whereNull('deleted_at')
+      .where('address_line1', 'ilike', `${mark.house} %`).where('zip', 'like', `${normalizeZip(zip)}%`).select(RECORD_COLUMNS);
+    found.push(...rows.filter((row) => namesStreet(row.address_line1, [mark])));
+  }
+  return found;
+}
+
+// The payer's own customer record(s). Names compare whole: a shared surname is not the payer.
+async function recordsOfPayer(conn, payerId) {
+  if (!payerId) return [];
+  const payer = await conn('payers').where({ id: payerId }).first('display_name', 'company_name', 'ap_email', 'ap_phone');
+  if (!payer) return [];
+  const names = [payer.display_name, payer.company_name].map(lower).filter(Boolean);
+  const email = lower(payer.ap_email);
+  const phone = String(payer.ap_phone || '').replace(/\D/g, '').slice(-10);
+  return conn('customers').whereNull('deleted_at').where((same) => {
+    same.whereRaw('false');
+    if (email) same.orWhereRaw('LOWER(TRIM(email)) = ?', [email]);
+    if (phone.length === 10) same.orWhereRaw("RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = ?", [phone]);
+    for (const name of names) {
+      same.orWhereRaw("LOWER(TRIM(CONCAT_WS(' ', first_name, last_name))) = ?", [name]).orWhereRaw('LOWER(TRIM(company_name)) = ?', [name]);
+    }
+  }).select(RECORD_COLUMNS);
+}
+
+// Why a bill may be for this job, in the card's words, or null when nothing ties it to the job.
+function tieOf(invoice, { customerId, payerRecordIds, marks }) {
+  if (String(invoice.customer_id) === String(customerId)) return 'is already on this customer’s account';
+  const onPayer = payerRecordIds.has(String(invoice.customer_id));
+  const place = onPayer ? 'is on the payer’s own customer record' : 'is on another customer record';
+  if ([invoice.title, invoice.notes, invoice.line_items, invoice.customer_address_snapshot].some((part) => namesStreet(part, marks))) return `${place} and names this address`;
+  return onPayer && !invoice.scheduled_service_id && !invoice.service_record_id ? `${place} and is linked to no visit` : null;
+}
+
+/**
+ * @param customer the customers row (id, address_line1, zip); their saved properties are read here
+ * @returns [{ id, number, status, cents, date, tie }], newest first
+ */
+async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceIds = [] }) {
+  const customerId = customer.id;
+  const properties = await conn('customer_properties').where({ customer_id: customerId }).select('address_line1', 'zip');
+  const addresses = [customer, ...properties].map((place) => ({ line1: place.address_line1, zip: place.zip }));
+  const [neighbors, payerRecords] = [await recordsAtAddress(conn, addresses), await recordsOfPayer(conn, payerId)];
+  const customerIds = [...new Set([customerId, ...neighbors.map((r) => r.id), ...payerRecords.map((r) => r.id)].map(String))];
+  const since = etDateString(addETDays(new Date(), -WINDOW_DAYS));
+  const invoices = await conn('invoices')
+    .where((bill) => { bill.whereIn('customer_id', customerIds); if (payerId) bill.orWhere({ payer_id: payerId }); })
+    .whereNotIn('status', NO_LONGER_OWED).where('created_at', '>=', since).orderBy('created_at', 'desc').orderBy('id')
+    .select('id', 'customer_id', 'invoice_number', 'status', 'total', 'created_at', 'title', 'notes', 'line_items', 'customer_address_snapshot', 'scheduled_service_id', 'service_record_id');
+  const context = {
+    customerId, payerRecordIds: new Set(payerRecords.map((r) => String(r.id))),
+    marks: addresses.map(({ line1 }) => streetMark(line1)).filter(Boolean),
+  };
+  const except = new Set(exceptInvoiceIds.map(String));
+  return invoices.filter((row) => !except.has(String(row.id))).map((row) => ({
+    id: String(row.id), number: row.invoice_number || 'an invoice with no number', status: row.status,
+    cents: Math.round(Number(row.total || 0) * 100), date: etCalendarDayOf(row.created_at), tie: tieOf(row, context),
+  })).filter((bill) => bill.tie);
+}
+
+// The card's lines: one per bill, at most five, then how many more there are.
+function earlierBillLines(bills) {
+  const shown = bills.slice(0, MAX_SHOWN).map((bill) => ({
+    kind: 'billing', text: `Check it is not billed twice: ${bill.number} ($${(bill.cents / 100).toFixed(2)}, ${bill.status}, made ${bill.date}) ${bill.tie}.`,
+  }));
+  const more = bills.length - shown.length;
+  return more > 0 ? [...shown, { kind: 'billing', text: `Check it is not billed twice: ${more} more bill${more === 1 ? '' : 's'} from the last ${WINDOW_DAYS} days also match${more === 1 ? 'es' : ''}.` }] : shown;
+}
+
+// What a card pins: which bills it named and for how much. A bill that was only sent or viewed since is not a change.
+const earlierBillsPin = (bills) => bills.map((bill) => `${bill.id}:${bill.cents}`).sort();
+
+module.exports = { findEarlierBills, earlierBillLines, earlierBillsPin };
