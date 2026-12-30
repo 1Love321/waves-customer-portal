@@ -1484,7 +1484,7 @@ function OutOfAreaCard({ token, county, ticket }) {
       if (!res.ok) throw new Error('failed');
       setJoined(true);
     } catch {
-      setError("Something went wrong. Please try again, or text or call us and we'll add you.");
+      setError("We couldn't add you to the list. Please try again, or text or call us and we'll add you.");
     } finally {
       setSubmitting(false);
     }

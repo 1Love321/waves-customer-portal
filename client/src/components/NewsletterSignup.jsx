@@ -34,6 +34,8 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const SIGNUP_FAILED = "We couldn't sign you up. Please try again in a moment.";
+
 const LOCKED_STATES = new Set(['pending', 'resent', 'already']);
 
 const STATUS_MESSAGES = {
@@ -80,7 +82,7 @@ async function postNewsletterSignup({ email, source, turnstileToken }) {
       status: res.status,
       error: res.status === 403
         ? 'Verification failed. Please try again.'
-        : 'Something went wrong. Please try again in a moment.',
+        : SIGNUP_FAILED,
     };
   }
   const nextState = data.alreadySubscribed ? 'already' : (data.resent ? 'resent' : 'pending');
@@ -160,7 +162,7 @@ export default function NewsletterSignup({
       setState(outcome.nextState);
     } catch {
       if (turnstileToken) turnstile.reset();
-      setError('Something went wrong. Please try again in a moment.');
+      setError(SIGNUP_FAILED);
       setState('error');
     }
   };

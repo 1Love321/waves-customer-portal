@@ -114,7 +114,7 @@ describe('NewsletterSignup Turnstile integration', () => {
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'reader@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("We couldn't sign you up."));
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(init.body)).toEqual({
       email: 'reader@example.com',

@@ -192,6 +192,14 @@ describe('InspectionPage terminal states', () => {
     expect(await screen.findByText(/you.re on the list/i)).toBeInTheDocument();
   });
 
+  it('a failed waitlist signup says the customer is not on the list', async () => {
+    stubFetch({ get: jsonResponse({ state: 'out_of_area', county: 'Hardee' }), waitlist: jsonResponse({}, 500) });
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: 'pat@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /Notify me/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't add you to the list.");
+  });
+
   it('service_area_unavailable (GET): a recoverable retry message where the calendar would be, never an empty-times card', async () => {
     const fetchMock = stubFetch({
       get: jsonResponse({
