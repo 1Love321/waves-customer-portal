@@ -1081,11 +1081,53 @@ describe('a spray entered in gallons', () => {
     const request = await open();
     const editor = editorFor('Tank Spray');
     expect(within(editor).getByText(/per gallon$/)).toBeTruthy();
-    expect(within(editor).queryByLabelText('How much?')).toBeNull();
+    expect(within(editor).getByLabelText('How much?').value).toBe('');
     expect(screen.getByText('Pick how many gallons of Tank Spray you sprayed.')).toBeTruthy();
     pick('4');
     const sent = (await completeBody(request)).products.find((row) => row.productId === 'tank');
     expect(sent).toMatchObject({ productId: 'tank', applicationMethod: 'foliar_spray', sprayedGallons: 4, totalAmount: 2, amountUnit: 'fl_oz' });
+  });
+
+  test('an amount entered works out the gallons, never recorded as sprayed', async () => {
+    const request = await open();
+    const type = (value) => fireEvent.change(within(editorFor('Tank Spray')).getByLabelText('How much?'), { target: { value } });
+    const picked = (label) => within(screen.getByRole('group', { name: 'Gallons of Tank Spray sprayed' })).getByRole('button', { name: label }).getAttribute('aria-pressed');
+    pick('4');
+    type('1');
+    expect([picked('2'), picked('4')]).toEqual(['true', 'false']);
+    const [first] = (await completeBody(request)).products.filter((row) => row.productId === 'tank');
+    expect(first).toMatchObject({ totalAmount: 1, sprayEntry: { entered: 'amount', typed: ['amount'], gallons: 2 } });
+    expect(first).not.toHaveProperty('sprayedGallons');
+  });
+
+  test('Different mix sends the amount and the gallons as entered', async () => {
+    const request = await open();
+    fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
+    pick('4');
+    fireEvent.change(within(editorFor('Tank Spray')).getByLabelText('How much?'), { target: { value: '3' } });
+    const sent = (await completeBody(request)).products.find((row) => row.productId === 'tank');
+    expect(sent).toMatchObject({ totalAmount: 3, sprayedGallons: 4, sprayEntry: { entered: 'mix', typed: ['amount', 'gallons'] } });
+    expect(sent.rate).toBeFalsy();
+  });
+
+  test('Different mix does not call a worked-out amount typed', async () => {
+    const request = await open();
+    pick('4');
+    // On, off and on again.
+    for (let taps = 0; taps < 3; taps += 1) fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
+    const sent = (await completeBody(request)).products.find((row) => row.productId === 'tank');
+    expect(sent.sprayEntry).toEqual({ entered: 'mix', typed: ['gallons'] });
+  });
+
+  test('gallons picked after a different mix is switched off work the amount out again', async () => {
+    const request = await open();
+    const mix = () => fireEvent.click(screen.getByRole('switch', { name: 'Different mix: Tank Spray' }));
+    pick('4');
+    mix();
+    pick('Other');
+    mix();
+    pick('2');
+    expect((await completeBody(request)).products.find((row) => row.productId === 'tank')).toMatchObject({ sprayedGallons: 2, totalAmount: 1 });
   });
 
   test('last time\'s amount stands until gallons are picked', async () => {

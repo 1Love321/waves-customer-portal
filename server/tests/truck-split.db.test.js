@@ -75,6 +75,17 @@ postgres('stock split between two trucks', () => {
   afterAll(() => database.destroy());
   const start = async () => { await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex }); return split.startTrucks(trx); };
 
+  test('a product with none, getting its first delivery right now, makes the start wait for the next try', async () => {
+    const other = await database.transaction(); // a delivery that is not saved yet, on its own connection
+    try {
+      const [empty] = await other('products_catalog').whereRaw('COALESCE(inventory_on_hand, 0) = 0').orderBy('id').limit(1).forUpdate().select('id');
+      expect(empty).toBeTruthy();
+      await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+      await expect(trx.transaction((inner) => split.startTrucks(inner))).rejects.toMatchObject({ code: '55P03' });
+    } finally { await other.rollback(); }
+    expect(await split.startTrucks(trx)).toBe(true);
+  });
+
   test('one truck: nothing is split, and the stock form works as it always has', async () => {
     expect(await split.startTrucks(trx)).toBe(false);
     expect(await split.splitOf([await row()])).toEqual(new Map());
@@ -236,6 +247,145 @@ postgres('stock split between two trucks', () => {
     expect([await amounts(), await total()]).toEqual([[100, 0, 0, 0], 100]);
   });
 
+  test('a count from before a truck changed hands does not settle where its stock went', async () => {
+    await start();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: samTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 0 });
+    expect(await total()).toBe(148);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 148 });
+    expect([(await read()).difference, await total()]).toEqual([0, 148]);
+  });
+
+  test('after a truck changed hands, old counts are no proof that all of it was counted: a paid reorder waits', async () => {
+    await start();
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 148 });
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).not.toBeNull();
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: samTruck }).update({ assigned_to: joe });
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 0 });
+    expect(await split.allCountedAt(product, trx)).not.toBeNull();
+  });
+
+  test('a count of everything while one truck was away is no proof once it is back with stock of its own', async () => {
+    await start();
+    await moveOver(48);
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
+    await adjust({ movementType: 'correction', setTotal: 100 });
+    expect(await split.allCountedAt(product, trx)).not.toBeNull();
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    expect(await split.allCountedAt(product, trx)).toBeNull();
+  });
+
+  test('a driver whose stock was counted on the truck they left comes back with none', async () => {
+    await start();
+    await moveOver(48);
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 48 });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    await truck('Truck C', alex);
+    expect(Object.fromEntries((await read()).trucks.map(({ name, raw }) => [name, raw]))).toEqual({ Alex: 0, Sam: 100, Joe: 48 });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await total()).toBe(148);
+    await moveOver(8);
+    expect(Object.fromEntries((await read()).trucks.map(({ name, raw }) => [name, raw]))).toEqual({ Alex: 8, Sam: 92, Joe: 48 });
+  });
+
+  test('a driver back before everything was counted: no order of counting adds stock', async () => {
+    await start();
+    await moveOver(100);
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 25 });
+    expect(await total()).toBe(148);
+    await truck('Truck C', alex);
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 25 });
+    expect(await total()).toBe(148);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 75 });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 48 });
+    expect([(await read()).difference, await total()]).toEqual([0, 148]);
+  });
+
+  test('a driver who left closes a visit from before every truck was counted: its use is not taken off again', async () => {
+    await start();
+    await moveOver(48);
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    const used = new Date(Date.now() - 1000);
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 40 });
+    await visit(alex, 1, { arrived: used });
+    expect(await total()).toBe(147); // one truck counted is no proof yet
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 40 });
+    expect(await total()).toBe(140);
+    await visit(alex, 8, { arrived: used });
+    await visit(null, 8, { arrived: used }); // or names nobody
+    expect([(await read()).difference, await total()]).toEqual([0, 140]);
+  });
+
+  test('a truck counted at zero still lists the product, so a wrong zero can be counted again', async () => {
+    await start();
+    const listed = async () => ((await stockOnTrucks([{ id: samTruck, technicianId: sam }, { id: alexTruck, technicianId: alex }], trx))[alex] || []).map(({ productId, amount }) => [productId, amount]);
+    expect(await listed()).toEqual([]);
+    await recordTruckCount({ technicianId: alex, truckId: alexTruck, productId: product, quantity: 0, unit: 'fl oz', actor: { id: alex, role: 'technician' } }, trx);
+    expect(await listed()).toEqual([[product, 0]]);
+  });
+
+  test('a truck given up while the start waited: nothing starts', async () => {
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    const lock = jest.spyOn(operations, 'lockCatalogCreate').mockImplementationOnce(() => trx('equipment').where({ id: alexTruck }).update({ assigned_to: null }));
+    expect(await split.startTrucks(trx)).toBe(false);
+    lock.mockRestore();
+    expect(await split.splitTrucks(trx)).toBeNull();
+    expect(await trx('product_inventory_movements').where({ product_id: product })).toEqual([]);
+  });
+
+  test('a delivery in the same millisecond as a count, and after it, is on the truck', async () => {
+    await start();
+    const { rows: [{ at }] } = await trx.raw("SELECT (date_trunc('milliseconds', clock_timestamp()) + interval '1 second')::text AS at");
+    const saved = (type, quantity, micros) => insert('product_inventory_movements', { product_id: product, technician_id: sam, movement_type: type, quantity, unit: 'fl_oz', stock_before: 148, stock_after: 148, metadata: {}, created_at: trx.raw('?::timestamptz + ? * interval \'1 microsecond\'', [at, micros]) });
+    await saved('restock', 5, 100);
+    await saved('truck_count', 100, 200);
+    await saved('restock', 6, 300);
+    expect((await amounts())[1]).toBe(106);
+  });
+
+  test('a count of everything while one truck was away is newer than what a later truck count carries over', async () => {
+    await start();
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 48 });
+    const arrived = new Date();
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: null });
+    await new Promise((done) => { setTimeout(done, 5); });
+    await adjust({ movementType: 'correction', setTotal: 180 });
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await stockHoldFor(trx, product, { scheduledService: { technician_id: alex, arrived_at: arrived } })).toMatchObject({ stockUnchanged: 'used_before_latest_count' });
+  });
+
+  test('one truck used more than all of them hold: counting the other leaves the total below zero, with its alert', async () => {
+    await start();
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 5 });
+    await visit(alex, 10);
+    expect(await total()).toBe(-5);
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 5 });
+    expect(await total()).toBe(-5);
+    await adjust({ technicianId: alex, movementType: 'correction', setTotal: 2 });
+    expect([await amounts(), await total()]).toEqual([[2, 5, 0, 0], 7]);
+  });
+
+  test('what is saved after a count is after it, even in a transaction that began before', async () => {
+    await start();
+    await new Promise((done) => { setTimeout(done, 5); }); // this test's one transaction began long before
+    await trx('product_inventory_movements').insert({ product_id: product, technician_id: sam, movement_type: 'restock', quantity: 6, unit: 'fl_oz', stock_before: 148, stock_after: 154 });
+    expect((await amounts())[1]).toBe(154);
+  });
+
   test('a loss saved while one truck was away is not undone by counting it when it is back', async () => {
     await start();
     await moveOver(48);
@@ -249,8 +399,8 @@ postgres('stock split between two trucks', () => {
     expect([await amounts(), await total()]).toEqual([[48, 90, 0, 0], 138]);
   });
 
-  test('with nothing in stock anywhere the split still starts, so the first delivery is asked about', async () => {
-    await trx('products_catalog').update({ inventory_on_hand: 0 });
+  test.each([0, null])('with nothing in stock anywhere (%s) the split still starts, so the first delivery is asked about', async (inventory_on_hand) => {
+    await trx('products_catalog').update({ inventory_on_hand });
     expect(await start()).toBe(true);
     const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 78 }, { trx, source: 'siteone_invoice' });
     expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
@@ -271,9 +421,39 @@ postgres('stock split between two trucks', () => {
   test('the office holds the trucks still while it changes one, with the lock Equipment takes', async () => {
     await start();
     const held = async () => Number((await trx.raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")).rows[0].count);
+    // Both drivers get another truck, as the start took the locks of the first two in this transaction.
+    await trx('equipment').whereIn('id', [samTruck, alexTruck]).update({ assigned_to: null });
+    await truck('Truck C', sam);
+    await truck('Truck D', alex);
     const before = await held();
     await adjust({ technicianId: sam, movementType: 'restock', quantity: 1 });
     expect(await held() - before).toBe(2);
+  });
+
+  test('a delivery for someone whose truck was given away before it came asks which truck', async () => {
+    await start();
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: await technician('Joe Sample', '2026-03-01') });
+    const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 3 }, { trx, technicianId: alex, source: 'siteone_invoice' });
+    expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
+    await expect(operations.attributeMovementTechnician(movement.id, alex, { trx, actorId: sam })).rejects.toMatchObject({ statusCode: 409 });
+    // Alex gets another truck: the delivery is still the office's to place.
+    await truck('Truck C', alex);
+    expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
+    await operations.attributeMovementTechnician(movement.id, alex, { trx, actorId: sam });
+    expect(await bells('truck-restock:')).toEqual([]);
+  });
+
+  test('a truck whose amount cannot be told, counted first after a driver left: their stock stays in the total', async () => {
+    await start();
+    await moveOver(48);
+    await insert('product_inventory_movements', { product_id: product, technician_id: sam, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '2 milliseconds'") });
+    await new Promise((done) => { setTimeout(done, 5); });
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await total()).toBe(148);
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 48 });
+    expect(await total()).toBe(148);
   });
 
   test('a delivery in a unit that does not convert still blocks the count', async () => {
@@ -289,6 +469,11 @@ postgres('stock split between two trucks', () => {
     await insert('product_inventory_movements', { product_id: product, technician_id: alex, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '5 milliseconds'") });
     await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
     expect(await total()).toBe(148); // Alex's amount cannot be told
+    // Sent twice it is one count, and a form still in the old unit is refused.
+    const draft = { technicianId: sam, movementType: 'correction', setTotal: 100 };
+    const [first, again] = [await adjust(draft, { idempotencyKey: 'draft-00000001' }), await adjust(draft, { idempotencyKey: 'draft-00000001' })];
+    expect([again.replayed, again.movement.id]).toEqual([true, first.movement.id]);
+    await expect(adjust({ ...draft, unit: 'gal' })).rejects.toMatchObject({ statusCode: 400 });
     await trx('products_catalog').where({ id: product }).update({ inventory_on_hand: -5 });
     await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
     expect(await total()).toBe(-5); // still below zero, with its alert
@@ -403,8 +588,10 @@ postgres('stock split between two trucks', () => {
       as('admin', sam);
       await start();
       const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      expect((await send('PUT', `/${product}`, { inventoryOnHand: 20, inventoryOnHandBefore: 148 })).status).toBe(409);
-      expect((await send('POST', '', { name: `Sample ${randomUUID()}`, inventoryOnHand: 20, inventoryUnit: 'fl_oz' })).status).toBe(409);
+      for (const inventoryOnHand of [20, 0]) {
+        expect((await send('PUT', `/${product}`, { inventoryOnHand, inventoryOnHandBefore: 148 })).status).toBe(409);
+        expect((await send('POST', '', { name: `Sample ${randomUUID()}`, inventoryOnHand, inventoryUnit: 'fl_oz' })).status).toBe(409);
+      }
       expect((await send('PUT', `/${product}`, { lowStockThreshold: 9 })).status).toBe(200);
       expect(await total()).toBe(148);
     });
@@ -424,13 +611,13 @@ postgres('stock split between two trucks', () => {
   });
 
   test.each([
-    ['no truck on a restock', () => adjust({ movementType: 'restock', quantity: 5 })],
-    ['a truck that is not in use', () => adjust({ technicianId: randomUUID(), movementType: 'restock', quantity: 5 })],
-    ['a move from nobody', () => split.moveBetweenTrucks(product, { toTechnicianId: alex, quantity: 5 })],
-    ['a count below zero', () => adjust({ technicianId: sam, movementType: 'correction', setTotal: -1 })],
-  ])('refuses %s and changes nothing', async (_, change) => {
+    ['no truck on a restock', 409, () => adjust({ movementType: 'restock', quantity: 5 })],
+    ['a truck that is not in use', 409, () => adjust({ technicianId: randomUUID(), movementType: 'restock', quantity: 5 })],
+    ['a move from nobody', 409, () => split.moveBetweenTrucks(product, { toTechnicianId: alex, quantity: 5 })],
+    ['a count below zero', 400, () => adjust({ technicianId: sam, movementType: 'correction', setTotal: -1 })],
+  ])('refuses %s and changes nothing', async (_, statusCode, change) => {
     await start();
-    await expect(change()).rejects.toMatchObject({ statusCode: 400 });
+    await expect(change()).rejects.toMatchObject({ statusCode });
     expect([await amounts(), await total()]).toEqual([[0, 148, 0, 0], 148]);
   });
 });

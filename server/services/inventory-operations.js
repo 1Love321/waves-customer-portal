@@ -307,6 +307,11 @@ async function refuseCompanyWide(conn, { movementType }, { technicianId, source,
   await require('./truck-split').refuseTotal(conn);
 }
 
+const movementHolder = (conn, { movementType }, technicianId) => (movementType === 'restock' ? require('./truck-split').deliveredTo(technicianId, conn) : technicianId);
+
+// Refuses what adjustStock would, for a change that may not reach it (truck-split-changes.js).
+const checkAdjustment = (product, raw, options) => adjustmentPlan(product, validated(adjustmentSchema, raw), options);
+
 async function previewStockAdjustment(productId, raw, options = {}) {
   const input = validated(adjustmentSchema, raw);
   await refuseCompanyWide(db, input, options);
@@ -399,12 +404,12 @@ async function adjustStock(productId, raw, options = {}) {
     const [updated] = await trx('products_catalog').where({ id: productId }).update({
       inventory_on_hand: plan.stockAfter, inventory_unit: plan.inventoryUnit, updated_at: new Date(),
     }).returning('*');
+    const holder = await movementHolder(trx, input, technicianId);
     const [movement] = await trx('product_inventory_movements').insert({
-      product_id: productId, movement_type: input.movementType,
-      ...(technicianId ? { technician_id: technicianId } : {}),
+      product_id: productId, movement_type: input.movementType, technician_id: holder,
       quantity: input.movementType === 'correction' ? plan.delta : Math.abs(plan.delta),
       unit: plan.inventoryUnit, stock_before: plan.stockBefore, stock_after: plan.stockAfter,
-      lot_number: input.lotNumber || null, created_at: trx.raw('clock_timestamp()'), // under the product lock, so it sorts with a truck's count
+      lot_number: input.lotNumber || null,
       metadata: { source: options.source || 'admin_manual_adjustment', adjustedBy: options.actorId || null,
         reason: input.reason || null, note: input.note || null, delta: plan.delta, setTotal: input.setTotal ?? null,
         enteredQuantity: plan.enteredQuantity, enteredUnit: plan.enteredUnit, conversionConfidence: plan.conversionConfidence,
@@ -448,6 +453,7 @@ async function attributeMovementTechnician(movementId, technicianId, options = {
     if (nextTechnicianId !== null) {
       const tech = await trx('technicians').where({ id: nextTechnicianId }).first('id');
       if (!tech) throw inventoryError('Technician not found', 404, 'technician_not_found');
+      if (!await require('./truck-split').deliveredTo(tech.id, trx)) throw inventoryError('That technician has no truck now. Pick another one.', 409, 'trucks_changed');
       resolvedTechId = tech.id;
     }
     const [updated] = await trx('product_inventory_movements')
@@ -531,7 +537,6 @@ async function recordGarageTechTransfer(productId, raw, options = {}) {
       unit: inventoryUnit,
       stock_before: currentStock,
       stock_after: currentStock,
-      created_at: trx.raw('clock_timestamp()'),
       metadata: {
         source: 'garage_transfer',
         fromTechnicianId: fromTech ? fromTech.id : null,
@@ -786,6 +791,7 @@ async function createCatalogProduct(fields, options = {}) {
     }).returning('*');
 
     if (initialStock != null) {
+      await require('./truck-split').refuseTotal(trx);
       await trx('product_inventory_movements').insert({
         product_id: inserted.id,
         movement_type: 'correction',
@@ -835,8 +841,8 @@ function validateTransition(request, action, guard) {
 // ledger's placed_at: the vendor's confirmation can arrive after the invoice has posted, and that invoice is the
 // very delivery the request is waiting for. Receiving the request then would count the delivery twice. A receipt
 // the inventory-agent undo reversed (a correction carrying undoOfMovementId) no longer counts. Oldest first.
-// A movement's created_at is its transaction's start, so a receipt whose transaction began just before the request
-// was created can post after it and still be stamped earlier. The window opens this long before the earliest
+// A movement written before 2026-12-31 is stamped with its transaction's start, so a receipt whose transaction began just
+// before the request was created can have posted after it and still be stamped earlier. The window opens this long before the earliest
 // creation to catch that interleave; the warning only asks, and Receive anyway stays.
 const RECEIPT_WINDOW_MARGIN_MS = 60 * 60 * 1000;
 
@@ -1043,7 +1049,7 @@ async function changeRestockCount(requestId, raw, options = {}) {
   });
 }
 
-module.exports = { previewStockAdjustment, adjustStock, idempotencyOf, savedAdjustment, attributeMovementTechnician, recordGarageTechTransfer,
+module.exports = { previewStockAdjustment, checkAdjustment, adjustStock, idempotencyOf, savedAdjustment, attributeMovementTechnician, recordGarageTechTransfer,
   previewRestockRequest, createRestockRequest,
   previewRestockAction, updateRestockRequest, changeRestockCount, productIdentity, createCatalogProduct,
   lockCatalogCreate, findActiveProductByExactName, findAliasByNormalizedName, createProductAlias, stockShortfallKey,

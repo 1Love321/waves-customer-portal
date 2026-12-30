@@ -72,6 +72,17 @@ describe('the product list', () => {
   });
 });
 
+describe('a new product', () => {
+  it.each([[true, 0], [false, 1]])('on two trucks (%s) after a search that found nothing: On hand fields %i', async (onTrucks, fields) => {
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, opts) => (String(url).includes('/inventory?') ? response({ products: [], total: 0 }) : answer(url, opts)));
+    render(<MemoryRouter><IntelligenceBarPageDataProvider><ProductsTab stats={{ onTrucks }} canAuthor showAddForm setShowAddForm={() => {}} showToast={() => {}} /></IntelligenceBarPageDataProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields));
+    await waitFor(() => expect(screen.getByLabelText(/^Low at/)).toBeInTheDocument());
+    expect(screen.queryAllByLabelText(/^On hand/)).toHaveLength(fields);
+  });
+});
+
 describe('the stock form', () => {
   it('moves from one truck to the other', async () => {
     const showToast = await openProduct();
@@ -114,6 +125,16 @@ describe('the stock form', () => {
     expect(screen.getByText(/Sam 0 →/).parentElement).toHaveTextContent(text);
   });
 
+  it('leaves the total when the other truck used more than both hold', async () => {
+    product.inventoryOnHand = -5;
+    product.truckStock = split({ trucks: [truck('sam', 'Sam', 5), truck('alex', 'Alex', -10)] });
+    await openProduct();
+    choose('Type', 'count');
+    choose('Truck', 'sam');
+    choose('Counted on the truck (fl oz)', '5');
+    expect(screen.getByText(/Sam 5 →/).parentElement).toHaveTextContent('Total -5 → -5');
+  });
+
   it('sends nothing until a truck is picked', async () => {
     const showToast = await openProduct();
     choose('Amount (fl oz)', '5');
@@ -153,6 +174,7 @@ it('keeps a count the server would not take yet, and says what to do first', asy
   fireEvent.click(screen.getByRole('button', { name: 'Save count' }));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(`Failed: ${why}`));
   expect(screen.getByLabelText('Counted on the truck (fl oz)')).toHaveValue(120);
+  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/movements')).length).toBeGreaterThan(1)); // the delivery to name shows
 });
 
 describe('Movement History', () => {

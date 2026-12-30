@@ -191,7 +191,7 @@ function wantedAmount(plan, key, row, p) {
 }
 
 // An amount that was said is not the one worked out for the home: that one's gallons and rate go with it.
-const NOT_SIZED = { rateInput: null, rateMethod: null, rateUnitOverride: null, rateAutoSized: false, plannedGallons: null, sprayedGallons: '', gallonsOther: false };
+const NOT_SIZED = { rateInput: null, rateMethod: null, rateUnitOverride: null, rateAutoSized: false, plannedGallons: null, sprayedGallons: '', gallonsOther: false, workedGallons: null };
 
 // An amount typed on a spray is no longer what its gallons came to, so it goes without them; the gallons can still be tapped after it.
 // Its rate box is emptied: the strength on the record is the one the line shows (pest-sheet-rows shownStrength).
@@ -210,7 +210,7 @@ function applyAmount(plan, key, p) {
   if (hasAmount(row) && sameAmount(current, want)) return;
   if (hasAmount(row) && amountIsTechs(plan, key, row)) return;
   const said = { totalAmount: String(want.amount), amountUnit: want.unit };
-  patchRow(plan, key, { ...said, amountFilled: stampOf(said), ...(saidNumber && (row.rateAutoSized || row.plannedGallons) && NOT_SIZED) });
+  patchRow(plan, key, { ...said, amountFilled: stampOf(said), ...(saidNumber && !row.ownMix && (row.rateAutoSized || row.plannedGallons) && NOT_SIZED) });
 }
 
 // A product's method: a spray on a row that follows the How row is a hint for

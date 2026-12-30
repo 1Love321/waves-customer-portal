@@ -29,7 +29,11 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 // A run a release stopped cleanly saved what it had read, and the next one carries on from there (progress.js). So it may be
 // stopped many more times before the day's prices are all read.
 const MAX_CUT_SHORT = 24;
-const triesAllowed = ({ last_error: error }) => (/^price scan interrupted:/.test(error) ? MAX_CUT_SHORT : MAX_CONSECUTIVE_FAILURES);
+// A release can also stop the server before the run can say so (2026-12-30: three times by 11:30). What was read is saved then
+// too, so it is not a failing scan. Fewer than above, because a scan that crashes the server looks the same.
+const MAX_KILLED = 8;
+const triesAllowed = ({ last_error: error, last_status: status }) => (
+  status === 'deploy_interrupted' || /^price scan interrupted:/.test(error) ? MAX_CUT_SHORT : MAX_CONSECUTIVE_FAILURES);
 
 const toMs = (v) => {
   if (v == null) return NaN;
@@ -49,7 +53,7 @@ function decidePriceScanCatchUp(row, now = Date.now()) {
   const failures = row.consecutive_failures == null ? NaN : Number(row.consecutive_failures);
   const { interruptCountFromError } = require('../../utils/cron-lock');
   const interrupts = interruptCountFromError(row.last_error);
-  if (!Number.isFinite(failures) || failures > triesAllowed(row) || interrupts > MAX_CONSECUTIVE_FAILURES) {
+  if (!Number.isFinite(failures) || failures > triesAllowed(row) || interrupts > MAX_KILLED) {
     return { run: false, reason: 'attempts_exhausted' };
   }
   if (row.last_status === 'failed' || row.last_status === 'deploy_interrupted') {
@@ -73,4 +77,5 @@ module.exports = {
   MIN_GAP_AFTER_FINISH_MS,
   MAX_CONSECUTIVE_FAILURES,
   MAX_CUT_SHORT,
+  MAX_KILLED,
 };

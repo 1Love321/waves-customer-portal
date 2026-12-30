@@ -2994,7 +2994,7 @@ function initScheduledJobs() {
 
   // Catch-up: hourly at :50 (after the release, see above), same gates as the daily tick. Reruns the scan when the
   // job_health row shows a failed run in the last 24 h, or a run that started 3+ h ago
-  // and never finished — at most three failed attempts in a row, or 24 that a release cut short:
+  // and never finished — at most three failed attempts in a row, or 24 that a release cut short (8 if it killed them):
   // those carry on where the last one stopped (progress.js). The per-match draft
   // dedup keeps a rerun from re-staging an ask already sitting in the queue.
   // The first read is a cheap filter. The decision is made AGAIN under a separate
@@ -8176,8 +8176,8 @@ function initScheduledJobs() {
       await require('./estimate-no-time-soon-check').closeSettledNoTimeSoonAlerts();
       // And the first-visit request bells (GATE_ESTIMATE_APPROVE_PREFERRED_TIME) once their estimate is accepted, declined, expired or archived (never throws).
       await require('./estimate-first-visit-request').closeSettledRequestBells();
-      // Resolve the dispatch alerts whose problem is gone, then raise and clear the self-clearing bells: late bills, estimates, low stock (neither throws).
-      await runExclusive('attention-bells', () => require('./dispatch-alert-fixes').closeFixedAlerts().then(() => require('./truck-split-changes').tryStartTrucks()).then(() => require('./attention-bells').runAttentionBells()));
+      // Resolve the dispatch alerts whose problem is gone, then raise and clear the self-clearing bells: late bills, estimates, low stock. Then end the stops for SiteOne orders its invoice says were collected (none throws).
+      await runExclusive('attention-bells', () => require('./dispatch-alert-fixes').closeFixedAlerts().then(() => require('./truck-split-changes').tryStartTrucks()).then(() => require('./attention-bells').runAttentionBells()).then(() => require('./procurement/siteone-ready').endCollectedStops()));
     } catch (err) {
       logger.error(`[est-engage] cron failed: ${err.message}`);
     }

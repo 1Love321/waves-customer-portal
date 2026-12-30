@@ -91,7 +91,7 @@ function useStockDraft({ product, showToast, onSaved }) {
       // values, or the save did not verify): start a new one, show the history.
       if (e.status !== 409 || NOT_SAVED.includes(e.code)) {
         showToast?.(`Failed: ${e.message}`);
-        if (e.code === "trucks_changed") await onSaved();
+        if (NOT_SAVED.includes(e.code)) await onSaved(); // what the message points at shows
         return;
       }
       showToast?.("Not applied. Check Movement History: an earlier send of this adjustment may already be saved.");
@@ -126,7 +126,7 @@ function StockAdjustment({ product, showToast, onSaved }) {
             <option value="count">{trucks.length ? "Count a truck" : "Count (set total)"}</option>
             <option value="correction">Correction</option>
             <option value="damaged_lost">Damaged/Lost</option>
-            {trucks.length > 0 && <option value="move">Move to another truck</option>}
+            {trucks.length > 0 && product.inventoryUnit && <option value="move">Move to another truck</option>}
           </Select>
         </Field>
         <TruckFields trucks={trucks} draft={draft} setDraft={setDraft} />

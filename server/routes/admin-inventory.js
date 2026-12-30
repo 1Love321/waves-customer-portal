@@ -2840,7 +2840,7 @@ router.get('/stats', async (req, res, next) => {
         avgPrice: productStats.avg_price,
       },
       approvals: approvalStats && vendorUpdates != null ? { pending: parseInt(approvalStats.pending || 0) + parseInt(vendorUpdates), approved: parseInt(approvalStats.approved || 0), rejected: parseInt(approvalStats.rejected || 0) } : null,
-      restockRequests: { open: restockOpen },
+      restockRequests: { open: restockOpen }, onTrucks: Boolean(await countOrNull('trucks', () => truckSplit.splitTrucks())),
     });
   } catch (err) { next(err); }
 });
@@ -3933,7 +3933,6 @@ router.post('/', async (req, res, next) => {
     } = req.body;
     if (!name) return res.status(400).json({ error: 'Product name is required' });
     const initialStock = numberOrNull(inventoryOnHand);
-    if (initialStock) await truckSplit.refuseTotal();
     const lowStock = numberOrNull(lowStockThreshold);
     if ((initialStock != null || lowStock != null) && !inventoryUnit) {
       return res.status(400).json({ error: 'Inventory unit is required when stock values are set' });

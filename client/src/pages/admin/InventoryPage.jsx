@@ -1703,7 +1703,7 @@ export function ProductsTab({
       />
       {canAuthor && showAddForm && (
         <Card className="mb-4">
-          <ProductForm title="New product" form={{ ...newProduct, onTrucks: products.some((p) => trucksOf(p).length > 0) }} setForm={setNewProduct} saving={saving}
+          <ProductForm title="New product" form={{ ...newProduct, onTrucks: stats?.onTrucks }} setForm={setNewProduct} saving={saving}
             onCancel={() => { setShowAddForm(false); ask.backToList(); }} onSave={addProduct}><ItemLookup form={newProduct} setForm={setNewProduct} /></ProductForm>
         </Card>
       )}

@@ -61,8 +61,9 @@ export const isAreaApart = (row) => !!row.byGallons && !row.waterKnown;
 
 /** The square feet a row goes by: the ones entered or worked out, else (nothing entered) the ones it started at. */
 export function areaOf(row) {
-  const stands = !row.tankEntry || (isAreaApart(row) && !row.areaFrom);
-  return treatedSqftOf(row) || (stands && Number(row.area) > 0 ? Number(row.area) : null);
+  const apart = isAreaApart(row);
+  const stands = !row.tankEntry || (apart && !row.areaFrom);
+  return (!apart && treatedSqftOf(row)) || (stands && Number(row.area) > 0 ? Number(row.area) : null);
 }
 
 /** What a row's square feet box shows. */
