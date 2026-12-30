@@ -5184,7 +5184,8 @@ too — natural-language phrasing and a footer never do). A plain refusal of all
 our texts ("I don't want these texts", "remove my information from your
 database") from a compliance-eligible sender is natural-language consent and
 does what STOP does (`services/messaging/plain-refusal.js`, owner 2026-12-30); a
-refusal limited to a time, a topic or another person changes nothing. Shadow can still
+refusal limited to a time, a topic or another person, or a message with any
+wording the matcher does not know, changes nothing. Shadow can still
 record deterministic pitch evidence via the regex fast path for any
 solicitation-shaped text, consent-related or not. The model read uses the
 interactive policy (`fastStructuredInteractive`) through the shared
