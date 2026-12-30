@@ -17,6 +17,7 @@ const { excludeHeld } = require('./visit-hold');
 const { isRecognizedSwflTown } = require('./address-validation/shared-resolver');
 const { nextSendWindowOpenET } = require('./messaging/send-window');
 const { etDateString, dateOnlyString, sameDayWindowElapsed } = require('../utils/datetime-et');
+const { withSmsConsentLock } = require('../utils/customer-comms-lock');
 const { arrivalWindowRange, formatSmsTimeRange } = require('../utils/sms-time-format');
 const { STREET_SPLIT_SUFFIXES, splitStreetLineUnit, splitUnitFirstLine } = require('../utils/address-normalizer');
 const { PAYER_VISIT_NOTICE_CATEGORY } = require('../constants/email-replay-exclusions');
@@ -47,16 +48,23 @@ function addressOf(channel, payer, customer) {
   return email === clean(customer.email).toLowerCase() ? '' : email;
 }
 
-// Does this visit's completion bill the payer? The shared prediction decides: a free, fully discounted or unpriced one does not.
+// Does this visit's completion bill the payer? The rules completion itself uses: the amount, and whether an invoice is made at all.
 function billsPayer(visit, customer) {
   const lane = require('./billing-lane');
+  const mode = customer.billing_mode;
+  const visitFacts = { serviceType: visit.service_type, isCallback: visit.is_callback === true };
   const { kind, amount } = lane.predictCompletionBilling({
-    lane: lane.resolveBillingLane(customer).mode, billingMode: customer.billing_mode, payerBilled: true,
-    estimatedPrice: visit.estimated_price, primaryLinePrice: visit.primary_line_price,
+    ...visitFacts, lane: lane.resolveBillingLane(customer).mode, billingMode: mode, payerBilled: true,
+    estimatedPrice: visit.estimated_price, primaryLinePrice: visit.primary_line_price, isRecurring: visit.is_recurring === true,
     monthlyRate: customer.monthly_rate, perApplicationFee: customer.per_application_fee,
-    isRecurring: visit.is_recurring === true, isCallback: visit.is_callback === true, serviceType: visit.service_type,
   });
-  return kind === 'payer' && Number(amount) > 0;
+  return kind === 'payer' && Number(amount) > 0 && require('./complete-scheduled-service').shouldAutoInvoiceCompletion({
+    ...visitFacts, invoiceAmount: Number(amount), hasVisitPrice: Number(visit.estimated_price) > 0,
+    createInvoiceOnComplete: visit.create_invoice_on_complete === true, waveguardTier: customer.waveguard_tier,
+    explicitMembership: mode === 'monthly_membership', explicitPerVisitLane: ['per_visit', 'one_time'].includes(mode),
+    perApplicationBilling: mode === 'per_application', annualPrepayBilling: mode === 'annual_prepay',
+    autoInvoicePricedVisits: process.env.GATE_AUTOINVOICE_PRICED_VISITS === 'true',
+  });
 }
 
 // The street is typed text, and what follows it can be a unit, a code or "key under mat". Only a plain street line is ever said:
@@ -202,12 +210,17 @@ async function claimKey(notice) {
   return key;
 }
 
-// The last step before a provider: the notice stands, a time it says may still be said, and the visit did not move meanwhile.
-async function stillStands({ visit, channel, facts }, conn = db) {
-  const now = await loadNotice(visit.id, channel, conn);
-  if (!now || (facts.arrival && now.facts.arrival !== facts.arrival)) return false;
-  const latest = await excludeHeld(conn('scheduled_services').where({ id: visit.id }).whereIn('status', OPEN_STATUSES)).first('scheduled_date', 'window_start');
-  return Boolean(latest) && dateOnlyString(latest.scheduled_date) === dateOnlyString(visit.scheduled_date) && latest.window_start === visit.window_start;
+const CHANGED = { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' };
+
+// The last step before a provider, in `trx`: the customer, payer and visit rows are held until the provider has answered, so none
+// can change between this check and the send. The notice still stands, and a time it says may still be said.
+async function whileItStands({ visit, customer, payer, channel, facts }, trx, send) {
+  await trx('customers').where({ id: customer.id }).forShare().first('id');
+  await trx('payers').where({ id: payer.id }).forShare().first('id');
+  await trx('scheduled_services').where({ id: visit.id }).forShare().first('id');
+  const now = await loadNotice(visit.id, channel, trx);
+  if (!now || (facts.arrival && now.facts.arrival !== facts.arrival)) return CHANGED;
+  return send();
 }
 
 async function sendEmail(notice, key) {
@@ -216,18 +229,16 @@ async function sendEmail(notice, key) {
     templateKey: TEMPLATE_KEY, to, payload: emailPayload(facts), recipientType: 'payer', recipientId: String(payer.id),
     triggerEventId: `${PURPOSE}:${visit.id}`, idempotencyKey: `${PURPOSE}:${key}`, suppressProviderErrorLog: true,
     categories: [PAYER_VISIT_NOTICE_CATEGORY],
-    withProviderHandoff: async (dispatch) => {
-      await dispatch(undefined, async () => {
-        if (!await stillStands(notice)) throw Object.assign(new Error('the visit or its payer changed'), { providerBoundaryBlocked: true });
-      });
+    withProviderHandoff: (dispatch) => db.transaction((trx) => whileItStands(notice, trx, async () => {
+      await dispatch(trx);
       return { ok: true };
-    },
+    })),
   });
   return result?.sent === true;
 }
 
-// Sent by the save, not by hand, so it keeps to 8 AM to 8 PM, whatever the shared window's own gate says (send-window.js ALWAYS_IN_WINDOW). The visit rides in
-// metadata: `appointmentId` would record the arrival time as promised to the customer.
+// Sent by the save, not by hand, so it keeps to 8 AM to 8 PM, whatever the shared window's own gate says (send-window.js
+// ALWAYS_IN_WINDOW). The visit rides in metadata: `appointmentId` would record the arrival time as promised to the customer.
 function sendText(notice, key, scheduledSmsLogId) {
   const { visit, customer, to, facts } = notice;
   return require('./messaging/send-customer-message').sendCustomerMessage({
@@ -236,9 +247,8 @@ function sendText(notice, key, scheduledSmsLogId) {
       original_message_type: PURPOSE, notificationEventKey: `${PURPOSE}:${key}`, payer_visit_id: visit.id,
       ...(scheduledSmsLogId ? { scheduled_sms_log_id: scheduledSmsLogId } : {}), // how the queue finds its own delivery
     },
-    providerPreSendCheck: async ({ dbi }) => {
-      return await stillStands(notice, dbi) ? { ok: true } : { ok: false, code: 'PAYER_VISIT_NOTICE_CHANGED', reason: 'the visit or its payer changed' };
-    },
+    // Under the lock a STOP takes, so one that lands first is seen.
+    withSmsHandoff: (dispatch) => withSmsConsentLock(db, { phone: to, customerId: customer.id }, (trx) => whileItStands(notice, trx, () => dispatch(trx))),
   });
 }
 
@@ -288,8 +298,12 @@ async function sendOn(channel, visitId) {
   }
 }
 
-/** After the booking is saved. One channel failing never stops the other; a payer reached by neither rings the bell. */
-const sendPayerVisitNotice = (visitId) => Promise.all(['email', 'text'].map((channel) => sendOn(channel, visitId)));
+/** After the booking is saved, one at a time: each holds a connection while it sends. One failing never stops the other; a payer
+ *  reached by neither rings the bell. */
+async function sendPayerVisitNotice(visitId) {
+  await sendOn('email', visitId);
+  await sendOn('text', visitId);
+}
 
 /** messaging/validators/payer-recipient.js, at the pipeline and again at the provider: is `to` this notice's payer? */
 async function isNoticePhone({ to, customerId, metadata }, conn) {

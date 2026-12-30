@@ -5,13 +5,14 @@ const postgres = SKIP ? describe.skip : describe;
 jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 const mockEmail = jest.fn();
 const mockText = jest.fn();
-let mockPreparing = async () => {}; // what happens while a provider gets its request ready
+let mockBeforeText = async () => {};
+let mockSending = async () => {}; // what happens while a provider has the request
 let mockNight = null; // when the window opens, for a booking made at night
 jest.mock('../services/messaging/send-window', () => {
   const actual = jest.requireActual('../services/messaging/send-window');
   return { ...actual, isWithinSendWindowET: () => !mockNight, nextSendWindowOpenET: (...args) => mockNight || actual.nextSendWindowOpenET(...args) };
 });
-jest.mock('../services/sendgrid-mail', () => ({ ...jest.requireActual('../services/sendgrid-mail'), sendOne: async (args) => { await mockPreparing(); await args.providerBoundaryCheck?.({}); return mockEmail(args); }, isConfigured: () => true }));
+jest.mock('../services/sendgrid-mail', () => ({ ...jest.requireActual('../services/sendgrid-mail'), sendOne: async (args) => { await mockSending(); return mockEmail(args); }, isConfigured: () => true }));
 jest.mock('../services/messaging/validators/line-type', () => ({ checkLineType: () => ({ ok: true }) }));
 let mockRole = 'admin';
 jest.mock('../middleware/admin-auth', () => {
@@ -59,9 +60,10 @@ postgres('telling the payer about a booked visit', () => {
     if (!['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname)) throw new Error('Use a disposable local or CI database');
     db = require('../models/db');
     jest.spyOn(require('../services/twilio'), 'sendSMS').mockImplementation(async (to, body, options) => { // under the one-text claim
-      await mockPreparing();
-      const verdict = await options.providerPreSendCheck({ channel: 'sms', dbi: db });
-      return verdict.ok ? mockText(to, body, options) : { success: false, deliveryOutcome: 'not_sent', ...verdict, preSendBlocked: true };
+      await mockBeforeText();
+      let sent;
+      const verdict = await options.withSmsHandoff(async () => { await mockSending(); sent = await mockText(to, body, options); });
+      return verdict.ok ? sent : { ...verdict, success: false, preSendBlocked: true, deliveryOutcome: 'not_sent' };
     });
     const app = require('express')().use(require('express').json()).use(require('../routes/admin-schedule'));
     await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -69,7 +71,9 @@ postgres('telling the payer about a booked visit', () => {
   beforeEach(async () => {
     process.env[GATE] = 'true';
     mockRole = 'admin';
-    mockPreparing = async () => {};
+    process.env.GATE_AUTOINVOICE_PRICED_VISITS = 'true';
+    mockSending = async () => {};
+    mockBeforeText = async () => {};
     mockNight = null;
     tried = jest.spyOn(require('../services/payer-visit-notice'), 'sendPayerVisitNotice');
     booked = 0;
@@ -86,6 +90,7 @@ postgres('telling the payer about a booked visit', () => {
   afterEach(async () => {
     delete process.env[GATE];
     delete process.env.GATE_VISIT_HOLD;
+    delete process.env.GATE_AUTOINVOICE_PRICED_VISITS;
     tried.mockRestore();
     for (const table of ['appointment_reminders', 'activity_log', 'sms_log', 'scheduled_services']) await db(table).where({ customer_id: customerId }).del();
     await db('email_messages').where({ recipient_id: String(payer.id), recipient_type: 'payer' }).del();
@@ -150,48 +155,49 @@ postgres('telling the payer about a booked visit', () => {
     }
   });
 
-  // Each change lands while both providers get their request ready, after every earlier check has passed.
-  test.each([
-    ['moved', () => db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-14' })],
-    ['canceled', () => db('scheduled_services').where({ customer_id: customerId }).update({ status: 'cancelled' })],
-    ['put on hold', () => db('scheduled_services').where({ customer_id: customerId }).update({ held_at: db.fn.now() })],
-    ['made free', () => db('scheduled_services').where({ customer_id: customerId }).update({ estimated_price: 0, is_callback: true })],
+  // Each change lands after the notice was read and before its provider is reached.
+  const change = (row) => () => db('scheduled_services').where({ customer_id: customerId }).update(row);
+  const changes = [
+    ['moved', change({ scheduled_date: '2099-01-14' })],
+    ['canceled', change({ status: 'cancelled' })],
+    ['put on hold', change({ held_at: new Date() })],
+    ['made free', change({ estimated_price: 0, is_callback: true })],
     ['a new address for the payer', () => db('payers').where({ id: payer.id }).update({ ap_email: 'new@example.invalid', ap_phone: '941-557-0100' })],
     ['gate off', async () => { process.env[GATE] = 'false'; }],
-  ])('at the provider, %s: neither goes out, and no stored copy is sent later', async (_name, change) => {
+  ];
+  test.each(changes)('%s before the email provider: it does not go, and no stored copy is sent later', async (_name, happen) => {
     process.env.GATE_VISIT_HOLD = 'true';
-    let release; let ready = 0;
-    const both = new Promise((resolve) => { release = resolve; });
-    mockPreparing = async () => {
-      ready += 1;
-      if (ready === 2) { await change(); release(); }
-      await both;
-    };
-    await book();
-    expect(ready).toBe(2);
+    const library = require('../services/email-template-library');
+    const send = library.sendTemplate;
+    const late = jest.spyOn(library, 'sendTemplate').mockImplementation(async (input) => { await happen(); return send(input); });
+    await book({ notifyPayerBy: ['email'] });
+    expect(late).toHaveBeenCalledTimes(1);
+    late.mockRestore();
     expect(mockEmail).not.toHaveBeenCalled();
-    expect(mockText).not.toHaveBeenCalled();
     const [row] = await db('email_messages').where({ recipient_id: String(payer.id), recipient_type: 'payer' });
     const { staleStoredCopyReason } = require('../constants/email-replay-exclusions');
     expect(staleStoredCopyReason([].concat(row.categories))).toMatch(/who pays for it/);
   });
-
-  test('moved while the last check itself is reading: neither goes out', async () => {
-    const promise = require('../services/time-promise');
-    const real = promise.loadTimeDisplay;
-    let checking = false;
-    mockPreparing = async () => { checking = true; };
-    const moving = jest.spyOn(promise, 'loadTimeDisplay').mockImplementation(async (...args) => {
-      if (checking) await db('scheduled_services').where({ customer_id: customerId }).update({ scheduled_date: '2099-01-14' });
-      return real(...args);
-    });
-    await book({ notifyPayerBy: ['email'] });
-    await db('scheduled_services').where({ customer_id: customerId }).update({ status: 'cancelled' });
-    checking = false;
+  test.each(changes)('%s before the text provider: it does not go', async (_name, happen) => {
+    process.env.GATE_VISIT_HOLD = 'true';
+    let reached = 0;
+    mockBeforeText = async () => { reached += 1; await happen(); };
     await book({ notifyPayerBy: ['text'] });
-    moving.mockRestore();
-    expect(mockEmail).not.toHaveBeenCalled();
+    expect(reached).toBe(1);
     expect(mockText).not.toHaveBeenCalled();
+  });
+
+  test('while a provider has the request, the visit, the customer and the payer cannot change', async () => {
+    const held = [];
+    mockSending = async () => {
+      for (const [table, id] of [['customers', customerId], ['payers', payer.id]]) {
+        held.push(await db(table).where({ id }).forUpdate().noWait().first('id').then(() => `${table} free`, () => table));
+      }
+      held.push(await db('scheduled_services').where({ customer_id: customerId }).forUpdate().noWait().first('id').then(() => 'visit free', () => 'visit'));
+    };
+    await book();
+    expect(held).toEqual(['customers', 'payers', 'visit', 'customers', 'payers', 'visit']);
+    expect([mockEmail.mock.calls.length, mockText.mock.calls.length]).toEqual([1, 1]);
   });
 
   test('a change made after the booking and before the notice starts stops it too', async () => {
@@ -358,6 +364,8 @@ postgres('telling the payer about a booked visit', () => {
   test('somebody else than the form showed, a free visit or a past day: the booking stands, nothing goes out, the office is told', async () => {
     const [other] = await db('payers').insert({ display_name: 'Another Payer', active: true, ap_email: 'other@example.invalid' }).returning('*');
     const answers = [await book({ notifyPayerId: other.id }), await book({ selfPayOverride: true, payerId: undefined }), await book({ estimatedPrice: 0, isCallback: true }), await book({ serviceType: 'Waves Assessment', estimatedPrice: undefined })];
+    process.env.GATE_AUTOINVOICE_PRICED_VISITS = 'false'; // a priced visit that completion would not invoice
+    answers.push(await book({ windowStart: '15:00' }));
     await db('payers').where({ id: other.id }).del();
     for (const res of answers) {
       expect(res.status).toBe(201);
