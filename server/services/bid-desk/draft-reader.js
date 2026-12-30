@@ -91,8 +91,8 @@ packet: how the documents say the proposal must be put together.
 - title: their name for the part, without its number, at most 8 words. asks: what must be in it, at most 25 words. points: its score exactly as written, such as "20", or "".
 - signed: true only for a letter or a statement the bidder must sign.
 - separate_price: true only when the documents say prices go in their own file or envelope, or must be kept out of the proposal.
-rules: due date, required or optional site visit, questions deadline, who may be contacted, how to turn it in, how the winner is picked, contract length and renewals, bonds, and anything else that gets a bid thrown out. value is short: a date and time exactly as written, or at most 12 words. required is true only when missing it gets the bid rejected.
-A later addendum replaces what an earlier document says: list only the rule that now applies, with the addendum's page.
+rules: due date, required or optional site visit, questions deadline, who may be contacted, how to turn it in, how the winner is picked, contract length and renewals, bonds, whether each property needs its own proposal or price, and anything else that gets a bid thrown out. value is short: a date and time exactly as written, or at most 12 words. required is true only when missing it gets the bid rejected.
+A later addendum replaces what an earlier document says: list only the rule that now applies, with the addendum's page. When the bidder must acknowledge addenda, list one signature requirement for each addendum you are given, named by its number and date.
 document is the file's number from the list you are given; page is the page's place in that PDF, counting its first page as 1, never the printed page number. quote is the exact words that show it, at most 25 words. Leave out anything you cannot quote.
 
 scope: the work asked for. A number that is not written is null: never estimate it or work it out from another one.
@@ -203,13 +203,14 @@ function scopeOf(scope) {
   };
 }
 
-// The parts of the proposal in the agency's order, or null when it sets none (packet-proposal.js lays them out).
+// The parts of the proposal in the agency's order (packet-proposal.js lays them out) and whether prices go apart, or null
+// when the documents say neither.
 function packetPlan(packet, documents) {
   const parts = (packet?.sections || []).slice(0, MAX_SECTIONS).map((part, index) => ({
     number: index + 1, title: clean(part.title, 120), asks: clean(part.asks, 200), points: clean(part.points, 20), signed: part.signed, ...placeOf(part, documents),
   }));
   const sections = parts.filter((part) => part.title);
-  return sections.length ? { sections, separate_price: packet.separate_price } : null;
+  return sections.length || packet?.separate_price ? { sections, separate_price: packet.separate_price } : null;
 }
 
 // A part nothing was listed for still has to be written, so it is asked for by its own name and cannot go out blank.

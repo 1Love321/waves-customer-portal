@@ -18,6 +18,9 @@ const { proposalOf, buildProposal, buildPrices } = require('./packet-proposal');
 const CELL_CHARS = 300;
 const REFERENCE_LABEL = { entity: 'Name', contactRole: 'Contact', phone: 'Phone', email: 'Email', contractPeriod: 'Contract', scope: 'Work', annualValue: 'Yearly value', publicOrPrivate: 'Type' };
 
+// What a cover says about us, each only while it is signed off in the Kit.
+const COVER_FACTS = ['legal_name', 'mailing_address', 'phone', 'email'];
+
 const canAttach = (row) => row?.file_content_type === 'application/pdf' || PICTURES.includes(row?.file_content_type);
 const isReady = (row, day) => ['ready', 'expiring'].includes(catalog.itemStatus(row, { today: day }));
 
@@ -55,21 +58,29 @@ function contentOf({ requirements, answers, missing, rows, ready }) {
 
 /**
  * @param view  what buildDraftView returned for this draft
- * @returns {{ id, lines, long, references, papers, missing, byHand, proposal }} papers: kit rows to attach; byHand: what the bid
+ * @returns {{ id, lines, long, references, papers, missing, byHand, proposal, prices }} papers: kit rows to attach; byHand: what the bid
  *          needs that the PDF does not hold (a signed form, a bond, a tax ID blank, a Word file); proposal: the same answers in
- *          the agency's own order, only when the read found one
+ *          the agency's own order, only when the read found one; prices: only when they must go in their own file
  */
 function packetOf({ bid, result, view, kitRows, today, dueDay, readAt, fileIds }) {
   const rows = kitRows.filter((row) => !row.archived_at);
   const ready = (row) => isReady(row, today) && isReady(row, dueDay || today);
   // An answer kept from an older read answers nothing this one asks, so it stays out of the packet.
   const contentFor = (requirements) => contentOf({ requirements, answers: view.answers, missing: view.missing, rows, ready });
+  const isPrice = (req) => Boolean(result.packet?.separate_price) && req.kind === 'price';
+  const prices = result.requirements.filter(isPrice);
+  const facts = COVER_FACTS.map((key) => rows.find((row) => row.item_key === key && ready(row))?.value).filter(Boolean);
   const content = {
     title: bid.project_title || bid.package_name || 'Bid', agency: bid.gc_or_agency || bid.buyer_name || '', number: bid.solicitation_number || '',
-    ...contentFor(result.requirements),
-    ...(result.packet ? { proposal: proposalOf({ result, rows, ready, contentFor }) } : {}),
+    ...contentFor(result.requirements.filter((req) => !isPrice(req))),
+    ...(result.packet?.sections.length ? { proposal: proposalOf({ result, facts, isPrice, contentFor }) } : {}),
+    ...(prices.length ? { prices: { ...contentFor(prices), from: facts[0] } } : {}),
   };
-  if (content.proposal?.prices) content.byHand.push('Prices');
+  if (content.prices) {
+    content.byHand.push('Prices');
+    // A price still missing holds back Approve like any other answer.
+    content.missing.push(...content.prices.missing);
+  }
   // The read and the bid's emailed files count too: a new due date, a new read, or an addendum that arrives after Approve, takes the approval away.
   const id = createHash('sha256').update(JSON.stringify([content, bid.due_at ? new Date(bid.due_at).getTime() : null, readAt, [...fileIds].sort()])).digest('hex');
   return { id, due_at: bid.due_at || null, ...content };
@@ -104,6 +115,6 @@ async function buildPacket(packet) {
 
 const packetFileName = (packet) => kitFiles.safeFileName(`Bid - ${packet.title}.pdf`);
 
-const pricesFileName = (packet) => (packet.proposal?.prices ? kitFiles.safeFileName(`Prices - ${packet.title}.pdf`) : null);
+const pricesFileName = (packet) => (packet.prices ? kitFiles.safeFileName(`Prices - ${packet.title}.pdf`) : null);
 
 module.exports = { packetOf, buildPacket, buildPrices, packetFileName, pricesFileName, PacketError };

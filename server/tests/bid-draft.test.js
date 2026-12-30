@@ -83,6 +83,7 @@ describe('the order the agency set', () => {
   });
   test('a bid that sets no order keeps nothing about one', () => {
     expect(read({ sections: [], separate_price: false }, { label: 'Fax', section: 0 })).not.toHaveProperty('packet');
+    expect(read({ sections: [], separate_price: true }, { label: 'Fax', section: 0 }).packet).toEqual({ sections: [], separate_price: true });
   });
 });
 

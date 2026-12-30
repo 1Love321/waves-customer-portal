@@ -87,8 +87,8 @@ describe('a proposal in the agency’s own order', () => {
     need('letter', 'narrative', { section: 1, draft: 'We would like to serve your parks.' }), need('w9', 'document', { section: 2, kit_key: 'w9' }),
     need('price', 'price', { section: 3 }), need('form', 'signature', { section: 3 }), need('phone at night', 'other'),
   ];
-  const proposal = ({ apart = false, answers = ANSWERS } = {}) => {
-    const result = { requirements: ASKED, rules: [], packet: { sections: SECTIONS, separate_price: apart } };
+  const proposal = ({ apart = false, answers = ANSWERS, sections = SECTIONS } = {}) => {
+    const result = { requirements: ASKED, rules: [], packet: { sections, separate_price: apart } };
     const kitRows = [...KIT, paper('legal_name', { kind: 'fact', value: 'Sample LLC' }), paper('phone', { kind: 'fact', value: '555', attested_at: null })];
     return packetOf({ bid: { project_title: 'City parks' }, result, view: buildDraftView({ result, answers, kitRows, today: '2026-12-30' }), kitRows, today: '2026-12-30', dueDay: null, readAt: 'r', fileIds: [] });
   };
@@ -109,7 +109,7 @@ describe('a proposal in the agency’s own order', () => {
       ['1', 1, 0, 0, [], []], ['2', 0, 0, 1, [], []], ['3', 0, 1, 0, ['form'], []], ['', 0, 0, 0, [], ['phone at night']],
     ]);
     expect(made.facts).toEqual(['Sample LLC']);
-    expect(made.prices).toBeNull();
+    expect(proposal()).not.toHaveProperty('prices');
   });
 
   test('the contents page names the page each part is really on, papers counted, and every page is numbered', async () => {
@@ -122,16 +122,17 @@ describe('a proposal in the agency’s own order', () => {
     pages.forEach((words, index) => expect(words).toContain(`Page ${index + 1} of 6`));
   });
 
-  test('prices that must go apart are in no page of the proposal, and are their own file', async () => {
-    const packet = proposal({ apart: true });
+  test.each([['in the agency’s order', SECTIONS], ['with no order set', []]])('prices that must go apart are in no page of the packet, and are their own file: %s', async (_, sections) => {
+    const packet = proposal({ apart: true, sections });
+    expect(Boolean(packet.proposal)).toBe(sections.length > 0);
     expect(await wordsOf(await buildPacket(packet))).not.toContain('$90');
     expect(await wordsOf(await buildPrices(packet))).toContain('$90');
     expect(packet.byHand).toContain('Prices');
     expect(pricesFileName(packet)).toBe('Prices - City parks.pdf');
-    const missing = proposal({ apart: true, answers: {} });
+    const missing = proposal({ apart: true, answers: {}, sections });
     expect(missing.missing).toContain('price');
     expect(await wordsOf(await buildPrices(missing))).toContain('Missing');
-    expect(await buildPrices(proposal())).toBeNull();
+    expect(await buildPrices(proposal({ sections }))).toBeNull();
   });
 
   test('a price that changes takes the approval away, in the proposal or apart', () => {

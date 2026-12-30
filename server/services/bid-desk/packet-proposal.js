@@ -4,7 +4,7 @@
  * A proposal in the agency's own order (owner 2026-12-30, from a sample he looked at): a cover, a page that says where each part
  * is answered, then every part under the agency's name for it with its papers behind it, all pages numbered in one run. Used
  * only when the read found an order (draft-reader.js `packet`); any other bid keeps the short packet. When the agency wants
- * prices apart, they are left out here and come as their own file.
+ * prices apart, they are left out here and come as their own file, with an order or without one.
  */
 const path = require('path');
 const PDFKit = require('pdfkit');
@@ -21,24 +21,19 @@ const RIGHT = LETTER[0] - MARGIN;
 const LOGO = path.join(__dirname, '..', '..', 'assets', 'brand', 'waves-logo.png');
 const APART = 'In a separate file';
 const COLUMNS = { number: [MARGIN, 34], title: [MARGIN + 40, 300], points: [MARGIN + 350, 90], page: [RIGHT - 60, 60] };
-// What the cover says about us, each only while it is signed off in the Kit.
-const COVER_FACTS = ['legal_name', 'mailing_address', 'phone', 'email'];
 
 /** The answers part by part. `contentFor(requirements)` is packet.js's own, so a part holds what the short packet would. */
-function proposalOf({ result, rows, ready, contentFor }) {
-  const { sections, separate_price: apart } = result.packet;
-  const isPrice = (req) => apart && req.kind === 'price';
+function proposalOf({ result, facts, isPrice, contentFor }) {
+  const { sections } = result.packet;
   const part = (requirements) => ({ ...contentFor(requirements.filter((req) => !isPrice(req))), pricesApart: requirements.some(isPrice) });
   const numbers = sections.map((section) => section.number);
-  const prices = result.requirements.filter(isPrice);
   const loose = result.requirements.filter((req) => !numbers.includes(req.section));
   return {
-    facts: COVER_FACTS.map((key) => rows.find((row) => row.item_key === key && ready(row))?.value).filter(Boolean),
+    facts,
     sections: [
       ...sections.map(({ number, title, points, signed }) => ({ number: String(number), title, points, signed, ...part(result.requirements.filter((req) => req.section === number)) })),
       ...(loose.length ? [{ number: '', title: 'Other answers', points: '', signed: false, ...part(loose) }] : []),
     ],
-    prices: prices.length ? contentFor(prices) : null,
   };
 }
 
@@ -182,14 +177,14 @@ async function buildProposal(packet) {
   return Buffer.from(await out.save());
 }
 
-/** The prices as their own file, or null when the agency wants them in the proposal. */
+/** The prices as their own file, or null when the agency wants them in the packet. */
 async function buildPrices(packet) {
-  const prices = packet.proposal?.prices;
+  const { prices } = packet;
   if (!prices) return null;
   const doc = newDoc(`Prices, ${packet.title}`);
   const done = collect(doc);
   sectionTitle(doc, { title: 'Prices' });
-  for (const line of [packet.title, packet.agency, packet.number, ...packet.proposal.facts.slice(0, 1)].filter(Boolean)) writeText(doc, line);
+  for (const line of [packet.title, packet.agency, packet.number, prices.from].filter(Boolean)) writeText(doc, line);
   doc.y += 14;
   writeLines(doc, [...prices.lines, ...prices.long, ...missingLines(prices.missing)]);
   signatureLine(doc);
