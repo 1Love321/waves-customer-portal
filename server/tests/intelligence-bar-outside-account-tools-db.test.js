@@ -81,8 +81,8 @@ test('Postmaster: one domain Google refuses does not hide the other', async () =
   expect(domains[1]).toMatchObject({ spam_status: 'healthy', not_read: 'Postmaster access is not connected.' });
 });
 
-const databaseUrl = process.env.IB_TEST_DATABASE_URL;
-(databaseUrl ? describe : describe.skip)('against real rows', () => {
+const SKIP = !process.env.DATABASE_URL;
+(SKIP ? describe.skip : describe)('against real rows', () => {
   let db;
   const tag = `QZ${Date.now()}`;
   beforeAll(async () => {
