@@ -2994,7 +2994,7 @@ function initScheduledJobs() {
 
   // Catch-up: hourly at :50 (after the release, see above), same gates as the daily tick. Reruns the scan when the
   // job_health row shows a failed run in the last 24 h, or a run that started 3+ h ago
-  // and never finished — at most three failed attempts in a row, or 24 that a release cut short:
+  // and never finished — at most three failed attempts in a row, or 24 that a release cut short (8 if it killed them):
   // those carry on where the last one stopped (progress.js). The per-match draft
   // dedup keeps a rerun from re-staging an ask already sitting in the queue.
   // The first read is a cheap filter. The decision is made AGAIN under a separate
