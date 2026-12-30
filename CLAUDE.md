@@ -19,7 +19,7 @@ Context for Claude Code sessions working on the waves-customer-portal monorepo.
   Managed `dev` checks readiness without migrating; `dev:migrate` is explicit.
 - Diagnose task-relevant startup failures. Report unrelated failures and
   continue independent authorized work; do not expand the task to fix them.
-- **Starting another chat:** give it this repository, or put [Adam's rules for any chat](docs/rules-for-any-chat.md) in its brief. A check stops one with neither.
+- **Starting another chat:** give it this repository, or put [Adam's rules for any chat](docs/rules-for-any-chat.md) in its brief. A hook stops one with neither, but **hooks run only when the chat was opened inside this repo**. A cloud chat that holds two repos runs none: there, check the brief yourself, and run `node scripts/agent-fresh-check.js start` when you begin and `node scripts/agent-fresh-check.js push` before each push.
 
 ## Project Overview
 
