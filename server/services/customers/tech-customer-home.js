@@ -5,6 +5,8 @@
  */
 const db = require('../../models/db');
 const scope = require('../technician-visit-scope');
+const linkage = require('../estimate-property-linkage');
+const { resolveVisitPropertyScope, sameResolvedProperty } = require('../service-report/visit-property-scope');
 
 const VISIT_COLUMNS = ['id', 'customer_id', 'technician_id', 'status', 'scheduled_date', 'property_id', 'source_estimate_id',
   'service_address_line1', 'service_address_line2', 'service_address_city', 'service_address_zip'].map((name) => `scheduled_services.${name}`);
@@ -48,9 +50,11 @@ const HOME_FIELDS = ['id', 'label', 'is_primary', 'active', 'occupancy_type', 'r
 // The customer's main home, whose address the page already shows, and another one only when the technician has a visit there.
 async function homesForTechnician(req, customerId, homes) {
   const visits = await scope.technicianCurrentVisitFilter(req, db('scheduled_services').where({ customer_id: customerId })).select(VISIT_COLUMNS);
-  const visited = (home) => visits.some((visit) => (visit.property_id
-    ? visit.property_id === home.id
-    : Boolean(visit.service_address_line1) && scope.visitStampMatchesHome(visit, home)));
+  const places = await Promise.all(visits.map((visit) => resolveVisitPropertyScope(visit, db)));
+  const visited = (home) => {
+    const key = linkage.normalizedStampedStreet(home.address_line1, home.address_line2, home.city, home.zip);
+    return places.some((place) => sameResolvedProperty(place.key, key));
+  };
   return homes.filter((home) => home.is_primary || visited(home))
     .map((home) => Object.fromEntries(HOME_FIELDS.map((field) => [field, home[field]])));
 }

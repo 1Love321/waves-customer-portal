@@ -75,9 +75,9 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
   }
   const asAdmin = async (work) => { const staff = mockStaff; mockStaff = { ...staff, role: 'admin' }; try { return await work(); } finally { mockStaff = staff; } };
 
-  async function conversation(customerId, channel) {
+  async function conversation(customerId, channel, contactPhone = PHONE) {
     const id = randomUUID();
-    await trx('conversations').insert({ id, channel, customer_id: customerId, contact_phone: PHONE });
+    await trx('conversations').insert({ id, channel, customer_id: customerId, contact_phone: contactPhone });
     return (body, fields = {}) => trx('messages').insert({ id: randomUUID(), conversation_id: id, channel, direction: 'inbound', author_type: 'customer', body, ...fields });
   }
   const invoice = async (customerId, fields) => (await trx('invoices').insert({ id: randomUUID(), token: randomUUID(), customer_id: customerId, total: 100, status: 'sent', created_at: minutesAgo(5), ...fields }).returning('*'))[0];
@@ -128,8 +128,13 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
     expect(await addresses()).toEqual(['12 Sample Way']);
     await trx('scheduled_services').insert({ customer_id: id, technician_id: mockStaff.id, property_id: visited.id, scheduled_date: etDateString(new Date()), service_type: 'Lawn', status: 'confirmed' });
     expect(await addresses()).toEqual(['12 Sample Way', '14 Sample Way']);
+    // A visit made from an estimate may name its home only there.
+    await home('18 Estimate Ct');
+    const [estimate] = await trx('estimates').insert({ id: randomUUID(), token: randomUUID(), status: 'accepted', customer_id: id, address: '18 Estimate Ct, Bradenton, FL 34205' }).returning('*');
+    await trx('scheduled_services').insert({ customer_id: id, technician_id: mockStaff.id, source_estimate_id: estimate.id, scheduled_date: etDateString(new Date()), service_type: 'Mosquito', status: 'confirmed' });
+    expect(await addresses()).toEqual(['12 Sample Way', '14 Sample Way', '18 Estimate Ct']);
     expect(JSON.stringify((await call(`/${id}/properties`)).body)).not.toMatch(/SECRET|Elsewhere/);
-    expect((await asAdmin(() => call(`/${id}/properties`))).body.properties).toHaveLength(3);
+    expect((await asAdmin(() => call(`/${id}/properties`))).body.properties).toHaveLength(4);
     expect((await call(`/${id}/properties`, 'POST', { address_line1: '1 New St' })).status).toBe(403);
   });
 
@@ -185,15 +190,26 @@ postgres("a technician's customer page against migrated PostgreSQL", () => {
     expect(body).toMatchObject({ timeline: [{ description: 'Old ants' }], hasMore: false });
   });
 
-  test('a card number sent as several texts is held back, whole', async () => {
+  // A conversation linked to a customer often has no phone of its own: the sender is on the logged text, or the customer.
+  test.each([['the conversation', PHONE], ['the logged text', null]])('a card number sent as several texts is held back, whole (sender on %s)', async (_where, contactPhone) => {
     const id = await client(mockStaff);
-    const text = await conversation(id, 'sms');
+    if (!contactPhone) await trx('customers').where({ id }).update({ phone: '+19415550999' });
+    const text = await conversation(id, 'sms', contactPhone);
     for (const [i, body] of ['4111 1111', '1111 1111', 'Thanks!'].entries()) {
       const sid = `SM${i}${randomUUID().replace(/-/g, '')}`.slice(0, 34);
       await text(body, { twilio_sid: sid, created_at: minutesAgo(10 - i) });
       await trx('sms_log').insert({ customer_id: id, direction: 'inbound', from_phone: PHONE, to_phone: '+19415550100', message_body: body, status: 'received', twilio_sid: sid, created_at: minutesAgo(10 - i) });
     }
     expect((await call(`/${id}/timeline?type=sms`)).body.timeline.map((row) => row.description)).toEqual(['Thanks!']);
+  });
+
+  test('a text whose sender cannot be told is held back', async () => {
+    const id = await client(mockStaff);
+    await trx('customers').where({ id }).update({ phone: '' });
+    const text = await conversation(id, 'sms', null);
+    await text('4111 1111');
+    await text('On our way', { direction: 'outbound', author_type: 'admin' });
+    expect((await call(`/${id}/timeline?type=sms`)).body.timeline.map((row) => row.description)).toEqual(['On our way']);
   });
 
   test('older pages carry on where the last one stopped, with held-back rows between', async () => {

@@ -10,6 +10,7 @@ const db = require('../../models/db');
 const { listCustomerTimeline } = require('../customer-history');
 const { loadLivePayerLinkage } = require('../payer-linkage');
 const { isTechnicianHiddenText, numberPieces } = require('../tech-visit-texts');
+const { canonicalSmsAddressProjectionSql, canonicalSmsLegacyLinkSql } = require('../sms-response-policy');
 const { isRecruitingMessageType } = require('../../utils/recruiting-thread-scope');
 
 // Reads on until the page is full of rows that may be shown, or there are no more.
@@ -29,11 +30,18 @@ function showing(source, columns, keep) {
   };
 }
 
+// Who a text is from, as the messages page reads it: the logged text, else the message, the conversation, the customer.
+const SMS_ALIASES = { messageAlias: 'm', conversationAlias: 'conv' };
+const senderSql = canonicalSmsAddressProjectionSql({ ...SMS_ALIASES, customerAlias: 'cust', legacyAlias: 'legacy' }).contactPhoneSql;
+const withSender = (query) => query.leftJoin('customers as cust', 'cust.id', 'conv.customer_id')
+  .joinRaw(`LEFT JOIN LATERAL (${canonicalSmsLegacyLinkSql({ ...SMS_ALIASES, columns: 'sl.id, sl.from_phone, sl.to_phone, sl.created_at' })}) legacy ON true`);
+
+// A text from the customer whose sender cannot be told is held back: it could be a piece of a card number.
 async function readableTexts(rows) {
   const pieces = await numberPieces(db, rows.map((row) => ({
-    from: row.direction === 'inbound' ? row.contact_phone : null, body: row.body, at: row.event_at, sid: row.twilio_sid,
+    from: row.direction === 'inbound' ? row.sender : null, body: row.body, at: row.event_at, sid: row.twilio_sid,
   })));
-  return rows.filter((row, i) => !pieces[i] && !isRecruitingMessageType(row.message_type) && !isTechnicianHiddenText(row));
+  return rows.filter((row, i) => !pieces[i] && (row.sender || row.direction !== 'inbound') && !isRecruitingMessageType(row.message_type) && !isTechnicianHiddenText(row));
 }
 
 const plain = (source, title) => ({ search: `'${title}'`, map: (row) => ({ ...source.map(row), title, description: '' }) });
@@ -64,7 +72,8 @@ function sourceRules(payer) {
       search: "'Email: ' || coalesce(i.subject, '')",
       map: (row) => ({ id: row.event_key, type: 'interaction', title: `Email: ${row.subject || 'no subject'}`, description: '', date: row.event_at, metadata: {} }),
     }),
-    sms: (source) => showing(source, ['m.message_type', 'm.metadata', 'm.twilio_sid', 'conv.contact_phone'], readableTexts),
+    sms: (source) => showing({ ...source, query: (...args) => withSender(source.query(...args)) },
+      ['m.message_type', 'm.metadata', 'm.twilio_sid', db.raw(`${senderSql} AS sender`)], readableTexts),
     payment: (source) => showing(source, ['p.payer_id', 'p.metadata', 'p.stripe_payment_intent_id', 'p.stripe_charge_id'],
       (rows) => rows.filter((row) => !row.payer_id && !payer.isPayerLinked(row))),
   };
