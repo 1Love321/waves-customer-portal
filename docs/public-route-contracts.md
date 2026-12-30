@@ -180,6 +180,14 @@ opens "Here is what to expect after this visit:"). Tips frozen before this
 change carry no key and render as before. Auth, headers and routes are
 unchanged.
 
+Products added after the report existed (owner 2026-12-30): a product staff add to
+a finished pest or lawn visit that already has a report
+(`structured_notes.lateProductIds`, product ids) is left off that report: the
+`/api/reports/:token/data` payload, `GET /api/reports/:token`, and the PDFs under
+`/api/documents`. The signed-in portal's visit detail lists it. A corrected or
+removed product that was on the report changes on both, and its stored PDF is made
+again. No key, auth, header or route changes.
+
 Tips with facts, citations (owner 2026-10-24): on the same payload
 (`/api/reports/:token/data` and the renders that share `buildReportV1Data`),
 an entry of `techNote.tips` may carry the optional key

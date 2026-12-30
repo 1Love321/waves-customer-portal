@@ -61,7 +61,7 @@ function movesSince(conn, counts) {
     .whereIn('m.product_id', [...new Set(counts.map((count) => count.product_id))]).whereIn('m.movement_type', MOVES)
     .where('m.created_at', '>=', new Date(Math.min(...counts.map((count) => count.created_at.getTime()))))
     .whereRaw("m.metadata->>'undoOfMovementId' IS NULL")
-    .whereRaw("NOT EXISTS (SELECT 1 FROM product_inventory_movements u WHERE u.product_id = m.product_id AND u.metadata->>'undoOfMovementId' = m.id::text)")
+    .whereRaw(require('./inventory-operations').notUndoneSql('m'))
     .select('m.product_id', 'm.technician_id', 'm.movement_type', 'm.quantity', 'm.unit', 'm.metadata', 'm.created_at', 'm.scheduled_service_id',
       'ss.arrived_at', 'ss.check_in_time', 'ss.actual_start_time', 'ss.scheduled_date', 'sr.started_at', 'sr.service_date');
 }

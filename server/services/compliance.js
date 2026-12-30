@@ -404,7 +404,52 @@ async function limitStatusFor(limit, matchingApps, { today, jurisdictions, custo
   return limitStatus(limit, matchingApps, { today, jurisdictions });
 }
 
+// What a ledger row says about how the product went down, read from its product record: the only columns a correction changes.
+// Quantity actually applied lives in total_amount/amount_unit on service_products (no rate_unit fallback).
+function ledgerLineFields(sp) {
+  return {
+    ...quantityFieldsFor(sp),
+    application_rate: sp.application_rate || null,
+    rate_unit: sp.rate_unit || null,
+    application_method: sp.application_method || null,
+    target_pest: targetPestFromTargets(sp.targets),
+    area_treated_sqft: areaTreatedSqft(sp),
+    application_site: sp.application_area || null,
+  };
+}
+
 const ComplianceService = {
+
+  /**
+   * A product line corrected, or put back, after its visit was finished: its one ledger row is updated in place (who applied it, the
+   * license, the day and the address stay as first recorded) and stands again if it had been retracted. Returns the row as it was,
+   * or null when the application has no row yet (createComplianceRecords writes it).
+   */
+  async syncComplianceRecord(serviceProduct, { trx }) {
+    const own = await trx('property_application_history').where({ service_product_id: serviceProduct.id }).forUpdate().first();
+    const before = own || await trx('property_application_history')
+      .where({ service_record_id: serviceProduct.service_record_id, product_id: serviceProduct.product_id })
+      .whereNull('service_product_id').whereRaw("COALESCE(area_addon_key, '') = ?", [serviceProduct.area_addon_key || ''])
+      .forUpdate().first();
+    if (!before) return null;
+    await trx('property_application_history').where({ id: before.id }).update({
+      ...ledgerLineFields(serviceProduct),
+      ...require('./lawn-trouble-areas').ledgerPlace(serviceProduct),
+      service_product_id: serviceProduct.id,
+      retracted_at: null,
+      retraction_reason: null,
+    });
+    return before;
+  },
+
+  /** A product line taken off a finished visit: its ledger row stays, retracted. Returns the rows as they were. */
+  async retractComplianceRecord(serviceProduct, { trx, reason }) {
+    const rows = await trx('property_application_history').where({ service_product_id: serviceProduct.id }).whereNull('retracted_at').forUpdate();
+    if (rows.length) {
+      await trx('property_application_history').whereIn('id', rows.map((row) => row.id)).update({ retracted_at: new Date(), retraction_reason: reason });
+    }
+    return rows;
+  },
 
   /**
    * After service completion, create property_application_history records
@@ -502,19 +547,12 @@ const ComplianceService = {
         product_id: productId,
         technician_id: sr.technician_id,
         application_date: sr.service_date || etDateString(),
-        // Quantity actually applied lives in total_amount/amount_unit on service_products (no rate_unit fallback).
-        ...quantityFieldsFor(sp),
-        application_rate: sp.application_rate || null,
-        rate_unit: sp.rate_unit || null,
+        ...ledgerLineFields(sp),
         active_ingredient: catalog?.active_ingredient || sp.active_ingredient || null,
         moa_group: catalog?.moa_group || sp.moa_group || null,
         category: sp.product_category || catalog?.category || null,
         epa_registration_number: catalog?.epa_registration_number || catalog?.epa_reg_number
           || sp.epa_reg_number || null,
-        application_method: sp.application_method || null,
-        target_pest: targetPestFromTargets(sp.targets),
-        area_treated_sqft: areaTreatedSqft(sp),
-        application_site: sp.application_area || null,
         weather_conditions: weatherSummaryLabel(conditions),
         wind_speed_mph: finiteOrNull(conditions?.wind_mph) != null
           ? Math.round(finiteOrNull(conditions?.wind_mph))

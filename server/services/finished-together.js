@@ -137,6 +137,8 @@ async function reportSections(service, serviceData, conn) {
       ? checks.filter((check) => joined.some(({ row, snapshot }) => row.id === check.service_record_id && shows(snapshot.type))) : checks),
     extraMapTypes: joined.slice(1).map(({ snapshot }) => snapshot.type),
     productRows: joined.length ? (query) => query.whereIn('service_record_id', [service.id, ...rows.keys()]) : { service_record_id: service.id },
+    // Each visit's own late products (withoutLateLines) are left off, by its own notes.
+    lateNotes: [service, ...rows.values()].map((row) => row.structured_notes),
     productFacts: frozenProductFacts(service.report_identity_snapshot, ...joined.map(({ row }) => readReportIdentitySnapshot(row))),
     visitOf: (snapshot) => (snapshot.recordId ? { ...service, ...rows.get(snapshot.recordId) } : service),
   };

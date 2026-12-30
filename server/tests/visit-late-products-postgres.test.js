@@ -1,0 +1,475 @@
+/**
+ * Products added, corrected or taken off after a pest or lawn visit was finished (owner 2026-12-30): written as the completion writes
+ * them, on the visit's day; stock moves once and by the difference; the customer hears nothing.
+ * Runs the real completeScheduledService, then the real save, against a private migrated clone.
+ */
+jest.mock('../models/marker-db', () => () => require('../models/db'));
+jest.mock('../models/db', () => {
+  const db = (table, ...args) => mockPg(table, ...args);
+  for (const name of ['raw', 'transaction', 'queryBuilder', 'ref']) db[name] = (...args) => mockPg[name](...args);
+  for (const name of ['schema', 'fn']) Object.defineProperty(db, name, { get: () => mockPg[name] });
+  return db;
+});
+jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
+jest.mock('../services/weather-forecast', () => ({
+  ...jest.requireActual('../services/weather-forecast'), getDailyRainOutlookBounded: jest.fn(async () => null),
+}));
+jest.mock('../sockets', () => ({ getIo: jest.fn(() => null) }));
+jest.mock('../services/service-report/application-conditions', () => ({ fetchApplicationConditions: jest.fn(async () => null) }));
+jest.mock('../services/recap-visit-context', () => ({ buildRecapVisitContext: jest.fn(async () => '') }));
+jest.mock('../services/messaging/send-customer-message', () => ({
+  sendCustomerMessage: jest.fn(async () => ({ sent: false, blocked: true, code: 'test' })),
+}));
+jest.mock('../services/stripe', () => ({ chargeInvoiceWithSavedCard: jest.fn(),
+  savedCardChargeSuppressesAlternateCollection: jest.fn(() => false),
+  assertNoInvoiceChargeReconciliationPending: jest.fn(async () => {}),
+  retrievePaymentIntent: jest.fn(async () => null),
+  cancelPaymentIntent: jest.fn(async () => null),
+}));
+jest.mock('../services/feature-flags', () => ({ isUserFeatureEnabled: jest.fn(async () => false) }));
+jest.mock('../services/notification-triggers', () => ({ triggerNotification: jest.fn(async () => ({ suppressed: true })) }));
+jest.mock('../services/push-notifications', () => ({ sendToAdminUsers: jest.fn(async () => ({ sent: 0 })) }));
+jest.mock('../services/admin-unread', () => ({ getUnreadCountForAdmin: jest.fn(async () => ({ count: 0, at: Date.now() })) }));
+jest.mock('../services/customer-card', () => ({ ensureCardForCompletion: jest.fn(async () => {}) }));
+jest.mock('../services/tree-shrub-assessment', () => ({
+  ...jest.requireActual('../services/tree-shrub-assessment'),
+  scoreAndStoreTreeShrubAssessment: jest.fn(async () => null),
+}));
+jest.mock('../services/referral-engine', () => ({ creditReferralOnFirstService: jest.fn(async () => {}) }));
+jest.mock('../services/new-recurring-welcome-sms', () => ({
+  isNewRecurringSignupCandidate: jest.fn(async () => false), sendNewRecurringWelcome: jest.fn(async () => {}),
+}));
+jest.mock('../services/account-membership-email', () => ({ sendMembershipStarted: jest.fn(async () => {}), sendMembershipRenewalReminder: jest.fn(async () => {}) }));
+jest.mock('../services/tech-visit-notifications', () => ({ notifyTechVisitChange: jest.fn(async () => {}) }));
+jest.mock('../services/email-template-library', () => ({
+  sendTemplate: jest.fn(), loadTemplateByKey: jest.fn(async () => null), activeSuppressionFor: jest.fn(async () => null),
+}));
+jest.mock('../services/review-request', () => ({ firstAskLockVisit: jest.fn(async () => null), reportTextAnchorForRecord: jest.fn(async () => null), reportTextAnchorForVisit: jest.fn(async () => null), enrollPostService: jest.fn(async () => ({ started: true })), completionReviewDelay: jest.fn(() => undefined) }));
+
+const knex = require('knex');
+const { testPhone } = require('./helpers/test-phone');
+const { randomUUID } = require('crypto');
+
+// Private clone only: this worktree's own waves_qa_late_products_20261230 or CI's isolated waves_test.
+// The literal line below is the marker the CI "DB-gated suites" step greps for.
+const SKIP = !process.env.DATABASE_URL;
+const testUrl = process.env.DATABASE_URL;
+if (testUrl) {
+  const url = new URL(testUrl);
+  const localHost = ['localhost', '127.0.0.1'].includes(url.hostname);
+  const ownedQA = localHost && url.pathname === '/waves_qa_late_products_20261230';
+  const ci = localHost && process.env.CI === 'true' && url.pathname === '/waves_test';
+  if (!ownedQA && !ci) {
+    throw new Error('Late-products Postgres tests require this worktree\'s own waves_qa_late_products_20261230 or CI\'s waves_test.');
+  }
+}
+const postgres = SKIP ? describe.skip : describe;
+let mockPg;
+jest.setTimeout(90000);
+
+const { sendCustomerMessage } = require('../services/messaging/send-customer-message');
+const { sendTemplate } = require('../services/email-template-library');
+const { enrollPostService } = require('../services/review-request');
+const { chargeInvoiceWithSavedCard } = require('../services/stripe');
+const { completeScheduledService } = require('../services/complete-scheduled-service');
+const { readLateProducts, saveLateProducts } = require('../services/visit-late-products');
+const { etDateString, addETDays } = require('../utils/datetime-et');
+
+const num = (value) => (value == null ? null : Number(value));
+
+async function seed({ line = 'pest', serviceType = null, category = null, products = {} } = {}) {
+  const tag = randomUUID().slice(0, 8);
+  const f = { customerId: randomUUID(), techId: randomUUID(), catalogId: randomUUID(), serviceId: randomUUID(), productIds: {} };
+  const type = serviceType || (line === 'pest' ? `Fixture Quarterly Pest Control Service ${tag}` : `Fixture One-Time Lawn Care Service ${tag}`);
+  await mockPg('customers').insert({ id: f.customerId, first_name: 'Fixture', last_name: 'Late', phone: testPhone(),
+    email: `${f.customerId}@example.invalid`, property_type: 'residential', autopay_enabled: false });
+  await mockPg('technicians').insert({ id: f.techId, name: 'Fixture Technician', role: 'technician', active: true, fl_applicator_license: 'JF-FIXTURE' });
+  await mockPg('services').insert({ id: f.catalogId, name: type, service_key: `fixture_${tag}`, is_active: true,
+    category: category || (line === 'pest' ? 'pest_control' : 'lawn_care') });
+  if (line === 'lawn') {
+    await mockPg('customer_turf_profiles').insert({ customer_id: f.customerId, grass_type: 'st_augustine', county: 'Sarasota', active: true, lawn_sqft: 5000 });
+  }
+  for (const [key, columns] of Object.entries({ first: {}, late: {}, ...products })) {
+    f.productIds[key] = randomUUID();
+    await mockPg('products_catalog').insert({ id: f.productIds[key], name: `Fixture ${key} ${tag}`, category: 'insecticide', active: true, tech_selectable: true,
+      inventory_on_hand: 100, inventory_unit: 'fl_oz', cost_per_unit: 2, cost_unit: 'fl_oz', ...columns });
+  }
+  await mockPg('scheduled_services').insert({ id: f.serviceId, customer_id: f.customerId, technician_id: f.techId, service_id: f.catalogId,
+    service_type: type, scheduled_date: etDateString(), window_start: '09:00', window_end: '10:00', status: 'confirmed',
+    estimated_price: 0, estimated_duration_minutes: 60, create_invoice_on_complete: false });
+  return f;
+}
+
+async function cleanup(f) {
+  const ids = Object.values(f.productIds);
+  const records = (await mockPg('service_records').where({ customer_id: f.customerId }).select('id')).map((row) => row.id);
+  await mockPg('audit_log').whereIn('resource_id', records).del().catch(() => {});
+  for (const table of ['property_nutrient_ledger', 'property_application_history', 'customer_turf_profiles']) await mockPg(table).where({ customer_id: f.customerId }).del();
+  await mockPg('product_inventory_movements').whereIn('product_id', ids).orWhere({ scheduled_service_id: f.serviceId }).del();
+  await mockPg('service_completion_attempts').where('service_id', f.serviceId).del().catch(() => {});
+  await mockPg('service_products').whereIn('service_record_id', records).del();
+  await mockPg('service_records').where({ customer_id: f.customerId }).del();
+  await mockPg('scheduled_services').where({ id: f.serviceId }).del();
+  await mockPg('products_catalog').whereIn('id', ids).del();
+  await mockPg('activity_log').where({ customer_id: f.customerId }).del();
+  await mockPg('technicians').where({ id: f.techId }).del();
+  await mockPg('services').where({ id: f.catalogId }).del();
+  await mockPg('customers').where({ id: f.customerId }).del();
+}
+
+const line = (f, key, totalAmount, more = {}) => ({ productId: f.productIds[key], totalAmount, amountUnit: 'fl_oz', ...more });
+
+async function finish(f, products = []) {
+  const out = await completeScheduledService({ serviceId: f.serviceId, idempotencyKey: randomUUID(),
+    actor: { techRole: 'admin', technicianId: f.techId, technician: null },
+    body: { customerRecap: 'Visit closed out.', visitOutcome: 'completed', areasServiced: [], sendCompletionSms: false, requestReview: false, products } });
+  expect(out.status).toBe(200);
+}
+
+// Moves the finished visit back: the products added now belong to that day.
+async function moveBack(f, days) {
+  const day = etDateString(addETDays(new Date(), -days));
+  await mockPg('scheduled_services').where({ id: f.serviceId }).update({ scheduled_date: day, arrived_at: null, check_in_time: null, actual_start_time: null });
+  await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ service_date: day, started_at: null });
+  return day;
+}
+
+const admin = (f) => ({ id: f.techId, role: 'admin' });
+async function save(f, body, more = {}) {
+  const { version } = body.version ? body : await readLateProducts(f.serviceId);
+  return saveLateProducts({ serviceId: f.serviceId, actor: admin(f), body: { version, saveKey: randomUUID(), ...body }, ...more });
+}
+const stock = async (f, key) => num((await mockPg('products_catalog').where({ id: f.productIds[key] }).first()).inventory_on_hand);
+const record = (f) => mockPg('service_records').where({ scheduled_service_id: f.serviceId }).first();
+const history = (f, key) => mockPg('property_application_history').where({ customer_id: f.customerId, product_id: f.productIds[key] });
+const moves = (f, key) => mockPg('product_inventory_movements').where({ product_id: f.productIds[key] }).orderBy('created_at');
+const visitProductCost = async (f) => {
+  const { calcProductsCost } = require('../services/job-costing');
+  const own = new Set(Object.values(f.productIds));
+  const saved = await record(f);
+  const { breakdown } = await calcProductsCost(mockPg, saved.id, saved.structured_notes);
+  return breakdown.filter((row) => own.has(row.product_id)).reduce((sum, row) => sum + row.line, 0);
+};
+
+postgres('products saved on a finished visit', () => {
+  let f;
+  beforeAll(async () => {
+    process.env.DATA_HYGIENE_VAULT_KEY = 'synthetic-visit-summary-test-key';
+    mockPg = knex({ client: 'pg', connection: testUrl, pool: { min: 0, max: 6 } });
+  });
+  afterAll(async () => { if (mockPg) await mockPg.destroy(); });
+  afterEach(async () => { if (f) await cleanup(f); f = null; });
+
+  test('a product added later is written as the completion writes one, on the visit day', async () => {
+    f = await seed();
+    await finish(f, []);
+    const day = await moveBack(f, 5);
+    const view = await save(f, { products: [line(f, 'late', 4, { sprayedGallons: 2 })] });
+    expect(view.products).toEqual([expect.objectContaining({ productId: f.productIds.late, totalAmount: 4, amountUnit: 'fl_oz', sprayedGallons: 2 })]);
+    const [row] = await mockPg('service_products').where({ service_record_id: (await record(f)).id });
+    expect(etDateString(row.applied_at)).toBe(day);
+    const [ledger] = await history(f, 'late');
+    expect(ledger).toMatchObject({ service_product_id: row.id, applicator_license: 'JF-FIXTURE', retracted_at: null });
+    expect(ledger.application_date.toISOString().slice(0, 10)).toBe(day);
+    expect(num(ledger.quantity_applied)).toBe(4);
+    expect(await stock(f, 'late')).toBe(96);
+    expect(await visitProductCost(f)).toBeCloseTo(8, 2);
+  });
+
+  test('the same save twice, and at the same moment, takes stock once', async () => {
+    f = await seed();
+    await finish(f, []);
+    const { version } = await readLateProducts(f.serviceId);
+    const body = { version, saveKey: randomUUID(), products: [line(f, 'late', 4)] };
+    await Promise.all([save(f, body), save(f, body)]);
+    await save(f, body);
+    expect(await stock(f, 'late')).toBe(96);
+    expect((await readLateProducts(f.serviceId)).products).toHaveLength(1);
+  });
+
+  test('two people saving from the same screen: the second is refused with the lines as they are', async () => {
+    f = await seed();
+    await finish(f, []);
+    const { version } = await readLateProducts(f.serviceId);
+    const results = await Promise.allSettled([
+      save(f, { version, products: [line(f, 'late', 4)] }), save(f, { version, products: [line(f, 'late', 7)] }),
+    ]);
+    const refused = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ status: 409, code: 'products_changed' });
+    expect(refused[0].extra.current.products).toHaveLength(1);
+    const [{ totalAmount }] = (await readLateProducts(f.serviceId)).products;
+    expect(await stock(f, 'late')).toBe(100 - totalAmount);
+  });
+
+  test('a corrected amount moves only the difference, and cost and history follow', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 5 }] });
+    expect(await stock(f, 'first')).toBe(95);
+    await save(f, { products: [{ id, productId, totalAmount: 2 }] });
+    expect(await stock(f, 'first')).toBe(98);
+    expect(await visitProductCost(f)).toBeCloseTo(4, 2);
+    const rows = await history(f, 'first');
+    expect(rows).toHaveLength(1);
+    expect(num(rows[0].quantity_applied)).toBe(2);
+    expect(rows[0].service_product_id).toBe(id);
+    const audits = await mockPg('audit_log').where({ resource_id: (await record(f)).id, action: 'visit.late_products_saved' }).orderBy('created_at');
+    expect(audits).toHaveLength(2);
+    expect(audits[0].actor_id).toBe(f.techId);
+    expect(audits[0].metadata.changes[0]).toMatchObject({ change: 'edited', before: { totalAmount: 3 }, after: { totalAmount: 5 } });
+  });
+
+  test('a save that changes nothing writes nothing', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 3 }] });
+    expect(await moves(f, 'first')).toHaveLength(1);
+  });
+
+  test('a removed product gives back what it took, keeps a retracted history row, and can come back', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id }] = (await readLateProducts(f.serviceId)).products;
+    const empty = await save(f, { removed: [id] });
+    expect(empty.products).toEqual([]);
+    expect(await stock(f, 'first')).toBe(100);
+    expect(await visitProductCost(f)).toBe(0);
+    const [retracted] = await history(f, 'first');
+    expect(retracted.retracted_at).toBeInstanceOf(Date);
+    expect(retracted.retraction_reason).toBe('late_product_removed');
+    await save(f, { products: [line(f, 'first', 6)] });
+    const rows = await history(f, 'first');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: retracted.id, retracted_at: null });
+    expect(num(rows[0].quantity_applied)).toBe(6);
+    expect(await stock(f, 'first')).toBe(94);
+  });
+
+  test('a product counted after the visit keeps its count, on an add, a correction and a removal', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    await moveBack(f, 5);
+    for (const key of ['first', 'late']) {
+      await mockPg('products_catalog').where({ id: f.productIds[key] }).update({ inventory_on_hand: 50 });
+      await mockPg('product_inventory_movements').insert({ product_id: f.productIds[key], movement_type: 'correction', quantity: -47, unit: 'fl_oz',
+        stock_before: 97, stock_after: 50, metadata: { source: 'owner_count' } });
+    }
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 9 }, line(f, 'late', 4)] });
+    expect([await stock(f, 'first'), await stock(f, 'late')]).toEqual([50, 50]);
+    expect(await visitProductCost(f)).toBeCloseTo(26, 2);
+    await save(f, { removed: [id] });
+    expect(await stock(f, 'first')).toBe(50);
+  });
+
+  // What a pest recap leaves (pest-recap.js): its lines deleted and written again without their amounts, the amount kept on the history.
+  async function recapRewrites(f, { drop = false } = {}) {
+    const [old] = await mockPg('service_products').where({ service_record_id: (await record(f)).id, product_id: f.productIds.first });
+    const [ledger] = await history(f, 'first');
+    await mockPg('service_products').where({ id: old.id }).del();
+    if (drop) {
+      await mockPg('property_application_history').where({ id: ledger.id }).update({ retracted_at: new Date(), retraction_reason: 'recap_deselected' });
+      return null;
+    }
+    const id = randomUUID();
+    await mockPg('service_products').insert({ ...old, id, total_amount: null, amount_unit: null });
+    await mockPg('property_application_history').where({ id: ledger.id }).update({ service_product_id: id });
+    return id;
+  }
+
+  test('a line a recap rewrote keeps its amount, and a corrected amount moves the difference from what its product took', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const id = await recapRewrites(f);
+    expect((await readLateProducts(f.serviceId)).products).toEqual([expect.objectContaining({ id, totalAmount: 3, amountUnit: 'fl_oz' })]);
+    await save(f, { products: [{ id, productId: f.productIds.first, applicationArea: 'Garage' }] });
+    expect((await history(f, 'first')).map((row) => [num(row.quantity_applied), row.quantity_unit, row.application_site])).toEqual([[3, 'fl_oz', 'Garage']]);
+    expect(await stock(f, 'first')).toBe(97);
+    await save(f, { products: [{ id, productId: f.productIds.first, totalAmount: 5 }] });
+    expect(await stock(f, 'first')).toBe(95);
+    expect(await history(f, 'first')).toHaveLength(1);
+  });
+
+  test('a product a recap dropped and the office adds back takes its stock and its cost once', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    await recapRewrites(f, { drop: true });
+    await save(f, { products: [line(f, 'first', 4)] });
+    expect(await stock(f, 'first')).toBe(96);
+    expect(await visitProductCost(f)).toBeCloseTo(8, 2);
+  });
+
+  test('an unrelated correction keeps the gallons and what was typed; a new amount drops them; both refuse an older screen', async () => {
+    f = await seed();
+    await finish(f, []);
+    const sprayEntry = { entered: 'gallons', typed: ['gallons'], gallons: 2, estimatedSqft: null };
+    const { products: [{ id, productId }], version } = await save(f, { products: [line(f, 'late', 4, { sprayedGallons: 2, sprayEntry })] });
+    const moved = await save(f, { products: [{ id, productId, applicationArea: 'Garage' }] });
+    expect(moved.products[0]).toMatchObject({ sprayedGallons: 2, sprayEntry, applicationArea: 'Garage' });
+    const zoned = await save(f, { products: [{ id, productId, zoneIds: [randomUUID()] }] });
+    expect(zoned.version).not.toBe(moved.version);
+    await expect(save(f, { version, products: [{ id, productId, totalAmount: 9 }] })).rejects.toMatchObject({ code: 'products_changed' });
+    expect((await save(f, { products: [{ id, productId, totalAmount: 6 }] })).products[0]).toMatchObject({ totalAmount: 6, sprayEntry: null });
+  });
+
+  test('two lines of one product share its limit: a correction to one judges the other again', async () => {
+    f = await seed({ products: { first: { inventory_unit: 'lb', cost_unit: 'lb', inventory_on_hand: 500 } } });
+    const pounds = (totalAmount) => ({ productId: f.productIds.first, totalAmount, amountUnit: 'lb' });
+    await finish(f, [pounds(60)]);
+    const [host] = await mockPg('service_products').where({ service_record_id: (await record(f)).id });
+    // The add-on's own line: 60 and 60 are over the 100 lb a visit may take, so neither takes stock until one is corrected.
+    await mockPg('service_products').insert({ ...host, id: randomUUID(), area_addon_key: 'area_addon_fire_ant_yard' });
+    await save(f, { products: [{ id: host.id, ...pounds(30) }] });
+    expect(await stock(f, 'first')).toBe(410);
+    await save(f, { products: [{ id: host.id, ...pounds(60) }] });
+    expect(await stock(f, 'first')).toBe(500);
+  });
+
+  test('words the report may not print are refused', async () => {
+    f = await seed();
+    await finish(f, []);
+    for (const more of [{ applicationArea: 'Completely safe for children' }, { targets: ['gate code 4417'] }, { targets: [{}] }, { rateUnit: 'junk' }]) {
+      await expect(save(f, { products: [line(f, 'late', 4, more)] })).rejects.toMatchObject({ code: 'invalid_products' });
+    }
+  });
+
+  test('the cost follows the products and the recorded revenue stays, $0 included', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    await mockPg('scheduled_services').where({ id: f.serviceId }).update({ estimated_price: 120 });
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ revenue: 0 });
+    await require('../services/job-costing').calculateJobCost(f.serviceId, mockPg, { keepRecordedRevenue: 'exact' });
+    const before = await record(f);
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 5 }] });
+    const after = await record(f);
+    expect([num(before.revenue), num(after.revenue)]).toEqual([0, 0]);
+    expect(num(after.material_cost) - num(before.material_cost)).toBeCloseTo(4, 2);
+  });
+
+  test('yearly limits count the application on the visit day, not today', async () => {
+    f = await seed();
+    await finish(f, []);
+    const day = await moveBack(f, 20);
+    await mockPg('product_limits').insert({ product_id: f.productIds.late, limit_type: 'min_interval_days', limit_value: 30, severity: 'hard_block' });
+    const other = randomUUID();
+    await mockPg('property_application_history').insert({ id: other, customer_id: f.customerId, product_id: f.productIds.late,
+      application_date: etDateString(addETDays(new Date(), -45)), quantity_applied: 1, quantity_unit: 'fl_oz' });
+    try {
+      await save(f, { products: [line(f, 'late', 4)] });
+      const bells = await mockPg('notifications').whereRaw("metadata->>'customerId' = ?", [f.customerId]);
+      const finding = bells.find((bell) => bell.metadata.limitType === 'min_interval_days');
+      expect(finding.metadata).toMatchObject({ current: 25, max: 30, productId: f.productIds.late });
+      expect((await history(f, 'late')).map((row) => row.application_date.toISOString().slice(0, 10))).toContain(day);
+    } finally {
+      await mockPg('product_limits').where({ product_id: f.productIds.late }).del();
+      await mockPg('notifications').whereRaw("metadata->>'customerId' = ?", [f.customerId]).del();
+    }
+  });
+
+  test('nothing reaches the customer, and the visit, its times, invoices and revenue stay as they were', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const visit = () => mockPg('scheduled_services').where({ id: f.serviceId }).first();
+    const kept = async () => {
+      const { structured_notes: _notes, pdf_storage_key: _pdf, products_used: _used, updated_at: _updated, ...rest } = await record(f);
+      const costs = Object.keys(rest).filter((key) => /cost|margin|profit/.test(key));
+      for (const key of costs) delete rest[key];
+      return rest;
+    };
+    // The completion's own costing runs after its response: let it land first, so only the save is compared.
+    await require('../services/job-costing').calculateJobCost(f.serviceId);
+    const before = { visit: await visit(), record: await kept(), invoices: await mockPg('invoices').where({ customer_id: f.customerId }) };
+    for (const send of [sendCustomerMessage, sendTemplate, enrollPostService, chargeInvoiceWithSavedCard]) send.mockClear();
+    const [{ id, productId }] = (await readLateProducts(f.serviceId)).products;
+    await save(f, { products: [{ id, productId, totalAmount: 5 }, line(f, 'late', 4)] });
+    await save(f, { removed: [id] });
+    for (const send of [sendCustomerMessage, sendTemplate, enrollPostService, chargeInvoiceWithSavedCard]) expect(send).not.toHaveBeenCalled();
+    expect({ visit: await visit(), record: await kept(), invoices: await mockPg('invoices').where({ customer_id: f.customerId }) }).toEqual(before);
+    expect(await mockPg('service_report_deliveries').where({ service_record_id: before.record.id, status: 'queued' })).toEqual([]);
+  });
+
+  test('a report the customer has does not list a product added later; without a report nothing is held back', async () => {
+    const { withoutLateLines } = require('../services/lawn-weed-mix');
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ report_view_token: randomUUID().replace(/-/g, ''), pdf_storage_key: 'kept.pdf' });
+    const reported = async () => {
+      const saved = await record(f);
+      return withoutLateLines(await mockPg('service_products').where({ service_record_id: saved.id }), saved.structured_notes).map((row) => row.product_id);
+    };
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect(await reported()).toEqual([f.productIds.first]);
+    expect((await record(f)).pdf_storage_key).toBe('kept.pdf');
+    // A recap that writes the lines again gives them new ids: the late one stays off.
+    for (const row of await mockPg('service_products').where({ service_record_id: (await record(f)).id })) {
+      await mockPg('service_products').where({ id: row.id }).del();
+      await mockPg('service_products').insert({ ...row, id: randomUUID() });
+    }
+    expect(await reported()).toEqual([f.productIds.first]);
+    const [first] = (await readLateProducts(f.serviceId)).products.filter((row) => row.productId === f.productIds.first);
+    await save(f, { products: [{ id: first.id, productId: first.productId, totalAmount: 5 }] });
+    expect((await record(f)).pdf_storage_key).toBeNull();
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ report_view_token: null, structured_notes: '{}' });
+    const late = (await readLateProducts(f.serviceId)).products.find((row) => row.productId === f.productIds.late);
+    await save(f, { removed: [late.id] });
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect((await reported()).sort()).toEqual([f.productIds.first, f.productIds.late].sort());
+  });
+
+  test("another technician's visit is refused with nothing written", async () => {
+    f = await seed();
+    await finish(f, []);
+    const { technicianVisitRowInScope } = require('../services/technician-visit-scope');
+    const as = (technicianId) => (svc) => technicianVisitRowInScope({ techRole: 'technician', technicianId }, svc);
+    await expect(save(f, { products: [line(f, 'late', 4)] }, { mayWrite: as(randomUUID()) })).rejects.toMatchObject({ status: 403 });
+    expect(await stock(f, 'late')).toBe(100);
+    await save(f, { products: [line(f, 'late', 4)] }, { mayWrite: as(f.techId) });
+    expect(await stock(f, 'late')).toBe(96);
+  });
+
+  test('a lawn line needs an amount, and its nutrients follow the visit day and each correction', async () => {
+    f = await seed({ line: 'lawn', products: { bag: { category: 'fertilizer', inventory_unit: 'lb', cost_unit: 'lb', analysis_n: 20 } } });
+    await finish(f, []);
+    const day = await moveBack(f, 5);
+    const bag = { productId: f.productIds.bag, amountUnit: 'lb', areaValue: 5000, areaUnit: 'sqft', applicationMethod: 'granular_broadcast' };
+    await expect(save(f, { products: [{ ...bag, totalAmount: null }] })).rejects.toMatchObject({ code: 'amount_required' });
+    const nutrients = () => mockPg('property_nutrient_ledger').where({ customer_id: f.customerId });
+    const { products: [saved] } = await save(f, { products: [{ ...bag, totalAmount: 25 }] });
+    expect((await nutrients()).map((row) => [row.application_date.toISOString().slice(0, 10), num(row.n_applied_per_1000)])).toEqual([[day, 1]]);
+    await save(f, { products: [{ id: saved.id, productId: saved.productId, totalAmount: 10 }] });
+    expect((await nutrients()).map((row) => num(row.n_applied_per_1000))).toEqual([0.4]);
+    await save(f, { removed: [saved.id] });
+    expect(await nutrients()).toEqual([]);
+  });
+
+  test('the card is for finished pest and lawn visits from October 1 with a product step', async () => {
+    f = await seed();
+    expect(await readLateProducts(f.serviceId)).toEqual({ eligible: false });
+    await expect(save(f, { version: 'x', products: [line(f, 'late', 4)] })).rejects.toMatchObject({ code: 'not_available' });
+    await finish(f, []);
+    expect(await readLateProducts(f.serviceId)).toMatchObject({ eligible: true, line: 'pest', products: [] });
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ service_date: '2026-09-30' });
+    expect(await readLateProducts(f.serviceId)).toEqual({ eligible: false });
+    await mockPg('service_records').where({ scheduled_service_id: f.serviceId }).update({ service_date: '2026-10-01' });
+    expect(await readLateProducts(f.serviceId)).toMatchObject({ eligible: true });
+    for (const type of ['Pest Inspection', 'Waves Assessment', 'Mosquito Control Service', 'Core Aeration Service']) {
+      await mockPg('scheduled_services').where({ id: f.serviceId }).update({ service_type: type });
+      expect(await readLateProducts(f.serviceId)).toEqual({ eligible: false });
+    }
+  });
+
+  test('a removed or swapped line id, a product twice and an unreadable amount are refused', async () => {
+    f = await seed();
+    await finish(f, [line(f, 'first', 3)]);
+    const [{ id }] = (await readLateProducts(f.serviceId)).products;
+    await expect(save(f, { removed: [randomUUID()] })).rejects.toMatchObject({ code: 'products_changed' });
+    await expect(save(f, { products: [{ id, productId: f.productIds.late, totalAmount: 1 }] })).rejects.toMatchObject({ code: 'products_changed' });
+    await expect(save(f, { products: [line(f, 'first', 3)] })).rejects.toMatchObject({ code: 'product_twice' });
+    await expect(save(f, { products: [line(f, 'late', '4junk')] })).rejects.toMatchObject({ code: 'INVALID_PRODUCT_AMOUNT' });
+    expect(await stock(f, 'first')).toBe(97);
+  });
+});

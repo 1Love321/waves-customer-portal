@@ -690,6 +690,36 @@ async function recordLawnProtocolCompletion(trx, {
   return completion;
 }
 
+/**
+ * Products added, corrected or taken off after a lawn visit was finished: only their own rows change, so what the completion
+ * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
+ */
+async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedIds = [] }) {
+  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id');
+  if (!completion) return;
+  const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
+  if (removedIds.length) await rows().whereIn('service_product_id', removedIds).del();
+  const [estimated, entered] = [estimatedAreaIds, enteredIds].map((idsOf) => idsOf(serviceRecord.structured_notes));
+  for (const serviceProduct of saved) {
+    const actual = buildAppliedActual({
+      completionId: completion.id, serviceProduct, attributed: false, area: areaKnown(serviceProduct, estimated, entered),
+    });
+    const existing = await rows().where({ service_product_id: serviceProduct.id }).first('id', 'metadata');
+    if (!existing) { await trx('lawn_protocol_product_actuals').insert(actual); continue; }
+    // Which protocol product it answers for stays; how it went down is read again from the line.
+    const { areaEstimated: _estimated, areaUnknown: _unknown, ...kept } = parseJson(existing.metadata, {});
+    const { planRate: _plan, substitution: _substitution, ...line } = parseJson(actual.metadata, {});
+    await trx('lawn_protocol_product_actuals').where({ id: existing.id }).update({
+      actual_rate_per_1000: actual.actual_rate_per_1000,
+      actual_rate_unit: actual.actual_rate_unit,
+      actual_amount: actual.actual_amount,
+      actual_amount_unit: actual.actual_amount_unit,
+      metadata: JSON.stringify({ ...kept, ...line }),
+      updated_at: new Date(),
+    });
+  }
+}
+
 function normalizeCompletionForStructuredNotes(completion) {
   if (!completion) return null;
   return {
@@ -708,6 +738,7 @@ module.exports = {
   lawnActualsLedgerEnabled,
   loadProtocolRows,
   recordLawnProtocolCompletion,
+  syncLateProductActuals,
   normalizeChecklist,
   missingRequiredTasks,
   normalizeCompletionForStructuredNotes,

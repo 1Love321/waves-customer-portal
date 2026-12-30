@@ -360,6 +360,12 @@ function entryRows(structuredNotes) {
 // Ids are lower case.
 const idsOf = (rows) => new Set(rows.map((row) => String(row.productId).toLowerCase()));
 
+/** What was entered for one product of a visit, as the sheet sends it, or null. */
+function sprayEntryOf(structuredNotes, productId) {
+  const row = entryRows(structuredNotes).find((entry) => String(entry.productId).toLowerCase() === String(productId).toLowerCase());
+  return row ? { entered: row.entered, typed: row.typed, gallons: row.gallons, estimatedSqft: row.estimatedSqft } : null;
+}
+
 /** The products of a visit whose square feet were worked out, not measured. */
 const estimatedAreaIds = (structuredNotes) => idsOf(entryRows(structuredNotes).filter((row) => row.estimatedSqft > 0));
 
@@ -370,6 +376,16 @@ const enteredIds = (structuredNotes) => idsOf(entryRows(structuredNotes));
 function withoutEstimatedAreas(rows, structuredNotes) {
   const estimated = estimatedAreaIds(structuredNotes);
   return estimated.size ? rows.map((row) => (!row.product_id || estimated.has(String(row.product_id).toLowerCase()) ? { ...row, area_value: null, area_unit: null } : row)) : rows;
+}
+
+/**
+ * The products added to a visit after its report existed: they are on the visit's record, never on the report the customer already has
+ * (owner 2026-12-30). By product, so a recap that rewrites the lines keeps them off; an add-on's own line of the same product stays on.
+ * `rows` carry product_id and area_addon_key.
+ */
+function withoutLateLines(rows, notes) {
+  const late = new Set(parsedNotes(notes)?.lateProductIds || []);
+  return late.size && Array.isArray(rows) ? rows.filter((row) => row?.area_addon_key || !late.has(row?.product_id)) : rows;
 }
 
 /**
@@ -389,5 +405,5 @@ function recordedStrength(line, { amount, unit, overCeiling = false }) {
 
 module.exports = {
   SURFACTANT_MAX_TEMP_F, SURFACTANT_CHECK_NOTE, weedMixGroup, goToAddOns, buildWeedMix, currentTempF, reserviceWeedMix, sprayedGallonsFreeze, sprayedGallonsOf, recordedStrength,
-  sprayEntriesFreeze, estimatedAreaIds, enteredIds, withoutEstimatedAreas,
+  sprayEntriesFreeze, sprayEntryOf, estimatedAreaIds, enteredIds, withoutEstimatedAreas, withoutLateLines,
 };
