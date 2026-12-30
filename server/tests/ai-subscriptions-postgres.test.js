@@ -373,6 +373,13 @@ postgres('AI subscriptions (PostgreSQL)', () => {
     expect((await read()).subscriptions).toMatchObject([{ account: 'a@example.com', due: '2035-07-01', state: 'renews' }]);
   });
 
+  test('a credit for a named plan leaves an unnamed one billed two days later alone', async () => {
+    await label(await book('2035-06-01', 'ANTHROPIC* CLAUDE SUB', 200), { account: 'a@example.com' }, { now: NOW, conn });
+    await book('2035-06-03', 'ANTHROPIC* CLAUDE SUB', 200);
+    await credit();
+    expect((await read()).subscriptions).toMatchObject([{ account: 'a@example.com', due: '2035-07-01' }, { account: null, due: '2035-07-03' }]);
+  });
+
   test('with two paid plans on one account, a credit goes with the one at its price', async () => {
     for (const [day, amount] of [['05-02', 100], ['05-15', 200], ['06-02', 100], ['06-15', 200]]) {
       await label(await book(`2035-${day}`, 'ANTHROPIC* CLAUDE SUB', amount), { account: 'a@example.com' }, { now: NOW, conn });
