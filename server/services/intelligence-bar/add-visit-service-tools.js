@@ -212,13 +212,13 @@ async function totalFor(visit, body, cents) {
   const { total, addons = [], legacyGrossUnknown, appointmentDiscountDollars, primaryLineDiscountDollars } = reply.json;
   const { row } = visit;
   // The save looks up an old line without a catalog id again by its key or name, which can change whether it repeats.
-  const kept = visit.addons.every((a) => a.service_id && toCents(addons.find((line) => line.submittedAddonId === a.id)?.price) === toCents(a.estimated_price))
+  const kept = visit.addons.every((a) => a.service_id && addons.some((line) => line.submittedAddonId === a.id && toCents(line.price) === toCents(a.estimated_price)))
     && (toCents(primaryLineDiscountDollars) || 0) === (toCents(row.line_discount_dollars) || 0);
   const added = addons.at(-1);
   const rise = toCents(total) - toCents(row.estimated_price);
   const moreDiscount = (toCents(appointmentDiscountDollars) || 0) - (toCents(row.discount_dollars) || 0);
   const sound = [
-    kept, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
+    kept, addons.length === visit.addons.length + 1, !legacyGrossUnknown, !addons.some((line) => line.legacyGrossUnknown),
     !added?.submittedAddonId, toCents(added?.price) === cents, moreDiscount >= 0, rise > 0, rise === cents - moreDiscount,
   ].every(Boolean);
   if (!sound) return onSchedule('Adding this service would also change another price or discount on the visit.', 'other_prices_move');
@@ -237,12 +237,13 @@ function visitAddress({ row, customer, property }) {
   return (own || [home.address_line1, home.address_line2, home.city]).map(text).filter(Boolean).join(', ');
 }
 
-// The same service booked as its own visit for this customer: the card names it, since both would bill.
+// The same service on another of this customer's visits, as the main service or a line: the card names it, since both would bill.
 async function ownVisits(row, service) {
   const { TERMINAL_ROW_STATUSES } = require('../visit-context/statuses');
   const { etDateString } = require('../../utils/datetime-et');
+  const sameAs = (name) => (q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw('LOWER(TRIM(??)) = ?', [name, text(service.name).toLowerCase()]);
   const rows = await db('scheduled_services').where({ customer_id: row.customer_id }).whereNot({ id: row.id })
-    .where((q) => q.where({ service_id: service.id }).orWhere({ service_key_snapshot: service.service_key }).orWhereRaw('LOWER(TRIM(service_type)) = ?', [text(service.name).toLowerCase()]))
+    .where((q) => q.where(sameAs('service_type')).orWhereIn('id', db('scheduled_service_addons').where(sameAs('service_name')).select('scheduled_service_id')))
     .modify((q) => require('../visit-hold').excludeHeld(q, 'scheduled_services')).whereNotIn('status', [...TERMINAL_ROW_STATUSES, 'rescheduled']).where('scheduled_date', '>=', etDateString()).orderBy('scheduled_date').orderBy('id').limit(3).select('id', 'scheduled_date');
   return rows.map((r) => `${dateOnly(r.scheduled_date)}`);
 }
@@ -323,7 +324,7 @@ function cardLines(p) {
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
     ...(p.one_of_a_plan ? [line('operational', 'This visit is part of a repeating plan. Only this one visit changes; later visits keep their services and price.')] : []),
     ...(p.under_way ? [line('operational', 'A technician is on the way or on site. The new total applies when they finish the visit.')] : []),
-    ...(p.also_booked.length ? [line('billing', `Check it is not booked twice: ${p.added_service} is also its own visit on ${p.also_booked.join(', ')}.`)] : []),
+    ...(p.also_booked.length ? [line('billing', `Check it is not booked twice: ${p.added_service} is also booked on ${p.also_booked.join(', ')}.`)] : []),
     ...p.earlier_bills.map((words) => line('billing', words)),
     line('operational', 'The visit keeps its date, time and technician. Its time on the schedule does not get longer.'),
     line('operational', NO_MESSAGE),
@@ -337,7 +338,7 @@ async function readBack(plan) {
   const visit = await loadVisit(plan.appointment_id);
   const added = (visit?.addons || []).filter((a) => String(a.service_id) === plan._save.serviceId);
   const [line] = added;
-  return { saved: added.length === 1 && toCents(line.estimated_price) === plan._save.cents && line.recurring_pattern === 'one_time' && dollars(toCents(visit.row.estimated_price)) === plan.new_total, untouched: added.length === 0 };
+  return { saved: added.length === 1 && toCents(line.estimated_price) === plan._save.cents && line.recurring_pattern === 'one_time' && dollars(toCents(visit.row.estimated_price)) === plan.new_total, untouched: Boolean(visit) && added.length === 0 };
 }
 
 const refusedBySave = (error, code) => refuse(`Nothing was changed: ${error || 'the Schedule screen refused it.'}`, code || 'schedule_refused');

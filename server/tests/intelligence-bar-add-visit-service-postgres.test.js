@@ -108,6 +108,10 @@ postgres('add_visit_service on real Postgres', () => {
       await line(idless, { service_id: null, ...known });
       expect(await run(idless)).toMatchObject({ code: 'other_prices_move' });
     }
+    // The save drops an old line with no name.
+    const nameless = await booked();
+    await line(nameless, { service_name: ' ', base_price: null, estimated_price: null });
+    expect(await run(nameless)).toMatchObject({ code: 'other_prices_move' });
     const sound = await booked({ estimated_price: 170 });
     await line(sound);
     expect(await run(sound)).toMatchObject({ preview: true, new_total: '$265.00' });
@@ -265,6 +269,9 @@ postgres('add_visit_service on real Postgres', () => {
     expect(await broken(() => {})).toEqual([expect.objectContaining({ code: 'save_failed' }), PLAIN]);
     const [half] = await broken((_args, v) => db('scheduled_service_addons').insert({ scheduled_service_id: v.id, service_id: nest.id, service_name: nest.name, estimated_price: 1 }));
     expect(half).toMatchObject({ outcome_unknown: true });
+    // A visit that can't be read any more proves nothing about the save.
+    const [gone] = await broken((_args, v) => db('customers').where({ id: v.customerId }).update({ deleted_at: new Date() }));
+    expect(gone).toMatchObject({ outcome_unknown: true });
   });
 
   test('a card names a bill that may cover the job already, and the same service booked as its own visit', async () => {
@@ -272,10 +279,14 @@ postgres('add_visit_service on real Postgres', () => {
     await db('invoices').insert({ token: randomUUID(), invoice_number: `AVC-${v.id.slice(0, 8)}`, customer_id: v.customerId, title: 'By hand', status: 'sent', total: 95, subtotal: 95, line_items: '[]' });
     await db('scheduled_services').insert({ id: randomUUID(), customer_id: v.customerId, scheduled_date: '2099-04-02', service_id: nest.id, service_type: nest.name, status: 'pending', estimated_price: 95 });
     expect(words(await run(v))).toMatch(/not billed twice: AVC-/);
-    expect(words(await run(v))).toMatch(/not booked twice: .* is also its own visit on 2099-04-02/);
+    expect(words(await run(v))).toMatch(/not booked twice: .* is also booked on 2099-04-02/);
+    // So does a line on another visit.
+    const other = await booked({ customer_id: v.customerId, scheduled_date: '2099-05-02' });
+    await db('scheduled_service_addons').insert({ scheduled_service_id: other.id, service_id: nest.id, service_name: nest.name, estimated_price: 95 });
+    expect(words(await run(v))).toMatch(/also booked on 2099-04-02, 2099-05-02/);
     // An older visit that carries only the service's name counts too.
     await db('scheduled_services').where({ customer_id: v.customerId, service_id: nest.id }).update({ service_id: null });
-    expect(words(await run(v))).toMatch(/not booked twice: .* is also its own visit on 2099-04-02/);
+    expect(words(await run(v))).toMatch(/not booked twice: .* is also booked on 2099-04-02/);
   });
 
   test('on a repeating plan only this visit changes: the visits the plan adds later keep their old price and lines', async () => {
