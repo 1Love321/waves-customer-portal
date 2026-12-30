@@ -214,12 +214,10 @@ async function runScanMany(specs, opts = {}) {
     };
     for (const spec of specs || []) {
       if (spec.pauseMs) await new Promise((resolve) => { setTimeout(resolve, spec.pauseMs); });
-      try {
-        const scan = await scanProduct(spec.product, spec.vendors, { fetchCandidate });
-        results.push({ product: spec.product, scan });
-      } catch (error) {
-        results.push({ product: spec.product, error });
-      }
+      const result = await scanProduct(spec.product, spec.vendors, { fetchCandidate })
+        .then((scan) => ({ product: spec.product, scan }), (error) => ({ product: spec.product, error }));
+      results.push(result);
+      await opts.onResult?.(spec, result); // progress.js keeps it, in case the run is cut short
     }
   } finally {
     if (browser) await browser.close().catch(() => {});
