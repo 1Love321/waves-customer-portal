@@ -150,7 +150,7 @@ test.each(['apply_account_credit', 'set_customer_bill_to', 'switch_visit_to_annu
 
 // A service added to Settings > Integrations gets a switch here, or a reason it has none.
 const SWITCH_OF = {
-  plaid: 'bank', anthropic: 'ai', openai: 'ai', gemini: 'ai', typesafe: 'ai', cloudflare_workers_ai: 'ai', perplexity: 'ai', google_search_console: 'search_console',
+  plaid: 'bank', mercury: 'bank', anthropic: 'ai', openai: 'ai', gemini: 'ai', typesafe: 'ai', cloudflare_workers_ai: 'ai', perplexity: 'ai', google_search_console: 'search_console',
   google_lsa: 'local_services', facebook: 'meta', instagram: 'meta', meta_ads: 'meta', meta_capi: 'meta', meta_audiences: 'meta', google_business_profile: 'google_business',
   cloudflare_turnstile: 'cloudflare', cloudflare_browser: 'cloudflare', app_store_connect: 'app_stores', google_play: 'app_stores', google_postmaster: 'gmail_postmaster', google_smtp: 'gmail',
 };
@@ -160,8 +160,7 @@ const NO_SWITCH = {
 };
 // Keys the code reads that Settings > Integrations does not list: the switch each needs, or why it has none.
 const KEY_WITHOUT_A_ROW = {
-  ZERNIO_API_KEY: { on: 'zernio' }, STICKERMULE_API_KEY: { on: 'sticker_mule' }, APIFY_API_TOKEN: { on: 'apify' }, BOUNCIE_API_KEY: { on: 'bouncie' }, MERCURY_API_TOKEN: { on: 'bank' },
-  GOOGLE_AI_API_KEY: { on: 'ai' }, GOOGLE_ADDRESS_VALIDATION_API_KEY: { why: 'addresses, used inside other look-ups' }, GOOGLE_STATIC_MAPS_API_KEY: { why: 'map pictures' },
+  BOUNCIE_API_KEY: { on: 'bouncie' }, GOOGLE_AI_API_KEY: { on: 'ai' }, GOOGLE_ADDRESS_VALIDATION_API_KEY: { why: 'addresses, used inside other look-ups' }, GOOGLE_STATIC_MAPS_API_KEY: { why: 'map pictures' },
   VITE_GOOGLE_MAPS_API_KEY: { why: 'the map in the browser' }, OMEGA_INDEXER_API_KEY: { why: 'only sends, and each one costs money' }, GIPHY_API_KEY: { why: 'picks newsletter pictures' },
   TWITTER_BEARER_TOKEN: { why: 'X charges for each read' }, AMAZON_LWA_CLIENT_SECRET: { why: 'price search, no key yet' },
 };
