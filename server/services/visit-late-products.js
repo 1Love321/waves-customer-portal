@@ -161,7 +161,7 @@ const EDITED_COLUMNS = ['total_amount', 'amount_unit', 'application_rate', 'rate
 const changedKeys = (before, after, keys) => keys.filter((key) => key in after && (after[key] || null) !== (before[key] || null));
 
 // An edited line keeps what the sheet did not send. Its rate and what was typed were for the amount and the area it had: a change to
-// either drops them. A new amount also drops square feet nobody measured.
+// either drops them, unless they are sent again (half the lawn at the same rate). A new amount also drops square feet nobody measured.
 function mergedInput(saved, sent) {
   const given = Object.fromEntries(Object.entries(sent).filter(([key, value]) => EDITABLE.includes(key) && value !== undefined));
   const numbers = Object.fromEntries(['totalAmount', 'sprayedGallons', 'areaValue'].filter((key) => key in given).map((key) => [key, Number(given[key]) || null]));
@@ -392,9 +392,9 @@ function nextNotes(visit, changes, saveKey) {
     return rows.length || notes[key] ? { [key]: { v: 1, rows } } : {};
   };
   const productIds = (list) => list.map(({ saved, removedRow }) => (saved || removedRow)).filter((row) => !row.area_addon_key).map((row) => row.product_id);
-  const removedIds = productIds(changes.filter(({ removedRow }) => removedRow));
   const addedIds = productIds(changes.filter(({ saved, edited }) => saved && !edited));
-  const lateIds = [...(notes.lateProductIds || []).filter((id) => !removedIds.includes(id)), ...(visit.reported ? addedIds : [])];
+  // One taken off again stays named: a report being read right then may still hold its line.
+  const lateIds = [...new Set([...(notes.lateProductIds || []), ...(visit.reported ? addedIds : [])])];
   return {
     ...notes,
     ...merged('lawnSprayedGallons', sprayedGallonsFreeze(inputs)),

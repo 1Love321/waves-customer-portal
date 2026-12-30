@@ -458,6 +458,14 @@ postgres('products saved on a finished visit', () => {
     expect(rest).toEqual([]);
     expect(planned).toMatchObject({ status: 'applied', product_id: headway.product_id, service_product_id: own.id });
     expect(planned.metadata.substitution).toBeUndefined();
+    // A substitute the office approved for this visit alone, as the completion recorded it.
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), removedIds: [own.id] }));
+    const { id: swap, name } = await mockPg('products_catalog').where({ id: f.productIds.late }).first('id', 'name');
+    await mockPg('lawn_protocol_service_completions').where({ id: completionId }).update({ metadata: JSON.stringify({
+      substitutions: [{ originalProductId: headway.product_id, substituteProductId: swap, substituteProductName: name }] }) });
+    const [swapped] = await mockPg('service_products').insert({ service_record_id: recordId, product_id: swap, product_name: name, total_amount: 2, amount_unit: 'fl_oz' }).returning('*');
+    await mockPg.transaction(async (trx) => syncLateProductActuals(trx, { serviceRecord: await record(f), saved: [swapped] }));
+    expect(await actuals()).toEqual([expect.objectContaining({ status: 'substituted_applied', product_id: swap, protocol_product_id: headway.id })]);
     await mockPg('lawn_protocol_service_completions').where({ id: completionId }).del();
   });
 
@@ -537,6 +545,11 @@ postgres('products saved on a finished visit', () => {
     await save(f, { products: [line(f, 'late', 4)] });
     expect(await reported()).toEqual([f.productIds.first]);
     expect((await record(f)).pdf_storage_key).toBe('kept.pdf');
+    // Taken off and put on again, it is still not on the report; the products it was read with stay marked meanwhile.
+    await save(f, { removed: [(await readLateProducts(f.serviceId)).products.find((row) => row.productId === f.productIds.late).id] });
+    expect((await record(f)).structured_notes.lateProductIds).toEqual([f.productIds.late]);
+    await save(f, { products: [line(f, 'late', 4)] });
+    expect(await reported()).toEqual([f.productIds.first]);
     // A recap that writes the lines again gives them new ids: the late one stays off.
     for (const row of await mockPg('service_products').where({ service_record_id: (await record(f)).id })) {
       await mockPg('service_products').where({ id: row.id }).del();

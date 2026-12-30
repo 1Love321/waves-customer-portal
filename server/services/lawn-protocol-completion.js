@@ -699,7 +699,7 @@ const windowProductRows = async (trx, windowId) => (!windowId ? [] : require('./
  * attributed to the protocol stands. A visit the completion wrote no protocol row for gets none here either.
  */
 async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedIds = [] }) {
-  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_window_id');
+  const completion = await trx('lawn_protocol_service_completions').where({ service_record_id: serviceRecord.id }).first('id', 'lawn_protocol_window_id', 'metadata');
   if (!completion) return;
   const rows = () => trx('lawn_protocol_product_actuals').where({ lawn_protocol_service_completion_id: completion.id });
   if (removedIds.length) {
@@ -712,7 +712,9 @@ async function syncLateProductActuals(trx, { serviceRecord, saved = [], removedI
   }
   const windowId = completion.lawn_protocol_window_id;
   const planned = rowsInMatchingOrder(await windowProductRows(trx, windowId), saved);
-  const { bySubstituteProductId } = resolveSubstitutionsWithGenerics(null, [], { attributed: !!windowId, protocolProducts: planned, serviceProducts: saved });
+  // The substitutes approved for the visit, as the completion recorded them.
+  const approved = parseJson(completion.metadata, {}).substitutions || [];
+  const { bySubstituteProductId } = resolveSubstitutionsWithGenerics({}, approved, { attributed: !!windowId, protocolProducts: planned, serviceProducts: saved });
   const [estimated, entered] = [estimatedAreaIds, enteredIds].map((idsOf) => idsOf(serviceRecord.structured_notes));
   for (const serviceProduct of saved) {
     const substitution = bySubstituteProductId.get(String(serviceProduct.product_id)) || null;
