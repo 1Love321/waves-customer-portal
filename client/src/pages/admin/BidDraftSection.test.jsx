@@ -245,6 +245,17 @@ it("Approve waits for what is missing and for typing to be saved", async () => {
   expect(button("Approve")).toBeDisabled();
 });
 
+it("Prices opens the second file, only when the agency wants prices apart", async () => {
+  show(complete({ packet: packet() }));
+  expect(screen.queryByRole("button", { name: "Prices" })).toBeNull();
+  cleanup();
+  show(complete({ packet: packet({ prices_file_name: "Prices - Parks.pdf" }) }));
+  adminFetch.mockReturnValueOnce(Promise.resolve({ ok: true, blob: async () => new Blob(["%PDF-"]) }));
+  fireEvent.click(screen.getByRole("button", { name: "Prices" }));
+  expect(await screen.findByRole("dialog", { name: "Prices" })).toHaveTextContent("Prices - Parks.pdf");
+  expect(adminFetch.mock.calls.at(-1)[0]).toBe("/admin/bid-desk/b1/draft/packet?part=prices");
+});
+
 it("Approve sends the packet on the page, then says it is not turned in and what is not in it", async () => {
   show(complete(), vi.fn(), { dueAt: "2027-01-22T19:00:00Z" });
   adminFetch.mockReturnValueOnce(reply({ draft: complete({ packet: packet({ approved: true, by_hand: ["Bid bond", "Bid form"] }) }) }));

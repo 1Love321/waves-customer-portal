@@ -20,7 +20,7 @@ const ROW = "flex items-center justify-between gap-3 border-b-hairline border-zi
 
 async function draftApi(bidId, path = "", options = {}) {
   const res = await adminFetch(`/admin/bid-desk/${bidId}/draft${path}`, options);
-  if (res.ok && path === "/packet") return res.blob();
+  if (res.ok && path.startsWith("/packet")) return res.blob();
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "That did not work. Try again.");
   return body;
@@ -159,12 +159,13 @@ function WriteDialog({ row, busy, error, onClose, onSave, onDirty }) {
 }
 
 // Preview is the real file. Approve holds only for the packet as it stands: any change brings it back. Nothing here is sent.
-function PacketBar({ draft, open, dueAt, locked, onPreview, onApprove, onSubmitted }) {
+function PacketBar({ draft, open, dueAt, locked, onPreview, onPrices, onApprove, onSubmitted }) {
   const { packet, missing } = draft;
   return (
     <>
       <div className="mb-3 flex gap-2">
         <Button disabled={locked} onClick={onPreview}>Preview</Button>
+        {packet.prices_file_name && <Button disabled={locked} onClick={onPrices}>Prices</Button>}
         {open && !packet.approved && <Button disabled={locked || missing.length > 0} onClick={onApprove}>Approve</Button>}
         {open && packet.approved && <Button disabled={locked} onClick={onSubmitted}>Submitted</Button>}
       </div>
@@ -310,7 +311,9 @@ export default function BidDraftSection({ bidId, dueAt, bidStatus, initial, onDi
     setDraft(data.draft);
     setWriting(null);
   });
-  const openPreview = () => run(async () => setPreview({ blob: await draftApi(bidId, "/packet"), filename: draft.packet.file_name }));
+  const openPreview = () => run(async () => setPreview({ title: "Packet", blob: await draftApi(bidId, "/packet"), filename: draft.packet.file_name }));
+  // An agency that wants prices apart gets them as a second file.
+  const openPrices = () => run(async () => setPreview({ title: "Prices", blob: await draftApi(bidId, "/packet?part=prices"), filename: draft.packet.prices_file_name }));
   // Refused means something behind the packet changed (the kit, a new email), so the page shows it as it is now.
   const approve = () => run(async () => {
     try {
@@ -328,11 +331,11 @@ export default function BidDraftSection({ bidId, dueAt, bidStatus, initial, onDi
       {problem && !writing && <ActionFeedback error className="mb-3">{problem}</ActionFeedback>}
       {draft.missing && (
         <div hidden={reading}>
-          <PacketBar draft={draft} open={["new", "bid"].includes(bidStatus)} dueAt={dueAt} locked={busy || unsaved} onPreview={openPreview} onApprove={approve} onSubmitted={submitted} />
+          <PacketBar draft={draft} open={["new", "bid"].includes(bidStatus)} dueAt={dueAt} locked={busy || unsaved} onPreview={openPreview} onPrices={openPrices} onApprove={approve} onSubmitted={submitted} />
           <DraftTabs draft={draft} busy={busy} onWrite={(row) => { setError(""); setWriting(row); }} onSave={save} onDirty={onDirty} />
         </div>
       )}
-      {preview && <PdfViewer title="Packet" pdf={preview} onClose={() => setPreview(null)} />}
+      {preview && <PdfViewer title={preview.title} pdf={preview} onClose={() => setPreview(null)} />}
       {writing && <WriteDialog row={writing} busy={busy} error={error} onClose={() => setWriting(null)} onSave={save} onDirty={onDirty} />}
     </section>
   );
