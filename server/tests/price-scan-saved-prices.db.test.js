@@ -202,15 +202,15 @@ d('the saved prices, checked every day', () => {
     }));
 
     test.each([
-      ['one trap of our box of 12', { name: 'Zorvex Trap', container_size: '12 count', unit_size_oz: null }, '12 count', 31.25, { title: 'Zorvex Trap' }, [[2.6, 0], [2.9, 1], [2.6, 1, 'Quellin Snap Trap']]],
-      ['a bag of 30 lb we save by the pound', { name: 'Zorvex Dust', container_size: '1 lb', unit_size_oz: 16 }, '1 lb', 25.21, { title: 'Zorvex Dust 30 lb' }, [[756.42, 0], [800, 1], [756.42, 1, 'Quellin Granules 30 lb']]],
-    ])('%s is listed only when the price per piece or pound changed, or it is another product', async (_name, product, quantity, price, listing, cases) => {
-      for (const [shown, waiting, title = listing.title] of cases) {
+      ['one trap of our box of 12', { name: 'Zorvex Trap', container_size: '12 count', unit_size_oz: null }, '12 count', 31.25, { title: 'Zorvex Trap' }, [[2.6, 0], [2.9, 1], [2.6, 1, { title: 'Quellin Snap Trap' }], [2.6, 1, { uom: 'CS' }], [2.6, 1, { uom: null }]]],
+      ['a bag of 30 lb we save by the pound', { name: 'Zorvex Dust', container_size: '1 lb', unit_size_oz: 16 }, '1 lb', 25.21, { title: 'Zorvex Dust 30 lb' }, [[756.42, 0], [800, 1], [756.42, 1, { title: 'Quellin Granules 30 lb' }], [756.42, 1, { uom: 'CS' }], [756.42, 1, { uom: null }]]],
+    ])('%s is listed only when the price per piece or pound changed, or the product or selling unit differs', async (_name, product, quantity, price, listing, cases) => {
+      for (const [shown, waiting, other] of cases) {
         await seeded({
           store: 'SiteOne', product,
           row: { vendor_sku: 'Z100', vendor_product_url: `https://www.siteone.com/en/z100-${listing.title.toLowerCase().replaceAll(' ', '-')}/p/1`, quantity, normalized_unit_price: null, landed_unit_price: null, price, price_amount: price },
         }, async ({ run, reading, now }) => {
-          await reading({ title, price: shown });
+          await reading({ ...listing, price: shown, ...other });
           expect(await run(null)).toMatchObject({ corrected: 0, waiting });
           expect(Number((await now()).price)).toBe(price);
         });

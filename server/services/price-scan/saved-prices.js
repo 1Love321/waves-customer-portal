@@ -16,10 +16,10 @@ const { quantityToOz, priceCosts, lockVendorPrice, saveVendorPrice } = require('
 const { convertToOz } = require('../product-costing');
 const { raiseAdminAlertWithReopen, closeAdminAlertKeys } = require('../admin-alert-episodes');
 const { composeAdminAlert } = require('../admin-alert-compose');
-const { packAmount, extractCountToken } = require('./extract');
+const { packAmount } = require('./extract');
 const { isUnavailable } = require('./compare');
 const { asinFromUrl } = require('./adapters/amazon-business');
-const { readAtSql, ouncesIn } = require('./invoice-check');
+const { readAtSql, ouncesIn, isOneContainer } = require('./invoice-check');
 const { nameAnd } = require('./quote-alert');
 
 const SOURCE = 'price_check';
@@ -139,11 +139,13 @@ function siteOneProblem(row, reading, lookup) {
 }
 
 // SiteOne may list a 30 lb bag where we save the price of a pound, or one trap where we save a box of 12. The same price per
-// pound or per piece is no change.
-function isSameRate(row, { title, price }, lookup) {
+// pound or per piece is no change, when the price is surely of one bag or trap and not of a case.
+function isSameRate(row, { title, price, uom }, lookup) {
   const ours = packAmount(packOf(row));
   if (!ours || !require('./find-prices').isSameListing(row, title, lookup)) return false;
-  const theirs = ours.per === 'each' ? packAmount(extractCountToken(title))?.amount ?? 1 : ouncesIn(title);
+  const ounces = ouncesIn(title);
+  if (!uom || !isOneContainer({ title, uom, ounces })) return false;
+  const theirs = ours.per === 'each' ? 1 : ounces;
   const rate = savedPriceOf(row) / ours.amount;
   return theirs > 0 && Math.abs(price / theirs - rate) <= rate * 0.005;
 }
