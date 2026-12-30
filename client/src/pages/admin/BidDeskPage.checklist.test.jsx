@@ -519,8 +519,8 @@ it("Draft proposal reads the bid once, then shows the linked draft and the new l
   route({
     "GET /admin/bid-desk/": LIST_ON,
     "GET /admin/bid-desk/b1": () => reply(drafted
-      ? detail({ bid: bid({ status: "bid", estimate_id: "e1" }), checklist: [item(1)], estimate: { id: "e1", slug: "E-1", name: "Sample Lakes HOA", status: "draft", proposal_path: "/admin/estimates/e1/proposal" }, can_draft_proposal: false })
-      : detail({ bid: bid({ status: "bid" }), can_draft_proposal: true })),
+      ? detail({ bid: bid({ status: "bid", estimate_id: "e1" }), checklist: [item(1)], estimate: { id: "e1", slug: "E-1", name: "Sample Lakes HOA", status: "draft", proposal_path: "/admin/estimates/e1/proposal" }, proposal_draft_on: true })
+      : detail({ bid: bid({ status: "bid" }), proposal_draft_on: true })),
     "POST /admin/bid-desk/b1/draft-proposal": draft,
   });
   renderPage();
@@ -532,6 +532,20 @@ it("Draft proposal reads the bid once, then shows the linked draft and the new l
   expect(screen.getByText("Line 1")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
   expect(draft).toHaveBeenCalledTimes(1);
+});
+
+it("Draft proposal appears as soon as the bid is marked Bid", async () => {
+  let status = "new";
+  route({
+    "GET /admin/bid-desk/": LIST_ON,
+    "GET /admin/bid-desk/b1": () => reply(detail({ bid: bid({ status }), proposal_draft_on: true })),
+    "PATCH /admin/bid-desk/b1": () => { status = "bid"; return reply({ bid: bid({ status }) }); },
+  });
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("Decision"), { target: { value: "bid" } });
+  expect(screen.queryByRole("button", { name: "Draft proposal" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save decision" }));
+  expect(await screen.findByRole("button", { name: "Draft proposal" })).toBeInTheDocument();
 });
 
 it("shows no Draft proposal button unless the server offers it", async () => {

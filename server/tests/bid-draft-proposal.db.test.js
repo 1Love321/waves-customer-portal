@@ -68,6 +68,7 @@ describeDb('draft proposal from a bid (PostgreSQL)', () => {
     const [line] = await mockTrx('bid_checklist_items').where({ bid_id: bid.id });
     expect(line).toMatchObject({ label: 'Send proof of insurance.', section: 'custom', source_text: 'Vendor shall furnish a certificate of insurance. (rfp.pdf, page 2)' });
     expect(mockDispatch.mock.calls[0][1].documents).toHaveLength(1);
+    expect(mockDispatch.mock.calls[0][1].text).toContain('File 1: rfp.pdf');
   });
 
   test('names every file it did not read', async () => {
@@ -75,6 +76,12 @@ describeDb('draft proposal from a bid (PostgreSQL)', () => {
     const { message } = await draftProposal(bid.id, { getAttachment: (_, id) => (id === 'long.pdf' ? pdfOf(101) : Buffer.from('not a pdf')) });
     expect(message).toContain('Not read, open by hand: broken.pdf, long.pdf, scope.doc.');
     expect(mockDispatch.mock.calls[0][1].documents).toEqual([]);
+  });
+
+  test('says how many asks did not fit', async () => {
+    mockDispatch.mockResolvedValue({ ok: true, json: { ...READ, asks: Array.from({ length: 63 }, (_, n) => ({ ...READ.asks[0], ask: `Ask ${n}` })) } });
+    const bid = await makeBid();
+    expect((await draftProposal(bid.id)).message).toBe('Draft made. 60 lines added to the checklist. 3 more did not fit. Read the files for the rest.');
   });
 
   test('pays for no second read, and none before the bid is marked Bid', async () => {

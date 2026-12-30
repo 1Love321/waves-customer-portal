@@ -553,7 +553,7 @@ export default function BidChecklistPanel({ bidId, bid, extras, save, busy: pare
       const body = await res.json().catch(() => ({}));
       if (seq !== seqRef.current) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setState({ checklist: body.checklist, progress: body.checklist_progress, missing: body.checklist_missing ?? 0, estimate: body.estimate, documents: body.documents, canDraft: body.can_draft_proposal === true });
+      setState({ checklist: body.checklist, progress: body.checklist_progress, missing: body.checklist_missing ?? 0, estimate: body.estimate, documents: body.documents, draftOn: body.proposal_draft_on === true });
       // The list row's chip follows at once, not on the next list load.
       if (onProgress) onProgress(bidId, body.checklist_progress);
       if (onReadiness && body.readiness !== undefined) onReadiness(body.readiness, body.bid?.updated_at);
@@ -604,7 +604,7 @@ export default function BidChecklistPanel({ bidId, bid, extras, save, busy: pare
   return (
     <div data-testid="bid-checklist-panel">
       <Section title="Bid details"><Details bid={bid} busy={disabled} save={save} onDirtyChange={reportDirty} /></Section>
-      <Section title="Estimate and proposal">{state.canDraft && <DraftProposal bidId={bidId} busy={disabled} run={run} onDrafted={onDrafted} />}<EstimateLink bid={bid} estimate={state.estimate} busy={disabled} save={save} /></Section>
+      <Section title="Estimate and proposal">{state.draftOn && bid.status === "bid" && !bid.estimate_id && <DraftProposal bidId={bidId} busy={disabled} run={run} onDrafted={onDrafted} />}<EstimateLink bid={bid} estimate={state.estimate} busy={disabled} save={save} /></Section>
       {state.documents?.length > 0 && <Section title="Documents"><Documents documents={state.documents} /></Section>}
       <Section title="Checklist">
         <Checklist bidId={bidId} bid={bid} items={state.checklist} progress={state.progress} missing={state.missing ?? 0} busy={disabled} run={run} invite={invite} kit={kit} onDirtyChange={reportDirty} />

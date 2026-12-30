@@ -263,7 +263,7 @@ function buildLoadedExtras(data, seq) {
     missing: data.checklist_missing ?? 0,
     estimate: data.estimate || null,
     documents: data.documents || [],
-    canDraft: data.can_draft_proposal === true,
+    draftOn: data.proposal_draft_on === true,
   };
 }
 

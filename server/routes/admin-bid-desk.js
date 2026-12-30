@@ -319,8 +319,8 @@ router.get('/:id', async (req, res, next) => {
       estimate: estimate ? estimateSummary(estimate) : null,
       documents: await bidDocuments(db, bid.id),
       readiness,
-      // GATE_BID_PROPOSAL_DRAFT: the page offers "Draft proposal" on a bid we said yes to that has no quote yet.
-      can_draft_proposal: bidProposalDraftLive() && bid.status === 'bid' && !bid.estimate_id,
+      // GATE_BID_PROPOSAL_DRAFT: the page offers "Draft proposal" on a bid marked Bid with no quote yet.
+      proposal_draft_on: bidProposalDraftLive(),
     });
   } catch (err) {
     return next(err);

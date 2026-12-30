@@ -25,7 +25,7 @@ const MAX_PAGES = 100;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_EMAILS = 6;
 const MAX_EMAIL_CHARS = 20000;
-const MAX_ASKS = 25;
+const MAX_ASKS = 60;
 const DRAFT_DAYS = 30;
 
 // The services we sell on a commercial proposal: the row the pricing engine writes, its yearly visits (constants.js
@@ -107,8 +107,10 @@ async function readablePdfs(files, getAttachment) {
 
 async function readRequest({ emails, documents }) {
   const mail = emails.map((email) => `EMAIL: ${email.subject || ''}\n${clip(email.body_text, MAX_EMAIL_CHARS)}`).join('\n\n');
+  // The reader gets the files without their names, so the order is written here for the page references.
+  const names = documents.map(({ filename }, index) => `File ${index + 1}: ${filename}`).join('\n');
   const result = await dispatchWithFallback(MODELS.TEXT_POLICIES.routineAnswer, {
-    laneId: 'bid_request_read', system: SYSTEM, text: `${mail}\n\nRead the emails and the attached files.`, documents,
+    laneId: 'bid_request_read', system: SYSTEM, text: `${mail}\n\nATTACHED FILES, in order:\n${names || 'none'}\n\nRead the emails and the attached files.`, documents,
     jsonMode: true, jsonSchema: READ_SCHEMA, maxTokens: 12000, timeoutMs: 170000,
   });
   if (!result?.ok || !Array.isArray(result.json?.asks) || !Array.isArray(result.json?.services)) {
@@ -191,7 +193,7 @@ function saveDraft(bidId, read) {
     for (const { ask, quote, where } of asks) {
       await checklist.addItem(trx, bidId, { label: clip(ask, 500), sourceText: clip(`${clip(quote, 1700)} (${clip(where, 200)})`, 2000) });
     }
-    return { estimateId: estimate.id, asks: asks.length };
+    return { estimateId: estimate.id, asks: asks.length, left: read.asks.length - asks.length };
   });
 }
 
@@ -207,10 +209,12 @@ async function draftProposal(bidId, { getAttachment = require('../email/gmail-cl
     const { documents, skipped, pages } = await readablePdfs(files, getAttachment);
     if (!documents.length && !emails.some((email) => clip(email.body_text, 1))) throw refuse(422, 'There is nothing to read on this bid.');
     const read = await readRequest({ emails, documents });
-    const { estimateId, asks } = await saveDraft(bidId, read);
+    const { estimateId, asks, left } = await saveDraft(bidId, read);
     logger.info(`[bid-draft] read ${emails.length} emails, ${documents.length} files, ${pages} pages; ${asks} asks, ${skipped.length} files not read`);
     const added = `Draft made. ${asks} ${asks === 1 ? 'line' : 'lines'} added to the checklist.`;
-    return { estimateId, message: skipped.length ? `${added} Not read, open by hand: ${skipped.join(', ')}.` : added };
+    const more = left > 0 ? ` ${left} more did not fit. Read the files for the rest.` : '';
+    const unread = skipped.length ? ` Not read, open by hand: ${skipped.join(', ')}.` : '';
+    return { estimateId, message: `${added}${more}${unread}` };
   } finally {
     inFlight.delete(bidId);
   }
