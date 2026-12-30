@@ -52,6 +52,7 @@ const GEAR = {
   foam_drill: { name: 'Drill, 1/4 in bit, 3/8 in masonry bit', machine: 'Milwaukee M18 drill driver' },
   hole_fillers: { name: 'Spackling, wood filler, 3/8 in plugs', machine: 'dap-drydex-spackling' },
   hand_lens: { name: 'Hand lens', machine: 'hand-lens' },
+  ipad: { name: 'iPad', machine: 'Apple iPad 7th gen (renewed) #1' },
   vacuum: { name: 'Hoover vacuum', machine: 'Hoover Commercial shoulder vacuum' },
   glue_boards: { name: 'Glue boards', machine: 'JT Eaton Double Jeopardy Glue Board (72-pack)' },
   rat_traps: { name: 'Victor rat snap traps', machine: 'Victor Expanded Trigger Rat Snap Trap' },
@@ -105,6 +106,13 @@ const GEAR = {
   bulb_duster: { name: 'Bulb duster', machine: 'B&G Bulb Dust-R hand duster' },
   soil_injector: { name: 'Soil injector', machine: 'FlowZone soil injector kit' },
   bucket: { name: 'Measured bucket', machine: 'epackagesupply-5-gal-bucket-with-screw-on-lid' },
+  // Lawn plugging (lawn-job-cards.js). The plugger cuts a 3 in hole and the plugs are 3 in.
+  grass_plugs: { name: 'Grass plugs', machine: 'Sod Pods St. Augustine Floratam Grass Plugs (64-count)' },
+  sod_plugger: { name: 'Sod plugger', machine: 'Dolibest sod plugger' },
+  bow_rake: { name: 'Bow rake', machine: 'DIIG bow rake 63 in, 17 tines' },
+  // A soil sample goes in a bucket that never held a product, so not the measured one.
+  clean_bucket: { name: 'Clean plastic bucket', machine: 'epackagesupply-5-gal-bucket-with-screw-on-lid' },
+  label_marker: { name: 'Marker', machine: 'permanent-marker' },
   injector: { name: 'Air injector', machine: 'Arborjet QUIK-jet Air' },
 };
 
@@ -151,6 +159,12 @@ const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_fla
 
 // What the Bring step lists on the WDO card (wdo-card.js) and the termite inspection card (termite-inspection-card.js).
 const WDO_CARD_GEAR = ['flashlight', 'screwdriver', 'headlamp', 'ladder', 'gloves', 'wdo_notice'];
+// What the Bring step lists on the plugging card and the soil test card (lawn-job-cards.js).
+const PLUGGING_CARD_GEAR = ['grass_plugs', 'sod_plugger', 'bow_rake', 'tape_measure', 'marking_flags'];
+const SOIL_TEST_CARD_GEAR = ['soil_probe', 'clean_bucket', 'label_marker'];
+// What the Waves Assessment card's Bring step lists (assessment-card.js). No light, hand lens or gloves: it is a sales visit (owner 2026-12-30).
+const ASSESSMENT_CARD_GEAR = ['ipad'];
+
 // What the mosquito card's Bring step lists (mosquito-card.js), by its visit: a barrier spray, a callback that may not spray, water
 // only (2 and 8), and the stations.
 const WATER = ['gloves', 'safety_glasses', 'particle_mask'];
@@ -169,6 +183,7 @@ const PALM_CARD_GEAR = { 1: PALM_TEST, 2: [...PALM_INJECT, 'nitrile_gloves_14'],
 const only = (keys) => ({ keys, only: true });
 const indoorRoach = { ...only(INDOOR_ROACH), notes: ROACH_NOTES };
 const VISIT_GEAR = {
+  'assessment/1': { keys: ASSESSMENT_CARD_GEAR },
   'cockroach/1': indoorRoach, 'cockroach/2': { keys: ['handheld_sprayer', ...ROACH_MIXING], notes: ROACH_NOTES }, 'cockroach/3': indoorRoach, 'cockroach/4': indoorRoach, 'cockroach/5': indoorRoach,
   'bed_bug/1': { keys: BED_BUG_CARD_GEAR[1] }, 'bed_bug/2': { keys: BED_BUG_CARD_GEAR[2], notes: { encasement: 'If bought' } }, 'bed_bug/3': { keys: BED_BUG },
   'flea/1': { keys: ['antapex_cup', ...SPRAY_INSIDE] }, 'flea/2': { keys: FLEA_CARD_GEAR[2] },
@@ -187,6 +202,7 @@ const VISIT_GEAR = {
   'termite/1': { keys: WDO_CARD_GEAR }, 'termite/3': { keys: ['trenching_spade', 'tape_measure', 'marking_flags', 'treatment_sticker', 'nitrile_gloves_14', 'safety_glasses', 'spill_kit'] },
   'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'treatment_sticker'] },
   'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: WDO_CARD_GEAR, skip: ['moisture_meter'] },
+  'lawn_jobs/1': { keys: PLUGGING_CARD_GEAR }, 'lawn_jobs/2': { keys: SOIL_TEST_CARD_GEAR },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
 };
 const SPRAYER_GEAR = { bg_1_gal: 'bg_sprayer', flowzone_4_gal: 'backpack_sprayer', mist_blower_3_7_gal: 'mist_blower' };
@@ -322,4 +338,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return shown.filter(({ key, steps }) => ((roach && !onCard.length) || steps || pictured.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, ASSESSMENT_CARD_GEAR, PLUGGING_CARD_GEAR, SOIL_TEST_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };

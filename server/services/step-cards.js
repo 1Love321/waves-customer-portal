@@ -32,9 +32,21 @@ const STEP_CARDS = {
     attach: ({ procedures }) => require('./termite-inspection-card').attachTermiteInspectionCards(procedures),
     withCard: (sop) => require('./termite-inspection-card').withTermiteInspectionCard(sop),
   },
+  assessment: {
+    attach: ({ procedures }) => require('./assessment-card').attachAssessmentCards(procedures),
+    withCard: (sop) => require('./assessment-card').withAssessmentCard(sop),
+  },
   wdo: {
     attach: ({ procedures }) => require('./wdo-card').attachWdoCards(procedures),
     withCard: (sop) => require('./wdo-card').withWdoCard(sop),
+  },
+  plugging: {
+    attach: ({ procedures }) => require('./lawn-job-cards').attachLawnJobCards(procedures, 'plugging'),
+    withCard: (sop) => require('./lawn-job-cards').withLawnJobCard(sop, 'plugging'),
+  },
+  soilTest: {
+    attach: ({ procedures }) => require('./lawn-job-cards').attachLawnJobCards(procedures, 'soilTest'),
+    withCard: (sop) => require('./lawn-job-cards').withLawnJobCard(sop, 'soilTest'),
   },
   mosquito: {
     attach: ({ procedures }) => require('./mosquito-card').attachMosquitoCards(procedures),

@@ -254,7 +254,7 @@ export function useFastCompleteCloseGuard({ blocked = false, skipConfirm = false
   }, []);
 
   const markSelectionClick = useCallback((event) => {
-    const btn = event?.target?.closest?.('button[aria-pressed], button[role="radio"], button.tech-product-remove');
+    const btn = event?.target?.closest?.('button[aria-pressed], button[role="radio"], button[role="switch"], button.tech-product-remove');
     if (btn) dirtyRef.current = true;
   }, []);
 

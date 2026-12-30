@@ -2,7 +2,7 @@
 import { MakerName } from "../../components/admin/BrandLogo";
 import { BesideProductPhoto } from "../../components/ProductPhoto";
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Badge, Card, Input, ScanStrip, Select } from "../../components/ui";
+import { Button, Badge, Card, Input, ScanStrip, Select, Switch } from "../../components/ui";
 import { cn } from "../../components/ui/cn";
 import { directionLines, itemMixWarnings, mixOrderWarnings, sheetTanks } from "@tank-sheet";
 import ProtocolTankSheet from "./ProtocolTankSheet";
@@ -616,11 +616,10 @@ export function ProtocolMixCard({
       product: (
         <div className="flex items-start gap-2 [overflow-wrap:anywhere]">
           {item.conditional && productId && (
-            <input
-              type="checkbox"
-              checked={checked}
+            <Switch
+              checked={Boolean(checked)}
               onChange={() => onToggleConditional(productId)}
-              className="mt-0.5 h-4 w-4 accent-zinc-900"
+              className="mt-0.5"
               aria-label={`Select ${item.product.name}`}
             />
           )}

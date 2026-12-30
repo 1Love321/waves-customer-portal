@@ -2504,7 +2504,7 @@ describe('weed spots and the spot area', () => {
     const surfactant = () => !!document.querySelector('.tech-tank-surfactant');
     // Celsius takes one on heavy weeds: its box starts off, with when to use it beside it.
     tapCard('Celsius WG');
-    expect(surfactantBox('Celsius WG').checked).toBe(false);
+    expect(surfactantBox('Celsius WG').getAttribute('aria-checked')).toBe('false');
     expect(productCard('Celsius WG').textContent).toContain('For heavy weeds. Not above 90°F or on a stressed lawn.');
     tapCard('Celsius WG');
     expect(surfactantBox('Recognition Post Emergent Herbicide')).toBeNull();
@@ -2514,7 +2514,7 @@ describe('weed spots and the spot area', () => {
     expect(productCard('LESCO 90/10 Nonionic Surfactant')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Herbicide 1' })).toBeTruthy();
     tapCard('Certainty Turf Herbicide');
-    expect(surfactantBox('Certainty Turf Herbicide').checked).toBe(true);
+    expect(surfactantBox('Certainty Turf Herbicide').getAttribute('aria-checked')).toBe('true');
     tapCard('Recognition Post Emergent Herbicide');
     expect(surfactant()).toBe(true);
     tapCard('Certainty Turf Herbicide');

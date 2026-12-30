@@ -64,7 +64,7 @@ import {
   Badge,
   Button, CloseButton,
   Card,
-  Checkbox, SwitchRow,
+  Switch, SwitchRow,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -1270,10 +1270,10 @@ function ReorderLimitsTab({ showToast, onUpdate }) {
       {data?.forecastError && (
         <div className="text-ui-body text-warn-fg">Lawn schedule: {data.forecastError}</div>
       )}
-      <Checkbox
+      <SwitchRow
         label={`Show all${hidden ? ` (${hidden} hidden)` : ""}`}
         checked={showAll}
-        onChange={(e) => setShowAll(e.target.checked)}
+        onChange={setShowAll}
       />
       {loadError ? (
         <LoadRetry what="suggested limits" error={loadError} onRetry={load} />
@@ -1429,10 +1429,10 @@ function UnitReviewTab({ showToast }) {
                             Save unit
                           </Button>
                           <div className="col-span-full">
-                            <Checkbox
+                            <SwitchRow
                               label="Convert existing stock and low-stock threshold"
                               checked={draft.convertExistingStock !== false}
-                              onChange={(e) => setDraft(product.id, { convertExistingStock: e.target.checked })}
+                              onChange={(on) => setDraft(product.id, { convertExistingStock: on })}
                             />
                           </div>
                         </div>
@@ -2348,14 +2348,14 @@ const COMPLETION_SERVICE_LINES = [
 function ServiceLineChoices({ name, wholeLabel, lines, onChange }) {
   const picked = lines || [];
   return (
-    <div role="group" aria-label={name} className="grid grid-cols-2 gap-x-3 md:flex md:flex-wrap md:gap-x-5">
-      <Checkbox label={wholeLabel} checked={!lines} onChange={(e) => onChange(e.target.checked ? null : [])} />
+    <div role="group" aria-label={name} className="grid grid-cols-2 gap-x-6 md:grid-cols-4 [&>div]:border-b-0">
+      <SwitchRow label={wholeLabel} checked={!lines} onChange={(on) => onChange(on ? null : [])} />
       {COMPLETION_SERVICE_LINES.map(({ id, label }) => (
-        <Checkbox
+        <SwitchRow
           key={id}
           label={label}
           checked={picked.includes(id)}
-          onChange={(e) => onChange(e.target.checked ? [...picked, id] : picked.filter((x) => x !== id))}
+          onChange={(on) => onChange(on ? [...picked, id] : picked.filter((x) => x !== id))}
         />
       ))}
     </div>
@@ -3071,7 +3071,7 @@ function ApprovalsTab({ showToast, onUpdate, hideEmpty }) {
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">
           {approvals.map((a) => (
             <PriceChangeCard key={a.id} disabled={deciding} onDecide={(action) => handleAction(a.id, action)}
-              select={<Checkbox aria-label={`Select ${a.product_name} from ${a.vendor_name}`} checked={selected.has(a.id)} onChange={() => toggleSel(a.id)} />}
+              select={<Switch aria-label={`Select ${a.product_name} from ${a.vendor_name}`} checked={selected.has(a.id)} onChange={() => toggleSel(a.id)} />}
               change={{
                 productId: a.product_id, productName: a.product_name, vendorName: a.vendor_name, category: a.category, notes: a.notes, sourceUrl: a.source_url,
                 newPrice: a.new_price, pack: a.new_quantity, savedPrice: a.savedPrice, savedPack: a.savedPack, unitChange: a.unitChange,

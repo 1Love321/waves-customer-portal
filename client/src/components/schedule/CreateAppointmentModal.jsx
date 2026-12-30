@@ -1,5 +1,5 @@
 // admin-ui-standard: v1
-import { CallChoice, CardChoice, CollectPrepayment, PropertySwitch, TextConfirmation } from './AppointmentChoices';
+import { BoosterMonthSwitches, CallChoice, CardChoice, CollectPrepayment, PropertySwitch, TextConfirmation } from './AppointmentChoices';
 import MoreMatches from '../admin/MoreMatches';
 import useCustomerSuggestions from '../../hooks/useCustomerSuggestions';
 import { byName } from '../../lib/by-name';
@@ -6998,28 +6998,7 @@ export default function CreateAppointmentModal({ defaultDate, defaultWindowStart
                       </button>
                       {open && (
                         <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: D.card, border: `1px solid ${D.border}`, borderRadius: 8, zIndex: 18, maxHeight: 260, overflow: 'auto', marginTop: 4, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
-                          {MONTH_CHIPS.map((m) => {
-                            const on = selected.includes(m.value);
-                            return (
-                              <button
-                                key={m.value}
-                                type="button"
-                                onClick={() => toggleBoosterMonth(idx, m.value)}
-                                aria-label={`Booster month ${m.value}`}
-                                aria-pressed={on}
-                                style={{
-                                  display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-                                  padding: isMobile ? '10px 12px' : '8px 10px',
-                                  fontSize: isMobile ? 15 : 12, fontWeight: 500,
-                                  background: 'transparent', border: 'none', cursor: 'pointer',
-                                  color: on ? D.teal : D.text, textAlign: 'left',
-                                }}
-                              >
-                                <span style={{ width: 14, display: 'inline-block' }}>{on ? '✓' : ''}</span>
-                                {m.label}
-                              </button>
-                            );
-                          })}
+                          <BoosterMonthSwitches months={MONTH_CHIPS} selected={selected} disabled={partialCommitLocked} onToggle={(month) => toggleBoosterMonth(idx, month)} />
                           <button
                             type="button"
                             onClick={() => setBoosterOpenKey(null)}

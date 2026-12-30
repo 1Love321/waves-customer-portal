@@ -409,6 +409,19 @@ describe('price-scan extract', () => {
     });
   });
 
+  describe('sizes stores write in their own way (6 AM run, 2026-12-30)', () => {
+    test.each([
+      ['Celsius WG .226 oz', '0.226 oz'], ['Packet (.226 oz)', '0.226 oz'], ['0.226 oz', '0.226 oz'],
+      ['Gentrol IGR Liquid Concentrate - 1 oz/box of 10', '10 x 1 oz'], ['Demand CS 8 oz / case of 12', '12 x 8 oz'],
+      ['Bora-Care 1/2 gal/box of 4', '4 x 0.5 gal'], ['Bora-Care 2 1/2 gal/case of 2', '2 x 2.5 gal'], ['Concentrate 1,000 mL/case of 6', '6 x 1000 mL'],
+      ['LESCO 18-0-10 .21% 50 lb', '50 lb'], ['Bora-Care 2 1/2 gal', '2 1/2 gal'], ['Taurus SC - 78 oz', '78 oz'],
+    ])('%s is %s', (title, size) => expect(extractSizeToken(title)).toBe(size));
+
+    test('a tiny packet is never offered as our 10 oz bottle, or a box of ten as one bottle', () => {
+      expect(quantityToOz(extractSizeToken('.226 oz'))).toBeCloseTo(0.23, 2);
+      expect(quantityToOz(extractSizeToken('1 oz/box of 10'))).toBeCloseTo(10, 3);
+    });
+  });
   describe('extractSizeToken comma sizes', () => {
     test('thousands separator ("1,000 mL") is parsed, not split at the comma', () => {
       expect(extractSizeToken('Concentrate 1,000 mL')).toBe('1000 mL');
