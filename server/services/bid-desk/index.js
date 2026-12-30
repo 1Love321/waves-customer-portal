@@ -197,8 +197,13 @@ async function findBid(trx, email, groupKey, groupBase = null, kind = null, temp
 // A later email in a thread that already belongs to a bid joins it even with no bid words ("Reminder: <project>",
 // a GC's follow-up). Our own mail and internal ops mail never do.
 const THREAD_JOIN_REASONS = new Set(['not_bid', 'provider_not_bid']);
-async function detectWithThread(email) {
+async function detectWithThread(email, historical) {
   const detected = detectBidEmail(email);
+  // An agency's notice whose title names neither our work nor plainly another trade may hold pest work: it is listed as
+  // Check. Old mail is not looked through again.
+  if (detected.reason === 'outside_trade' && !historical && !tradesOf(parseBidEmail(email)).includes('other')) {
+    return { bid: true, source: 'gov_email', unclear: true, reason: 'matched' };
+  }
   if (detected.bid || !THREAD_JOIN_REASONS.has(detected.reason) || !email.gmail_thread_id) return detected;
   const inThread = await findBid(db, email, null);
   return inThread ? { bid: true, source: inThread.source, kind: classifyKind(email), reason: 'thread' } : detected;
@@ -215,17 +220,14 @@ function autoConfirmsDate(parsed, kind, historical) {
 
 async function ingestEmail(rawEmail, { historical = false, manual = false } = {}) {
   const email = withProviderCheck(rawEmail);
-  // A person marking an email by hand is already looking at it, and the backfill files history: no bell for either.
-  const quiet = manual || historical;
   if (!manual && isSpam(email)) return { skipped: 'spam' };
-  const detected = manual ? { bid: true, source: 'manual' } : await detectWithThread(email);
-  const maybeOurs = !historical && detected.reason === 'outside_trade';
-  if (!detected.bid && !maybeOurs) return { skipped: detected.reason };
+  const detected = manual ? { bid: true, source: 'manual' } : await detectWithThread(email, historical);
+  if (!detected.bid) return { skipped: detected.reason };
   const parsed = parseBidEmail(email);
-  // An agency's notice whose title names neither our work nor plainly another trade may hold pest work: it is listed as
-  // Check, with no alert.
-  if (maybeOurs && tradesOf(parsed).includes('other')) return { skipped: detected.reason };
   const kind = detected.reason === 'thread' ? detected.kind : parsed.kind;
+  // A person marking an email by hand is already looking at it, and the backfill files history: no bell for either, nor for
+  // a Check bid.
+  const quiet = manual || historical || detected.unclear;
 
   // Filing commits on its own. The notification is delivered after the commit (deliverOwedAlert), and an owed one
   // that fails is retried by every tick, so a bell outage never loses the bid record.
@@ -272,8 +274,8 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
     const declined = !manual
       && notOurWork([parsed.project_title, parsed.package_name].filter(Boolean).join(' ') || email.subject);
     const [bid] = await trx('bid_opportunities').insert({
-      source: detected.source || 'gov_email',
-      trade_unclear: maybeOurs,
+      source: detected.source,
+      trade_unclear: detected.unclear,
       buyer_name: parsed.buyer_name,
       buyer_email: parsed.buyer_email,
       gc_or_agency: parsed.gc_or_agency,
@@ -294,7 +296,7 @@ async function ingestEmail(rawEmail, { historical = false, manual = false } = {}
       gmail_thread_id: email.gmail_thread_id || null,
       group_key: parsed.group_key,
     }).returning(BID_COLUMNS);
-    const alertKind = quiet || declined || maybeOurs ? null : 'new';
+    const alertKind = quiet || declined ? null : 'new';
     const [link] = await trx('bid_opportunity_emails')
       .insert({ bid_id: bid.id, email_id: email.id, kind, received_at: email.received_at, alert_kind: alertKind })
       .returning(['id']);
