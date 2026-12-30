@@ -220,3 +220,28 @@ describe('veseris login-URL host guard (security)', () => {
     expect(isTrustedVeserisLoginUrl(null)).toBe(false);
   });
 });
+
+describe('the other pack sizes of a page', () => {
+  const { scanProduct: scan } = require('../services/price-scan/scanner');
+  const product = { name: 'Zorvex TC Insecticide', productName: 'Zorvex TC Insecticide', quantity: '1 gal', baseline: { vendor: 'SiteOne', price: 90, quantity: '1 gal' } };
+  const pack = (name, quantity, price) => ({ name, quantity, price, availability: 'in_stock', source_url: `https://chemicalwarehouse.com/products/z?variant=${price}`, vendor_id: 'v1', vendor: 'Store' });
+  const run = (candidate) => scan(product, [{ vendor_id: 'v1', name: 'Store', website: 'https://chemicalwarehouse.com' }], { fetchCandidate: async () => candidate });
+
+  test('are kept, and never become the ask: that is one item in one size', async () => {
+    const big = pack('Zorvex TC Insecticide', '2.5 gallon', 100);
+    const result = await run({ ...pack('Zorvex TC Insecticide', '1 gallon', 95), other_packs: [big, { ...big, source_url: null }] });
+    expect(result.otherPacks).toEqual([big]);
+    expect(result.verified.map((one) => one.quantity)).toEqual(['1 gallon']);
+    expect(result.opportunity.isOpportunity).toBe(false);
+  });
+  test('are one per size: ours, in stock, at the lowest price', async () => {
+    const ours = pack('Zorvex TC Insecticide 2.5 gal', '2.5 gal', 180);
+    const others = [pack('Quilbar Fungicide 2.5 gal', '2.5 gal', 20), { ...ours, price: 150, availability: 'out_of_stock' }, { ...ours, price: 190 }, ours];
+    const result = await run({ ...pack('Zorvex TC Insecticide', '1 gallon', 95), other_packs: others });
+    expect(result.otherPacks).toEqual([ours]);
+  });
+  test('are not kept when the page is another product', async () => {
+    const other = pack('Quilbar Fungicide', '2.5 gallon', 100);
+    expect((await run({ ...other, other_packs: [other] })).otherPacks).toEqual([]);
+  });
+});

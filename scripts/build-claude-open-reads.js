@@ -45,9 +45,18 @@ const READ_BY_HAND = [
   /^services\/prospects\/pool-customers\.js#keyOf$/,
 ];
 
-const isPlainRead = verdict => Array.isArray(verdict.signals)
+// Pricing > Margins and its Price check (owner "Yes, let Claude read these two screens." 2026-12-30). Both add up our own
+// tables. The scan stops early on them, so each was read to the end by hand on that day: `twilio` is only the check on
+// whose phone is the owner's, the SiteOne file only its list of products by service, and the transaction is read only.
+// A write or any other outside service in the part the scan sees still shuts them.
+const MARGIN_SCREENS = new Set(['/admin/job-costs/margins', '/admin/job-costs/margins/price-check']);
+const MARGIN_SIGNAL_RE = /^(outside_service:(twilio|tech-scorecard-siteone-use)|write:transaction)$/;
+
+const isMarginRead = (verdict, endpoint) => MARGIN_SCREENS.has(endpoint) && Array.isArray(verdict.signals)
+  && verdict.signals.every(signal => SOFT_SIGNAL_RE.test(signal) || MARGIN_SIGNAL_RE.test(signal));
+const isPlainRead = (verdict, endpoint = null) => isMarginRead(verdict, endpoint) || (Array.isArray(verdict.signals)
   && verdict.signals.every(signal => SOFT_SIGNAL_RE.test(signal) && !MAKES_LINK_RE.test(signal))
-  && verdict.unresolved.every(call => READ_BY_HAND.some(known => known.test(call)));
+  && verdict.unresolved.every(call => READ_BY_HAND.some(known => known.test(call))));
 
 // Could a request for `segments` land on this route?
 function mayAnswer(route, segments) {
@@ -73,7 +82,7 @@ function buildOpenReads({ routes = scan.routeTable(), reviewed = scan.loadReview
     const segments = scan.uniqueParamNames(rules.splitPath(route.full));
     const endpoint = `/${segments.join('/')}`;
     const answering = table.filter(other => mayAnswer(other, segments));
-    if (listed.has(endpoint) || rules.denyReason(endpoint) || !answering.every(other => isPlainRead(judged.get(other)))) continue;
+    if (listed.has(endpoint) || rules.denyReason(endpoint) || !answering.every(other => isPlainRead(judged.get(other), endpoint))) continue;
     const query = [...new Set(answering.flatMap(other => judged.get(other).queryKeys))].filter(key => !NOT_A_FILTER_RE.test(key)).sort();
     listed.set(endpoint, { endpoint, blocked: blockedBy(segments, table), query });
   }

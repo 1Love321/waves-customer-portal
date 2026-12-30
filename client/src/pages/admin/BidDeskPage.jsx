@@ -18,8 +18,8 @@ import { BidEmails, BidSummary, DecisionForm, DueDateForm } from "./BidDetailPar
 import BidDraftSection from "./BidDraftSection";
 import BidReadinessCard from "./BidReadinessCard";
 import BidWorkflowBanners from "./BidWorkflowBanners";
-import { STATUS_LABEL, SOURCE_LABEL, buyerOf, daysText, dueText, titleOf, tradeOf } from "./bidWords";
 import { requestReason, thenTryAgain } from "../../lib/requestReason";
+import { STATUS_LABEL, SOURCE_LABEL, buyerOf, daysText, dueText, statusOf, titleOf, tradeOf } from "./bidWords";
 
 // Bid Desk. Bid invites the email sync stored, filed by a job. The page only reads them and
 // records the operator's decisions; nothing here sends a message to a buyer or a contractor.
@@ -196,7 +196,7 @@ function BidTable({ bids, onSelect, visibleColumns = ALL_BID_COLUMNS, adaptiveCo
             {visible.has("source") && <TD data-label="Source">{SOURCE_LABEL[bid.source] || bid.source}</TD>}
             {visible.has("due") && <TD data-label="Due" className="bid-desk-due-cell"><DueCell bid={bid} /></TD>}
             {visible.has("deadline") && <TD data-label="Deadline" nums className="whitespace-nowrap">{OPEN.includes(bid.status) ? daysText(bid.days_left) : ""}</TD>}
-            {visible.has("status") && <TD data-label="Status" className="whitespace-nowrap">{STATUS_LABEL[bid.status] || bid.status}</TD>}
+            {visible.has("status") && <TD data-label="Status" className="whitespace-nowrap">{statusOf(bid)}</TD>}
           </TR>
         ))}
       </TBody>
@@ -220,7 +220,7 @@ function BidRows({ bids, onSelect }) {
               {bid.due_at && <span>{[dueText(bid.due_at), OPEN.includes(bid.status) && daysText(bid.days_left)].filter(Boolean).join(" · ")}</span>}
               {dateWarning(bid) && <Badge tone="warn">{dateWarning(bid)}</Badge>}
             </span>
-            {bid.status !== "bid" && <span><Badge tone={bid.status === "new" ? "accent" : "neutral"}>{STATUS_LABEL[bid.status] || bid.status}</Badge></span>}
+            {bid.status !== "bid" && <span><Badge tone={bid.status === "new" ? "accent" : "neutral"}>{statusOf(bid)}</Badge></span>}
           </button>
         </li>
       ))}
