@@ -2487,7 +2487,7 @@ function lawnPriceBasis(options) {
 // before the rule (options.legacyLawnOneLane === true, read from its own stamp) reads its grass's own rows, so its lookup is the
 // one it was sold on, unchanged. A new bermuda, zoysia or bahia plan reads the LAWN_ONE_LANE.priceTrack rows, and the one-time anchor
 // (options.oneLaneAnchor, set only by priceOneTimeLawn) reads them for every grass. Only the market lookup moves: the material
-// budget, the cost floor, the cost-plus list, the Bermuda add-on, the bahia review and the track the line reports keep the real grass.
+// budget, the cost floor, the cost-plus list, the Bermuda add-on and the track the line reports keep the real grass.
 function lawnMarketTrack(track, options) {
   if (options.legacyLawnOneLane === true) return track;
   if (track === 'bahia' && options.legacyBahiaLawnPrice === true) return track; // quoted before bahia joined, 2026-12-30

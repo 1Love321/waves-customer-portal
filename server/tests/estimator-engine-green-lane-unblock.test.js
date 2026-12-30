@@ -90,12 +90,12 @@ describe('Estimator green-lane unblock', () => {
     expect(reasons.join(' ')).not.toContain('pets_on_property');
   });
 
-  test('standard unified lawn tracks stay GREEN while Bahia/Paspalum coercion forces YELLOW', () => {
-    expect(LABEL_RESTRICTED_LAWN_TRACKS.has('bahia')).toBe(true);
+  test('standard unified lawn tracks stay GREEN, Bahia included, while Paspalum coercion forces YELLOW', () => {
+    expect(LABEL_RESTRICTED_LAWN_TRACKS.has('bahia')).toBe(false);
     expect(LABEL_RESTRICTED_LAWN_TRACKS.has('paspalum')).toBe(true);
     expect(LABEL_RESTRICTED_LAWN_TRACKS.has('st_augustine')).toBe(false);
 
-    for (const standardTrack of ['st_augustine', 'zoysia', 'bermuda']) {
+    for (const standardTrack of ['st_augustine', 'zoysia', 'bermuda', 'bahia']) {
       const { lane, reasons } = classifyLane(cleanArgs({
         intent: {
           services: { lawn: { track: standardTrack, tier: 'enhanced' } },
@@ -112,7 +112,7 @@ describe('Estimator green-lane unblock', () => {
       expect(reasons).toEqual([]);
     }
 
-    for (const restrictedTrack of ['bahia', 'paspalum']) {
+    for (const restrictedTrack of ['paspalum']) {
       const { lane, reasons } = classifyLane(cleanArgs({
         intent: {
           services: { lawn: { track: restrictedTrack, tier: 'enhanced' } },

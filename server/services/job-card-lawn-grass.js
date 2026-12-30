@@ -32,9 +32,10 @@ async function loadLawnGrass({ customerId, serviceId = null, lawnSqft }, dbh) {
   if (!customerId) return null;
   try {
     const grass = await loadCustomerGrassContext(customerId, dbh, { strict: true });
-    const grassType = grass.grassType || grass.trackKey || DEFAULT_GRASS;
     // The patches of another grass, for the products that have to stay off them.
-    const { otherGrasses, cultivar = null } = await visitGrassProfile({ serviceId, customerId }, dbh);
+    const visitGrass = await visitGrassProfile({ serviceId, customerId }, dbh);
+    const { otherGrasses, cultivar = null } = visitGrass;
+    const grassType = grass.grassType || grass.trackKey || visitGrass.grassType || DEFAULT_GRASS;
     return { ...lawnGrassState({ lawnSqft }), otherGrasses, cultivar, speedzone: speedzoneOnStAugustine(cultivar), grassType, grassLabel: grassTypeLabel(grassType), lawnSqft: lawnSqft || null };
   } catch (err) {
     logger.warn(`[job-card] grass and lawn size unavailable: ${err.message}`);

@@ -258,16 +258,6 @@ function sortProducts({ products, lawnGrass }) {
 const soldSpots = (spots) => ({ mix: spots.filter((product) => product.visitMix), addOns: spots.filter((product) => product.visitAddOn), ifSeenSpots: spots.filter((product) => !product.visitMix && !product.visitAddOn) });
 const lawnText = (lawnGrass) => [lawnGrass?.grassLabel, lawnGrass?.lawnSqft && `${lawnGrass.lawnSqft.toLocaleString("en-US")} sq ft`].filter(Boolean).join(" · ");
 
-// A grass with no lawn program: what to use on it by problem, and what stays off it.
-const GrassGuide = ({ guide, grass, colors }) => (
-  <UiSurface density="touch" style={{ ...colorsFrom(colors), fontSize: 16, color: "var(--mix-text)", marginTop: 14 }}>
-    <Section title={`Weeds on ${grass}`}>
-      {guide.use.map(({ problem, name }) => <Row key={problem}><div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><span>{problem}</span><strong style={{ fontWeight: 500 }}>{name}</strong></div></Row>)}
-      <ProductWarning><Row><div role="alert" style={RED}>Not on {grass}: {guide.avoid.join(", ")}.</div></Row></ProductWarning>
-    </Section>
-  </UiSurface>
-);
-
 const SpreadList = ({ spread }) => (
   <Section title="Spread" aside={spread[0].lawnDose.sqft && `${Math.round(spread[0].lawnDose.sqft).toLocaleString("en-US")} sq ft`}>
     {spread.map((product) => <SpreadRow key={product.id} product={product} />)}
@@ -287,7 +277,6 @@ const AddedServices = ({ added, sold, protocol }) => (
 const nothingToday = ({ planBlocks, treatmentSheet }, wholeLawn) => !wholeLawn.length && !planBlocks?.length && !treatmentSheet;
 
 export default function LawnMixSheet({ card, colors, lawn, children }) {
-  if (card.lawnGrass?.guide) return <><GrassGuide guide={card.lawnGrass.guide} grass={card.lawnGrass.grassLabel} colors={colors} />{card.products.length > 0 && children}</>;
   if (!card.products.some((product) => product.lawnDose)) return children;
   const { skip, spray, spread, bermuda, spots, sold, added, ifSeen } = sortProducts(card);
   const { mix, addOns, ifSeenSpots } = soldSpots(spots);

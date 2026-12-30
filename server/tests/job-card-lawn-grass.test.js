@@ -30,13 +30,19 @@ describe('lawnGrassState', () => {
 });
 
 describe('loadLawnGrass', () => {
-  const dbWith = (rows) => (table) => ({ where() { return this; }, first: async () => { if (rows instanceof Error) throw rows; return rows[table] || null; } });
+  const dbWith = (rows) => (table) => ({ where() { return this; }, select: async () => [], first: async () => { if (rows instanceof Error) throw rows; return rows[table] || null; } });
   const visit = { customerId: 'c1' };
 
   test('reads the turf profile; the size is the plan\'s, never the older figure on the customer row', async () => {
     const dbh = dbWith({ customer_turf_profiles: { grass_type: 'zoysia', grass_type_source: 'estimate' }, customers: { property_sqft: 9000 } });
     expect(await loadLawnGrass({ ...visit, lawnSqft: 4200 }, dbh)).toEqual({ state: 'saved', title: null, covers: [], otherGrasses: [], cultivar: null, speedzone: expect.objectContaining({ hold: true }), grassType: 'zoysia', grassLabel: 'Zoysia', lawnSqft: 4200 });
     expect(await loadLawnGrass({ ...visit, lawnSqft: null }, dbh)).toMatchObject({ title: 'No lawn size on file', grassType: 'zoysia', lawnSqft: null });
+  });
+
+  test.each([{ grass_type: 'bahia' }, { grass_type: null, track_key: 'bahia' }, { grass_type: null, track_key: 'D' }])('a lawn recorded as Bahia (%j) carries Bahia, so the card can warn beside Celsius', async (profile) => {
+    const grass = await loadLawnGrass({ ...visit, lawnSqft: 4200 }, dbWith({ customer_turf_profiles: profile, customers: {} }));
+    expect(grass).toMatchObject({ state: 'saved', title: null, grassType: 'bahia', grassLabel: 'Bahia' });
+    expect(require('../config/grass-notes').withGrassNotes([{ name: 'Celsius WG' }], grass)[0].grassNote).toBe('Not on Bahia. Use Three-Way for broadleaf weeds, Certainty for sedge.');
   });
 
   test('no grass on file reads St. Augustine, beside the size the plan figured', async () => {
