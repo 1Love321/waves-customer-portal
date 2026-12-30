@@ -299,6 +299,7 @@ postgres('products saved on a finished visit', () => {
       expect(await stock(f, 'first')).toBe(50);
     }
     await save(f, { removed: [id] });
+    await save(f, { products: [line(f, 'first', 2)] });
     expect(await stock(f, 'first')).toBe(50);
   });
 

@@ -227,13 +227,12 @@ async function standingMovements(trx, row, replacing) {
 }
 
 // The count these movements were already in, or null. Beside the completion's own rule (the visit began before it): they were taken off
-// the shelf before it, or held for it, so a visit with no start time and a count later that day keeps its count too.
+// the shelf before it, so a visit with no start time and a count later that day keeps its count too.
 async function countedSince(trx, { svc, record }, productId, movements) {
   const { stockHoldFor, latestCount } = require('./inventory-count-guard');
   const hold = await stockHoldFor(trx, productId, { scheduledService: svc, serviceRecord: record });
   const count = hold ? null : await latestCount(trx, productId);
-  const inCount = (movement) => new Date(movement.created_at) < count.countedAt || movement.metadata?.countMovementId === count.id;
-  if (!count || !movements.every(inCount)) return hold;
+  if (!count || !movements.every((movement) => new Date(movement.created_at) < count.countedAt)) return hold;
   return { stockUnchanged: 'used_before_latest_count', countMovementId: count.id, countedAt: count.countedAt.toISOString() };
 }
 
@@ -243,19 +242,20 @@ const RECOUNTED = { stockUnchanged: 'unit_changed_since' };
 // unit now was counted again since: its shelf is left alone, for the line's new movement too (`stockHold`).
 async function undoStock(trx, { svc, record, actor }, row, { replacing = true } = {}) {
   const movements = await standingMovements(trx, row, replacing);
-  // Once held for that, held for good: what this visit used was in that count.
-  const recounted = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
-    .whereRaw("metadata->>'stockUnchanged' = ?", [RECOUNTED.stockUnchanged]).first('id');
-  if (!movements.length) return { ids: [], stockHold: recounted ? RECOUNTED : null };
+  // Once held for a count, held for good, taken off and put back included: what this visit used was in that count.
+  const undo = await trx('product_inventory_movements').where({ service_record_id: record.id, product_id: row.product_id, movement_type: 'correction' })
+    .whereRaw("metadata->>'stockUnchanged' IS NOT NULL").first('metadata');
+  const held = undo ? { stockUnchanged: undo.metadata.stockUnchanged, countMovementId: undo.metadata.countMovementId, countedAt: undo.metadata.countedAt } : null;
+  if (!movements.length) return { ids: [], stockHold: held };
   const product = await trx('products_catalog').where({ id: row.product_id }).forUpdate().first();
   // A count made after the visit already has the right total: nothing goes back.
-  const hold = await countedSince(trx, { svc, record }, product.id, movements);
+  const hold = held || await countedSince(trx, { svc, record }, product.id, movements);
   let stock = numberOrNull(product.inventory_on_hand);
   const each = movements.map((movement) => {
     const took = Number(movement.stock_before) - Number(movement.stock_after);
     return hold || stock == null || !took ? 0 : convertInventoryQuantity(took, movement.unit, product.inventory_unit || movement.unit, { unitWeightOz: product.unit_weight_oz });
   });
-  const stockHold = recounted || each.includes(null) ? RECOUNTED : hold;
+  const stockHold = each.includes(null) ? RECOUNTED : hold;
   const backs = stockHold ? each.map(() => 0) : each;
   for (const [index, movement] of movements.entries()) {
     const back = backs[index];
