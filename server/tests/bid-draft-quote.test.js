@@ -72,6 +72,12 @@ test('one-time work alone comes in with no price, and only lawn and tree work is
   expect(draft.warnings).toEqual(['Type the price for Mole cricket treatment, 42 acres.', 'Type the price for Termite pre-treatment, Building 3.']);
 });
 
+test('a saved one-time line keeps the service its tax rule follows, and never as the cost family', () => {
+  const { normalizeCorrectiveWork } = require('../services/estimate-proposal');
+  const [saved] = normalizeCorrectiveWork([{ family: 'lawn', label: 'Mole cricket treatment', amount: 500 }]);
+  expect(saved).toMatchObject({ family: 'lawn', service: null });
+});
+
 test('a bid quote someone priced in the estimator is read like any other estimate', async () => {
   const services = [{ service: 'commercial_lawn', name: 'Commercial Turf Treatment Program', visitsPerYear: 8, annual: 1200 }];
   const draft = await require('../services/estimate-proposal-generate').deriveProposalDraft({ id: 'e1', category: 'COMMERCIAL', estimate_data: { bidRequest: { bidId: 'b1', oneTime: [] }, result: { recurring: { services } } } });

@@ -77,7 +77,9 @@ function serviceRows(scope) {
   return sites.flatMap((site, index) => siteRows(site).map((row) => ({ ...row, site: { name: site.name || `Site ${index + 1}`, address: site.address || null } })));
 }
 
-const workLabel = ({ work, site }) => (site ? `${work}, ${site}` : work);
+// The proposal refuses a longer one. The site stays whole: it tells two lines of the same work apart.
+const MAX_LABEL = 160;
+const workLabel = ({ work, site }) => (site ? `${work.slice(0, MAX_LABEL - 2 - site.length).trim()}, ${site}` : work);
 
 function estimateRow(bid, scope, rows) {
   const sites = sitesOf(scope);

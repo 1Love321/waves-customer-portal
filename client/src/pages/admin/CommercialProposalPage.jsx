@@ -701,6 +701,7 @@ function CommercialProposalEditor() {
     setCorrectiveWork((p.correctiveWork || []).map((w) => ({
       id: w.id || crypto.randomUUID(),
       ...(w.service ? { service: w.service } : {}),
+      family: w.family,
       ...(w.originalRequestedService ? { originalRequestedService: w.originalRequestedService } : {}),
       label: w.label || '',
       amount: w.amount ?? 0,
@@ -1286,6 +1287,7 @@ function CommercialProposalEditor() {
       .map((w) => ({
         ...(w.id ? { id: w.id } : {}),
         ...(w.service ? { service: w.service } : {}),
+        family: w.family,
         ...(w.originalRequestedService ? { originalRequestedService: w.originalRequestedService } : {}),
         label: w.label.trim(),
         amount: Number(w.amount) || 0,

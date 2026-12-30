@@ -125,6 +125,14 @@ const RESULT = { documents: [{ name: 'rfq.pdf', pages: 3, attachment_ids: [] }],
     expect(quote.estimate_data).toMatchObject({ requiresCustomQuote: true, bidRequest: { oneTime: [{ family: 'lawn', label: 'Mole cricket treatment, 42 acres' }] } });
   });
 
+  test('a long one-time description is cut to what the proposal saves, and keeps its site', async () => {
+    readDocuments.mockResolvedValue({ ...RESULT, scope: { ...ONE_TIME, one_time: [{ family: 'termite', work: 'w'.repeat(120), site: 's'.repeat(99) }] } });
+    await start();
+    await until('ready');
+    const { label } = (await mockPg('estimates').where({ id: (await bid()).estimate_id }).first()).estimate_data.bidRequest.oneTime[0];
+    expect(label).toBe(`${'w'.repeat(59)}, ${'s'.repeat(99)}`);
+  });
+
   test('no quote starts on a decided bid or when none of our work is asked for', async () => {
     readDocuments.mockResolvedValue({ ...RESULT, scope: { ...ONE_TIME, one_time: [] } });
     await start();
