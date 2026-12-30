@@ -74,12 +74,18 @@ describe('visit gear', () => {
     expect(keys('Waves Assessment')).toEqual([]);
   });
 
-  test('a bait station visit brings its own tools and leaves the moisture meter, which an inspection still brings', () => {
+  test('a bait station visit brings its own tools and leaves the moisture meter, and an inspection asks for one only when the checklist does', () => {
     const required = [tool('bait_station_key'), tool('flashlight'), tool('moisture_meter')];
     const bait = keys('Termite Bait Station Service', { required });
     expect(bait).not.toContain('moisture_meter');
     expect(bait).toEqual(expect.arrayContaining(['bait_station_key', 'flashlight', 'probe', 'station_drill', 'auger', 'tape_measure', 'marking_flags', 'treatment_sticker', 'gloves', 'safety_glasses']));
     expect(keys('Termite Inspection', { required })).toContain('moisture_meter');
+    expect(keys('Termite Inspection')).not.toContain('moisture_meter');
+  });
+
+  test('a termite inspection brings what its card lists, and no moisture meter even when the checklist names one', () => {
+    const gear = gearFor({ services: [{ name: 'Termite Inspection Service', serviceKey: 'termite_inspection' }], required: [[tool('moisture_meter')]], products: [] });
+    expect(gear.map(({ key }) => key)).toEqual(['flashlight', 'screwdriver', 'headlamp', 'ladder', 'gloves', 'wdo_notice']);
   });
 
   test('a Brief pictures the go-to traps and sealing materials, and leaves the rest of the gear to Truck', async () => {
@@ -242,9 +248,13 @@ describe('visit gear', () => {
     expect(await gearForCard({ facts: { serviceId: 'v', serviceType: 'Mosquito Barrier Treatment' }, procedure: { programKey: 'mosquito', visitNumber: 1 }, products: [use({ name: 'Sample' }, { sprayers: ['mist_blower_3_7_gal'] })], conn })).toEqual([]);
   });
 
+  test('a trenching visit brings the spade, tape, flags, sticker and green gloves its card lists', () => {
+    const gear = gearFor({ services: [{ name: 'Termite Trenching Service', serviceKey: 'termite_trenching' }], required: [[]], products: [] });
+    expect(gear.map(({ key }) => key)).toEqual(['trenching_spade', 'tape_measure', 'marking_flags', 'treatment_sticker', 'nitrile_gloves_14', 'safety_glasses', 'spill_kit']);
+  });
   test('a termite foam visit brings what its card lists', () => {
     const gear = gearFor({ services: [{ name: 'Termite Spot Treatment Service', serviceKey: 'termite_spot_treatment' }], required: [[]], products: [] });
-    expect(gear.map(({ key }) => key)).toEqual(['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', 'flashlight', 'probe', 'moisture_meter', 'gloves', 'safety_glasses', 'treatment_sticker']);
+    expect(gear.map(({ key }) => key)).toEqual(['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', 'flashlight', 'probe', 'gloves', 'safety_glasses', 'treatment_sticker']);
   });
 
   test('a bed bug Brief leaves its own equipment to its card, and Truck lists it, the encasements only if bought', async () => {
