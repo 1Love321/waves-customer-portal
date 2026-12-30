@@ -72,6 +72,15 @@ describe('the schedule a service counts for', () => {
     expect(picker()).toHaveValue(id);
   });
 
+  it('stays None on an entry logged since names were matched, and fills one logged before', () => {
+    const open = (created_at) => render(<MaintenanceForm equipmentId="eq-1" schedules={schedules} record={{ ...saved, created_at }} onDone={vi.fn()} />);
+    const { unmount } = open('2026-12-31T15:00:00.000Z');
+    expect(picker()).toHaveValue('');
+    unmount();
+    open('2026-12-30T02:52:15.239Z');
+    expect(picker()).toHaveValue('s3');
+  });
+
   it('is sent with the entry, and None picked by a person stands', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
     vi.stubGlobal('fetch', fetchMock);

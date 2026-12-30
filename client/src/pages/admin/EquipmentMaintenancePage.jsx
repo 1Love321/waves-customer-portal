@@ -655,11 +655,15 @@ const NEW_ENTRY = {
   scheduleId: undefined, maintenanceType: "scheduled", taskName: "", description: "", performedBy: "", vendorName: "", milesAtService: "", hoursAtService: "",
   partsCost: "0", laborCost: "0", vendorCost: "0", downtimeHours: "0", followUpNeeded: false, followUpNotes: "", followUpDate: "", warrantyClaim: false,
 };
+// Entries logged before this day were never matched to a schedule by name. In one logged since, no
+// schedule means a person picked None, so it opens as None.
+const MATCHED_SINCE = "2026-12-31";
 // The form's fields for a saved entry, or for a new one.
 const entryForm = record => {
   if (!record) return { ...NEW_ENTRY, performedAt: etDateString() };
   const saved = Object.keys(NEW_ENTRY).map(key => [key, record[key.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`)] ?? NEW_ENTRY[key]]);
   const form = Object.fromEntries(saved);
+  if (record.created_at && etDateString(new Date(record.created_at)) >= MATCHED_SINCE) form.scheduleId ??= "";
   return { ...form, performedAt: etDateString(new Date(record.performed_at)), followUpDate: String(form.followUpDate).slice(0, 10) };
 };
 // What a save sends: a blank text or reading is nothing, a blank cost is zero.
