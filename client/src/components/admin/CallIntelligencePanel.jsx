@@ -494,7 +494,7 @@ function CallIntelligencePanel({ callId, onJumpToQuote, onPlayAt, onCallChanged,
                         {c.status !== "open" && (
                           <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act("reopen", () => patchCommitment(c.id, { action: "reopen" }))}>Reopen</Button>
                         )}
-                        <Button size="sm" variant="primary" disabled={!!busy} onClick={() => setEditing({ id: c.id, description: c.description, due_at: etDatetimeLocalValue(c.due_at) })}>Edit</Button>
+                        {!c.owner_only && <Button size="sm" variant="primary" disabled={!!busy} onClick={() => setEditing({ id: c.id, description: c.description, due_at: etDatetimeLocalValue(c.due_at) })}>Edit</Button>}
                       </div>
                     )}
                   </li>
