@@ -84,14 +84,20 @@ function readInput(input) {
 const activeServices = (conn) => conn('services').where({ is_active: true }).whereRaw('COALESCE(is_archived, false) = false')
   .select('id', 'service_key', 'name', 'billing_type', 'pricing_type', 'base_price', 'default_duration_minutes');
 
+// Without the services retired for new sales, unless this customer is still on that plan (the Schedule save's own rule).
+async function sellable(rows, customerId) {
+  const retired = await require('../service-library').retiredServicesNotHeldBy({ customerId, serviceIds: rows.map((r) => r.id) });
+  return rows.filter((r) => !retired.some((gone) => gone.service_key === r.service_key));
+}
+
 // One active catalog service: by id, or by its whole name. A near name is offered, never picked.
-async function findService({ serviceId, serviceName }) {
+async function findService({ serviceId, serviceName }, customerId) {
   const active = () => activeServices(db).orderBy('name');
-  const rows = serviceId ? await active().where({ id: serviceId }) : await active().whereRaw('LOWER(TRIM(name)) = ?', [serviceName.toLowerCase()]);
+  const rows = await sellable(await (serviceId ? active().where({ id: serviceId }) : active().whereRaw('LOWER(TRIM(name)) = ?', [serviceName.toLowerCase()])), customerId);
   if (rows.length === 1) return { service: rows[0] };
   if (rows.length > 1) return refuse(`The catalog has ${rows.length} services named "${serviceName}". Pass the service_id. Nothing was changed.`, 'service_unclear');
-  if (serviceId) return refuse('That service is not an active catalog service. Nothing was changed.', 'service_not_found');
-  const near = await active().where('name', 'ilike', `%${serviceName.replace(/[\\%_]/g, '\\$&')}%`).limit(6);
+  if (serviceId) return refuse('That service is not sold any more or is not in the catalog. Nothing was changed.', 'service_not_found');
+  const near = await sellable(await active().where('name', 'ilike', `%${serviceName.replace(/[\\%_]/g, '\\$&')}%`).limit(6), customerId);
   return refuse(`No catalog service is named exactly "${serviceName}".${near.length ? ` Close names: ${near.map((r) => r.name).join(', ')}. Ask which one.` : ''} Nothing was changed.`, 'service_not_found');
 }
 
@@ -233,7 +239,7 @@ async function buildPlan(input) {
   const { row, customer } = visit;
   const stopped = visitRefusal(row);
   if (stopped) return stopped;
-  const found = await findService(read);
+  const found = await findService(read, customer.id);
   if (found.error) return found;
   const { service } = found;
   if (alreadyOn(visit, service)) return onSchedule(`${service.name} is already on that visit.`, 'service_already_on_visit');
@@ -256,7 +262,7 @@ async function pricedPlan({ visit, service, price, billing }) {
   if (held) return held;
   const bills = await findEarlierBills(db, { customer, payerId: billing.payer?.id || null, scheduledServiceId: row.id });
   // What finishing the visit would do, by the completion's own rules (read only): true, false, or null when it cannot tell.
-  const { will_invoice: billsItself = null } = await require('../closeout-bill-preview').previewCloseoutBill(row.id);
+  const { will_invoice: billsItself = null, setup_fee: setupFee } = await require('../closeout-bill-preview').previewCloseoutBill(row.id);
   const preview = {
     preview: true,
     appointment_id: String(row.id),
@@ -265,7 +271,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     visit: { date: dateOnly(row.scheduled_date), start: row.window_start ? String(row.window_start).slice(0, 5) : null, address: visitAddress(visit), services: [row.service_type, ...addons.map((a) => a.service_name)].map(text).filter(Boolean) },
     added_service: total.lineName, // the name the save stores, which a misting refill makes from its solution
     added_price: dollars(price.cents),
-    price_source: price.given ? 'operator' : 'catalog',
+    price_source: price.given ? 'request' : 'catalog',
     catalog_price: price.catalogCents == null ? null : dollars(price.catalogCents),
     old_total: dollars(toCents(row.estimated_price)),
     new_total: dollars(total.newCents),
@@ -274,6 +280,7 @@ async function pricedPlan({ visit, service, price, billing }) {
     under_way: !['pending', 'confirmed'].includes(text(row.status).toLowerCase()) || !['scheduled', null, undefined].includes(row.track_state),
     billed_to: billing.payer?.name || null,
     bills_itself: billsItself,
+    setup_fee_too: Number(setupFee?.rides_on_this_invoice) > 0 ? dollars(toCents(setupFee.rides_on_this_invoice)) : null,
     also_booked: await ownVisits(row, service),
     earlier_bills: earlierBillLines(bills).map((line) => line.text),
     customer_message: NO_MESSAGE,
@@ -283,6 +290,12 @@ async function pricedPlan({ visit, service, price, billing }) {
   return { ...preview, _version: crypto.createHash('sha256').update(JSON.stringify(pins)).digest('hex'), _save: saved };
 }
 
+// Where the price came from. One that is not the catalog's was passed in by the model, so the card asks for a look at it.
+function priceWords(p) {
+  if (p.price_source === 'catalog' || p.catalog_price === p.added_price) return 'the catalog price';
+  return `check this price: ${p.catalog_price ? `the catalog price is ${p.catalog_price}` : 'the catalog has no set price for it'}`;
+}
+
 function cardLines(p) {
   const v = p.visit;
   const line = (kind, words) => ({ kind, text: words });
@@ -290,9 +303,10 @@ function cardLines(p) {
   return [
     line('customer', `Visit: ${p.customer_name}, ${v.date}${v.start ? ` at ${v.start}` : ''}, ${v.address}`),
     line('operational', `Already on it: ${v.services.join(', ')}`),
-    line('billing', `Add ${p.added_service} for ${p.added_price} (${p.price_source === 'catalog' ? 'the catalog price' : `the price you gave${p.catalog_price && p.catalog_price !== p.added_price ? `; the catalog price is ${p.catalog_price}` : ''}`})`),
+    line('billing', `Add ${p.added_service} for ${p.added_price} (${priceWords(p)})`),
     line('billing', `Visit total: ${p.old_total} → ${p.new_total}, before any tax`),
     ...(discounted ? [line('billing', `The visit's own discount applies to it too, so the total goes up by ${p.total_goes_up_by}.`)] : []),
+    ...(p.setup_fee_too ? [line('billing', `A setup fee of ${p.setup_fee_too} is waiting on this plan. It is billed with this visit, on top of the new total.`)] : []),
     ...(p.billed_to ? [line('billing', `This visit bills ${p.billed_to}, not the customer.`)] : []),
     ...(p.bills_itself === false ? [line('billing', 'Finishing this visit does not make an invoice on its own. Bill it by hand afterwards.')] : []),
     ...(p.bills_itself === null ? [line('billing', 'It is not certain that finishing this visit makes the invoice on its own. Check the bill afterwards.')] : []),

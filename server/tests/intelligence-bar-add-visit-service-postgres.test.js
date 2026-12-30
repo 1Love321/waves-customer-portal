@@ -57,8 +57,9 @@ postgres('add_visit_service on real Postgres', () => {
   test('the card shows the old and new total and writes nothing; Confirm adds the one line, once', async () => {
     const v = await booked();
     const card = await run(v);
-    expect(card).toMatchObject({ preview: true, old_total: '$120.00', new_total: '$215.00', added_price: '$95.00', price_source: 'operator' });
+    expect(card).toMatchObject({ preview: true, old_total: '$120.00', new_total: '$215.00', added_price: '$95.00', price_source: 'request' });
     expect(words(card)).toMatch(/Visit total: \$120\.00 → \$215\.00, before any tax/);
+    expect(words(card)).toMatch(/for \$95\.00 \(check this price: the catalog has no set price for it\)/);
     expect(words(card)).toMatch(/Nothing is sent, charged or billed now/);
     expect(await stored(v)).toEqual(PLAIN);
     expect(await run(v, {}, card)).toMatchObject({ success: true, old_total: '$120.00', new_total: '$215.00' });
@@ -73,7 +74,7 @@ postgres('add_visit_service on real Postgres', () => {
     expect(await run(v, { price: undefined })).toMatchObject({ code: 'price_needed' });
     const card = await run(v, { service_id: undefined, service_name: ` ${fixed.name.toUpperCase()} `, price: undefined });
     expect(card).toMatchObject({ added_service: fixed.name, new_total: '$180.00', price_source: 'catalog' });
-    expect(words(await run(v, { service_id: fixed.id, price: 50 }))).toMatch(/the price you gave; the catalog price is \$60\.00/);
+    expect(words(await run(v, { service_id: fixed.id, price: 50 }))).toMatch(/check this price: the catalog price is \$60\.00/);
     for (const price of [0, -5, 10.005, 20000, '95', null]) expect(await run(v, { price })).toMatchObject({ code: 'invalid_input' });
     expect(await run(v, { service_id: undefined, service_name: nest.name.slice(0, -2) })).toMatchObject({ code: 'service_not_found', error: expect.stringContaining(nest.name) });
     expect(await stored(v)).toEqual(PLAIN);
@@ -211,6 +212,23 @@ postgres('add_visit_service on real Postgres', () => {
     const sure = await run(await booked());
     expect(sure).toMatchObject({ bills_itself: true });
     expect(words(sure)).not.toMatch(/on its own/);
+  });
+
+  test('a setup fee waiting on the plan is shown apart from the new total', async () => {
+    const v = await booked({ is_recurring: true, pending_setup_fee: 50 });
+    const card = await run(v);
+    expect(card).toMatchObject({ new_total: '$215.00', setup_fee_too: '$50.00' });
+    expect(words(card)).toMatch(/A setup fee of \$50\.00 is waiting on this plan\. It is billed with this visit, on top of the new total/);
+  });
+
+  test('a service retired for new sales is not offered or added', async () => {
+    const { retiredSaleServiceKeys } = require('../services/pricing-engine/retired-sale-catalog');
+    const retired = await db('services').whereIn('service_key', [...retiredSaleServiceKeys()]).where({ is_active: true }).first();
+    const v = await booked();
+    expect(await run(v, { service_id: retired.id })).toMatchObject({ code: 'service_not_found' });
+    const byName = await run(v, { service_id: undefined, service_name: retired.name });
+    expect(byName).toMatchObject({ code: 'service_not_found' });
+    expect(byName.error).not.toMatch(/Close names/);
   });
 
   test('a warning the Schedule save gives is passed on', async () => {
