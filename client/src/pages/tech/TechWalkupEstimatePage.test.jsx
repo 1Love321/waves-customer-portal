@@ -168,7 +168,7 @@ describe('TechWalkupEstimatePage', () => {
     const manualDiscount = { source: 'legacy_custom', type: 'PERCENT', value: 10, internalReason: 'why' };
     const linePriceOverrides = { pest_control: { raiseAmount: 10, reason: 'why' } };
     const calculate = { profile: {}, selectedServices: ['PEST'], options: { manualDiscount, linePriceOverrides }, operatorSetupFeeWaiver: { waiveSetupFee: true, internalReason: 'why' } };
-    const save = { estimateData: { engineRequest: calculate, inputs: { billByInvoice: true }, firstVisitDiscount: { amount: 50 }, result: { x: 1 } }, monthlyTotal: 1, priceChangeReason: 'gone' };
+    const save = { estimateData: { engineRequest: calculate, inputs: { billByInvoice: true }, firstVisitDiscount: { amount: 50 }, result: { x: 1 } }, monthlyTotal: 1, priceChangeReason: 'gone', acknowledgeEngineReview: true };
     for (const intake of [CLIENT, { intakeId: 'intake-1' }]) {
       const transport = createEstimateTransport({ intakeId: intake.intakeId, intake });
       expect([transport.canRaisePrices, transport.canDiscount, transport.isAdminOperator(() => true)]).toEqual([Boolean(intake.clientEstimate), Boolean(intake.clientEstimate), false]);
@@ -177,7 +177,7 @@ describe('TechWalkupEstimatePage', () => {
     }
     const [clientCalc, clientSave, walkupCalc, walkupSave] = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
     expect(clientCalc).toMatchObject({ options: { manualDiscount, linePriceOverrides }, operatorSetupFeeWaiver: { waiveSetupFee: true } });
-    expect(clientSave).toMatchObject({ priceChangeReason: 'gone', estimateData: { firstVisitDiscount: { amount: 50 }, inputs: { billByInvoice: false } } });
+    expect(clientSave).toMatchObject({ priceChangeReason: 'gone', acknowledgeEngineReview: true, estimateData: { firstVisitDiscount: { amount: 50 }, inputs: { billByInvoice: false } } });
     expect(clientSave.monthlyTotal).toBeUndefined();
     expect(clientSave.estimateData.result).toBeUndefined();
     for (const body of [walkupCalc, walkupSave]) expect(JSON.stringify(body)).not.toMatch(/why|gone|raiseAmount|"amount"/);

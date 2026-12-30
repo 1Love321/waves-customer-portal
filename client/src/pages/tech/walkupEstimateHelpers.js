@@ -82,7 +82,9 @@ function clientSavePayload(payload) {
   const { estimateData: _estimateData, ...rest } = sanitizeWalkupSavePayload(payload);
   return {
     ...rest,
-    ...(payload.priceChangeReason ? { priceChangeReason: payload.priceChangeReason } : {}),
+    // What the technician answered when the server asked (SAVE_QUESTIONS). JSON leaves out one that was not asked.
+    priceChangeReason: payload.priceChangeReason,
+    acknowledgeEngineReview: payload.acknowledgeEngineReview,
     estimateData: { engineRequest: engineRequest || null, inputs: { ...inputs, billByInvoice: false }, operatorPriceAdjustment, firstVisitDiscount },
   };
 }

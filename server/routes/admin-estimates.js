@@ -3184,7 +3184,7 @@ async function assertReviewedEstimateGroup(database, estimate, expectedVersions)
   }
 }
 
-async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null, homesReviewed } = {}) {
+async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false, autoSend = false, reviewedEditVersion = null, reviewedGroupVersions = null, homesReviewed, serverPricesOnly } = {}) {
   // Mid-send check, sibling enumeration, and the claims run in ONE
   // transaction under a group-scoped advisory xact lock (codex #3244 r8):
   // without it, two overlapping immediate sends of different members could
@@ -3330,7 +3330,7 @@ async function claimGroupSiblingsForPublish(estimate, { callerPreClaimed = false
         // between loses the race here.
         .modify((q) => {
           if (autoSend) q.whereRaw(SERVER_PRICING_AUTHORITY_SQL);
-          else if (gatedSendAuthorityPredicateApplies()) q.whereRaw(GATED_SEND_AUTHORITY_SQL);
+          else if ([serverPricesOnly, gatedSendAuthorityPredicateApplies()].includes(true)) q.whereRaw(GATED_SEND_AUTHORITY_SQL);
         })
         .update({ status: 'sending', updated_at: trx.fn.now() });
       if (won) claimed.push(sibling);
@@ -3817,7 +3817,7 @@ async function sendEstimateNowInner(estimate, sendMethod, options, deliveryClaim
       callerPreClaimed: options.callerPreClaimed === true,
       autoSend: options.autoSend === true,
       reviewedEditVersion: options.reviewedEditVersion,
-      reviewedGroupVersions: options.reviewedGroupVersions, homesReviewed: options.homesReviewed,
+      reviewedGroupVersions: options.reviewedGroupVersions, homesReviewed: options.homesReviewed, serverPricesOnly: options.serverPricesOnly,
     });
     claimedGroupSiblings = groupClaim.claimed;
     estimate = groupClaim.anchor;

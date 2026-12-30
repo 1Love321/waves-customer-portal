@@ -463,6 +463,19 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
     expect(delivered.mock.calls[0][2]).toMatchObject({ homesReviewed: true, reviewedGroupVersions: group.versions });
   });
 
+  test("a home with a price the server never worked out keeps the group from going, here and under the sender's lock", async () => {
+    const { est, other } = await twoHomes(null, { pricing_authority: 'CLIENT_FALLBACK' });
+    const body = async () => ({ expectedEditVersion: await versionOf(est.id), groupVersions: (await call(`/intakes/estimate-${est.id}`)).body.group.versions });
+    const refused = await send(`estimate-${est.id}`, await body()).catch((err) => err);
+    expect(refused).toMatchObject({ status: 409, code: 'ESTIMATE_PRICE_OLD' });
+    expect(refused.message).toMatch(/99 Other Street/);
+    await trx('estimates').whereIn('id', [est.id, other.id]).update({ updated_at: new Date() });
+    const { executeEstimateSend } = require('../routes/admin-estimates');
+    const late = await executeEstimateSend({ database: trx, estimateId: est.id, technicianId: mockStaff.id, body: { ...(await body()), sendMethod: 'sms', idempotencyKey: randomUUID() }, extraSendOptions: { techEstimateSend: {}, serverPricesOnly: true } });
+    expect(late.status).toBe(409);
+    expect(mockText).not.toHaveBeenCalled();
+  });
+
   test("another home's palms are counted on its own estimate, and the technician is told which", async () => {
     const palms = { lineItems: [{ service: 'tree_shrub', palmCountFromLookup: true, palmCount: 6 }] };
     const { est } = await twoHomes(null, { estimate_data: JSON.stringify({ ...quote(), engineResult: palms }) });
@@ -740,21 +753,65 @@ postgres("a technician's clients' estimates against migrated PostgreSQL", () => 
   };
   const oneTime = async (est) => Number((await stored(est.id)).onetime_total);
 
+  const sized = (services) => { const data = quote(2000, services); Object.assign(data.engineRequest.profile, { measuredTurfSf: 4000, estimatedTurfSf: 4000 }); return data; };
+  // What the page posts when the technician opens an estimate and saves it as it is.
+  async function asOpened(est, services) {
+    const { body } = await call(`/intakes/estimate-${est.id}/estimates/${est.id}/edit-source`);
+    const form = body.inputs || body.draftPriceFields;
+    const data = sized(services);
+    Object.assign(data.inputs, form);
+    if (Object.keys(form.linePriceOverrides).length) data.engineRequest.options.linePriceOverrides = form.linePriceOverrides;
+    if (Number(form.manualDiscountValue) > 0) data.engineRequest.options.manualDiscount = { source: 'legacy_custom', type: form.manualDiscountType, value: Number(form.manualDiscountValue), label: form.manualDiscountLabel, internalReason: form.manualDiscountInternalReason };
+    if (form.waiveWaveGuardSetupFee) data.operatorPriceAdjustment = { waiveSetupFee: true, internalReason: form.waiveWaveGuardSetupFeeReason };
+    if (Number(form.firstVisitDiscountAmount) > 0) data.firstVisitDiscount = { amount: Number(form.firstVisitDiscountAmount), label: form.firstVisitDiscountLabel, internalReason: form.firstVisitDiscountReason };
+    return data;
+  }
+  const office = { type: 'PERCENT', label: 'Office deal', internalReason: 'office reason' };
+  const HELD = {
+    'a discount': [['PEST'], (data) => { data.engineRequest.options.manualDiscount = { ...office, source: 'legacy_custom', value: 10 }; }],
+    'a retired discount from the list': [['PEST'], (data) => { data.engineRequest.options.manualDiscount = { ...office, source: 'catalog_preset', presetKey: 'gone_2025', value: 15 }; }],
+    'a lawn discount the office let go under the floor': [['LAWN'], (data) => { data.engineRequest.options.manualDiscount = { ...office, source: 'legacy_custom', value: 60, floorBreachAcknowledged: true }; }],
+    'a free service': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.serviceSpecificDiscounts = [{ service: 'one_time_pest', discountType: 'free_service', label: 'Free visit' }]; }],
+    'a credit for part of a service': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.serviceSpecificDiscounts = [{ service: 'one_time_pest', requestedAmount: 40, label: '$40 credit' }]; }],
+    'a raise': [['PEST'], (data) => { data.engineRequest.options.linePriceOverrides = { pest_control: { raiseAmount: 12, reason: 'office reason' } }; }],
+    'a set price': [['PEST', 'OT_PEST'], (data) => { data.engineRequest.options.linePriceOverrides = { one_time_pest: 50 }; }],
+    'a waived setup fee': [['PEST'], (data) => { data.operatorPriceAdjustment = { waiveSetupFee: true, internalReason: 'office reason' }; }],
+    'money off the first visit': [['PEST'], (data) => { data.firstVisitDiscount = { amount: 25, label: 'First visit', internalReason: 'office reason' }; }],
+  };
+  const totals = async (est) => { const row = await stored(est.id); return [row.monthly_total, row.annual_total, row.onetime_total].map(Number); };
+  const discountsOnly = ['a discount', 'a retired discount from the list', 'a lawn discount the office let go under the floor', 'a free service', 'a credit for part of a service'];
+
   test.each([
-    ['its request', (data, credit) => { data.engineRequest.options.serviceSpecificDiscounts = [credit]; }],
-    ['an AI draft', (data, credit) => { data.engineInputs = { serviceSpecificDiscounts: [credit] }; }],
-    ['its priced result', (data, credit) => { data.engineResult.summary.serviceSpecificDiscounts = [{ ...credit, amount: 1, requestedAmount: 1, capped: true }]; }],
-    ['its page totals', (data, credit) => { data.result = { totals: { serviceSpecificDiscounts: [{ ...credit, amount: 1, requestedAmount: 1 }] } }; }],
-  ])("a free service held in %s stays free after a technician's save", async (_label, hold) => {
-    const est = await priced(withCallback());
-    const full = await oneTime(est);
-    await setStored(est, (data) => hold(data, { service: 'one_time_pest', discountType: 'free_service', label: 'Free visit' }));
-    expect((await save(est, withCallback())).status).toBe(200);
-    const row = await stored(est.id);
-    expect(row.estimate_data.engineRequest.options.serviceSpecificDiscounts).toEqual([expect.objectContaining({ service: 'one_time_pest', label: 'Free visit' })]);
-    expect(Number(row.onetime_total)).toBeLessThan(full);
-    expect(row.estimate_data.engineResult.summary.serviceSpecificDiscounts[0].amount).toBeGreaterThan(1);
+    ...Object.keys(HELD).map((name) => [name, 'the request', () => {}]),
+    ...discountsOnly.map((name) => [name, 'the priced result alone', (data) => { delete data.engineRequest.options.manualDiscount; delete data.engineRequest.options.serviceSpecificDiscounts; data.inputs = quote().inputs; }]),
+    ...discountsOnly.map((name) => [name, 'an AI draft with no form', (data) => { delete data.engineRequest; delete data.inputs; }]),
+  ])('%s held in %s: the technician opens it, saves it as it is, and the price does not move', async (name, _where, strip) => {
+    const [services, hold] = HELD[name];
+    const est = await priced(sized(services));
+    const plain = await totals(est);
+    // The office's own save, so the prices on file are real ones.
+    await setStored(est, hold);
+    const { estimate_data: held } = await stored(est.id);
+    const { saveWalkupEstimate } = require('../services/tech-walkup-estimates');
+    await saveWalkupEstimate({ database: trx, intakeId: `estimate-${est.id}`, estimateId: est.id, technician: { ...mockStaff, role: 'admin' }, isAdmin: true,
+      body: { expectedEditVersion: await versionOf(est.id), estimateData: { engineRequest: held.engineRequest, inputs: held.inputs, operatorPriceAdjustment: held.operatorPriceAdjustment, firstVisitDiscount: held.firstVisitDiscount } } });
+    const before = await totals(est);
+    if (name !== 'money off the first visit') expect(before).not.toEqual(plain);
+    await setStored(est, strip);
+    const saved = await save(est, await asOpened(est, services));
+    expect([saved.status, saved.body.error]).toEqual([200, undefined]);
+    expect(await totals(est)).toEqual(before);
     expect(await notices()).toEqual([]);
+  });
+
+  test('the notice reads each price from its own estimate when the home changes size too', async () => {
+    const est = await priced(raise(10, 'Big yard'));
+    const visit = async () => (await stored(est.id)).estimate_data.engineResult.lineItems.find((line) => line.service === 'pest_control').perApp;
+    const from = await visit();
+    expect((await save(est, quote(4200), { priceChangeReason: 'Measured again' })).status).toBe(200);
+    const to = await visit();
+    expect(to).not.toBeCloseTo(from - 10, 2);
+    expect(detailOf((await notices())[0])).toContain(`Pest control $${from.toFixed(2)} to $${to.toFixed(2)} a visit. Reason: Measured again`);
   });
 
   test.each([50, '50'])('an older set price (%p) under ours stays, and taking it off needs a reason and tells the owner', async (held) => {

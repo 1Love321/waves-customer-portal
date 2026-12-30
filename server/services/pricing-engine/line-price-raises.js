@@ -362,15 +362,14 @@ function summarizeRaisedLineItem(item) {
   };
 }
 
-// An older set price can be under ours: `over: -Infinity` lists those too.
-function extractAppliedRaisesFromEngine(rawEngineResult, { over = 0 } = {}) {
+function extractAppliedRaisesFromEngine(rawEngineResult) {
   const raises = [];
   for (const item of Array.isArray(rawEngineResult?.lineItems) ? rawEngineResult.lineItems : []) {
     if (item?.priceRaised === true) {
       raises.push(summarizeRaisedLineItem(item));
     } else if (item?.priceOverridden === true) {
       const s = summarizeRaisedLineItem(item);
-      if (s.raiseAmount > over) raises.push(s);
+      if (s.raiseAmount > 0) raises.push(s);
     }
     if (item?.installation?.priceRaised === true) {
       raises.push({

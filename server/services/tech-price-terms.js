@@ -5,7 +5,7 @@
  * office set stays as it was saved: the technician's copy is dropped and the saved one put back.
  */
 const { ENGINE_PRICE_ADJUSTMENT_KEYS, sanitizePersistedEstimateDataForDisallowedAdjustments } = require('./pricing-engine/operator-price-adjustments');
-const { storedLinePriceOverridesOf, normalizeOverridesMap, extractAppliedRaisesFromEngine } = require('./pricing-engine/line-price-raises');
+const { storedLinePriceOverridesOf, normalizeOverridesMap, resolveRecurringPerApp } = require('./pricing-engine/line-price-raises');
 
 // Stands in for a reason the office wrote for itself. Sent back with an unchanged price, it means the saved reason.
 const REASON_ON_FILE = 'Already on this estimate';
@@ -28,9 +28,15 @@ function controls() {
 
 const DISCOUNT_FIELDS = ['source', 'type', 'value', 'label', 'internalReason', 'presetId', 'presetKey', 'catalogName', 'catalogCategory', 'eligibility', 'eligibilityConfirmed', 'floorBreachAcknowledged', 'stack', 'warnings'];
 
-function discountFrom(candidates) {
+function discountFrom(candidates, data) {
   const found = candidates.find((one) => isObj(one) && ['PERCENT', 'FIXED'].includes(one.type) && Number(one.value) > 0);
-  return found ? Object.fromEntries(DISCOUNT_FIELDS.filter((key) => found[key] !== undefined).map((key) => [key, found[key]])) : null;
+  if (!found) return null;
+  // A price the office let go under the floor stays there. Only the priced result says so.
+  const { storedFloorBreachAcknowledged } = require('./estimate-manual-discount-replay');
+  return {
+    ...Object.fromEntries(DISCOUNT_FIELDS.filter((key) => found[key] !== undefined).map((key) => [key, found[key]])),
+    ...(candidates.some((one) => isObj(one) && storedFloorBreachAcknowledged(data, one)) ? { floorBreachAcknowledged: true } : {}),
+  };
 }
 
 // Read as the pricing engine reads them: an older estimate holds a bare number.
@@ -40,14 +46,19 @@ function raisesFrom(raw) {
   )));
 }
 
-// A credit on one service, where this estimate holds it. One kept only with the priced result is given again for the
-// service it covered, at whatever that service now costs.
+// A credit on one service, where this estimate holds it. One kept only with the priced result is given again: a free
+// service at whatever it now costs, any other for the dollars it was.
 function creditsOf(data) {
   const lists = (from) => [from?.serviceSpecificDiscounts, from?.serviceSpecificCredits];
   const held = (all) => all.find((list) => Array.isArray(list) && list.length);
   const priced = held([data.engineResult?.summary, data.result, data.result?.totals].flatMap(lists)) || [];
+  const free = (service) => {
+    const rows = (data.engineResult?.lineItems || []).filter((line) => line?.service === service);
+    return rows.length > 0 && rows.every((line) => line.serviceSpecificDiscountApplied === true);
+  };
   return held([data.engineRequest?.options, data.engineInputs].flatMap(lists))
-    || priced.filter((credit) => Number(credit?.amount) > 0).map(({ amount: _a, requestedAmount: _r, capped: _c, capReason: _cr, serviceLineId: _s, ...credit }) => credit);
+    || priced.filter((credit) => Number(credit?.amount) > 0)
+      .map(({ amount, requestedAmount: _r, capped: _c, capReason: _cr, serviceLineId: _s, ...credit }) => ({ ...credit, ...(free(credit.service) ? {} : { requestedAmount: amount }) }));
 }
 
 // What the office reviews an AI draft by. It stays flagged after a technician's save, until somebody checks it at the send.
@@ -76,8 +87,8 @@ function termsOf(data = {}) {
     discount: discountFrom([
       data.engineRequest?.options?.manualDiscount, data.engineInputs?.manualDiscount,
       ...require('./estimate-manual-discount-replay').storedManualDiscountCandidates(data),
-      { ...adjustment, source: 'agent_operator', type: adjustment.type === 'PERCENT' ? 'PERCENT' : 'FIXED' },
-    ]),
+      { ...adjustment, source: 'agent_operator', eligibilityConfirmed: true, type: adjustment.type === 'PERCENT' ? 'PERCENT' : 'FIXED' },
+    ], data),
     waiver: waiverFrom(data),
     firstVisit: firstVisitFrom(data.firstVisitDiscount),
   };
@@ -108,7 +119,8 @@ async function settleDiscount(database, posted, saved) {
   if (!posted) return null;
   const presetKey = posted.presetKey || null;
   const same = (other) => other && other.type === posted.type && cents(other.value) === cents(posted.value);
-  if (same(saved) && (saved.presetKey || null) === presetKey) return { ...saved, label: text(posted.label, LABEL_MAX) || saved.label };
+  // A discount that is no longer on the technician's list comes back without its key. The same amount is the same discount.
+  if (same(saved) && [null, saved.presetKey].includes(presetKey)) return { ...saved, label: text(posted.label, LABEL_MAX) || saved.label };
   if (posted.type === 'PERCENT' && Number(posted.value) > 100) throw refuse(400, 'A discount cannot be more than 100%.', 'DISCOUNT_INVALID');
   const internalReason = reasonFor(text(posted.internalReason, REASON_MAX), 'discount');
   const listed = presetKey ? await require('./pricing-engine/tech-catalog-discount').resolveCatalogDiscount(database, presetKey) : null;
@@ -226,23 +238,26 @@ async function previewRequest({ database, body: raw, saved }) {
 
 const usd = (value) => `$${(cents(value) / 100).toFixed(2)}`;
 const nameOf = (service) => String(service).replace(/_/g, ' ');
-const PER = { per_application: ' a visit', installation: ' to install' };
 
-function raiseChanges(before, after, savedData) {
-  const applied = (data) => new Map(extractAppliedRaisesFromEngine(data.engineResult, { over: -Infinity }).map((raise) => [raise.service, raise]));
-  const [old, now] = [applied(before.data), applied(after.data)];
-  const lines = (savedData.engineResult?.lineItems || []).map((line) => line?.service);
-  const onQuote = (service) => lines.includes(service === 'termite_bait_installation' ? 'termite_bait' : service);
+// What one line costs on an estimate, in the unit a set price changes. `ours`: before a set price, `set`: one is on it.
+function priceOf(data, service) {
+  const install = service === 'termite_bait_installation';
+  const line = (data.engineResult?.lineItems || []).find((item) => item?.service === (install ? 'termite_bait' : service));
+  const row = install ? line?.installation : line;
+  if (!row) return null;
+  const set = row.priceRaised === true || row.priceOverridden === true;
+  if (line.priceRaiseUnit === 'per_application' && !install) return { price: resolveRecurringPerApp(line), ours: line.enginePerApp, unit: ' a visit', set };
+  return { price: row.price ?? row.total, ours: row.enginePrice ?? row.engineTotal, unit: install ? ' to install' : '', set };
+}
+
+function raiseChanges(before, after) {
   return [...new Set([...Object.keys(before.terms.raises), ...Object.keys(after.terms.raises)])].flatMap((service) => {
     const [was, is] = [before.terms.raises[service], after.terms.raises[service]];
-    // A raise that left with its service is not a price change.
-    if ((is && sameRaise(is, was)) || !onQuote(service)) return [];
-    const line = now.get(service) || old.get(service);
-    // Nothing says what it was worth: the owner still hears that a set price went.
-    if (!line) return is ? [] : [{ text: `${nameOf(service)} back to our price`, removed: true }];
-    const from = old.get(service)?.raisedPrice ?? line.enginePrice;
-    const to = now.get(service)?.raisedPrice ?? line.enginePrice;
-    return [{ text: `${nameOf(service)} ${usd(from)} to ${usd(to)}${PER[line.unit] || ''}`, reason: is?.reason, removed: !is }];
+    const [old, now] = [priceOf(before.data, service), priceOf(after.data, service)];
+    // A set price that left with its service is not a price change, nor is one the engine never used.
+    if (!now || (is ? sameRaise(is, was) || !now.set : old?.set === false)) return [];
+    const from = old ? old.price : now.ours;
+    return [{ text: `${nameOf(service)} ${from === undefined ? 'back' : usd(from)} to ${usd(now.price)}${now.unit}`, reason: is?.reason, removed: !is }];
   });
 }
 
@@ -269,7 +284,7 @@ function changesBetween(savedBefore, savedAfter) {
   const before = { data: savedBefore, terms: termsOf(savedBefore) };
   const after = { data: savedAfter, terms: termsOf(savedAfter) };
   return [
-    ...raiseChanges(before, after, savedAfter),
+    ...raiseChanges(before, after),
     ...discountChange(before.terms.discount, after.terms.discount),
     ...(savedAfter.move ? [] : waiverChange(before.terms.waiver, after.terms.waiver)),
     ...firstVisitChange(before.terms.firstVisit, after.terms.firstVisit),

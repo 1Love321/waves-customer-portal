@@ -301,6 +301,15 @@ async function assertNotParked(homes, technician) {
   throw refuse(409, `The office sends this one. ${rang ? 'They have it on their list.' : 'Ask them to send it.'}`, 'OFFICE_SENDS');
 }
 
+// Only a price the server worked out goes out the first time from a phone. Saving an older draft gives it one.
+function assertServerPriced(homes, estimate) {
+  const { estimateReviseBlock } = require('./admin-estimate-persistence');
+  const old = homes.find((home) => home.pricing_authority !== 'SERVER' && !isLive(home) && !estimateReviseBlock(home));
+  if (!old) return;
+  const which = old.id === estimate.id ? 'This is an older price. Save the estimate' : `The price at ${old.address} is an older one. Open that home's estimate and save it`;
+  throw refuse(409, `${which}, then send it.`, 'ESTIMATE_PRICE_OLD');
+}
+
 async function assertClientSendable({ database, scope, technician, isAdmin, body, attemptKey }) {
   const { estimate } = scope;
   if (!estimate) throw refuse(400, 'Save an estimate before sending.', 'ESTIMATE_NOT_SAVED');
@@ -311,15 +320,12 @@ async function assertClientSendable({ database, scope, technician, isAdmin, body
   // The office's send checks this version again under its lock, so what passed here is what goes out.
   if (!body.expectedEditVersion || body.expectedEditVersion !== versionOf(estimate)) throw refuse(409, 'This estimate changed. Open it again before sending.', STALE);
   if (isAdmin) return;
-  // Only a price the server worked out goes out the first time from a phone. Saving an older draft gives it one.
-  if (estimate.pricing_authority !== 'SERVER' && !isLive(estimate) && !require('./admin-estimate-persistence').estimateReviseBlock(estimate)) {
-    throw refuse(409, 'This is an older price. Save the estimate, then send it.', 'ESTIMATE_PRICE_OLD');
-  }
   const homes = await groupHomes(database, estimate, { technicianId: technician.id });
   // The send checks these again under its lock.
   if (homes && JSON.stringify(groupVersions(homes)) !== JSON.stringify(body.groupVersions)) throw refuse(409, 'This goes out with more than one home. Open it again before sending.', STALE);
   const going = homes || [estimate];
   await assertNotParked(going, technician);
+  assertServerPriced(going, estimate);
   const unsent = going.filter((home) => !home.sent_at);
   assertPalmsCounted(unsent, estimate);
   assertChecked(unsent, body);
@@ -395,7 +401,7 @@ async function sendClientEstimate({ database = db, scopeId, technician, isAdmin 
       technicianId: technician.id,
       sendFn: sendEstimate,
       body: buildOfficeHandlerSendBody(channel, attemptKey, body),
-      extraSendOptions: { techEstimateSend: {}, homesReviewed: body.acknowledgeEngineReview === true },
+      extraSendOptions: { techEstimateSend: {}, serverPricesOnly: true, homesReviewed: body.acknowledgeEngineReview === true },
     }), scope.estimate);
   } catch (err) {
     // It stopped with no answer: one that may have reached the customer is the office's to check.
