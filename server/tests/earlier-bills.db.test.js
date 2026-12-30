@@ -4,6 +4,7 @@
  * to no visit, so a check by visit alone missed it. Synthetic people and addresses; everything rolls back.
  */
 const { randomUUID } = require('crypto');
+const { testPhone } = require('./helpers/test-phone');
 
 // CI's DB-gated step selects suites by this exact line (.github/workflows/tests.yml).
 const SKIP = !process.env.DATABASE_URL;
@@ -15,7 +16,7 @@ postgres('earlier bills for the same job', () => {
 
   const person = async (over) => {
     const id = randomUUID();
-    const [row] = await trx('customers').insert({ id, first_name: 'Test', last_name: `Example${id.slice(0, 6)}`, phone: `+1941555${String(Math.floor(Math.random() * 9000) + 1000)}`, ...over }).returning('*');
+    const [row] = await trx('customers').insert({ id, first_name: 'Test', last_name: `Example${id.slice(0, 6)}`, phone: testPhone(), ...over }).returning('*');
     return row;
   };
   const bill = async (customer, over = {}) => {
@@ -95,9 +96,23 @@ postgres('earlier bills for the same job', () => {
     expect(await found()).toEqual([]);
     await trx('scheduled_services').where({ id: visitId }).update({ service_address_line1: '4120 Example Heron Dr' });
     expect(await found()).toEqual([{ id, tie: 'is on another customer record and seems to name this address' }]);
+    // The same bill linked only through the visit's service record.
+    const recordId = randomUUID();
+    await trx('service_records').insert({ id: recordId, customer_id: stranger.id, scheduled_service_id: visitId, service_date: '2099-01-05', service_type: 'Pest visit', status: 'completed' });
+    await trx('invoices').where({ id }).update({ scheduled_service_id: null, service_record_id: recordId });
+    expect((await found()).map((b) => b.id)).toEqual([id]);
     // Ties by address or customer come before a bill tied only by the payer, so the five shown are the likeliest.
     const loose = await bill(manager);
     expect((await found()).map((b) => b.id)).toEqual([id, loose]);
+  });
+
+  test('the billed visit’s own address counts when the customer has since moved', async () => {
+    const visitId = randomUUID();
+    await trx('scheduled_services').insert({ id: visitId, customer_id: home.id, scheduled_date: '2099-01-05', service_type: 'Pest visit', service_address_line1: '58 Example Old Oak Ln', service_address_zip: '34205' });
+    const id = await bill(manager, { notes: 'Work at 58 Example Old Oak Lane' });
+    const tie = (list) => list.map((b) => [b.id, /name this address/.test(b.tie)]);
+    expect(tie(await found())).toEqual([[id, false]]);
+    expect(tie(await found({ scheduledServiceId: visitId }))).toEqual([[id, true]]);
   });
 
   test('north and south are different streets, and a direction left out still matches', async () => {

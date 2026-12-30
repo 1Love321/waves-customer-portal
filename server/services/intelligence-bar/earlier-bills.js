@@ -103,19 +103,23 @@ function tieOf(invoice, { customerId, payerRecordIds, neighborIds, marks }) {
 
 /**
  * @param customer the customers row (id, address_line1, zip); their saved properties are read here
+ * @param scheduledServiceId the visit being billed, if any: its own address counts too (it can be a former property)
  * @returns [{ id, number, state, cents, date, tie }], newest first, the bills tied only by the payer last
  */
-async function findEarlierBills(conn, { customer, payerId = null, exceptInvoiceIds = [] }) {
+async function findEarlierBills(conn, { customer, payerId = null, scheduledServiceId = null, exceptInvoiceIds = [] }) {
   const customerId = customer.id;
   const properties = await conn('customer_properties').where({ customer_id: customerId }).select('address_line1', 'zip');
-  const addresses = [customer, ...properties].map((place) => ({ line1: place.address_line1, zip: place.zip }));
+  const visit = scheduledServiceId ? await conn('scheduled_services').where({ id: scheduledServiceId })
+    .first('service_address_line1 as address_line1', 'service_address_zip as zip') : null;
+  const addresses = [customer, ...properties, visit].filter(Boolean).map((place) => ({ line1: place.address_line1, zip: place.zip }));
   const [neighbors, payerRecords] = [await recordsAtAddress(conn, addresses), await recordsOfPayer(conn, payerId)];
   const customerIds = [...new Set([customerId, ...neighbors.map((r) => r.id), ...payerRecords.map((r) => r.id)].map(String))];
   const since = startOfETDay(addETDays(new Date(), -WINDOW_DAYS));
   // The linked visit's own address, stamped or from its saved property: a payer's bill can be for a home that is not that
   // customer record's main address.
   const invoices = await conn('invoices')
-    .leftJoin('scheduled_services as visit', 'visit.id', 'invoices.scheduled_service_id')
+    .leftJoin('service_records as record', 'record.id', 'invoices.service_record_id')
+    .joinRaw('LEFT JOIN scheduled_services AS visit ON visit.id = COALESCE(invoices.scheduled_service_id, record.scheduled_service_id)')
     .leftJoin('customer_properties as property', 'property.id', 'visit.property_id')
     .where((bill) => { bill.whereIn('invoices.customer_id', customerIds); if (payerId) bill.orWhere({ 'invoices.payer_id': payerId }); })
     .whereNotIn('invoices.status', NO_LONGER_OWED).where('invoices.created_at', '>=', since).orderBy('invoices.created_at', 'desc').orderBy('invoices.id')

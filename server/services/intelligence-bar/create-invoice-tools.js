@@ -302,10 +302,10 @@ async function readBillTo(customer, visit, mode, conn = db) {
 }
 
 // What the card says of the payer, and the bills that may already cover this job. Null when the customer pays.
-async function payerCard(payer, customer, visitInvoiceIds, conn = db) {
+async function payerCard(payer, customer, { visitInvoiceIds, scheduledServiceId = null }, conn = db) {
   if (!payer) return null;
   const row = await conn('payers').where({ id: payer.payerId }).first('requires_po');
-  const bills = await findEarlierBills(conn, { customer, payerId: payer.payerId, exceptInvoiceIds: visitInvoiceIds });
+  const bills = await findEarlierBills(conn, { customer, payerId: payer.payerId, scheduledServiceId, exceptInvoiceIds: visitInvoiceIds });
   return { name: payerName(payer), email: payer.snapshot?.ap_email || null, po: payer.poNumber || null, needsPo: row?.requires_po === true && !payer.poNumber, taxExempt: payer.taxExempt, bills, pin: payerPin(payer) };
 }
 
@@ -464,7 +464,7 @@ async function buildPlan(input) {
   if (visitRefusal) return visitRefusal;
   const billTo = await readBillTo(customer, visit, read.mode);
   if (billTo.refusal) return billTo.refusal;
-  const payer = await payerCard(billTo.payer, customer, (visit?.invoices || []).map((i) => i.id));
+  const payer = await payerCard(billTo.payer, customer, { visitInvoiceIds: (visit?.invoices || []).map((i) => i.id), scheduledServiceId: visit?.scheduled_service_id });
   const priced = await priceOf(read, customer, visit);
   if (priced.error) return priced;
   const dueDate = dueDateOf(read, payer);
@@ -523,7 +523,7 @@ async function recheckApprovedBillTo(conn, approved, customer, lockedVisit) {
   if (payerIds.length) await conn('payers').whereIn('id', payerIds).orderBy('id').forShare().select('id');
   const { refusal: refused, payer } = await readBillTo(customer, { scheduled_service_id: approved.scheduledServiceId || null }, approved.mode, conn);
   if (refused) throw scopeChanged(`${refused.error.replace(/ Create it from the Invoices page\.$/, '')} (it changed after the card was shown)`);
-  const card = await payerCard(payer, customer, approved.visitInvoices.map((pin) => pin.split(':')[0]), conn);
+  const card = await payerCard(payer, customer, { visitInvoiceIds: approved.visitInvoices.map((pin) => pin.split(':')[0]), scheduledServiceId: approved.scheduledServiceId }, conn);
   if (JSON.stringify(payerPins(card)) !== JSON.stringify(approved.payerPins || {})) {
     throw scopeChanged('Who pays this bill, their billing details, or the earlier bills for this job changed after the card was shown');
   }
