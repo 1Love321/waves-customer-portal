@@ -220,7 +220,7 @@ async function listRecent({ days = 14, database = db } = {}) {
       repeat: evidence.repeat || null,
       hold: evidence.hold || null,
       friction: evidence.friction || null,
-      rejected: Array.isArray(evidence.rejected) ? evidence.rejected : [],
+      rejected: evidence.rejected,
       technicianName: r.technician_name,
       serviceType: r.service_type,
       serviceDate: r.service_date ? dateOnly(r.service_date) : null,
