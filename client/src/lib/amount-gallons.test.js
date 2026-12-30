@@ -80,6 +80,28 @@ test('Crosscheck taken off and back brings the surfactant back at the gallons it
   expect(Number(rows[1].totalAmount)).toBeCloseTo(0.063, 2);
 });
 
+test('Crosscheck typed first on a blank re-service puts its surfactant on the visit', () => {
+  const house = (productId, name) => ({ productId, name, product: { name }, methodInput: 'perimeter_spray', dimension: 'liquid', amountUnit: 'fl_oz', tapGallons: true, active: false, totalAmount: '' });
+  const rows = [house('c', 'LESCO Crosscheck Plus'), house('s', 'LESCO 90/10 Nonionic Surfactant')];
+  const next = apply(rows, amountPatches(rows, rows[0], 'perimeter_spray', '1.25'));
+  expect(next.map((row) => [row.active, Number(row.totalAmount), row.sprayedGallons])).toEqual([[true, 1.25, ''], [true, 0.125, '']]);
+  // One taken off stays off when the amount is corrected.
+  const off = next.map((row) => (row.productId === 's' ? { ...row, active: false } : row));
+  expect(amountPatches(off, off[0], 'perimeter_spray', '0.625').s).toBeUndefined();
+});
+
+test('a product back in a planned mosquito tank takes the plan, not the amount of an old mix', () => {
+  const tank = (id, rate, extra) => spray(id, rate, { kind: 'tank', plannedGallons: 2, totalAmount: String(rate * 2), ...extra });
+  const rows = [tank('A', 0.5), tank('B', 1, { active: false, ownMix: true, rateInput: '', totalAmount: '1', amountTyped: true })];
+  const back = apply(rows, onOffPatches(rows, rows[1], METHOD))[1];
+  expect(back).toMatchObject({ active: true, ownMix: false, totalAmount: '2', amountTyped: false, sprayedGallons: '' });
+});
+
+test('an added spray keeps its amount as typed in a different mix', () => {
+  const row = spray('A', 1, { sharedTank: false, tapGallons: false, amountByHand: true, totalAmount: '3' });
+  expect(ownMixPatches([row], row, METHOD).A).toMatchObject({ ownMix: true, amountTyped: true });
+});
+
 test('a stronger Taurus mix of its own records how strong it was', () => {
   const taurus = spray('Taurus SC', 0.4, { sharedTank: false, ownMix: true, totalAmount: '0.8', amountTyped: true, sprayedGallons: 1 });
   expect(shownStrength(taurus, 'perimeter_spray')).toEqual({ rate: '0.8', rateUnit: 'fl_oz/gal' });

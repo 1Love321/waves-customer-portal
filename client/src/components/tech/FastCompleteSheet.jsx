@@ -3136,7 +3136,7 @@ function AddedProductEditor({ id, row, method, stickyPicks, locked, quickAmounts
         </div>
       )}
       <SprayGallons row={row} method={rowMethod(row, method)} locked={locked} onChange={onChange} />
-      <AmountEntry id={amountId} inputRef={amountRef} row={row} locked={locked} quickAmounts={quickAmounts} suggestedDose={suggestedDose} onChange={onChange} />
+      <AmountEntry id={amountId} inputRef={amountRef} row={row} locked={locked} quickAmounts={quickAmounts} suggestedDose={suggestedDose} onChange={(patch) => onChange(row.ownMix ? { ...patch, amountTyped: true } : patch)} />
       <SprayOwnMix row={row} method={rowMethod(row, method)} locked={locked} onChange={onChange} />
       <RowMethodPicker row={row} method={method} sticky={stickyPicks} locked={locked} onChange={onChange} />
       <div className="tech-product-editor-actions">

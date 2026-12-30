@@ -103,7 +103,7 @@ export function atSprayedGallons(row) {
 }
 
 /** What Complete waits for on such a row with no amount. */
-export const sprayAsk = (row) => (row.gallonRate ? `Pick how many gallons of ${row.name} you sprayed.` : `Enter the amount for ${row.name}.`);
+export const sprayAsk = (row) => (row.gallonRate && !row.ownMix ? `Pick how many gallons of ${row.name} you sprayed.` : `Enter the amount for ${row.name}.`);
 
 /** A spray around the home with no rule and no rate typed: the technician reads its label. */
 export const needsLabel = (row, method) => !(Number(row.rateInput ?? row.mixRate) > 0) && !!aroundHome(row, method)?.checkLabel;
