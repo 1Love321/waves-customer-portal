@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import QRCode from 'qrcode';
+import MobileZelleSheet from './MobileZelleSheet';
+
+const OFFER = { available: true, recipient: '+19415550100', invoiceNumber: 'WPC-2026-1042', amountDue: 95 };
+const answer = (body, ok = true) => ({ ok, json: async () => body });
+
+describe('Zelle at the visit', () => {
+  let writeText;
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { getItem: vi.fn(() => 'test-token') });
+    writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    vi.spyOn(QRCode, 'toDataURL').mockResolvedValue('data:image/png;base64,AA==');
+  });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  const show = (props) => render(<MobileZelleSheet desktopVisible invoiceId="inv-1" invoiceToken="tok-1" onClose={vi.fn()} {...props} />);
+
+  it("shows the server's amount, number and memo, and its code names our number", async () => {
+    const fetchMock = vi.fn(async () => answer(OFFER));
+    vi.stubGlobal('fetch', fetchMock);
+    show();
+    expect(await screen.findByText('$95.00')).toBeInTheDocument();
+    expect(screen.getByText('(941) 555-0100')).toBeInTheDocument();
+    expect(screen.getByText('Memo: invoice WPC-2026-1042')).toBeInTheDocument();
+    const link = new URL(QRCode.toDataURL.mock.calls[0][0]);
+    expect(link.origin + link.pathname).toBe('https://enroll.zellepay.com/qr-codes');
+    expect(JSON.parse(atob(link.searchParams.get('data')))).toEqual({ name: 'WAVES PEST CONTROL', action: 'payment', token: '9415550100' });
+    // It reads and never records a payment.
+    expect(fetchMock.mock.calls).toEqual([[expect.stringMatching(/\/admin\/invoices\/inv-1\/zelle$/), expect.not.objectContaining({ method: expect.anything() })]]);
+  });
+
+  it('copies the number, and the pay page link when this person may hand it out', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(OFFER)));
+    show();
+    fireEvent.click(await screen.findByText('Copy number'));
+    fireEvent.click(screen.getByText('Copy payment link'));
+    await waitFor(() => expect(screen.getAllByText('Copied')).toHaveLength(2));
+    expect(writeText.mock.calls).toEqual([['(941) 555-0100'], [`${window.location.origin}/pay/tok-1`]]);
+    cleanup();
+    show({ invoiceToken: null });
+    await screen.findByText('Copy number');
+    expect(screen.queryByText('Copy payment link')).not.toBeInTheDocument();
+  });
+
+  it('shows no code when the invoice cannot take Zelle, and offers Retry when the read fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ available: false })));
+    show();
+    expect(await screen.findByText(/can’t be paid by Zelle/)).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer({}, false)).mockResolvedValueOnce(answer(OFFER)));
+    show();
+    fireEvent.click(await screen.findByText('Retry'));
+    expect(await screen.findByText('$95.00')).toBeInTheDocument();
+  });
+});

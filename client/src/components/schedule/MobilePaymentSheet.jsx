@@ -5,8 +5,9 @@
 // Payment methods and their destinations:
 //   Tap to Pay           → native Stripe Terminal (WavesPay deep link; in-page
 //                          inside the Waves Admin app)
-//   Cash                 → MobileCashTenderSheet (numpad + Tender)
-//   Check                → MobileCheckTenderSheet (optional note + Record Payment)
+//   Cash                 → MobileCashTenderSheet (Record payment)
+//   Check                → MobileCheckTenderSheet (check number + Record payment)
+//   Zelle                → MobileZelleSheet (code to scan; records nothing)
 //   Manual Credit Card   → MobileManualCardSheet  (in-app Stripe card entry)
 //   Card on File         → MobileCardOnFileSheet  (saved cards + Charge)
 //   Send Invoice         → send SMS + email pay link (no sheet)
@@ -35,7 +36,7 @@
 //   so a network retry doesn't double-record.
 
 import { createPortal } from 'react-dom';
-import { Banknote, ChevronRight, CreditCard, Keyboard, Nfc, Receipt, Send } from 'lucide-react';
+import { Banknote, ChevronRight, CreditCard, Keyboard, Nfc, QrCode, Receipt, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { launchTapToPay } from '../../lib/tapToPay';
 import { markPaidByTap } from '../../lib/tap-paid-visits';
@@ -44,12 +45,12 @@ import { holdReloadWhileSending } from '../../lib/reloadHolds';
 import { isBrowserOffline, offlineBlockMessage, useOfflineStatus } from '../../lib/adminOfflineCore';
 import { useCanHandleBilling, useIsStaffAdmin } from '../../hooks/useStaffRole';
 import { PaymentSheet, PaymentTotal } from './PaymentSheet';
-import { Button } from '../ui/Button';
 import useModalFocus from '../../hooks/useModalFocus';
 import MobileManualCardSheet from './MobileManualCardSheet';
 import MobileCashTenderSheet from './MobileCashTenderSheet';
 import MobileCheckTenderSheet from './MobileCheckTenderSheet';
 import MobileCardOnFileSheet from './MobileCardOnFileSheet';
+import MobileZelleSheet from './MobileZelleSheet';
 
 function buildPaymentSheetMethods({
   isAdmin,
@@ -61,36 +62,33 @@ function buildPaymentSheetMethods({
   offline,
   onCash,
   onCheck,
+  onZelle,
   onManualCard,
   onCardOnFile,
   onInvoice,
 }) {
-  const methods = [
+  return [
+    ...(hideInvoiceTender || !isAdmin ? [] : [{
+      key: 'invoice',
+      label: sendingInvoice ? 'Sending…' : 'Send invoice',
+      icon: Send,
+      onClick: onInvoice,
+      disabled: sendingInvoice || offline,
+    }]),
+    ...(canRecordPayment ? [
+      { key: 'check', label: 'Check', icon: Receipt, onClick: onCheck },
+      { key: 'cash', label: 'Cash', icon: Banknote, onClick: onCash },
+      { key: 'zelle', label: 'Zelle', icon: QrCode, onClick: onZelle, disabled: offline },
+    ] : []),
     ...(isAdmin || techCardOnFile
-      ? [{ key: 'card_on_file', label: 'Card on File', icon: CreditCard, onClick: onCardOnFile, disabled: offline }]
+      ? [{ key: 'card_on_file', label: 'Card on file', icon: CreditCard, onClick: onCardOnFile, disabled: offline }]
       : []),
     // Manual card entry uses the public /pay/:token flow, which stays admin-only
     // so permanent public payment bearer links are never handed to technicians.
     ...(invoiceToken
-      ? [{ key: 'manual_cc', label: 'Enter Card', icon: Keyboard, onClick: onManualCard, disabled: offline }]
+      ? [{ key: 'manual_cc', label: 'Enter card', icon: Keyboard, onClick: onManualCard, disabled: offline }]
       : []),
-    ...(canRecordPayment ? [
-      { key: 'cash', label: 'Cash', icon: Banknote, onClick: onCash },
-      { key: 'check', label: 'Check', icon: Receipt, onClick: onCheck },
-    ] : []),
-    ...(hideInvoiceTender || !isAdmin ? [] : [{
-      key: 'invoice',
-      label: sendingInvoice ? 'Sending…' : 'Send Invoice',
-      icon: Send,
-      wide: true,
-      onClick: onInvoice,
-      disabled: sendingInvoice || offline,
-    }]),
   ];
-  // An odd tile out stretches into a full-width row instead of leaving a gap in the grid.
-  const tiles = methods.filter((m) => !m.wide);
-  if (tiles.length % 2) tiles[tiles.length - 1].wide = true;
-  return methods;
 }
 
 const SAFARI_POLL_DELAYS_MS = [0, 1500, 3500, 7000, 12000];
@@ -182,6 +180,22 @@ function useSafariTapToPayReturnPoll({
   return { checkingSafariPayment, checkingSafariRef };
 }
 
+function PaymentMethodRow({ method, disabled }) {
+  const Icon = method.icon;
+  return (
+    <button
+      type="button"
+      onClick={method.onClick}
+      disabled={disabled}
+      className="visit-sheet-panel u-focus-ring flex w-full min-w-0 min-h-[64px] items-center gap-4 px-4 text-left text-18 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <Icon aria-hidden="true" size={24} className="shrink-0" />
+      <span className="min-w-0 flex-1">{method.label}</span>
+      <ChevronRight aria-hidden="true" size={20} className="shrink-0 visit-sheet-muted" />
+    </button>
+  );
+}
+
 function TapToPaySection({ offline, charging, checkingPayment = false, sendingInvoice, onTapToPay }) {
   const disabled = charging || checkingPayment || sendingInvoice || offline;
   const label = checkingPayment ? 'Checking payment…' : charging ? 'Opening Tap to Pay…' : 'Tap to Pay on iPhone';
@@ -196,60 +210,15 @@ function TapToPaySection({ offline, charging, checkingPayment = false, sendingIn
           {offlineBlockMessage('charge')}
         </div>
       )}
-      <Button
-        density="touch"
-        className="w-full !min-h-[76px] !justify-start gap-3 !rounded-[16px] !px-4 text-left"
-        onClick={onTapToPay}
-        disabled={disabled}
-        aria-label={label}
-      >
-        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-[12px] bg-[var(--waves-gold-ink)] text-[var(--waves-gold)]">
-          <Nfc size={26} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-18 font-bold">{label}</span>
-          <span className="block text-14 font-normal">Card, Apple Pay, or Google Pay</span>
-        </span>
-        <ChevronRight aria-hidden="true" size={20} className="shrink-0" />
-      </Button>
+      <PaymentMethodRow method={{ label, icon: Nfc, onClick: onTapToPay }} disabled={disabled} />
     </>
-  );
-}
-
-const TILE_ICON = 'grid size-10 shrink-0 place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--waves-gold)_28%,transparent)]';
-
-function PaymentMethodTile({ method, disabled }) {
-  const Icon = method.icon;
-  const layout = method.wide
-    ? 'col-span-2 flex-row items-center min-h-[64px]'
-    : 'flex-col items-start justify-between min-h-[104px]';
-  return (
-    <button
-      type="button"
-      onClick={method.onClick}
-      disabled={disabled}
-      className={`visit-sheet-panel u-focus-ring flex w-full min-w-0 gap-3 p-4 text-left text-16 font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${layout}`}
-    >
-      <span aria-hidden="true" className={TILE_ICON}><Icon size={22} /></span>
-      <span>{method.label}</span>
-      {method.wide && <ChevronRight aria-hidden="true" size={18} className="ml-auto shrink-0 visit-sheet-muted" />}
-    </button>
   );
 }
 
 function OtherPaymentMethods({ methods, busy, canRecordPayment }) {
   return (
     <>
-      {methods.length > 0 && (
-        <>
-          <div className="pt-2 text-14 font-semibold visit-sheet-muted">Other ways to pay</div>
-          <div className="grid grid-cols-2 gap-3">
-            {methods.map((m) => (
-              <PaymentMethodTile key={m.key} method={m} disabled={busy || m.disabled} />
-            ))}
-          </div>
-        </>
-      )}
+      {methods.map((m) => <PaymentMethodRow key={m.key} method={m} disabled={busy || m.disabled} />)}
       {!canRecordPayment && (
         <div className="text-14 text-center visit-sheet-muted">
           Cash or check: the office records it.
@@ -278,6 +247,7 @@ export default function MobilePaymentSheet({
   const [showManualCard, setShowManualCard] = useState(false);
   const [showCash, setShowCash] = useState(false);
   const [showCheck, setShowCheck] = useState(false);
+  const [showZelle, setShowZelle] = useState(false);
   const [showCardOnFile, setShowCardOnFile] = useState(false);
   const [error, setError] = useState(null);
   const [techCardOnFile, setTechCardOnFile] = useState(false);
@@ -292,7 +262,7 @@ export default function MobilePaymentSheet({
   const isAdmin = useIsStaffAdmin();
   const canRecordPayment = useCanHandleBilling();
   const offline = useOfflineStatus();
-  const subSheetOpen = showManualCard || showCash || showCheck || showCardOnFile;
+  const subSheetOpen = showManualCard || showCash || showCheck || showZelle || showCardOnFile;
   // Keep one checkout action active until the native result or Safari poll
   // settles. Each nested form owns Back and Escape, including its busy lock.
   const checkoutBusy = sendingInvoice || charging || checkingSafariPayment;
@@ -409,6 +379,7 @@ export default function MobilePaymentSheet({
     offline,
     onCash: () => setShowCash(true),
     onCheck: () => setShowCheck(true),
+    onZelle: () => setShowZelle(true),
     onManualCard: () => setShowManualCard(true),
     onCardOnFile: () => setShowCardOnFile(true),
     onInvoice: handleSendInvoice,
@@ -476,6 +447,16 @@ export default function MobilePaymentSheet({
             onPrepaidRecorded?.(r);
             onClose?.();
           }}
+        />
+      )}
+
+      {showZelle && (
+        <MobileZelleSheet
+          desktopVisible={desktopVisible}
+          stackedOverSheet={stackedOverSheet}
+          invoiceId={invoiceId}
+          invoiceToken={invoiceToken}
+          onClose={() => setShowZelle(false)}
         />
       )}
 

@@ -1,0 +1,68 @@
+/** GET /admin/invoices/:id/zelle: the visit's Zelle screen. Who may read it, and that it only ever offers what the pay page offers. */
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
+const mockInvoice = { id: '0f5a2c1e-1111-4a6b-9c3d-000000000001', customer_id: 'c1', invoice_number: 'WPC-2026-1042', total: '120.00', credit_applied: '25.00', status: 'sent', token: 'secret' };
+const mockCaller = {};
+jest.mock('../models/db', () => {
+  const fn = jest.fn(() => { const q = { where: jest.fn(() => q), first: jest.fn(async () => mockInvoice) }; return q; });
+  fn.raw = jest.fn((s) => s);
+  return fn;
+});
+jest.mock('../services/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
+jest.mock('../middleware/admin-auth', () => ({
+  adminAuthenticate: (req, _res, next) => { Object.assign(req, mockCaller); next(); },
+  requireAdmin: (req, res, next) => (req.techRole === 'admin' ? next() : res.status(403).json({ error: 'Admin access required' })),
+  requireTechOrAdmin: (_req, _res, next) => next(),
+}));
+jest.mock('../services/technician-visit-scope', () => ({
+  ...jest.requireActual('../services/technician-visit-scope'), technicianServicesCustomer: jest.fn(async () => true),
+}));
+jest.mock('../services/sms-amount-recheck', () => ({ liveZelleFacts: jest.fn() }));
+
+const express = require('express');
+const { liveZelleFacts } = require('../services/sms-amount-recheck');
+const { technicianServicesCustomer } = require('../services/technician-visit-scope');
+const router = require('../routes/admin-invoices');
+
+async function read() {
+  const app = express();
+  app.use('/i', router);
+  const server = app.listen(0);
+  try {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/i/${mockInvoice.id}/zelle`);
+    return { status: r.status, body: await r.json() };
+  } finally { await new Promise((done) => { server.close(done); }); }
+}
+const as = (caller) => { Object.keys(mockCaller).forEach((k) => delete mockCaller[k]); Object.assign(mockCaller, caller); };
+const billingTech = { techRole: 'technician', technicianId: 't1', technician: { can_manage_billing: true } };
+
+describe('GET /admin/invoices/:id/zelle', () => {
+  const saved = process.env.GATE_TECH_BILLING;
+  beforeEach(() => {
+    process.env.GATE_TECH_BILLING = 'true';
+    as({ techRole: 'admin', technicianId: 'a1' });
+    technicianServicesCustomer.mockResolvedValue(true);
+    liveZelleFacts.mockReset().mockResolvedValue({ state: 'offer', invoiceNumber: 'WPC-2026-1042', recipient: '+19415550100' });
+  });
+  afterAll(() => { if (saved === undefined) delete process.env.GATE_TECH_BILLING; else process.env.GATE_TECH_BILLING = saved; });
+
+  test('answers the amount still owed, the number and the memo, and nothing else of the invoice', async () => {
+    expect(await read()).toEqual({ status: 200, body: { available: true, recipient: '+19415550100', invoiceNumber: 'WPC-2026-1042', amountDue: 95 } });
+    expect(liveZelleFacts).toHaveBeenCalledWith({ customerId: 'c1', invoiceId: mockInvoice.id });
+  });
+
+  test('an invoice the pay page would not offer Zelle on gets no number; an unchecked one is an error', async () => {
+    liveZelleFacts.mockResolvedValueOnce({ state: 'invoice_unavailable', recipient: '+19415550100' });
+    expect((await read()).body).toEqual({ available: false });
+    liveZelleFacts.mockResolvedValueOnce({ state: null, unverifiable: true, recipient: '+19415550100' });
+    expect((await read()).status).toBe(503);
+  });
+
+  test('a technician needs billing access and the customer on their route', async () => {
+    as(billingTech);
+    expect((await read()).status).toBe(200);
+    technicianServicesCustomer.mockResolvedValue(false);
+    expect((await read()).status).toBe(404);
+    as({ ...billingTech, technician: {} });
+    expect((await read()).status).toBe(403);
+  });
+});

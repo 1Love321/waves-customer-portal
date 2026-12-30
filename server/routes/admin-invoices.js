@@ -35,8 +35,8 @@ router.use(adminAuthenticate, requireTechOrAdmin);
 // the flow false-fails into recovery. (2) Card on file at the visit
 // (charge-card-quote and charge-card), only while GATE_TECH_CARD_ON_FILE is
 // on; each handler pins a technician to its own visit today. (3) Record a
-// payment and void, for a technician who handles billing (tech-billing.js),
-// on an invoice of a customer on their route. Named GET
+// payment, void and read what Zelle needs, for a technician who handles
+// billing (tech-billing.js), on an invoice of a customer on their route. Named GET
 // siblings (/stats, list, search, recipients, attachments, credit-context,
 // followup) and every other mutation require the admin role.
 // The id must be a UUID, in any letter case: Express matches routes without
@@ -46,8 +46,9 @@ const INVOICE_ID_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const SINGLE_INVOICE_GET_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}$`, 'i');
 const CARD_ON_FILE_POST_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/(charge-card|charge-card-quote)$`, 'i');
 const TECH_BILLING_POST_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/(record-payment|void)$`, 'i');
+const TECH_BILLING_GET_RE = new RegExp(`^/${INVOICE_ID_SEGMENT}/zelle$`, 'i');
 function staffInvoiceExemption(req) {
-  if (req.method === 'GET') return SINGLE_INVOICE_GET_RE.test(req.path);
+  if (req.method === 'GET') return SINGLE_INVOICE_GET_RE.test(req.path) || (TECH_BILLING_GET_RE.test(req.path) && techHandlesBilling(req));
   if (req.method !== 'POST') return false;
   if (CARD_ON_FILE_POST_RE.test(req.path)) return techCardOnFileLive();
   return TECH_BILLING_POST_RE.test(req.path) && techHandlesBilling(req);
@@ -1041,6 +1042,20 @@ router.get('/:id', async (req, res, next) => {
     // service, not the invoice title). Modal-only; safe to attach for admin GETs.
     invoice.suggested_coverage = await suggestCoverageServiceType(invoice.customer_id);
     res.json(invoice);
+  } catch (err) { next(err); }
+});
+
+// GET /:id/zelle — what the visit's Zelle screen shows: who to pay, how much, and the number for the memo. Read-only; it offers
+// Zelle only when the customer's own pay page would (liveZelleFacts). The amount is read after that answer.
+router.get('/:id/zelle', billingAccess(customerOfInvoice), async (req, res, next) => {
+  try {
+    const customerId = await customerOfInvoice(req);
+    if (!customerId) return res.status(404).json({ error: 'Not found' });
+    const facts = await require('../services/sms-amount-recheck').liveZelleFacts({ customerId, invoiceId: req.params.id });
+    if (facts.unverifiable) return res.status(503).json({ error: 'Zelle could not be checked.' });
+    if (facts.state !== 'offer') return res.json({ available: false });
+    const invoice = await db('invoices').where({ id: req.params.id }).first();
+    res.json({ available: true, recipient: facts.recipient, invoiceNumber: facts.invoiceNumber, amountDue: invoiceAmountDue(invoice) });
   } catch (err) { next(err); }
 });
 
