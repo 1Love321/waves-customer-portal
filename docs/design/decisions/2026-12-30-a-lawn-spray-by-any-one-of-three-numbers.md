@@ -13,3 +13,8 @@
 **Replaces:** "Picking gallons clears it" in [seven sections](2026-12-30-lawn-products-in-seven-sections.md), and the exact amount being only behind "Other".
 
 **Revisit if:** technicians turn on Different mix on most visits.
+
+## Lawn re-services and the bed feed
+
+- The lawn re-service sheet works the same way. Each product is its own tank, and a weed mix is one tank. Last visit's square feet and the lawn's own size are only a start: any entry replaces them.
+- The 13-0-13 bed feed goes by its pounds or its square feet, at 0.75 lb per 100 sq ft. That is also the county limit, so worked-out square feet never count as checked. The pounds are judged over the home's beds, and with no bed size on file the office gets the "not checked" review.
