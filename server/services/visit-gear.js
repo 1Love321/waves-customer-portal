@@ -96,6 +96,7 @@ const GEAR = {
   tape_measure: { name: 'Tape measure', machine: 'Stanley PowerLock 25 ft tape measure' },
   marking_flags: { name: 'Marking flags', machine: 'Zozen orange marking flags' },
   treatment_sticker: { name: 'Treatment sticker', machine: 'termite protection notice sticker' },
+  wdo_notice: { name: 'WDO inspection notice', machine: 'wdo-inspection-notice-sticker' },
   drill: { name: 'Drill, 3/8 and 9/32 in bits, #4 and #3 plugs', machine: 'Milwaukee M18 drill driver' },
   palm_test_kit: { name: 'Drill, 5/16 in bit and palm test kit', machine: 'Milwaukee M18 drill driver' },
   // What Diagnose names beside the sprayers and spreaders (diagnose-gear.js).
@@ -145,6 +146,9 @@ const BAIT_CARD_GEAR = {
 const TO_INSTALL = 'New stations';
 const BAIT_NOTES = { auger: '2½ in wide', tape_measure: TO_INSTALL, marking_flags: TO_INSTALL, treatment_sticker: TO_INSTALL };
 
+// What the WDO inspection card's Bring step lists (wdo-card.js).
+const WDO_CARD_GEAR = [...INSPECT, 'headlamp', 'ladder', 'gloves', 'wdo_notice'];
+
 // What the mosquito card's Bring step lists (mosquito-card.js), by its visit: a barrier spray, a callback that may not spray, water
 // only (2 and 8), and the stations.
 const WATER = ['gloves', 'safety_glasses', 'particle_mask'];
@@ -178,7 +182,7 @@ const VISIT_GEAR = {
   'rodent/11': { keys: [...TRAPS, ...EXCLUDE, ...CLEAN] }, 'rodent/12': { keys: CLEAN },
   // No moisture meter for bait stations (owner 2026-12-28).
   'termite/2': { keys: [...new Set([...BAIT_CARD_GEAR.Check, ...BAIT_CARD_GEAR.Install])], notes: BAIT_NOTES, skip: ['moisture_meter'] },
-  'termite/1': { keys: INSPECT }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
+  'termite/1': { keys: WDO_CARD_GEAR }, 'termite/3': { keys: ['gloves', 'safety_glasses', 'spill_kit'] },
   'termite/4': { keys: ['foam_drill_kit', 'foam_drill', 'milwaukee_batteries', 'hole_fillers', 'vacuum', ...INSPECT, 'gloves', 'safety_glasses', 'treatment_sticker'] },
   'termite/5': { keys: [...INSPECT, 'headlamp', 'respirator', 'safety_glasses', 'ladder', 'spill_kit'] }, 'termite/6': { keys: INSPECT }, 'termite/8': { keys: INSPECT },
   'field_nonchemical/1': { keys: ['scraper', 'gloves', 'safety_glasses'] },
@@ -316,4 +320,4 @@ async function gearForCard({ facts, procedure, products, conn = db }) {
   return shown.filter(({ key, steps }) => ((roach && !onCard.length) || steps || pictured.has(key)) && !onCard.includes(key));
 }
 
-module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
+module.exports = { gearFor, gearForCard, gearForVisit, gearPhotos, withGearPhotos, withLawnRig, GEAR, VISIT_GEAR, FLEA_CARD_GEAR, BEE_WASP_CARD_GEAR, WDO_CARD_GEAR, MOSQUITO_CARD_GEAR, BED_BUG_CARD_GEAR, ROACH_CARD_GEAR, LAWN_CARD_GEAR, BAIT_CARD_GEAR };
