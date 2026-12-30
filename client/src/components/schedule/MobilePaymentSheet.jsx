@@ -244,11 +244,8 @@ export default function MobilePaymentSheet({
   const [charging, setCharging] = useState(false);
   const [awaitingSafariReturn, setAwaitingSafariReturn] = useState(false);
   const [sendingInvoice, setSendingInvoice] = useState(false);
-  const [showManualCard, setShowManualCard] = useState(false);
-  const [showCash, setShowCash] = useState(false);
-  const [showCheck, setShowCheck] = useState(false);
-  const [showZelle, setShowZelle] = useState(false);
-  const [showCardOnFile, setShowCardOnFile] = useState(false);
+  // The one form open over this list: 'manual_cc', 'cash', 'check', 'zelle', 'card_on_file' or null.
+  const [form, setForm] = useState(null);
   const [error, setError] = useState(null);
   const [techCardOnFile, setTechCardOnFile] = useState(false);
   const chargingRef = useRef(false);
@@ -262,7 +259,7 @@ export default function MobilePaymentSheet({
   const isAdmin = useIsStaffAdmin();
   const canRecordPayment = useCanHandleBilling();
   const offline = useOfflineStatus();
-  const subSheetOpen = showManualCard || showCash || showCheck || showZelle || showCardOnFile;
+  const subSheetOpen = form !== null;
   // Keep one checkout action active until the native result or Safari poll
   // settles. Each nested form owns Back and Escape, including its busy lock.
   const checkoutBusy = sendingInvoice || charging || checkingSafariPayment;
@@ -377,13 +374,19 @@ export default function MobilePaymentSheet({
     hideInvoiceTender,
     sendingInvoice,
     offline,
-    onCash: () => setShowCash(true),
-    onCheck: () => setShowCheck(true),
-    onZelle: () => setShowZelle(true),
-    onManualCard: () => setShowManualCard(true),
-    onCardOnFile: () => setShowCardOnFile(true),
+    onCash: () => setForm('cash'),
+    onCheck: () => setForm('check'),
+    onZelle: () => setForm('zelle'),
+    onManualCard: () => setForm('manual_cc'),
+    onCardOnFile: () => setForm('card_on_file'),
     onInvoice: handleSendInvoice,
   });
+
+  const formProps = { desktopVisible, stackedOverSheet, invoiceId, invoiceToken, amount, onClose: () => setForm(null) };
+  const paidWith = (report) => (result) => {
+    report?.(result);
+    onClose?.();
+  };
 
   return createPortal(
     <>
@@ -408,71 +411,11 @@ export default function MobilePaymentSheet({
         <OtherPaymentMethods methods={methods} busy={checkoutBusy} canRecordPayment={canRecordPayment} />
       </PaymentSheet>
 
-      {showManualCard && invoiceToken && (
-        <MobileManualCardSheet
-          desktopVisible={desktopVisible}
-          stackedOverSheet={stackedOverSheet}
-          invoiceToken={invoiceToken}
-          amount={amount}
-          onClose={() => setShowManualCard(false)}
-          onChargeSuccess={(r) => {
-            onChargeSuccess?.(r);
-            onClose?.();
-          }}
-        />
-      )}
-
-      {showCash && (
-        <MobileCashTenderSheet
-          desktopVisible={desktopVisible}
-          stackedOverSheet={stackedOverSheet}
-          invoiceId={invoiceId}
-          amount={amount}
-          onClose={() => setShowCash(false)}
-          onRecorded={(r) => {
-            onPrepaidRecorded?.(r);
-            onClose?.();
-          }}
-        />
-      )}
-
-      {showCheck && (
-        <MobileCheckTenderSheet
-          desktopVisible={desktopVisible}
-          stackedOverSheet={stackedOverSheet}
-          invoiceId={invoiceId}
-          amount={amount}
-          onClose={() => setShowCheck(false)}
-          onRecorded={(r) => {
-            onPrepaidRecorded?.(r);
-            onClose?.();
-          }}
-        />
-      )}
-
-      {showZelle && (
-        <MobileZelleSheet
-          desktopVisible={desktopVisible}
-          stackedOverSheet={stackedOverSheet}
-          invoiceId={invoiceId}
-          invoiceToken={invoiceToken}
-          onClose={() => setShowZelle(false)}
-        />
-      )}
-
-      {showCardOnFile && (
-        <MobileCardOnFileSheet
-          desktopVisible={desktopVisible}
-          stackedOverSheet={stackedOverSheet}
-          service={service}
-          invoiceId={invoiceId}
-          onClose={() => setShowCardOnFile(false)}
-          onChargeSuccess={(r) => {
-            onChargeSuccess?.(r);
-            onClose?.();
-          }}
-        />
-      )}
+      {form === 'manual_cc' && <MobileManualCardSheet {...formProps} onChargeSuccess={paidWith(onChargeSuccess)} />}
+      {form === 'cash' && <MobileCashTenderSheet {...formProps} onRecorded={paidWith(onPrepaidRecorded)} />}
+      {form === 'check' && <MobileCheckTenderSheet {...formProps} onRecorded={paidWith(onPrepaidRecorded)} />}
+      {form === 'zelle' && <MobileZelleSheet {...formProps} />}
+      {form === 'card_on_file' && <MobileCardOnFileSheet {...formProps} service={service} onChargeSuccess={paidWith(onChargeSuccess)} />}
     </>,
     document.body,
   );
