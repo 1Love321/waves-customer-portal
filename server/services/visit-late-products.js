@@ -135,8 +135,11 @@ async function readLateProducts(serviceId, conn = db) {
 const readableNumber = (value) => value == null || value === '' || (['number', 'string'].includes(typeof value) && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(value));
 
 // What is sent reaches the customer's report as written, so its words pass the report's own screen.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const unreadable = () => new LateProductsError(400, 'invalid_products', 'The products could not be read. Close this and try again.');
+
 function unreadableLine(p) {
-  if (!p || typeof p !== 'object' || !p.productId || (p.rateUnit && !isValidRateUnit(p.rateUnit))) return true;
+  if (!p || typeof p !== 'object' || !UUID.test(p.productId) || (p.rateUnit && !isValidRateUnit(p.rateUnit))) return true;
   if (p.areaUnit && !['sqft', 'linear_ft'].includes(p.areaUnit)) return true;
   if (p.rate != null && !(typeof p.rate === 'number' && p.rate > 0 && p.rate <= 9999)) return true;
   if (![p.sprayedGallons, p.areaValue].every(readableNumber)) return true;
@@ -151,7 +154,7 @@ function readBody(body) {
   const ids = lists ? [...products.map((p) => p?.id).filter(Boolean), ...removed].map((id) => String(id).toLowerCase()) : [];
   if (!lists || typeof version !== 'string' || typeof saveKey !== 'string' || !saveKey || saveKey.length > 80
     || products.some(unreadableLine) || new Set(ids).size !== ids.length) {
-    throw new LateProductsError(400, 'invalid_products', 'The products could not be read. Close this and try again.');
+    throw unreadable();
   }
   return { version, saveKey, products: products.map((p) => ({ ...p })), removed: removed.map(String) };
 }
@@ -479,6 +482,7 @@ async function writeChanges(trx, visit, sent, saveKey) {
   const { record, actor } = visit;
   requireAmounts(visit.line, [...sent.added, ...sent.edited.map(({ input }) => input)]);
   const ctx = await writeContext(trx, visit, [...sent.added.map((p) => p.productId), ...visit.rows.map((row) => row.product_id).filter(Boolean)]);
+  if (sent.added.some((p) => !productOf(ctx, p))) throw unreadable();
   const plan = await withSharedLimits(trx, visit, ctx, sent);
   const inputs = [...plan.added, ...plan.edited.map(({ input }) => input)];
   const { vetProductAmounts, canonicalizeProductLines } = completion();
@@ -528,6 +532,11 @@ async function saveRecord(trx, visit, changes, saveKey) {
     structured_notes: JSON.stringify(structuredNotes), ...(reprint ? { pdf_storage_key: null } : {}),
   });
   record.structured_notes = structuredNotes;
+  // The lawn report counts what came off the shelf from its own copy, which never holds a product added later.
+  const late = new Set(structuredNotes.lateProductIds || []);
+  await trx('lawn_protocol_service_completions').where({ service_record_id: record.id }).whereRaw("metadata->'inventoryDeductions' IS NOT NULL").update({
+    metadata: trx.raw("jsonb_set(metadata, '{inventoryDeductions}', ?::jsonb)", [JSON.stringify(structuredNotes.inventoryDeductions.filter((entry) => !late.has(entry?.productId)))]),
+  });
   await require('./lawn-protocol-completion').syncLateProductActuals(trx, { serviceRecord: record, saved: changes.map(({ saved }) => saved).filter(Boolean) });
   await require('./audit-log').recordAuditEvent({
     actor_type: actor.role === 'admin' ? 'admin' : 'technician', actor_id: actor.id, action: 'visit.late_products_saved',

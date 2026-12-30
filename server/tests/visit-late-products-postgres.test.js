@@ -325,9 +325,15 @@ postgres('products saved on a finished visit', () => {
     await count(null);
     await save(f, { products: [{ id, productId, totalAmount: 5 }] });
     expect([await stock(f, 'first'), await onTruck()]).toEqual([95, -5]);
+    // The second truck starts with what is left: only the difference of a later correction is new to it.
+    const [opening] = await mockPg('product_inventory_movements').insert({ product_id: productId, technician_id: f.techId, movement_type: 'truck_count', quantity: 95,
+      unit: 'fl_oz', stock_before: 95, stock_after: 95, metadata: { source: 'truck_opening' } }).returning('*');
+    await save(f, { products: [{ id, productId, totalAmount: 6 }] });
+    expect([await stock(f, 'first'), await onTruck()]).toEqual([94, 94]);
+    await mockPg('product_inventory_movements').where({ id: opening.id }).del();
     await count(f.techId);
     await save(f, { products: [{ id, productId, totalAmount: 9 }] });
-    expect(await stock(f, 'first')).toBe(95);
+    expect(await stock(f, 'first')).toBe(94);
   });
 
   // What a pest recap leaves (pest-recap.js): its lines deleted and written again without their amounts, the amount kept on the history.
@@ -809,6 +815,9 @@ postgres('products saved on a finished visit', () => {
     await expect(save(f, { products: [{ id, productId: f.productIds.late, totalAmount: 1 }] })).rejects.toMatchObject({ code: 'products_changed' });
     await expect(save(f, { products: [line(f, 'first', 3)] })).rejects.toMatchObject({ code: 'product_twice' });
     await expect(save(f, { products: [line(f, 'late', '4junk')] })).rejects.toMatchObject({ code: 'INVALID_PRODUCT_AMOUNT' });
+    for (const productId of ['nope', randomUUID()]) {
+      await expect(save(f, { products: [{ ...line(f, 'late', 4), productId }] })).rejects.toMatchObject({ code: 'invalid_products' });
+    }
     expect(await stock(f, 'first')).toBe(97);
   });
 });
