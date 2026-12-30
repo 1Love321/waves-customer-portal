@@ -441,7 +441,6 @@ function useProductRows(ctx) {
       };
       return stamped(prev, [
         ...prev.map((row) => (patches[row.productId] ? land(row, patches[row.productId]) : row)),
-        // A row the note built holds the amount it read.
         ...added.filter((row) => !known.has(String(row.productId))).map((row) => land(row, row.amountEntered || row.amountFilled ? { totalAmount: row.totalAmount } : {})),
       ]);
     });
