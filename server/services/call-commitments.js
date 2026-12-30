@@ -3024,8 +3024,10 @@ async function resolveSendEstimate(ctx) {
     // promise. A visit booked or done is NOT proof of an estimate sent
     // (owner audit 2026-10-05): the estimate itself is the only witness.
     async () => {
-      const est = await estimateSentTo(conn, associated, await vet());
-      return est ? { kind: "estimate_sent", record_type: "estimate", record_id: est.id, matched_at: est.at, strength: "association", basis: customerId ? `estimate_sent_to_same_customer_within_${ASSOCIATION_WINDOW_DAYS}_days` : `estimate_sent_to_caller_phone_within_${ASSOCIATION_WINDOW_DAYS}_days` } : null;
+      // No window's end: the promise stays open until the quote is sent, so one sent late still keeps it (owner 2026-12-30).
+      const est = await estimateSentTo(conn, { ...associated, until: null }, await vet());
+      const when = associated.until && est?.at > associated.until ? "after" : "within";
+      return est ? { kind: "estimate_sent", record_type: "estimate", record_id: est.id, matched_at: est.at, strength: "association", basis: `estimate_sent_to_${customerId ? "same_customer" : "caller_phone"}_${when}_${ASSOCIATION_WINDOW_DAYS}_days` } : null;
     },
     async () => {
       const est = await estimateEmailDeliveredTo(conn, ctx, await vet());
@@ -4900,6 +4902,7 @@ async function buildCallOutcomes(conn, call) {
 }
 
 module.exports = {
+  leadIdsOf,
   asThirdPartyPromise,
   AUTOMATION_HOLD_KINDS,
   COMMITMENT_KINDS,
