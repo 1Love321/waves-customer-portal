@@ -2691,8 +2691,8 @@ function OutreachApprovals({ canRun, onChange }) {
       {msg && (
         <div
           style={{
-            border: `1px solid ${msg.ok ? "var(--waves-ring-quality)" : "var(--text-secondary)"}`,
-            color: msg.ok ? "var(--waves-ring-quality)" : "var(--text-secondary)",
+            border: `1px solid ${msg.ok ? "var(--waves-ring-quality)" : "var(--waves-ring-alert)"}`,
+            color: msg.ok ? "var(--waves-ring-quality)" : "var(--waves-ring-alert)",
           }}
           className="text-ui-body [padding:8px_12px] rounded-sm bg-white"
         >
