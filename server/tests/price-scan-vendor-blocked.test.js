@@ -373,12 +373,12 @@ describe('a page that lists several pack sizes', () => {
     const found = await read([{ size: '24 oz', price: 24 }, { size: '25 oz', price: 24.5 }], '25 oz');
     expect([found.quantity, ...found.other_packs.map((pack) => pack.quantity)]).toEqual(['24 oz', '25 oz']);
   });
-  test('sizes named only in the page data count too, in their own currency and stock', async () => {
+  test('sizes named only in the page data count too, with their own stock', async () => {
     const named = (size, price, more = {}) => ({ '@type': 'Offer', name: `Zorvex TC Insecticide ${size}`, price, priceCurrency: 'USD', availability: 'InStock', ...more });
-    const page = [JSON.stringify({ '@type': 'Product', name: 'Zorvex TC Insecticide', offers: [named('1 gal', 90), named('2.5 gal', 180, { availability: 'OutOfStock', priceCurrency: 'CAD' })] })];
+    const page = [JSON.stringify({ '@type': 'Product', name: 'Zorvex TC Insecticide', offers: [named('1 gal', 90), named('2.5 gal', 180, { availability: 'OutOfStock', priceCurrency: 'USD' })] })];
     const found = await read([], '1 gal', page);
     expect(found.price).toBe(90);
-    expect(found.other_packs).toMatchObject([{ quantity: '2.5 gal', price: 180, currency: 'CAD', availability: 'out_of_stock', name: 'Zorvex TC Insecticide 2.5 gal' }]);
+    expect(found.other_packs).toMatchObject([{ quantity: '2.5 gal', price: 180, availability: 'out_of_stock', name: 'Zorvex TC Insecticide 2.5 gal' }]);
   });
   describe('from the page data', () => {
     const offer = (name, price, more = {}) => ({ '@type': 'Offer', name, price, priceCurrency: 'USD', ...more });
@@ -398,6 +398,17 @@ describe('a page that lists several pack sizes', () => {
       const lone = [JSON.stringify({ '@type': 'Product', name: 'Zorvex TC Insecticide 2.5 gal', offers: { '@type': 'Offer', price: 180, priceCurrency: 'USD' } })];
       const found = await read([], '1 gal', lone);
       expect(found.other_packs.map((pack) => [pack.quantity, pack.price])).toEqual([['2.5 gal', 180]]);
+    });
+    test('a price in another currency does not push the dollar price out', async () => {
+      const cad = { priceCurrency: 'CAD' };
+      const found = await read([], '1 gal', page(offer('Zorvex TC Insecticide 2.5 gal', 180), offer('Zorvex TC Insecticide 2.5 gal', 90, cad), offer('Zorvex TC Insecticide 2.5 gallon', 100, cad)));
+      expect(found.other_packs.map((pack) => pack.price)).toEqual([180]);
+    });
+    test('a page with only a shown price gives the size in its title', async () => {
+      const shown = { title: 'Zorvex TC Insecticide 2.5 gal', priceTexts: ['$180.00'], availabilityText: 'In stock' };
+      const found = await read([], '1 gal', [], shown);
+      expect(packsOf(found)).toEqual([['2.5 gal', 180, 'in_stock']]);
+      expect((await read([], '1 gal', [], { ...shown, title: 'Zorvex TC Insecticide' })) || null).toBeNull();
     });
     test('a "from" price never stands for a size', async () => {
       const from = { '@type': 'AggregateOffer', name: 'Zorvex TC Insecticide 2.5 gal', lowPrice: 15, priceCurrency: 'USD' };

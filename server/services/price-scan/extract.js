@@ -489,7 +489,8 @@ const sizedVariants = ({ variants, optionCardTexts }) => (Array.isArray(variants
 // Only the same size is one pack here: 24 oz and 25 oz are two.
 const SAME_PACK = 0.005;
 const isSamePack = (a, b) => Math.abs(a - b) / b <= SAME_PACK;
-const ouncesOf = (text) => quantityToOz(extractSizeToken(normalizeSizeLabel(text)));
+const sizeOf = (text) => extractSizeToken(normalizeSizeLabel(text));
+const ouncesOf = (text) => quantityToOz(sizeOf(text));
 const distinctSizes = (labels) => labels.map(ouncesOf).filter(Boolean).reduce((sizes, oz) => (sizes.some((known) => isSamePack(oz, known)) ? sizes : [...sizes, oz]), []);
 
 // A page's offer in every pack size it states, one per size. We buy on cost per ounce (owner 2026-12-29), so a bigger or
@@ -497,20 +498,24 @@ const distinctSizes = (labels) => labels.map(ouncesOf).filter(Boolean).reduce((s
 const packsOfVariants = (variants) => distinctSizes((variants || []).map(({ size }) => size))
   .map((oz) => pickVariantOffer(variants, { targetOz: oz, sizeTolerance: SAME_PACK })).filter(Boolean);
 
-// The same from a scraped page: its size rows, else each structured offer that names its own size. Several offers can be
-// several products, so each name keeps its own price and the page's EPA number proves none of them. A lone offer may take
-// its size and stock from the page.
+// The same from a scraped page: its size rows, else what its structured offers or its one shown price prove. Several offers
+// can be several products, so each name keeps its own price and the page's EPA number proves none of them. A page with one
+// price is read as when we look for the size it states.
 function packsOfSnapshot(snapshot) {
   const variants = sizedVariants(snapshot);
   if (variants.length) return packsOfVariants(variants);
   const offers = dedupeExactOffers(collectJsonLdOffers(snapshot.jsonLd || []));
-  const isAlone = offers.length === 1;
-  const labelOf = ({ ownName, name }) => ownName || (isAlone && [name, snapshot.title].find(ouncesOf)) || null;
-  const named = offers.filter((offer) => !offer.aggregate).map((offer) => ({ ...offer, name: labelOf(offer) })).filter(({ name }) => ouncesOf(name));
-  const stockOf = ({ availability }) => (availability === 'unknown' && isAlone && snapshot.availabilityText ? mapAvailability(snapshot.availabilityText) : availability);
-  return [...new Set(named.map(({ name }) => name))]
-    .map((name) => pickBestOffer(named.filter((offer) => offer.name === name)))
-    .map((offer) => ({ ...offer, quantity: extractSizeToken(normalizeSizeLabel(offer.name)), availability: stockOf(offer), competingSameSize: !isAlone }));
+  if (offers.length > 1) return packsOfOffers(offers);
+  const targetOz = [offers[0]?.ownName, offers[0]?.name, snapshot.title].map(ouncesOf).find(Boolean);
+  const offer = targetOz && offerFromSnapshot(snapshot, { targetOz, sizeTolerance: SAME_PACK });
+  return offer ? [{ ...offer, quantity: sizeOf([offer.name, snapshot.title].find(ouncesOf)), competingSameSize: false }] : [];
+}
+
+function packsOfOffers(offers) {
+  const named = offers.filter(({ aggregate, currency, ownName }) => !aggregate && String(currency).toUpperCase() === 'USD' && ouncesOf(ownName));
+  return [...new Set(named.map(({ ownName }) => ownName))]
+    .map((name) => pickBestOffer(named.filter(({ ownName }) => ownName === name)))
+    .map((offer) => ({ ...offer, quantity: sizeOf(offer.name), competingSameSize: true }));
 }
 
 // One pack for each size, the one to buy: in stock first, then the lowest price.
