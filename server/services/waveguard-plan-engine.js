@@ -8,7 +8,7 @@ const logger = require('./logger');
 const { V13_TROUBLE_N_TARGETS, FUNGUS_NITROGEN_NOTE_KEY, RECLAIMED_N_FRACTION, RECLAIMED_NITROGEN_NOTE_KEY } = require('../config/lawn-v13-nitrogen-targets');
 const { V13_TROUBLE_PRODUCT_SWAPS, PRODUCT_SWAP_NOTE_KEY, swapOnlyRule } = require('../config/lawn-v13-trouble-product-swaps');
 const { TETRINO_BACKUP_TRIGGER, V13_CHINCH_TETRINO, CHINCH_TETRINO_NOTE_KEY, CHINCH_TETRINO_NOTE } = require('../config/lawn-v13-chinch-rate');
-const { normalizeGrassType, resolveTrackKey, recordedGrassNamesBahia } = require('./lawn-grass-context');
+const { normalizeGrassType, profileTrackKey, resolveTrackKey } = require('./lawn-grass-context');
 const { etDateString, etParts, parseETDateTime } = require('../utils/datetime-et');
 const { summarizeLedgerRows } = require('./nutrient-ledger');
 const { LAWN_ROUNDS_9, roundSpotMonth } = require('./lawn-rounds');
@@ -1746,7 +1746,7 @@ function recordedGrassFacts(profile, legacyGrass) {
 function selectProtocolVisit(profile, serviceDate, legacyGrass = null, { month: assignedMonth, requireKnownGrass } = {}) {
   const { profileRecorded, recorded } = recordedGrassFacts(profile, legacyGrass);
   const month = MONTH_ABBR[(assignedMonth || etParts(serviceDate).month) - 1];
-  const recordedTrack = plannedLawnTrack(resolveTrackKey(profile?.track_key, normalizeGrassType(profile?.grass_type))
+  const recordedTrack = plannedLawnTrack(resolveTrackKey(profileTrackKey(profile), normalizeGrassType(profile?.grass_type))
     || (!profileRecorded && resolveTrackKey(null, normalizeGrassType(legacyGrass))));
   const anyGrassTrack = !recordedTrack && recorded ? lawnV13AnyGrassTrack() : null;
   const trackKey = recordedTrack
@@ -1759,8 +1759,8 @@ function selectProtocolVisit(profile, serviceDate, legacyGrass = null, { month: 
   return {
     trackKey, track, month, visit,
     // The v13 any-grass fallback permits non-herbicide work, but its borrowed
-    // track must never imply the treated turf species is known. A bahia code that is no track key of its own (D) is known.
-    ...(anyGrassTrack && !recordedGrassNamesBahia(profile, legacyGrass) ? { herbicideTurfHold: true } : {}),
+    // track must never imply the treated turf species is known.
+    ...(anyGrassTrack ? { herbicideTurfHold: true } : {}),
   };
 }
 

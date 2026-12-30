@@ -196,12 +196,13 @@ describe('gate off is byte-identical for the readers', () => {
     const date = new Date(Date.UTC(2026, 1, 15, 16));
     expect(v13.bahia).toBeUndefined();
     withGate('true', () => {
-      for (const [profile, legacy] of [[{ grass_type: 'bahia' }, null], [{ track_key: 'bahia' }, null], [{ grass_type: 'bahia', track_key: 'bahia' }, null], [{ grass_type: 'mixed', track_key: 'bahia' }, null],
+      for (const [profile, legacy] of [[{ grass_type: 'bahia' }, null], [{ track_key: 'bahia' }, null], [{ grass_type: 'bahia', track_key: 'bahia' }, null],
         [{ grass_type: 'bahia', track_key: 'st_augustine' }, null], [{ grass_type: 'st_augustine', track_key: 'bahia' }, null],
         [{ grass_type: 'bahia', track_key: 'zoysia' }, null], [{ grass_type: 'bermuda', track_key: 'bahia' }, null], [null, 'Argentine Bahia']]) {
         for (const requireKnownGrass of [false, true]) {
           const got = engine.selectProtocolVisit(profile, date, legacy, { requireKnownGrass });
-          const want = profile?.track_key === 'zoysia' ? 'zoysia' : 'st_augustine';
+          // Another grass recorded beside a Bahia code keeps its own copy of the program.
+          const want = profile?.track_key === 'zoysia' ? 'zoysia' : profile?.grass_type === 'bermuda' ? 'bermuda' : 'st_augustine';
           expect({ profile, legacy, trackKey: got.trackKey, visit: got.visit?.month }).toEqual({ profile, legacy, trackKey: want, visit: 'Feb' });
           expect(got.track.name).toBe(v13[want].name);
           expect('herbicideTurfHold' in got).toBe(false);
@@ -216,6 +217,14 @@ describe('gate off is byte-identical for the readers', () => {
       for (const grass of ['mixed', 'unknown']) {
         const got = engine.selectProtocolVisit({ grass_type: grass }, new Date(Date.UTC(2026, 1, 15, 16)));
         expect(got.trackKey).toBe('st_augustine');
+      }
+    });
+  });
+
+  test.each(['bahia', 'D'])('gate on: a mixed or unknown lawn with the old Bahia code %s keeps its weed killers on hold', (track_key) => {
+    withGate('true', () => {
+      for (const grass_type of ['mixed', 'unknown']) {
+        expect(engine.selectProtocolVisit({ grass_type, track_key }, new Date(Date.UTC(2026, 1, 15, 16)))).toMatchObject({ trackKey: 'st_augustine', herbicideTurfHold: true });
       }
     });
   });

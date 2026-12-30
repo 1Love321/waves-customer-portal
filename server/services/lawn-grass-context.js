@@ -67,12 +67,12 @@ function normalizeGrassType(raw) {
   return null;
 }
 
-// The grass a new quote may price from. A text read as Bahia that names something else too ("Bahia / Paspalum") is a mixed lawn, which no
-// track prices, so the office scopes it.
-function quotedGrassType(raw) {
-  const grass = normalizeGrassType(raw);
-  return grass === 'bahia' && !isPlainBahiaName(raw) ? 'mixed' : grass;
-}
+// The grass a new quote may price from. A text that names Bahia and something else too ("Bahia / Zoysia") is a mixed lawn, which no track
+// prices, so the office scopes it, as the pricer itself parks it.
+const quotedGrassType = (raw) => (isBahiaGrass(raw) && !isPlainBahiaName(raw) ? 'mixed' : normalizeGrassType(raw));
+
+// A profile's track, except an old Bahia code ('D') beside a grass somebody recorded: the recorded grass outranks it, "unknown" included.
+const profileTrackKey = (profile) => (profile?.grass_type && isBahiaGrass(profile.track_key) ? null : profile?.track_key);
 
 // The turf-profile irrigation_type is a 4-value enum; some sinks (e.g.
 // treatment_outcomes.irrigation_system) are a boolean "has an automatic
@@ -165,6 +165,7 @@ async function loadCustomerGrassContext(customerId, knex = db, { strict = false 
 
 module.exports = {
   quotedGrassType,
+  profileTrackKey,
   GRASS_TYPE_LABELS,
   GRASS_SOURCE,
   KNOWN_TRACK_GRASS,
