@@ -30,6 +30,12 @@ function Line({ label, children }) {
   );
 }
 
+const Switches = ({ list = [], disabled, onTurn }) => list.map(({ id, label, on }) => (
+  <Line key={id} label={label}>
+    <Switch aria-label={label} checked={on} disabled={disabled} onChange={(next) => onTurn(id, next)} />
+  </Line>
+));
+
 function NewKey({ value, onClose }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -95,7 +101,9 @@ function ClaudeAccess({ access, setAccess, ask }) {
     setBusy(false);
   };
   const save = (body) => run(async () => setAccess(await call("/admin/claude-access", { method: "PUT", body })));
-  const turnArea = (id, on) => save({ areasOff: access.areas.filter((area) => (area.id === id ? !on : !area.on)).map((area) => area.id) });
+  const offWith = (list, id, on) => list.filter((one) => (one.id === id ? !on : !one.on)).map((one) => one.id);
+  const turnArea = (id, on) => save({ areasOff: offWith(access.areas, id, on) });
+  const turnConnection = (id, on) => save({ connectionsOff: offWith(access.connections, id, on) });
   const turnAsking = async (asksFirst) => {
     if (!asksFirst && !(await ask("Let Claude make changes without asking you? That includes charges, refunds, deletes and messages to customers.", { confirmLabel: "Allow" }))) return;
     await save({ asksFirst });
@@ -133,12 +141,12 @@ function ClaudeAccess({ access, setAccess, ask }) {
         <Line label="Ask me first">
           <Switch aria-label="Ask me first" checked={access.asksFirst} disabled={busy || !access.on || !access.changes} onChange={turnAsking} />
         </Line>
-        {access.areas.map(({ id, label, on }) => (
-          <Line key={id} label={label}>
-            <Switch aria-label={label} checked={on} disabled={busy || !access.on} onChange={(next) => turnArea(id, next)} />
-          </Line>
-        ))}
+        <Switches list={access.areas} disabled={busy || !access.on} onTurn={turnArea} />
       </div>
+      <section aria-label="Connections" className="mt-2 border-t border-hairline border-zinc-200 pt-3">
+        <strong className="font-semibold text-ink-primary">Connections</strong>
+        <Switches list={access.connections} disabled={busy || !access.on} onTurn={turnConnection} />
+      </section>
     </section>
   );
 }
