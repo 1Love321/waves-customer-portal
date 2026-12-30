@@ -29,10 +29,11 @@ async function startTrucks(conn = db) {
     if (await truckStock.trucksStartedAt(trx)) return false;
     const trucks = await workingTrucks(trx);
     const first = await firstToUseStock(trx, trucks);
-    const products = await trx('products_catalog').whereNotNull('inventory_unit').whereRaw('inventory_on_hand <> 0')
-      .orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
+    // Every product, as one with none can be getting its first delivery right now.
+    const catalog = await trx('products_catalog').orderBy('id').forUpdate().noWait().select('id', 'inventory_unit', 'inventory_on_hand');
+    const stocked = catalog.filter((product) => product.inventory_unit && Number(product.inventory_on_hand));
     // Nothing in stock at all: one row still marks the start, so the first delivery is asked about.
-    if (!products.length) products.push(...await trx('products_catalog').where('inventory_on_hand', 0).whereNotNull('inventory_unit').orderBy('id').limit(1).select('id', 'inventory_unit', 'inventory_on_hand'));
+    const products = stocked.length ? stocked : catalog.filter((product) => product.inventory_unit && product.inventory_on_hand != null).slice(0, 1);
     if (!products.length) return false;
     await trx('product_inventory_movements').insert(products.map((product) => ({
       product_id: product.id, technician_id: first.technicianId, movement_type: 'truck_count',
@@ -85,8 +86,8 @@ async function countTruck(trx, { product, input, truck, options }) {
   const gap = rest.every((other) => other.settled) ? 0 : gapLeft(loose, input.setTotal - (raw || 0));
   const total = rest.reduce((sum, other) => sum + other.raw, input.setTotal + gap);
   // Another truck's amount cannot be told, or it used more than all of them hold: the total stays as it is, with its
-  // below-zero alert, until that truck is counted too.
-  if (total < 0 || rest.some((other) => other.raw == null)) {
+  // below-zero alert, until that truck is counted too. The same when this truck's could not be told, as the gap could not either.
+  if (total < 0 || rest.some((other) => other.raw == null || (raw == null && !other.settled))) {
     const id = await saveCount(product, options.extraMetadata);
     return { success: true, product, movement: await trx('product_inventory_movements').where({ id }).first() };
   }

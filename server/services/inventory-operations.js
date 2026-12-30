@@ -307,6 +307,8 @@ async function refuseCompanyWide(conn, { movementType }, { technicianId, source,
   await require('./truck-split').refuseTotal(conn);
 }
 
+const movementHolder = (conn, { movementType }, technicianId) => (movementType === 'restock' ? require('./truck-split').deliveredTo(technicianId, conn) : technicianId);
+
 // Refuses what adjustStock would, for a change that may not reach it (truck-split-changes.js).
 const checkAdjustment = (product, raw, options) => adjustmentPlan(product, validated(adjustmentSchema, raw), options);
 
@@ -402,9 +404,9 @@ async function adjustStock(productId, raw, options = {}) {
     const [updated] = await trx('products_catalog').where({ id: productId }).update({
       inventory_on_hand: plan.stockAfter, inventory_unit: plan.inventoryUnit, updated_at: new Date(),
     }).returning('*');
+    const holder = await movementHolder(trx, input, technicianId);
     const [movement] = await trx('product_inventory_movements').insert({
-      product_id: productId, movement_type: input.movementType,
-      ...(technicianId ? { technician_id: technicianId } : {}),
+      product_id: productId, movement_type: input.movementType, technician_id: holder,
       quantity: input.movementType === 'correction' ? plan.delta : Math.abs(plan.delta),
       unit: plan.inventoryUnit, stock_before: plan.stockBefore, stock_after: plan.stockAfter,
       lot_number: input.lotNumber || null,
@@ -451,6 +453,7 @@ async function attributeMovementTechnician(movementId, technicianId, options = {
     if (nextTechnicianId !== null) {
       const tech = await trx('technicians').where({ id: nextTechnicianId }).first('id');
       if (!tech) throw inventoryError('Technician not found', 404, 'technician_not_found');
+      if (!await require('./truck-split').deliveredTo(tech.id, trx)) throw inventoryError('That technician has no truck now. Pick another one.', 409, 'trucks_changed');
       resolvedTechId = tech.id;
     }
     const [updated] = await trx('product_inventory_movements')

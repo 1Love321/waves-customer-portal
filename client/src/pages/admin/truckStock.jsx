@@ -75,8 +75,9 @@ function truckSteps({ product, draft, after }) {
   const total = shown(product.inventoryOnHand) ?? 0;
   const rest = trucks.filter((one) => one !== truck);
   const others = rest.map((one) => shown(one.raw));
-  const left = rest.every((one) => one.settled) ? 0 : gapLeft(shown(product.truckStock.loose || 0), typed - (shown(truck.raw) || 0));
-  const sum = others.includes(null) ? -1 : round(others.reduce((added, amount) => added + amount, typed + left));
+  const settled = rest.every((one) => one.settled);
+  const left = settled ? 0 : gapLeft(shown(product.truckStock.loose || 0), typed - (shown(truck.raw) || 0));
+  const sum = others.includes(null) || (truck.raw == null && !settled) ? -1 : round(others.reduce((added, amount) => added + amount, typed + left));
   const counted = sum < 0 ? total : sum; // an amount that cannot be told, or one below zero, waits for its own truck's count
   return [step(truck.name, shown(truck.raw), after(shown(truck.raw))), step("Total", total, draft.movementType === "count" ? counted : after(total))];
 }

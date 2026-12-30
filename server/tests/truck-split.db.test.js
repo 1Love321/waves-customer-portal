@@ -75,6 +75,17 @@ postgres('stock split between two trucks', () => {
   afterAll(() => database.destroy());
   const start = async () => { await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex }); return split.startTrucks(trx); };
 
+  test('a product with none, getting its first delivery right now, makes the start wait for the next try', async () => {
+    const other = await database.transaction(); // a delivery that is not saved yet, on its own connection
+    try {
+      const [empty] = await other('products_catalog').whereRaw('COALESCE(inventory_on_hand, 0) = 0').orderBy('id').limit(1).forUpdate().select('id');
+      expect(empty).toBeTruthy();
+      await trx('equipment').where({ id: alexTruck }).update({ assigned_to: alex });
+      await expect(trx.transaction((inner) => split.startTrucks(inner))).rejects.toMatchObject({ code: '55P03' });
+    } finally { await other.rollback(); }
+    expect(await split.startTrucks(trx)).toBe(true);
+  });
+
   test('one truck: nothing is split, and the stock form works as it always has', async () => {
     expect(await split.startTrucks(trx)).toBe(false);
     expect(await split.splitOf([await row()])).toEqual(new Map());
@@ -334,9 +345,27 @@ postgres('stock split between two trucks', () => {
   test('a delivery for someone whose truck was given away before it came asks which truck', async () => {
     await start();
     await trx('equipment').where({ id: alexTruck }).update({ assigned_to: await technician('Joe Sample', '2026-03-01') });
-    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 148 });
     const { movement } = await operations.adjustStock(product, { movementType: 'restock', quantity: 3 }, { trx, technicianId: alex, source: 'siteone_invoice' });
     expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
+    await expect(operations.attributeMovementTechnician(movement.id, alex, { trx, actorId: sam })).rejects.toMatchObject({ statusCode: 409 });
+    // Alex gets another truck: the delivery is still the office's to place.
+    await truck('Truck C', alex);
+    expect((await bells('truck-restock:')).map(({ id }) => id)).toEqual([movement.id]);
+    await operations.attributeMovementTechnician(movement.id, alex, { trx, actorId: sam });
+    expect(await bells('truck-restock:')).toEqual([]);
+  });
+
+  test('a truck whose amount cannot be told, counted first after a driver left: their stock stays in the total', async () => {
+    await start();
+    await moveOver(48);
+    await insert('product_inventory_movements', { product_id: product, technician_id: sam, movement_type: 'damaged_lost', quantity: 1, unit: 'each', stock_before: 148, stock_after: 148, created_at: trx.raw("clock_timestamp() + interval '2 milliseconds'") });
+    await new Promise((done) => { setTimeout(done, 5); });
+    const joe = await technician('Joe Sample', '2026-03-01');
+    await trx('equipment').where({ id: alexTruck }).update({ assigned_to: joe });
+    await adjust({ technicianId: sam, movementType: 'correction', setTotal: 100 });
+    expect(await total()).toBe(148);
+    await adjust({ technicianId: joe, movementType: 'correction', setTotal: 48 });
+    expect(await total()).toBe(148);
   });
 
   test('a delivery in a unit that does not convert still blocks the count', async () => {
@@ -471,8 +500,10 @@ postgres('stock split between two trucks', () => {
       as('admin', sam);
       await start();
       const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      expect((await send('PUT', `/${product}`, { inventoryOnHand: 20, inventoryOnHandBefore: 148 })).status).toBe(409);
-      expect((await send('POST', '', { name: `Sample ${randomUUID()}`, inventoryOnHand: 20, inventoryUnit: 'fl_oz' })).status).toBe(409);
+      for (const inventoryOnHand of [20, 0]) {
+        expect((await send('PUT', `/${product}`, { inventoryOnHand, inventoryOnHandBefore: 148 })).status).toBe(409);
+        expect((await send('POST', '', { name: `Sample ${randomUUID()}`, inventoryOnHand, inventoryUnit: 'fl_oz' })).status).toBe(409);
+      }
       expect((await send('PUT', `/${product}`, { lowStockThreshold: 9 })).status).toBe(200);
       expect(await total()).toBe(148);
     });

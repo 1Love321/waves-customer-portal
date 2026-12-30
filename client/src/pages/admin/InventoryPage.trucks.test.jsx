@@ -162,6 +162,7 @@ it('keeps a count the server would not take yet, and says what to do first', asy
   fireEvent.click(screen.getByRole('button', { name: 'Save count' }));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(`Failed: ${why}`));
   expect(screen.getByLabelText('Counted on the truck (fl oz)')).toHaveValue(120);
+  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/movements')).length).toBeGreaterThan(1)); // the delivery to name shows
 });
 
 describe('Movement History', () => {
