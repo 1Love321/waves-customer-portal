@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { Package } from "lucide-react";
 import ProductPhoto from "../ProductPhoto";
 import { Button, Tab, TabList, Tabs } from "../ui";
-import SheetRows, { OpenRow, RowCard } from "./SheetRows";
+import SheetRows, { EitherRow, OpenRow, RowCard } from "./SheetRows";
 
 const Picture = ({ url, name }) => (url ? <ProductPhoto url={url} size={56} enlarge={name} />
   : <span className="flex h-14 w-14 shrink-0 items-center justify-center text-ink-secondary"><Package size={28} aria-hidden /></span>);
@@ -16,13 +16,10 @@ const Names = ({ title, names }) => <RowCard title={title}>{names.map((name) => 
 
 const Bring = ({ gear }) => <>
   <RowCard title="Inspect">
-    <Piece of={gear.flashlight} />
-    <Piece of={gear.headlamp} note="Attic, crawlspace" />
+    <EitherRow title="Light" tools={["flashlight", "headlamp"].map((key) => ({ key, ...gear[key] }))} />
     <Piece of={gear.screwdriver} note="To probe" />
     <Piece of={gear.ladder} note="Attic" />
-    <Piece of={gear.tape_measure} note="Shows size in close-up photos" />
     <Piece of={gear.gloves} />
-    <Piece of={gear.safety_glasses} note="Attic, crawlspace" />
   </RowCard>
   <RowCard title="Paper">
     <Piece of={gear.wdo_notice} note="The sticker with the WDO inspection date on it" />
@@ -77,7 +74,7 @@ const Identify = () => <>
 </>;
 
 const Finish = ({ gear }) => <>
-  <SheetRows title="Photos, 2 or more" lines={["Each sign: the room, the part, then close up with the tape measure", "Each blocked area", "Signs of old treatment", "The notice where you put it"]} />
+  <SheetRows title="Photos, 2 or more" lines={["Each sign: the room, the part, then close up", "Each blocked area", "Signs of old treatment", "The notice where you put it"]} />
   <RowCard title="Notice">
     <Piece of={gear.wdo_notice} note="On the electrical panel" />
     <OpenRow name="Fill in" note="WDO inspection date and the address. Leave the treatment lines blank" />

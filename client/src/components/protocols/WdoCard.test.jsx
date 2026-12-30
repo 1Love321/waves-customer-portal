@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import WdoCard from "./WdoCard";
 
 afterEach(cleanup);
-const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", tape_measure: "Tape measure", gloves: "Gloves", safety_glasses: "Safety glasses", wdo_notice: "Termite protection notice" };
+const NAMES = { flashlight: "Flashlight", headlamp: "Milwaukee light", screwdriver: "6-in-1 screwdriver", ladder: "Ladder", gloves: "Gloves", wdo_notice: "Termite protection notice" };
 const gear = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [key, { name, photo: null }]));
 const card = { parts: ["Bring", "Check", "Inspect", "Identify", "Finish"], gear };
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
@@ -17,6 +17,12 @@ it("brings the termite protection notice, and fills in only its WDO inspection d
   expect(part("Paper").getByText("Termite protection notice")).toBeInTheDocument();
   tab("Finish");
   expect(part("Notice").getByText("WDO inspection date and the address. Leave the treatment lines blank")).toBeInTheDocument();
+});
+
+it("offers the flashlight and the Milwaukee light as one row to swipe", () => {
+  const slides = within(screen.getByRole("list", { name: "Light: use either" })).getAllByRole("listitem");
+  expect(slides.map((slide) => slide.textContent)).toEqual(["Flashlight", "Milwaukee light"]);
+  expect(screen.getByText("1 of 2")).toBeInTheDocument();
 });
 
 it("walks the report in the order of the state form's five sections", () => {
