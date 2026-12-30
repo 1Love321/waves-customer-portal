@@ -129,8 +129,8 @@ Use for: "what tier is Henderson?", "is this account active?"`,
   },
   {
     name: 'get_my_cart',
-    description: `What is in the technician's own cart and where each product stands: not sent yet, asked, being ordered or ordered. No prices.
-Use for: "what's in my cart?", "did my order go in?"`,
+    description: `What is in the technician's own cart and where each product stands: not sent yet, asked, being ordered, ordered, ready to pick up or picked up. No prices.
+Use for: "what's in my cart?", "did my order go in?", "is my order ready?"`,
     input_schema: { type: 'object', properties: {} },
   },
   {

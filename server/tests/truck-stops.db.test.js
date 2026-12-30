@@ -178,9 +178,9 @@ postgres('stops added to a day', () => {
   test('a technician\'s login reaches every call the cards make, and an admin-only one is still refused', () => {
     const { technicianMayReach } = require('../middleware/technician-scope');
     const reaches = (method, path) => Boolean(technicianMayReach(method, path));
-    expect([['GET', '/api/tech/truck-day'], ['POST', '/api/tech/truck-day/gas'], ['POST', '/api/tech/truck-day/stops'], ['PATCH', `/api/admin/schedule/reminders/${randomUUID()}`]]
-      .map(([method, path]) => reaches(method, path))).toEqual([true, true, true, true]);
-    expect(reaches('POST', '/api/tech/truck-day')).toBe(false);
+    expect([['GET', '/api/tech/truck-day'], ['GET', '/api/tech/truck-day/ready'], ['POST', '/api/tech/truck-day/gas'], ['POST', '/api/tech/truck-day/stops'], ['POST', '/api/tech/truck-day/picked-up'], ['PATCH', `/api/admin/schedule/reminders/${randomUUID()}`]]
+      .map(([method, path]) => reaches(method, path))).toEqual([true, true, true, true, true, true]);
+    expect([reaches('POST', '/api/tech/truck-day'), reaches('POST', '/api/tech/truck-day/ready')]).toEqual([false, false]);
   });
 
   test('no visits all week, a visit with no pin on the day on screen, an unknown branch and gas on an empty day all say so and add nothing', async () => {
@@ -274,6 +274,27 @@ postgres('stops added to a day', () => {
     await theirs({ stopKey: 'gas', station: near });
     await trx('calendar_reminders').where({ id }).update({ status: 'dismissed' });
     expect((await theirs()).time).toBeTruthy();
+  });
+
+  test('a day looked at further ahead than the search is still tried', async () => {
+    await visits('2031-03-14', ['09:00']);
+    expect(await add({ date: '2031-03-14' })).toMatchObject({ date: '2031-03-14' });
+  });
+
+  test('a stop for an order goes no later than the last day it is kept', async () => {
+    await visits('2031-03-07', ['09:00']);
+    await expect(add({ until: '2031-03-06' })).rejects.toMatchObject({ message: 'It does not fit by Thu, Mar 6.', status: 409 });
+    await expect(add({ date: '2031-03-07', until: '2031-03-06' })).rejects.toThrow('It does not fit by Thu, Mar 6.');
+    expect(await add({ until: '2031-03-07' })).toMatchObject({ date: '2031-03-07' });
+  });
+
+  test('a stop that is done holds nothing: an order ready since then is another trip, for anyone', async () => {
+    await visit(sam, EAST, '10:00');
+    await visit(alex, EAST, '10:00');
+    const done = async ({ id }) => trx('calendar_reminders').where({ id }).update({ status: 'completed', completed_at: now });
+    await done(await add());
+    await done(await add({ technicianId: alex }));
+    expect(await add()).toMatchObject({ date });
   });
 
   test('a store is one technician\'s on whatever day their stop is, until an hour past its time', async () => {
