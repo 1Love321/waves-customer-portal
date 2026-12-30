@@ -11,6 +11,8 @@ import { surfactantSpotPlan } from './lawn-tank-warnings';
 export const GALLON_CHOICES = [[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
 // The server keeps nothing above this (lawn-weed-mix.js MAX_SPRAYED_GALLONS).
 export const MAX_GALLONS = 40;
+// Gallons worked out from an amount or square feet (`tankEntry`) are not the ones picked, and only work out the other products.
+const mostGallons = (row) => (['amount', 'sqft'].includes(row.tankEntry) ? 1000 : MAX_GALLONS);
 
 const UNIT_SCALE = {
   liquid: { tsp: 1 / 6, fl_oz: 1, gal: 128 },
@@ -50,7 +52,7 @@ function lawnGallons(mix, sqft, typed) {
   const parts = typed ? 100 : 10;
   const carrier = mix.map((row) => Number(row.plannedCarrierGalPer1000)).find((gallons) => gallons > 0);
   const gallons = Math.round((carrier * sqft * parts) / 1000) / parts;
-  return gallons > 0 && gallons <= MAX_GALLONS ? { sprayedGallons: gallons, gallonsFigured: true, ...(typed && { patchGallons: (carrier * sqft) / 1000 }) } : null;
+  return gallons > 0 && gallons <= mostGallons(mix[0]) ? { sprayedGallons: gallons, gallonsFigured: true, ...(typed && { patchGallons: (carrier * sqft) / 1000 }) } : null;
 }
 
 /** Each mix, and each other spot spray the technician added, nobody has set gallons for, at the gallons the whole lawn takes (owner 2026-12-26), or the square feet typed for it (`treatedSqft`). `gallonsFigured` marks them. What the technician picks or types stands. */
@@ -83,7 +85,7 @@ export const isGallonSpot = (row) => !!row.spotRule && !row.weedGroup && !!perGa
  * enters the amount). Dry products in grams, liquids in fluid ounces, or in the unit the technician picked; three decimals, as recorded.
  */
 export function gallonsDose(row) {
-  const gallons = row.patchGallons || gallonsOf(row);
+  const gallons = row.patchGallons || gallonsOf(row, mostGallons(row));
   const each = gallons && perGallonOf(row);
   if (!each) return null;
   const shown = row.unitPicked ? row.amountUnit : { weight: 'g', liquid: 'fl_oz' }[row.dimension];

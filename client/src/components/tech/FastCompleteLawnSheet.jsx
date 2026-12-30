@@ -2220,7 +2220,7 @@ function entryOf(row, { lawnSqft, methods }) {
   const tank = tankOf(row);
   const spot = isGallonSpot(row);
   const sqft = sqftBoxOf(row, lawnSqft);
-  const asEntered = tank && !row.gallonsOther && row.tankEntry !== 'mix' ? tank.gallons : row.sprayedGallons;
+  const asEntered = tank && !row.gallonsOther && !row.tankEntry ? tank.gallons : row.sprayedGallons;
   return {
     row, shown, tank,
     byGallons: spot || !!tank,

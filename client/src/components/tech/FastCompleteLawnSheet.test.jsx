@@ -2744,6 +2744,15 @@ describe('weed spots and the spot area', () => {
       for (const id of [P_BLIND, P_CERT]) { expect(sentProduct(id).areaValue).toBe(5000); expect(sentProduct(id).rate).toBe(id === P_BLIND ? 1.6 : 0.8); }
     });
 
+    test('gallons picked past the whole lawn stay the ones picked', async () => {
+      await open(twoSprays());
+      fireEvent.change(lawnSizeBox(), { target: { value: '1000' } });
+      tapCard('Blind Herbicide');
+      pressGallons('4');
+      const group = () => within(screen.getByRole('group', { name: 'Gallons sprayed' }));
+      expect(group().getAllByRole('button', { pressed: true }).map((button) => button.textContent)).toEqual(['4']);
+    });
+
     test('Different mix taken off goes by the amount typed last, not by one that only came along', async () => {
       await joined();
       typeAmount('Cert Herbicide', '1.5');
