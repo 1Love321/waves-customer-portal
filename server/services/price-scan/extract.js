@@ -853,6 +853,8 @@ const NAME_CHECKS = [
     const scrCodes = formulationCodes(scr);
     return [...formulationCodes(expName)].every((c) => scrCodes.has(c));
   }],
+  // A spray can of the brand is not its concentrate ("Gentrol Aerosol IGR" is not "Gentrol IGR", 2026-12-30).
+  ['aerosol', (scr, { expName }) => !/aerosol/i.test(scr) || /aerosol/i.test(expName)],
   // The listing states another registration: another product, whatever its name.
   ['registration', (_scr, { scraped, epaReg }) => !epaConflict(scraped, epaReg)],
   ['sibling', (scr, { expName }) => !isSibling(scr, expName)],
