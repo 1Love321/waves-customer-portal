@@ -2648,7 +2648,7 @@ router.get('/programs/:track/visit/:num', async (req, res, next) => {
     const resolvedVisitTrack = plannedLawnTrack(VISIT_TRACK_MAP[track] || track);
     const shared = lawnProtocols()[resolvedVisitTrack];
     if (!shared) return res.status(404).json({ error: 'Track not found' });
-    const trackData = programWithNote(resolvedVisitTrack !== 'bahia' && await sheetGrass(track), shared);
+    const trackData = programWithNote(resolvedVisitTrack !== 'bahia' && require('../services/lawn-grass-context').normalizeGrassType(track), shared);
 
     const visit = trackData.visits.find(v => v.visit === parseInt(num));
     res.json(protocolCatalogForViewer(req, { visit, trackName: trackData.name, notes: trackData.notes }));
