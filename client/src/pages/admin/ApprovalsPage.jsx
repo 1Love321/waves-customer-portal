@@ -75,7 +75,7 @@ function CheckForYou({ check, onDone }) {
       <CheckRow check={check}>
         <span className="flex shrink-0 flex-col gap-2">
           {neverStarted && <Button loading={busy === "retry"} disabled={!!busy} aria-label={`Retry: ${check.what}`} onClick={() => send("retry")}>Retry</Button>}
-          <Button variant={neverStarted ? "secondary" : undefined} loading={busy === "done"} disabled={!!busy} aria-label={`Done: ${check.what}`} onClick={() => send("done")}>Done</Button>
+          <Button variant={neverStarted ? "row" : undefined} loading={busy === "done"} disabled={!!busy} aria-label={`Done: ${check.what}`} onClick={() => send("done")}>Done</Button>
         </span>
       </CheckRow>
       {failed && <li className="px-4 pb-3"><ActionFeedback error>{failed}</ActionFeedback></li>}
