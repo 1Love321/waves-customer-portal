@@ -122,7 +122,7 @@ import ProductsHead from './ProductsHead';
 import ProductList from './ProductList';
 import { useVisitMaterials } from './VisitMaterials';
 import PestProductLines from './PestProductLines';
-import { gallonsRecord } from '../../lib/amount-gallons';
+import { afterSaid, gallonsRecord } from '../../lib/amount-gallons';
 import { blankRows, eachGallon, inOneUnit, insideSprayRows, pestTankOf, shownStrength, tapPatches } from '../../lib/pest-sheet-rows';
 import AreaAddOnAmounts from './AreaAddOnAmounts';
 import ValueRow from './ValueRow';
@@ -1046,7 +1046,7 @@ function useProductRows(ctx, serviceType, lane = null, { restoredFromUndo = null
       const kept = prev.filter((row) => !dropped.includes(String(row.productId))).map((row) => (patches[row.productId] ? patchedRow(row, patches[row.productId], ctx) : row));
       const filled = [...kept, ...added.filter((row) => !known.has(row.productId)).map((row) => ({ ...row, ...mixFor(row.product, ctx) }))];
       // These lines show each spray's strength, so an amount the note gave goes on the record with it.
-      return slidesProducts(ctx) ? filled.map((row) => ({ ...row, saidOnLine: true })) : filled;
+      return slidesProducts(ctx) ? afterSaid(prev, filled.map((row) => ({ ...row, saidOnLine: true }))) : filled;
     });
   }, [ctx]);
   // A fresh stock read changes each row's stock on hand, nothing the tech set.

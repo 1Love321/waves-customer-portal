@@ -73,6 +73,20 @@ export function amountPatches(rows, row, method, totalAmount) {
   return { ...matesPatches(rows.map((item) => (item.productId === row.productId ? next : item)), next, method, !row.active), [row.productId]: patch };
 }
 
+const isSettled = (row) => isEnteredAmount(row) || !!gallonsOf(row) || !!row.ownMix;
+
+/** The rows once a note gave some of them amounts (`before` it did): the rest of each one's tank follows, but for what was entered itself. */
+export function afterSaid(before, rows) {
+  const filled = new Map(before.map((row) => [row.productId, row.amountFilled]));
+  const isSaid = (row) => row.active && !row.ownMix && row.amountFilled && row.amountFilled !== filled.get(row.productId);
+  return rows.filter(isSaid).reduce((all, { productId }) => {
+    const next = all.map((row) => (row.productId === productId ? { ...row, tapGallons: tapsGallons(row) } : row));
+    const lead = next.find((row) => row.productId === productId);
+    const patches = matesPatches(next, lead, lead.methodInput);
+    return next.map((row) => (patches[row.productId] && !isSettled(row) ? { ...row, ...patches[row.productId] } : row));
+  }, rows);
+}
+
 /** What gallons entered on a spray change. */
 export function tankGallonsPatches(rows, row, each, patch) {
   return row.ownMix ? forEach(inTank(rows, row), () => ({ ...patch, ...ON })) : gallonsPatches(rows, row, each, patch);

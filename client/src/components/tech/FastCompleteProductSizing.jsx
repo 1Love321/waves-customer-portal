@@ -39,6 +39,7 @@ export function SprayGallons({ row, method, locked, onChange }) {
   const each = perGallonOf(row, method);
   if (!each) return needsLabel(row, method) ? <p className="tech-visit-muted">Check the label for the amount.</p> : null;
   const gallons = gallonsShown(row, each);
+  const comesTo = gallonsOf(row) ? mixText(round3(each.amount * gallons), each.unit) : mixText(Number(row.totalAmount), row.amountUnit);
   // What a full tank takes. The 1 gal sprayer's own line is the amount per gallon, so it is not said twice.
   const tanks = (row.sprayers || []).filter((sprayer) => sprayer.gallons > 1);
   const hint = [
@@ -47,7 +48,7 @@ export function SprayGallons({ row, method, locked, onChange }) {
   ].map((line) => <span key={line} className="tech-mix-line">{line}</span>);
   return (
     <GallonsPicker row={pickerRow(row, each)} hint={hint} planned={row.plannedGallons || null} locked={locked} onChange={(patch) => onChange(row.ownMix ? patch : gallonsPatch(row, each, patch))}>
-      {gallons && !row.ownMix && <p className="tech-visit-muted" role="status">{`${gallonsText(gallons)} = ${mixText(round3(each.amount * gallons), each.unit)}`}</p>}
+      {gallons && !row.ownMix && <p className="tech-visit-muted" role="status">{`${gallonsText(gallons)} = ${comesTo}`}</p>}
     </GallonsPicker>
   );
 }

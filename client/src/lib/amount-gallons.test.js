@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { amountPatches, gallonsRecord, gallonsShown, onOffPatches, ownMixPatches, strengthPatches, tankGallonsPatches } from './amount-gallons';
+import { afterSaid, amountPatches, gallonsRecord, gallonsShown, onOffPatches, ownMixPatches, strengthPatches, tankGallonsPatches } from './amount-gallons';
 import { eachGallon, shownStrength } from './pest-sheet-rows';
 import { yardPatches } from './mosquito-short-form';
 
@@ -100,6 +100,24 @@ test('a product back in a planned mosquito tank takes the plan, not the amount o
 test('an added spray keeps its amount as typed in a different mix', () => {
   const row = spray('A', 1, { sharedTank: false, tapGallons: false, amountByHand: true, totalAmount: '3' });
   expect(ownMixPatches([row], row, METHOD).A).toMatchObject({ ownMix: true, amountTyped: true });
+});
+
+describe('an amount a note gave', () => {
+  const house = (productId, name, extra) => ({ productId, name, product: { name }, methodInput: 'perimeter_spray', dimension: 'liquid', amountUnit: 'fl_oz', plannedGallons: 2, active: true, saidOnLine: true, ...extra });
+  const before = [house('c', 'LESCO Crosscheck Plus', { totalAmount: '1.25' }), house('s', 'LESCO 90/10 Nonionic Surfactant', { totalAmount: '0.125' })];
+  const said = [{ ...before[0], totalAmount: '0.625', amountFilled: '0.625|fl_oz', plannedGallons: null }, before[1]];
+
+  test('takes the surfactant with it', () => {
+    const after = afterSaid(before, said);
+    expect(after[1]).toMatchObject({ workedGallons: 1, sprayedGallons: '', active: true });
+    expect(Number(after[1].totalAmount)).toBeCloseTo(0.063, 2);
+  });
+
+  test('leaves an amount entered by hand, and nothing moves when the note is the same', () => {
+    const own = [said[0], { ...said[1], totalAmount: '0.2', amountTyped: true }];
+    expect(afterSaid(before, own)[1].totalAmount).toBe('0.2');
+    expect(afterSaid(said, said)).toBe(said);
+  });
 });
 
 test('a stronger Taurus mix of its own records how strong it was', () => {
