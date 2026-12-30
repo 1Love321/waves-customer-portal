@@ -94,6 +94,15 @@ describeDb('draft proposal from a bid (PostgreSQL)', () => {
     expect((await draftProposal(bid.id)).message).toContain('1 email not read in full. Read by hand.');
   });
 
+  test('reads an email that came only as a web page', async () => {
+    const bid = await makeBid();
+    const linked = mockTrx('bid_opportunity_emails').where({ bid_id: bid.id }).select('email_id');
+    await mockTrx('emails').whereIn('id', linked).update({ body_text: null, body_html: '<p>Send three <b>references</b></p>' });
+    await draftProposal(bid.id);
+    expect(mockDispatch.mock.calls[0][1].text).toMatch(/Send three\s+references/);
+    expect(mockDispatch.mock.calls[0][1].text).not.toContain('<b>');
+  });
+
   test('pays for no second read, and none before the bid is marked Bid', async () => {
     const linked = await makeBid();
     await draftProposal(linked.id);

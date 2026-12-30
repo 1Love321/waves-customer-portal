@@ -18,6 +18,7 @@ const db = require('../../models/db');
 const logger = require('../logger');
 const MODELS = require('../../config/models');
 const checklist = require('./checklist');
+const { htmlToText } = require('./detector');
 const { dispatchWithFallback } = require('../llm/call');
 const { endOfETDayAfterDays } = require('../../utils/datetime-et');
 
@@ -77,12 +78,12 @@ const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 async function bidMail(conn, bidId) {
   const linked = conn('bid_opportunity_emails').where({ bid_id: bidId }).select('email_id');
   const [emails, files] = await Promise.all([
-    conn('emails').whereIn('id', linked).orderBy('received_at', 'desc').select('id', 'subject', 'body_text', 'received_at'),
+    conn('emails').whereIn('id', linked).orderBy('received_at', 'desc').select('id', 'subject', 'body_text', 'body_html', 'received_at'),
     conn('email_attachments as a').join('emails as e', 'e.id', 'a.email_id').whereIn('e.id', linked).orderBy([{ column: 'e.received_at' }, { column: 'a.filename' }])
       .select('a.filename', 'a.mime_type', 'a.size_bytes', 'a.gmail_attachment_id', 'e.gmail_id'),
   ]);
-  const read = emails.slice(0, MAX_EMAILS);
-  const cut = read.filter((email) => clip(email.body_text, Infinity).length > MAX_EMAIL_CHARS).length;
+  const read = emails.slice(0, MAX_EMAILS).map((email) => ({ ...email, text: clip(email.body_text, Infinity) || clip(htmlToText(email.body_html), Infinity) }));
+  const cut = read.filter((email) => email.text.length > MAX_EMAIL_CHARS).length;
   return { emails: read.reverse(), unreadEmails: emails.length - read.length + cut, files };
 }
 
@@ -110,7 +111,7 @@ async function readablePdfs(files, getAttachment) {
 }
 
 async function readRequest({ emails, documents }) {
-  const mail = emails.map((email) => `EMAIL: ${email.subject || ''}\n${clip(email.body_text, MAX_EMAIL_CHARS)}`).join('\n\n');
+  const mail = emails.map((email) => `EMAIL: ${email.subject || ''}\n${clip(email.text, MAX_EMAIL_CHARS)}`).join('\n\n');
   // The reader gets the files without their names, so the order is written here for the page references.
   const names = documents.map(({ filename }, index) => `File ${index + 1}: ${filename}`).join('\n');
   const result = await dispatchWithFallback(MODELS.TEXT_POLICIES.routineAnswer, {
@@ -212,7 +213,7 @@ async function draftProposal(bidId, { getAttachment = require('../email/gmail-cl
     assertDraftable(await db('bid_opportunities').where({ id: bidId }).first());
     const { emails, unreadEmails, files } = await bidMail(db, bidId);
     const { documents, skipped, pages } = await readablePdfs(files, getAttachment);
-    if (!documents.length && !emails.some((email) => clip(email.body_text, 1))) throw refuse(422, 'There is nothing to read on this bid.');
+    if (!documents.length && !emails.some((email) => email.text)) throw refuse(422, 'There is nothing to read on this bid.');
     const read = await readRequest({ emails, documents });
     const { estimateId, asks, left } = await saveDraft(bidId, read);
     logger.info(`[bid-draft] read ${emails.length} emails, ${documents.length} files, ${pages} pages; ${asks} asks, ${skipped.length} files not read`);
