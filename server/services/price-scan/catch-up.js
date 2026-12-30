@@ -29,7 +29,7 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 // A run a release stopped cleanly saved what it had read, and the next one carries on from there (progress.js). So it may be
 // stopped many more times before the day's prices are all read.
 const MAX_CUT_SHORT = 24;
-const wasCutShort = (row) => /^price scan interrupted:/.test(row.last_error || '');
+const triesAllowed = ({ last_error: error }) => (/^price scan interrupted:/.test(error) ? MAX_CUT_SHORT : MAX_CONSECUTIVE_FAILURES);
 
 const toMs = (v) => {
   if (v == null) return NaN;
@@ -48,9 +48,8 @@ function decidePriceScanCatchUp(row, now = Date.now()) {
   if (age > CATCH_UP_WINDOW_MS) return { run: false, reason: 'too_old' };
   const failures = row.consecutive_failures == null ? NaN : Number(row.consecutive_failures);
   const { interruptCountFromError } = require('../../utils/cron-lock');
-  const interrupts = typeof interruptCountFromError === 'function' ? interruptCountFromError(row.last_error) : 0;
-  const allowed = wasCutShort(row) ? MAX_CUT_SHORT : MAX_CONSECUTIVE_FAILURES;
-  if (!Number.isFinite(failures) || failures > allowed || interrupts > MAX_CONSECUTIVE_FAILURES) {
+  const interrupts = interruptCountFromError(row.last_error);
+  if (!Number.isFinite(failures) || failures > triesAllowed(row) || interrupts > MAX_CONSECUTIVE_FAILURES) {
     return { run: false, reason: 'attempts_exhausted' };
   }
   if (row.last_status === 'failed' || row.last_status === 'deploy_interrupted') {
