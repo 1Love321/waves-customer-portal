@@ -176,6 +176,8 @@ function quoteStep(row) {
   return row.customer_id && { label: "Estimate", href: `/admin/estimates?tab=new&customerId=${row.customer_id}` };
 }
 
+const DraftPrice = ({ quote }) => (quote?.draft?.price ? <div className="text-ink-primary">Draft: {quote.draft.price}</div> : null);
+
 // The promise's own buttons. The first is the yellow one: the quote's step, then Call, or Done for a login that cannot call.
 function PromiseButtons({ row, canCall, enabled, busy, on }) {
   const openMessages = useCustomerSms();
@@ -191,7 +193,7 @@ function PromiseButtons({ row, canCall, enabled, busy, on }) {
     <div className="flex md:flex-wrap gap-2 u-mobile-slider u-action-row">
       {step && <AdminLink className={buttonStyles({ density: "comfortable", className: "no-underline" })} href={step.href}>{step.label}</AdminLink>}
       {call && <CallBridgeLink styledButton className={buttonStyles({ variant: look(!step), density: "comfortable" })} phone={phone} customerName={whoLabel(row)} customerIdHint={row.customer_id}>Call</CallBridgeLink>}
-      {endings.includes("fulfill") && <Button variant={look(!step && !call)} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
+      {endings.includes("fulfill") && <Button variant={look(!anySet(step, call))} disabled={busy} onClick={() => on.end("fulfill")}>Done</Button>}
       {call && openMessages && <Button variant="row" onClick={() => openMessages(customer, { layout: "sheet" })}>Text</Button>}
       {canCall && <Button variant="row" onClick={() => on.openCall(row)}>Open call</Button>}
       {endings.includes("move") && <Button variant="row" disabled={busy} onClick={() => on.end("move")}>Move</Button>}
@@ -514,14 +516,13 @@ function OwedTabV2({ navigation, end }) {
                 <span className="text-ink-tertiary">· call {fmtWhen(row.call_started_at)}</span>
                 {row.human_note && <span className="text-ink-tertiary">· note: {row.human_note}</span>}
               </div>
-              {row.quote?.draft?.price && <div className="text-ink-primary">Draft: {row.quote.draft.price}</div>}
               {hint && (
                 <div className="text-ink-secondary">
                   Possibly kept: {humanize(hint.kind)}{hint.matched_at ? ` on ${fmtWhen(hint.matched_at)}` : ""}
                   <span className="text-ink-tertiary"> · {humanize(hint.basis)}, confirm with Done</span>
                 </div>
               )}
-              <VisitBooked row={row} /><OwnerOnly row={row} /><PromiseButtons row={row} canCall={canOpenCall} enabled={state.enabled} busy={busyId === row.id} on={{ end: (action) => end(row, action, act), openCall, dismiss }} />
+              <VisitBooked row={row} /><DraftPrice quote={row.quote} /><OwnerOnly row={row} /><PromiseButtons row={row} canCall={canOpenCall} enabled={state.enabled} busy={busyId === row.id} on={{ end: (action) => end(row, action, act), openCall, dismiss }} />
             </li>
           );
         })}
