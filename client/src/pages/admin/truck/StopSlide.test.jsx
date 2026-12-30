@@ -94,6 +94,14 @@ it('one with its number alone lists nothing, and a tap that was not saved says s
   expect(plan.onPickedUp).not.toHaveBeenCalled();
 });
 
+it('Add stop on it names the order, so one collected meanwhile is refused', async () => {
+  adminFetch.mockRejectedValueOnce(new Error('The order is not there any more.'));
+  show(ready());
+  fireEvent.click(screen.getByRole('button', { name: `Add stop: ${NAME}` }));
+  expect((await screen.findByRole('alert')).textContent).toContain('The order is not there any more.');
+  expect(sent()).toEqual([['POST', '/tech/truck-day/stops', { technicianId: 't1', date: '2099-01-02', stopKey: 'siteone:9', number: 'M900000001' }]]);
+});
+
 it('it opens as well once it is on a route, mine or someone else\'s', () => {
   show({ ...ready(), added: { id: 'r1', date: '2099-01-02', time: '10:15', destination: null, placeId: null } });
   expect(screen.getByText('10:15 AM')).toBeTruthy();

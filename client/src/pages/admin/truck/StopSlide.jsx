@@ -100,7 +100,7 @@ function AddAction({ errand, name, technicianId, plan, step }) {
   const [stations, setStations] = useState(null);
   const day = { technicianId, date: plan.date };
   const add = (station) => step.run(async () => {
-    await post('/tech/truck-day/stops', { ...day, stopKey: errand.stopKey, ...(station ? { station: { placeId: station.placeId, lat: station.lat, lng: station.lng } } : {}) });
+    await post('/tech/truck-day/stops', { ...day, stopKey: errand.stopKey, number: errand.store?.ready?.number, ...(station ? { station: { placeId: station.placeId, lat: station.lat, lng: station.lng } } : {}) });
     setStations(null);
     await plan.onChange();
   });

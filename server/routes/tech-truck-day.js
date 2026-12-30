@@ -65,10 +65,13 @@ router.post('/count', forTechnician((technicianId, req) => {
   return recordTruckCount({ technicianId, truckId, productId, quantity, unit, actor: { id: req.technicianId, role: req.techRole } });
 }));
 router.post('/gas', planning(async (day) => ({ stations: await gasFor(day) })));
-router.post('/stops', planning(async (day, req) => {
-  const { stopKey, station } = req.body;
-  const until = stopKey === 'gas' ? null : await keptUntil(stopKey);
-  return addStop({ ...day, stopKey, station, until, actor: { id: req.technicianId, role: req.techRole, name: req.technician?.name || '' } });
+// `number`: the ready order it is for, if any.
+router.post('/stops', planning((day, req) => {
+  const { stopKey, station, number } = req.body;
+  return addStop({
+    ...day, stopKey, station, keptUntil: (trx) => keptUntil(stopKey, { number, conn: trx }),
+    actor: { id: req.technicianId, role: req.techRole, name: req.technician?.name || '' },
+  });
 }));
 router.get('/ready', answer(async () => ({ count: (await waitingOrders()).length })));
 router.post('/picked-up', answer((req) => pickUp({ number: req.body?.number, technicianId: req.technicianId })));

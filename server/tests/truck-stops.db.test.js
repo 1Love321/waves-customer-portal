@@ -264,9 +264,9 @@ postgres('stops added to a day', () => {
     const theirs = (more) => add({ technicianId: alex, ...more });
     const locks = [];
     trx.on('query', ({ sql, bindings }) => { if (/pg_advisory_xact_lock/.test(sql)) locks.push(bindings); });
-    const { id } = await add();
-    // The store's lock comes first, whatever the day, so two technicians asking at once are taken one after the other.
-    expect(locks).toEqual([['truck-stop', 'siteone:238'], ['slot-reserve', `${sam}:${date}`]]);
+    const { id } = await add({ keptUntil: () => { locks.push('its last day'); return null; } });
+    // The store's lock comes first, whatever the day, so two technicians asking at once are taken one after the other, and so is one collecting there.
+    expect(locks).toEqual([['truck-stop', 'siteone:238'], 'its last day', ['slot-reserve', `${sam}:${date}`]]);
     await expect(theirs()).rejects.toMatchObject({ message: 'Sam has it.', status: 409 });
     await theirs({ stopKey: 'siteone:9' });
     const near = { placeId: 'synthetic-nearby-one', ...EAST };
@@ -283,9 +283,12 @@ postgres('stops added to a day', () => {
 
   test('a stop for an order goes no later than the last day it is kept', async () => {
     await visits('2031-03-07', ['09:00']);
-    await expect(add({ until: '2031-03-06' })).rejects.toMatchObject({ message: 'It does not fit by Thu, Mar 6.', status: 409 });
-    await expect(add({ date: '2031-03-07', until: '2031-03-06' })).rejects.toThrow('It does not fit by Thu, Mar 6.');
-    expect(await add({ until: '2031-03-07' })).toMatchObject({ date: '2031-03-07' });
+    const by = (day) => ({ keptUntil: async () => day });
+    await expect(add(by('2031-03-06'))).rejects.toMatchObject({ message: 'It does not fit by Thu, Mar 6.', status: 409 });
+    await expect(add({ date: '2031-03-07', ...by('2031-03-06') })).rejects.toThrow('It does not fit by Thu, Mar 6.');
+    await expect(add({ keptUntil: async () => { throw new Error('gone'); } })).rejects.toThrow('gone');
+    expect(await trx('calendar_reminders').where({ assigned_to_id: sam })).toEqual([]);
+    expect(await add(by('2031-03-07'))).toMatchObject({ date: '2031-03-07' });
   });
 
   test('a stop that is done holds nothing: an order ready since then is another trip, for anyone', async () => {

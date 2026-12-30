@@ -27,6 +27,7 @@ const SENDER = 'customersupport@ec.siteone.com';
 const LOOK_BACK_DAYS = 30;
 const KEPT_DAYS = 7; // "Orders must be picked up within 7", the email says
 const READY_IN_MS = 4 * 24 * 60 * 60 * 1000; // the slowest order in a year took a weekend, 2 days 3 hours
+const OWN_EMAIL_MS = 60 * 60 * 1000; // SiteOne says an order "has been submitted" as it is placed
 
 // The sender of an email is typed text, so one that Gmail could not confirm is not read.
 const isAuthentic = (email) => hasAlignedAuth(email.authentication_results, domainFromAddress(email.from_address));
@@ -73,19 +74,28 @@ async function portalOrders(conn, since) {
 // SiteOne writes some of its numbers with an M in front and some without.
 const says = (text, number) => /^[\w-]{6,40}$/.test(number) && new RegExp(`(?<![\\w-])M?${number}(?![\\w-])`, 'i').test(text);
 
-// The one order still out when the email came, if it is ours: any other sent in the days before was ready before ours was placed.
-function onlyOneOut(order, { free, ready, sent }) {
-  const between = (at, before) => at < before && at >= order.firstAt - READY_IN_MS;
-  const ours = free.filter(({ placedAt }) => between(placedAt, order.firstAt));
-  if (ours.length !== 1) return null;
-  const others = sent.filter((at) => between(at, order.firstAt)).length - 1;
-  const done = ready.filter(({ firstAt }) => between(firstAt, ours[0].placedAt)).length;
-  return others <= done ? ours[0] : null;
+// When the orders placed on siteone.com were sent. SiteOne emails every order as it is sent: these are the times left once each of ours has one.
+function sentElsewhere(sent, placed) {
+  const left = [...sent];
+  for (const { placedAt } of placed) {
+    const own = left.findIndex((at) => Math.abs(at - placedAt) <= OWN_EMAIL_MS);
+    if (own >= 0) left.splice(own, 1);
+  }
+  return left;
+}
+
+// Ours, when no other order can be out as the email comes: in the days before it, every other one of ours had its own email, and none was
+// placed on siteone.com. One of those may have been ready since, but nothing ties its two emails together.
+function onlyOneOut({ firstAt }, free, elsewhere) {
+  const recent = (at) => at < firstAt && at >= firstAt - READY_IN_MS;
+  const ours = free.filter(({ placedAt }) => recent(placedAt));
+  return ours.length === 1 && !elsewhere.some(recent) ? ours[0] : null;
 }
 
 /** Which of ours each email is about, by its number. The ones it names come first, so no other email is given them. */
 function matchOurs(ready, placed, sent) {
   const ours = new Map();
+  const elsewhere = sentElsewhere(sent, placed);
   const match = (find) => {
     for (const order of ready.filter(({ number }) => !ours.has(number))) {
       const taken = [...ours.values()];
@@ -94,25 +104,27 @@ function matchOurs(ready, placed, sent) {
     }
   };
   match(({ text }, free) => free.find(({ numbers }) => numbers.some((number) => says(text, number))));
-  match((order, free) => onlyOneOut(order, { free, ready, sent }));
+  match((order, free) => onlyOneOut(order, free, elsewhere));
   return ours;
 }
 
-// The invoices SiteOne sent since for these orders: `173000000-001` is order M173000000's.
-async function invoicesFor(conn, orders) {
+// The invoices SiteOne sent for these orders, each at its first copy: the billing copy comes hours after the store's, and by then the rest
+// of the order can be ready. `173000000-001` is order M173000000's.
+async function invoicesFor(conn, orders, since) {
   const digits = orders.map(({ number }) => number.slice(1));
-  const emails = await findSiteOneInvoiceEmails(orders.map(({ readyAt }) => readyAt).sort((a, b) => a - b)[0], conn)
+  const emails = await findSiteOneInvoiceEmails(since, conn)
     .where((named) => digits.forEach((number) => named.orWhere('subject', 'like', `%${number}-%`).orWhere('body_html', 'like', `%${number}-%`).orWhere('body_text', 'like', `%${number}-%`)));
-  return emails.filter(isAuthentic).flatMap((email) => emailInvoices(email).map(({ number }) => ({ order: `M${number.split('-')[0]}`, at: email.received_at })));
+  const copies = emails.filter(isAuthentic).flatMap((email) => emailInvoices(email).map(({ number }) => [number, email.received_at]));
+  return [...new Map(copies.reverse())].map(([number, at]) => ({ order: `M${number.split('-')[0]}`, at })); // the oldest is last now, so it is the one kept
 }
 
 const PICKED_UP = 'It was picked up';
 /** Why each of these no longer waits, by number; one not in the answer still does. */
-async function endedOrders(conn, orders) {
+async function endedOrders(conn, orders, since) {
   // One after another: they can run inside one transaction.
   const taps = await conn('siteone_pickups').whereIn('order_number', orders.map(({ number }) => number)).select('order_number', 'picked_up_at');
   const stops = await conn('calendar_reminders').whereIn('stop_key', orders.map(({ stopKey }) => stopKey).filter(Boolean)).where({ status: 'completed' }).select('stop_key', 'completed_at');
-  const invoices = await invoicesFor(conn, orders);
+  const invoices = await invoicesFor(conn, orders, since);
   const reasonOf = ({ number, stopKey, readyAt }) => {
     if (taps.some((tap) => tap.order_number === number && tap.picked_up_at >= readyAt)) return PICKED_UP;
     if (stops.some((stop) => stop.stop_key === stopKey && stop.completed_at >= readyAt)) return PICKED_UP;
@@ -142,7 +154,7 @@ async function readyOrders({ conn = db, now = new Date() } = {}) {
     const { branchStoreId, requestIds = [], products = [] } = ours.get(number) || {};
     return { number, readyAt, by: lastPickupDay(readyAt), ...siteOneStop(branchIn(text) || branchStoreId), requestIds, products: part ? [] : products, part };
   });
-  const reasons = await endedOrders(conn, orders);
+  const reasons = await endedOrders(conn, orders, since);
   return orders.map((order) => {
     const ended = reasons.get(order.number) || null;
     return { ...order, ended, waiting: !ended && order.by >= etDateString(now) };
@@ -151,10 +163,11 @@ async function readyOrders({ conn = db, now = new Date() } = {}) {
 
 const waitingOrders = async (options) => (await readyOrders(options)).filter(({ waiting }) => waiting);
 
-/** The last day a stop at this store is of use, or null when no order waits there. */
-async function keptUntil(stopKey, options) {
-  const days = (await waitingOrders(options)).filter((order) => order.stopKey === stopKey).map(({ by }) => by);
-  return days.sort()[0] || null;
+/** The last day a stop at this store is of use, or null when no order waits there. `number`: the order the stop is for, which has to be one of them. */
+async function keptUntil(stopKey, { number, ...options } = {}) {
+  const waiting = (await waitingOrders(options)).filter((order) => order.stopKey === stopKey);
+  if (number && !waiting.some((order) => order.number === number)) throw stopError('The order is not there any more.');
+  return waiting.map(({ by }) => by).sort()[0] || null;
 }
 
 /** Someone has the order. The stop added for it is over too, once nothing else waits at that branch. */

@@ -112,16 +112,17 @@ async function endStops(trx, { stopKey, now }) {
 
 /**
  * Adds a stop where nobody is reached later and it costs the least driving. `stopKey`: 'gas' with `station`, on the day on screen
- * (`date`), or 'siteone:<branch>', on the first day from it with room for one, up to `until`, the last day its order is kept.
+ * (`date`), or 'siteone:<branch>', on the first day from it with room for one. `keptUntil`: answers the last day its order is kept, or
+ * null, and throws when the order is gone. It is asked once nobody else can add or collect there.
  */
-async function addStop({ technicianId, date, stopKey, station, until = null, actor, now = new Date(), conn = db }) {
+async function addStop({ technicianId, date, stopKey, station, keptUntil = () => null, actor, now = new Date(), conn = db }) {
   const gas = stopKey === 'gas';
   const place = gas ? gasPlace(station) : await siteOnePlace(String(stopKey || ''));
-  const days = gas ? [{ date, hours: null }] : storeDays(date, now, until);
   // Read, checked and saved under the day's own lock, so two stops added at once, or a visit booked meanwhile, cannot take the same time.
   return conn.transaction(async (trx) => {
     if (!gas) await claimStore(trx, { technicianId, date, stopKey, now });
-    for (const day of days) {
+    const until = gas ? null : await keptUntil(trx);
+    for (const day of gas ? [{ date, hours: null }] : storeDays(date, now, until)) {
       await lockTechDays(trx, [{ techId: technicianId, date: day.date }]);
       const slot = await slotOn(trx, { technicianId, place, day, shown: date, now });
       if (slot) return saveStop(trx, { place, stopKey, technicianId, date: day.date, slot, actor });
