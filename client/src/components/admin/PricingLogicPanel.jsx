@@ -161,8 +161,8 @@ const FIELD_HELP = {
   "onetime_pest.multiplier": "Applies to quotes made before 11-26 and to apartment/condo (bedroom-priced) quotes. New house quotes use a fixed $199 / 1.8x / 10% minimum.",
   "onetime_lawn.recurringPerAppMultiplier": "Applies to quotes made before the one-price lawn rule, as do the treatment multipliers below. New quotes use a fixed 1.8x of the St. Augustine price, plus 20% for insect or fungus work.",
 };
-// The lawn tables that price only quotes made before the one-price lawn rule: a new quote for these grasses reads the St. Augustine table.
-const LAWN_TABLES_FOR_OLD_QUOTES = ["bermuda", "zoysia", "bahia"];
+// The lawn tables that price only quotes made before the date shown: a newer quote for these grasses reads the St. Augustine table.
+const LAWN_TABLES_FOR_OLD_QUOTES = { bermuda: "11-26", zoysia: "11-26", bahia: "12-30" };
 const fieldHelp = (configKey, field) => FIELD_HELP[`${configKey}.${field}`] || "";
 
 // Main coloured a changelog category by what it means: bug red, leak amber,
@@ -336,7 +336,7 @@ function LawnBracketsTab({ rows, save, locked }) {
   if (rows.length === 0) return <ActionFeedback>No lawn prices found.</ActionFeedback>;
   return <Card><CardHeader><CardTitle className="text-16">Monthly lawn prices</CardTitle></CardHeader><CardBody className="space-y-4">
     <Tabs value={activeTrack} onValueChange={setPicked}><TabList aria-label="Lawn type" className="u-scroll-strip">{trackKeys.map((track) => <Tab key={track} value={track} className="shrink-0">{LAWN_NAMES[track] || track}</Tab>)}</TabList></Tabs>
-    {LAWN_TABLES_FOR_OLD_QUOTES.includes(activeTrack) && <p className="text-ui-body text-ink-secondary">This table prices only quotes made before the one-price lawn rule. New {LAWN_NAMES[activeTrack]} quotes use the St. Augustine table.</p>}
+    {LAWN_TABLES_FOR_OLD_QUOTES[activeTrack] && <p className="text-ui-body text-ink-secondary">This table prices only quotes made before {LAWN_TABLES_FOR_OLD_QUOTES[activeTrack]}. New {LAWN_NAMES[activeTrack]} quotes use the St. Augustine table.</p>}
     <Table key={activeTrack} aria-label="Monthly lawn prices"><THead><TR><TH className="!px-1">Sq ft</TH>{LAWN_TIERS.map(([tier, times]) => <TH key={tier} align="right" className="!px-1">{times} visits</TH>)}</TR></THead><TBody>{rows.filter((row) => row.track === activeTrack).map((row) => <TR key={row.id}><TD nums className="!px-1 !py-1 !align-middle">{row.sqft.toLocaleString()}</TD>{LAWN_TIERS.map(([tier]) => <TD key={tier} align="right" className="!px-1 !py-1"><ValueCell unit="money" value={numberOrNull(row.prices[tier])} locked={locked} onSave={(value) => handleCellUpdate(row.sqft, tier, value)} /></TD>)}</TR>)}</TBody></Table>
   </CardBody></Card>;
 }
