@@ -9,6 +9,7 @@ const logger = require('../logger');
 const crypto = require('crypto');
 const { etDateString, startOfETDay } = require('../../utils/datetime-et');
 const { extractDomain, NETWORK_DOMAINS } = require('../../utils/normalize-url');
+const { WAVES_LOCATIONS } = require('../../config/locations');
 
 const SITE_URL = process.env.WAVES_SITE_URL || 'https://www.wavespestcontrol.com';
 const CITIES = ['Bradenton', 'Sarasota', 'Lakewood Ranch', 'Venice', 'Parrish', 'North Port', 'Port Charlotte'];
@@ -23,6 +24,12 @@ const EXTRA_AUDIT_DOMAINS = String(process.env.SEO_AUDIT_ALLOWED_DOMAINS || '')
   .filter(Boolean);
 const AUDIT_ALLOWED_DOMAINS = new Set([...NETWORK_DOMAINS, extractDomain(SITE_URL), ...EXTRA_AUDIT_DOMAINS].filter(Boolean));
 const DEFAULT_PAGESPEED_TIMEOUT_MS = 15000;
+
+// Only the office pages of the main site carry LocalBusiness schema. The website's own check
+// (check-schema-hygiene.mjs) fails a build that puts it on any other page there.
+const OFFICE_PATHS = new Set(WAVES_LOCATIONS.map((office) => office.gbpWebsitePath));
+const isOfficePage = (url) => extractDomain(url) === extractDomain(SITE_URL)
+  && OFFICE_PATHS.has(new URL(url).pathname.replace(/\/*$/, '/'));
 
 function escapeRegExp(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -526,7 +533,7 @@ class SiteAuditor {
     const hasFAQ = schemaTypes.some(t => /FAQPage/i.test(t));
     const hasSvc = schemaTypes.some(t => /Service/i.test(t));
     const schemaMissing = [];
-    if (!hasLB && pageType === 'service_page') { schemaMissing.push('LocalBusiness'); issues.push({ category: 'schema', type: 'missing_localbusiness', severity: 'critical', recommendation: 'Add LocalBusiness schema' }); }
+    if (!hasLB && isOfficePage(url)) { schemaMissing.push('LocalBusiness'); issues.push({ category: 'schema', type: 'missing_localbusiness', severity: 'critical', recommendation: 'Add LocalBusiness schema' }); }
     if (!hasFAQ && pageType === 'service_page') { schemaMissing.push('FAQPage'); issues.push({ category: 'schema', type: 'missing_faqpage', severity: 'warning', recommendation: 'Add FAQPage schema' }); }
 
     // Local
