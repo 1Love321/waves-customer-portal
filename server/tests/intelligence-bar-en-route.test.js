@@ -35,7 +35,7 @@ let visit; let siblings; let onSite;
 
 function fakeDb(table) {
   const q = {};
-  for (const m of ['where', 'whereNot', 'whereIn', 'leftJoin', 'orderBy']) q[m] = (...args) => { if (m === 'where' && args[0]?.['s.status'] === 'on_site') q.open = true; return q; };
+  for (const m of ['where', 'whereNot', 'whereIn', 'whereNull', 'whereNotIn', 'whereRaw', 'leftJoin', 'orderBy']) q[m] = (...args) => { if (m === 'where' && args[0]?.['s.status'] === 'on_site') q.open = true; return q; };
   q.first = async () => ({ ...visit });
   q.select = async () => (q.open ? onSite : siblings.map((row) => ({ ...row })));
   if (!String(table).startsWith('scheduled_services')) throw new Error(`unexpected table ${table}`);

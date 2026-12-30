@@ -26,6 +26,14 @@ describe('finishTimeOf', () => {
     ], at('10:00'))).toBe('1:10 PM');
   });
 
+  it('keeps the time of a linked job still open after the one it arrived with is finished', () => {
+    const arrived = { checkInTime: at('09:00').toISOString() };
+    const first = visit('09:00', { id: 'a', status: 'completed', ...arrived, checkOutTime: at('10:00').toISOString() });
+    const second = visit('13:00', { id: 'b', status: 'on_site', ...arrived, linkedBeside: 'a' });
+    expect(finishTimeOf([first, second], at('10:00'))).toBe('11:00 AM');
+    expect(finishTimeOf([{ ...second, status: 'completed', checkOutTime: first.checkOutTime }, { ...first, status: 'on_site', checkOutTime: null }], at('10:00'))).toBe('11:00 AM');
+  });
+
   it('ends with the last technician, not the sum of everyone', () => {
     expect(finishTimeOf([visit('14:00'), visit('14:00', { technicianId: 'b', estimatedDuration: 90 })], at('15:00'))).toBe('4:30 PM');
   });

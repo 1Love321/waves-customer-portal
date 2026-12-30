@@ -411,7 +411,7 @@ async function syncOperationalStatus(svc, toStatus, actorId) {
  * Returns: { ok, state, enRouteAt, smsSent, alreadyEnRoute, reason? }
  */
 const EN_ROUTE_HANDLED_OUTCOMES = new Set(['sent', 'suppressed', 'gate_off', 'already_handled', 'covered']);
-const initEnRouteCoveredPhones = () => (require('./call-visit-recipient').onsiteAutoTextsGateLive() ? new Set() : null);
+const initEnRouteCoveredPhones = () => (require('./call-visit-recipient').anyGateLive() ? new Set() : null);
 const enRouteOnSiteOpt = (coveredPhones) => (coveredPhones ? { onSiteCoveredPhones: coveredPhones } : {});
 
 // 'covered': the text from an earlier home of the same run already told the customer (first-stop-run.js), so, as for a
@@ -464,23 +464,28 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
     if (fan.ok === false) { result.ok = false; result.reason = 'visit_fanout_incomplete'; }
     return;
   }
-  if (row && !row.visit_id) {
-    const sibSync = await syncSameDrivewaySiblings(row, kind, {
-      actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true,
-    });
-    if (sibSync.siblingIds.length > 0) result.sameDrivewaySiblingsMoved = sibSync.siblingIds.length;
-    // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.
-    if (sibSync.siblingIds.length > 0 && kind === 'en_route') {
-      try {
-        await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
-      } catch (err) {
-        logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
-      }
-      // The people named for a sibling alone were not on the customer's one text: each still gets their own.
-      const { _enRouteCtx: ctx } = result;
-      for (const id of ctx ? sibSync.siblingIds : []) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: true });
-    }
+  if (!row || row.visit_id) return;
+  const textFailed = kind === 'en_route' && smsOutcome === 'retry';
+  const { siblingIds, linkedIds } = await syncSameDrivewaySiblings(row, kind, {
+    actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textFailed,
+  });
+  if (!siblingIds.length) return;
+  result.sameDrivewaySiblingsMoved = siblingIds.length;
+  // After a failed text each sibling made its own try, tracker link and named people included.
+  if (kind === 'en_route' && !textFailed) await settleQuietSiblings(row, linkedIds, result._enRouteCtx);
+}
+
+// After siblings were marked En route quietly behind `row`.
+async function settleQuietSiblings(row, linkedIds, ctx) {
+  // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.
+  try {
+    await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
+  } catch (err) {
+    logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
   }
+  if (!ctx) return;
+  // The people named for a linked job alone were not on the customer's one text: each still gets their own.
+  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: true });
 }
 
 /**

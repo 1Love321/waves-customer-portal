@@ -17,7 +17,7 @@ jest.mock('../services/short-url', () => ({ shortenOrPassthrough: jest.fn(async 
 jest.mock('../services/tech-status', () => ({ setTechJobStatus: jest.fn(async () => {}), clearTechCurrentJob: jest.fn(async () => {}) }));
 jest.mock('../services/geocoder', () => ({ ensureCustomerGeocoded: jest.fn(async () => null) }));
 jest.mock('../sockets', () => ({ getIo: () => null }));
-jest.mock('../services/recurring-app-intro-email', () => ({ maybeSendOnEnRoute: jest.fn(async () => {}) }));
+jest.mock('../services/recurring-app-intro-email', () => ({ maybeSendOnEnRoute: jest.fn(async () => {}), isEnabled: () => false }));
 
 const knex = require('knex');
 const { testPhone } = require('./helpers/test-phone');
@@ -474,7 +474,6 @@ postgres('one text for a run of homes', () => {
     // Owner 2026-12-30: "Yes, one arrival should mark both. There should only be one text message for en route, on site".
     describe('two at one home', () => {
       const { setTechJobStatus } = require('../services/tech-status');
-      const PEOPLE = { GATE_CALL_GIVEN_VISIT_TEXTS: 'true', GATE_ONSITE_CONTACT_AUTO_TEXTS: 'true' };
       const read = (row) => mockPg('scheduled_services').where({ id: row.id }).first();
       // 8:00 and 1:00 at one home, linked by hand, with another customer's stop between.
       const pair = async (more = {}) => {
@@ -518,19 +517,62 @@ postgres('one text for a run of homes', () => {
         expect(sentFor('tech_arrived')).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
       });
 
-      test('a person named for the other job alone still gets their own on-the-way text; one named for both gets one', async () => {
+      const AMY = '+19415550171';
+      const BOB = '+19415550172';
+      const name = (row, phone) => mockPg('visit_text_recipients').insert({ scheduled_service_id: row.id, customer_id: row.customer_id,
+        first_name: phone === AMY ? 'Amy' : 'Bob', phone_key: phone.slice(-10), phone_e164: phone, consent_version: 'test' });
+      const toldOnTheWay = () => sendCustomerMessage.mock.calls.map(([m]) => m).filter((m) => /is on the way/.test(m.body)).map((m) => m.to);
+      const withGates = async (names, run) => {
+        names.forEach((g) => { process.env[g] = 'true'; });
+        try { await run(); } finally { names.forEach((g) => delete process.env[g]); }
+      };
+
+      test.each([[['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS']], [['GATE_CALL_GIVEN_VISIT_TEXTS']]])(
+        'a person named for the other job alone still gets their own on-the-way text; one named for both gets one (%s)', async (names) => {
+          const rows = await pair();
+          await name(rows[0], AMY); await name(rows[1], AMY); await name(rows[1], BOB);
+          await withGates(names, async () => { await enRoute(rows[0]); await enRoute(rows[1]); });
+          expect(toldOnTheWay().filter((to) => to === AMY)).toHaveLength(1);
+          expect(toldOnTheWay().filter((to) => to === BOB)).toHaveLength(1);
+          expect(toldOnTheWay()).toHaveLength(3);
+        });
+
+      test('a person named for a job the office unlinked is not told by the first job\'s tap', async () => {
+        const c = await perVisit(['own_home']);
+        const rows = [await job(c, 0, '08:00'), await job(c, 0, '09:00')];
+        await choose(rows, false);
+        await name(rows[1], BOB);
+        await withGates(['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS'], () => TrackTransitions.markEnRoute(rows[0].id, { actorType: 'tech', actorId: tech, syncSameDriveway: true }));
+        expect(await states(rows)).toEqual(['en_route', 'en_route']); // the same driveway, as before
+        expect(toldOnTheWay()).not.toContain(BOB);
+      });
+
+      test('an on-the-way text that failed gets one more try from the other job, and none after that one arrived', async () => {
         const rows = await pair();
-        const named = (row, first, phone) => mockPg('visit_text_recipients').insert({ scheduled_service_id: row.id, customer_id: rows.customer.id,
-          first_name: first, phone_key: phone.slice(-10), phone_e164: phone, consent_version: 'test' });
-        await named(rows[0], 'Amy', '+19415550171'); await named(rows[1], 'Amy', '+19415550171'); await named(rows[1], 'Bob', '+19415550172');
-        Object.assign(process.env, PEOPLE);
-        try {
-          await enRoute(rows[0]); await enRoute(rows[1]);
-          const to = sendCustomerMessage.mock.calls.map(([m]) => m).filter((m) => /is on the way/.test(m.body)).map((m) => m.to);
-          expect(to.filter((phone) => phone === '+19415550171')).toHaveLength(1);
-          expect(to.filter((phone) => phone === '+19415550172')).toHaveLength(1);
-          expect(to).toHaveLength(3);
-        } finally { Object.keys(PEOPLE).forEach((g) => delete process.env[g]); }
+        sendCustomerMessage.mockImplementationOnce(async () => ({ sent: false, blocked: false, code: 'PROVIDER_FAILURE' }));
+        await enRoute(rows[0]);
+        expect(await states(rows)).toEqual(['en_route', 'en_route']);
+        expect(sentFor()).toEqual([rows[0].id, rows[1].id]); // the failed try, then the one that arrived
+        expect(setTechJobStatus).toHaveBeenLastCalledWith({ tech_id: tech, status: 'en_route', current_job_id: rows[1].id }); // its tracker link works
+        await enRoute(rows[1]); await enRoute(rows[0]);
+        expect(sentFor()).toHaveLength(2);
+      });
+
+      test("the assistant's En route card names the linked job it moves, and a link made after the card needs a new one", async () => {
+        const { executeEnRouteTool } = require('../services/intelligence-bar/en-route-tools');
+        const ask = (row, card) => executeEnRouteTool('mark_en_route', { appointment_id: row.id, ...(card ? { confirmed: true, _verified_en_route_version: card._version } : {}) }, { isAdmin: true, technicianId: null });
+        const rows = await pair({ service_type: 'Termite Bait Stations' });
+        await withGates(['GATE_IB_PLATFORM', 'GATE_IB_EN_ROUTE'], async () => {
+          const card = await ask(rows[0]);
+          expect(card).toMatchObject({ preview: true, also_at_this_stop: ['Termite Bait Stations'], stays_behind: [] });
+          const relink = (linked) => mockPg('linked_day_choices').whereIn('scheduled_service_id', rows.map((r) => r.id)).update({ linked });
+          await relink(false);
+          const alone = await ask(rows[0]);
+          expect(alone).toMatchObject({ preview: true, also_at_this_stop: [] });
+          await relink(true);
+          expect(await ask(rows[0], alone)).toMatchObject({ code: 'preview_changed' });
+          expect(await states(rows)).toEqual(['scheduled', 'scheduled']);
+        });
       });
 
       test('driving past marks neither', async () => {

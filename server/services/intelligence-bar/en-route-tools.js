@@ -76,10 +76,10 @@ async function messageSetting(visit) {
   return reminders.apptChannel(channels?.en_route_channel) === 'sms' ? 'off' : 'on';
 }
 
-// The other open visits grouped with this one, and whether the page moves each along (visit-groups.js fanOutLiveTransition):
+// The other open visits linked with this one at the same home (same-driveway-siblings.js), or grouped with it, and whether the page moves each along (visit-groups.js fanOutLiveTransition):
 // same technician and place, and not a booking still waiting for the office's approval.
 async function sameStop(visit) {
-  if (!visit.visit_id) return [];
+  if (!visit.visit_id) return require('../same-driveway-siblings').linkedEnRouteSiblings(db, visit);
   const { isPendingOutboundReviewBooking } = require('../call-booking-source-actions');
   const rows = await db('scheduled_services').where({ visit_id: visit.visit_id }).whereNot('id', visit.id).whereIn('status', OPEN_STATUSES).orderBy('id')
     .select('id', 'service_type', 'status', 'source_action', 'customer_confirmed', 'technician_id', 'customer_id', 'property_id', 'scheduled_date');

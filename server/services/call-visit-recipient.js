@@ -90,7 +90,7 @@ const onsiteAutoTextsGateLive = () => require('../config/feature-gates').onsiteC
 const anyGateLive = () => gateLive() || onsiteAutoTextsGateLive();
 const dispatchModeForContacts = (n) => (n > 0 ? (anyGateLive() ? 'all' : null) : (onsiteAutoTextsGateLive() ? 'admin_onsite_only' : null));
 const rowAllowedByGate = (row, opts) => (opts.adminOnSiteOnly && row.source !== ADMIN_ONSITE_SOURCE ? false : (row.source === ADMIN_ONSITE_SOURCE ? onsiteAutoTextsGateLive() : (!opts.enforceRowGate || gateLive())));
-const adminOnlyOpt = (mode, coveredPhones) => ({ ...(mode === 'admin_onsite_only' ? { adminOnSiteOnly: true } : {}), ...(onsiteAutoTextsGateLive() && coveredPhones ? { coveredPhones } : {}) });
+const adminOnlyOpt = (mode, coveredPhones) => ({ ...(mode === 'admin_onsite_only' ? { adminOnSiteOnly: true } : {}), ...(anyGateLive() && coveredPhones ? { coveredPhones } : {}) });
 const gateAllowedForNotify = (adminOnSiteOnly) => (adminOnSiteOnly ? onsiteAutoTextsGateLive() : anyGateLive());
 
 /** The visit-only kind for a holder notice ('confirmation', '72h', '24h' in deliverAppointmentNotice), or null. */
