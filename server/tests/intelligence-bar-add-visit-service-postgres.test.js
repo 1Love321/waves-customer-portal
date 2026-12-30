@@ -245,20 +245,28 @@ postgres('add_visit_service on real Postgres', () => {
     expect(words(await run(await mix('4x Pest Control')))).not.toMatch(/accepted estimate/);
   });
 
-  test('a WDO visit, which bills its inspection fee alone, is refused', async () => {
-    expect(await run(await booked({ service_id: null, service_key_snapshot: 'wdo_inspection', service_type: 'Inspection' }))).toMatchObject({ code: 'visit_billed_by_report' });
-    expect(await run(await booked({ service_id: null, service_type: 'WDO Inspection' }))).toMatchObject({ code: 'visit_billed_by_report' });
+  test('a visit billed from its own report, such as a WDO inspection, is refused, also when only its catalog id says so', async () => {
+    const wdo = await db('services').where({ service_key: 'wdo_inspection' }).first();
+    expect(await run(await booked({ service_id: wdo.id, service_type: 'Inspection' }))).toMatchObject({ code: 'visit_billed_by_report' });
+    expect(await run(await booked({ service_id: null, service_type: wdo.name }))).toMatchObject({ code: 'visit_billed_by_report' });
   });
 
   test('a customer with the one-time service discount is not quoted the full catalog price', async () => {
     const member = await booked({}, { waveguard_tier: 'Gold' });
     expect(await run(member, { service_id: fixed.id, price: undefined })).toMatchObject({ code: 'price_needed', error: expect.stringMatching(/\$60\.00 in the catalog, and this customer gets a discount/) });
     expect(await run(member, { service_id: fixed.id, price: 51 })).toMatchObject({ preview: true, new_total: '$171.00' });
+    // Joining a plan between the last check and the save counts too.
+    const joins = await booked(); const catalog = { service_id: fixed.id, price: undefined };
+    const card = await run(joins, catalog);
+    const real = schedule.updateVisitDetails;
+    jest.spyOn(schedule, 'updateVisitDetails').mockImplementationOnce(async (args) => { await db('customers').where({ id: joins.customerId }).update({ waveguard_tier: 'Gold' }); return real(args); });
+    expect(await run(joins, catalog, card)).toMatchObject({ code: 'preview_changed' });
+    expect(await stored(joins)).toEqual(PLAIN);
   });
 
-  test('a two-treatment package, a billing-only guarantee and a WDO inspection are refused at any price', async () => {
+  test('a two-treatment package, a billing-only guarantee and services with their own report are refused at any price', async () => {
     const v = await booked();
-    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection']) {
+    for (const service_key of ['flea_tick', 'bed_bug_treatment', 'rodent_guarantee', 'wdo_inspection', 'termite_slab_pretreat']) {
       const { id } = await db('services').where({ service_key }).first();
       expect(await run(v, { service_id: id })).toMatchObject({ code: 'service_booked_on_its_own' });
     }
