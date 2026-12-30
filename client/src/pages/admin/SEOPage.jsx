@@ -24,7 +24,7 @@ import {
   ActionFeedback,
   Button,
   Card as UiCard,
-  Checkbox,
+  SwitchRow,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -2516,15 +2516,12 @@ function RecipientReview({ review, acked, onAck, disabled }) {
     );
   if (review.kind === "ambiguous") {
     return (
-      <label className="flex cursor-pointer items-start gap-1.5 text-ui-body text-zinc-700 has-[:disabled]:cursor-default">
-        <Checkbox
-          checked={Boolean(acked)}
-          disabled={disabled}
-          onChange={(e) => onAck(e.target.checked)}
-          className="mt-0.5"
-        />
-        <span>{`Shares a domain with ${review.matched.length} customer / lead contact${review.matched.length === 1 ? "" : "s"} (${[...new Set(review.matched.map((m) => m.source))].join(", ")}). I reviewed the match — this is a business inbox, not a customer.`}</span>
-      </label>
+      <SwitchRow
+        label={`Shares a domain with ${review.matched.length} customer / lead contact${review.matched.length === 1 ? "" : "s"} (${[...new Set(review.matched.map((m) => m.source))].join(", ")}). I reviewed the match — this is a business inbox, not a customer.`}
+        checked={acked}
+        disabled={disabled}
+        onChange={onAck}
+      />
     );
   }
   return (
@@ -4311,19 +4308,14 @@ function LinkPolicyPanel() {
     );
     if (spec.type === "boolean") {
       return (
-        <label key={name} className="block text-ui-body text-zinc-900">
-          {label}
-          <Checkbox
-            checked={value === true}
-            disabled={saving}
-            onChange={(e) =>
-              setDraft({
-                ...draft,
-                [name]: e.target.checked,
-              })
-            }
-          />
-        </label>
+        <SwitchRow
+          key={name}
+          label={label}
+          name={POLICY_LABELS[name] || name}
+          checked={value === true}
+          disabled={saving}
+          onChange={(on) => setDraft({ ...draft, [name]: on })}
+        />
       );
     }
     if (spec.type === "enum") {
@@ -4725,13 +4717,7 @@ function BacklinkAgentPanel() {
           />{" "}
           <div className="flex justify-between items-center [gap:8px] flex-wrap">
             {" "}
-            <label className="text-ui-body text-ink-secondary flex items-center [gap:6px] [min-height:44px]">
-              <Checkbox
-                checked={intakeSeed}
-                onChange={(e) => setIntakeSeed(e.target.checked)}
-              />
-              Investigate first
-            </label>{" "}
+            <SwitchRow label="Investigate first" checked={intakeSeed} onChange={setIntakeSeed} />{" "}
             <div className="flex [gap:8px]">
               {" "}
               <Button

@@ -91,6 +91,7 @@
 // form button only when the server refused a saved attempt's retry there
 // (HandoffHeldView).
 import { atVisitRate, visitRate, visitRateIn } from '../../lib/visit-rates';
+import { FieldSwitchRow } from './FieldSwitch';
 import useVisitPicks from './useVisitPicks';
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import AdminLink from '../admin/AdminLink';
@@ -2324,7 +2325,7 @@ function TreatmentGuide({ newSod = null, guide, checks, onCheck, rows, catalog, 
             {card.detail && <p className="tech-visit-muted">{card.detail}</p>}
             {gateNotesOf(card.items).map((gateNote) => <p key={gateNote} className="tech-visit-muted">{gateNote}</p>)}
             <CardNote note={card.note} />
-            <ChinchNymphConfirmCheckbox kind={card.kind} locked={locked} />
+            <ChinchNymphConfirmSwitch kind={card.kind} locked={locked} />
             {/* What the new-sod holds say about a product this card names, before its action. */}
             {!onSheet && sodCardWords(card, newSod).map((words) => <p key={words} className="tech-visit-status--warn" role="status">{words}</p>)}
             {/* A check-only card (take-all, no trouble area on file) has no product to add. */}
@@ -2354,13 +2355,10 @@ function TreatmentGuide({ newSod = null, guide, checks, onCheck, rows, catalog, 
   );
 }
 
-function ChinchNymphConfirmCheckbox({ kind = 'chinch', locked }) {
+function ChinchNymphConfirmSwitch({ kind = 'chinch', locked }) {
   const { confirmed, setConfirmed, month } = useContext(ChinchNymphsContext);
   if (kind !== 'chinch' || !(month >= 4 && month <= 10) || typeof setConfirmed !== 'function') return null;
   return (
-    <label className="ui-choice-label tech-visit-choice" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 4 }}>
-      <input type="checkbox" checked={confirmed === true} disabled={locked} onChange={(e) => setConfirmed(e.target.checked)} style={{ width: 18, height: 18 }} />
-      <span>Live chinch bug nymphs confirmed</span>
-    </label>
+    <FieldSwitchRow label="Live chinch bug nymphs confirmed" checked={confirmed === true} disabled={locked} onChange={setConfirmed} />
   );
 }

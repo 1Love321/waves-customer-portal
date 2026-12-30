@@ -11,6 +11,7 @@ import {
   ActionFeedback,
   Badge,
   Button,
+  Switch,
   UiSurface,
   useConfirmDialog,
 } from "../../components/ui";
@@ -446,13 +447,10 @@ function DetailPane({
           {svc.is_archived ? (
             <Badge>Archived</Badge>
           ) : (
-            <Button
-              aria-pressed={!!svc.is_active}
-              onClick={handleToggleActive}
-              title="Toggle active status"
-            >
-              {svc.is_active ? "● Active" : "○ Inactive"}
-            </Button>
+            <label className="-my-2 flex min-h-11 cursor-pointer items-center gap-2 text-ui-body text-zinc-900">
+              <span>Active</span>
+              <Switch aria-label="Service active" checked={!!svc.is_active} onChange={handleToggleActive} />
+            </label>
           )}
         </div>
         {failure?.place === "status" && <ActionFeedback error className="mt-2">{failure.text}</ActionFeedback>}
