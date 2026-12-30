@@ -107,7 +107,7 @@ function SendPanelHeader({ template, isInactiveTemplate, bulkEnabled, onBack, on
         <div className="mt-1 flex flex-wrap items-center gap-2 text-ui-body text-ink-secondary">
           <span>
             {template.requiresSignature === false
-              ? "View-only document — no signature required."
+              ? "View-only document: no signature required."
               : "Customer signs electronically."}
           </span>
           {isInactiveTemplate && <Badge tone="neutral">{template.status}</Badge>}
@@ -338,7 +338,7 @@ function SendActionFooter({ feedbackRef, sendError, sendFeedback, canSubmit, sen
         <div role="status" className="flex items-start gap-2 rounded-sm border-hairline border-zinc-200 bg-zinc-50 p-3 text-ui-body text-zinc-900">
           <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-zinc-900" />
           <div>
-            <div className="font-medium">{sendFeedback.text}</div>
+            <div className="font-medium text-alert-fg">{sendFeedback.text}</div>
             <div className="text-ink-secondary">
               Sent to {sendFeedback.customerName}. Track status anytime in Requests.
             </div>
@@ -347,8 +347,8 @@ function SendActionFooter({ feedbackRef, sendError, sendFeedback, canSubmit, sen
       )}
 
       {isPartial && (
-        <div role="alert" className="space-y-2 rounded-sm border-hairline border-amber-300 bg-amber-50/70 p-3 text-ui-body text-zinc-900">
-          <div className="font-medium">{sendFeedback.text}</div>
+        <div role="alert" className="space-y-2 rounded-sm border-hairline border-zinc-200 p-3 text-ui-body text-zinc-900">
+          <div className="font-medium text-alert-fg">{sendFeedback.text}</div>
           <div className="text-ink-secondary">
             Sending a new link replaces the earlier link so both channels share one working link.
           </div>

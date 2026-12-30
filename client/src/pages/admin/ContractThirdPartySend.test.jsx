@@ -340,7 +340,7 @@ describe("DocumentRequestsPage third-party row display and SMS isolation", () =>
 
     render(<MemoryRouter><DocumentRequestsPage /></MemoryRouter>);
     expect(await screen.findByText("Unverified recipient")).toBeInTheDocument();
-    expect(screen.getByText(/Quarantined alternate email \(old\.alt@example\.test\) — cancel and resend/)).toBeInTheDocument();
+    expect(screen.getByText(/Quarantined alternate email \(old\.alt@example\.test\)\. Cancel and resend/)).toBeInTheDocument();
     expect(screen.queryByText(ALPHA.email)).not.toBeInTheDocument();
     expect(screen.queryByText(ALPHA.phone)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Email" })).not.toBeInTheDocument();
