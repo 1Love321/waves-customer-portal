@@ -115,27 +115,28 @@ async function loadSameHomeRows(conn, primaryRow, { excludeHeld = false } = {}) 
 }
 
 // The open jobs that go with `primaryRow`: those linked with it and, unless `linkedOnly` (any signal but a technician's own
-// tap), those in its driveway bucket. `linkedIds` are the linked ones. A failed read of the links leaves the bucket alone.
+// tap), those in its driveway bucket. A failed read of the links leaves the bucket alone.
 // `textOpen`: the first job's on-the-way text was not settled by this tap, so its linked jobs are left out (with the links
-// unreadable, every job): their own En route texts.
+// unreadable, every job): their own En route texts. So does a linked job with an on-site contact of its own.
 async function openSiblings(conn, primaryRow, statuses, { linkedOnly = false, textOpen = false } = {}) {
   const rows = await loadSameHomeRows(conn, primaryRow, { excludeHeld: true });
   const near = linkedOnly ? [] : bucketSiblingsOf(primaryRow, rows, statuses);
   const open = rows.filter((row) => String(row.id) !== String(primaryRow.id) && statuses.includes(row.status));
-  if (!open.length) return { siblings: near, linkedIds: [] };
+  if (!open.length) return near;
   try {
     const linkedIds = await require('./linked-day-arrival').linkedIdsToWatch(conn, primaryRow.technician_id, primaryRow.id);
-    const goes = (row) => (linkedIds.includes(row.id) ? !textOpen : near.includes(row));
-    return { siblings: open.filter(goes), linkedIds };
+    const linked = open.map((row) => row.id).filter((id) => linkedIds.includes(id));
+    const apart = statuses === EN_ROUTE_OPEN_STATUSES ? await require('./call-visit-recipient').visitsWithOwnOnSite(primaryRow.id, linked, conn) : [];
+    return open.filter((row) => (linked.includes(row.id) ? !textOpen && !apart.includes(row.id) : near.includes(row)));
   } catch (err) {
     logger.warn(`[same-driveway] linked jobs unreadable for ${primaryRow.id}: ${err.message}`);
-    return { siblings: textOpen ? [] : near, linkedIds: [] };
+    return textOpen ? [] : near;
   }
 }
 
 // The linked jobs an En route on `row` marks with it, and those it leaves for the office's approval (`moves` false).
 async function linkedEnRouteSiblings(conn, row) {
-  const { siblings } = await openSiblings(conn, row, EN_ROUTE_OPEN_STATUSES, { linkedOnly: true });
+  const siblings = await openSiblings(conn, row, EN_ROUTE_OPEN_STATUSES, { linkedOnly: true });
   return siblings.map((sib) => ({ id: sib.id, service: sib.service_type, moves: !awaitingOfficeReview(sib) }))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
@@ -155,7 +156,7 @@ function buildSiblingTransitionOpts(primaryRow, sib, kind, { actorType = 'tech',
     expect: { visitId: '', scheduledDate: expectScheduledDateOf(sib), status: sib.status, propertyId: primaryRow.property_id },
   };
   if (kind === 'en_route') {
-    return { ...baseOpts, syncOperationalStatus: true, suppressCustomerSms: true };
+    return { ...baseOpts, syncOperationalStatus: true, suppressCustomerSms: true, keepCurrentJob: true };
   }
   return { ...baseOpts, actingTechId: actorId || null, suppressArrivalSms: true };
 }
@@ -175,7 +176,7 @@ async function syncSameDrivewaySiblings(primaryRow, kind, {
     logger.warn(`[same-driveway] candidate lookup failed for ${primaryRow.id}: ${err.message}`);
     return { siblingIds: [] };
   }
-  const eligible = found.siblings.filter((sib) => !awaitingOfficeReview(sib) && !visitHold.rowIsHeld(sib) && (!onlyIds || onlyIds.includes(sib.id)));
+  const eligible = found.filter((sib) => !awaitingOfficeReview(sib) && !visitHold.rowIsHeld(sib) && (!onlyIds || onlyIds.includes(sib.id)));
   if (!eligible.length) return { siblingIds: [] };
 
   const transitions = transition || require('./track-transitions');
@@ -189,7 +190,7 @@ async function syncSameDrivewaySiblings(primaryRow, kind, {
       logger.warn(`[same-driveway] ${kind} sync skipped for sibling ${sib.id}: ${err.message}`);
     }
   }
-  return { siblingIds: synced, linkedIds: synced.filter((id) => found.linkedIds.includes(id)) };
+  return { siblingIds: synced };
 }
 
 function finiteMs(value) {

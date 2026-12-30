@@ -269,6 +269,17 @@ describe('stampTieProximityDisplayOrder (day + week feed wiring)', () => {
 
 // Owner 2026-12-30: "they're not next to each other, on top of each other. Why is that?"
 describe('linked jobs at one home', () => {
+  const ON = ['GATE_FIRST_STOP_RUN_TEXT', 'GATE_ONE_TEXT_PER_CUSTOMER_DAY'];
+  beforeEach(() => { ON.forEach((g) => { process.env[g] = 'true'; }); });
+  afterEach(() => { ON.forEach((g) => delete process.env[g]); });
+
+  it('keep their own places while one arrival does not mark them all', () => {
+    delete process.env.GATE_FIRST_STOP_RUN_TEXT;
+    const rows = [job('pest', '10:00'), other('eleven', '11:00'), job('termite', '12:00')];
+    stampTieProximityDisplayOrder(rows);
+    expect([order(rows), rows.some((r) => r.linkedBeside)]).toEqual([['pest', 'eleven', 'termite'], false]);
+  });
+
   const job = (id, windowStart, more = {}) => ({
     id, windowStart, technicianId: 'tech-1', customerId: 'c1', propertyId: 'home-1', linkedJobs: true, lat: 1, lng: 1, ...more,
   });

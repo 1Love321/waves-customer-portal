@@ -90,7 +90,7 @@ const onsiteAutoTextsGateLive = () => require('../config/feature-gates').onsiteC
 const anyGateLive = () => gateLive() || onsiteAutoTextsGateLive();
 const dispatchModeForContacts = (n) => (n > 0 ? (anyGateLive() ? 'all' : null) : (onsiteAutoTextsGateLive() ? 'admin_onsite_only' : null));
 const rowAllowedByGate = (row, opts) => (opts.adminOnSiteOnly && row.source !== ADMIN_ONSITE_SOURCE ? false : (row.source === ADMIN_ONSITE_SOURCE ? onsiteAutoTextsGateLive() : (!opts.enforceRowGate || gateLive())));
-const adminOnlyOpt = (mode, coveredPhones) => ({ ...(mode === 'admin_onsite_only' ? { adminOnSiteOnly: true } : {}), ...(anyGateLive() && coveredPhones ? { coveredPhones } : {}) });
+const adminOnlyOpt = (mode, coveredPhones) => ({ ...(mode === 'admin_onsite_only' ? { adminOnSiteOnly: true } : {}), ...(onsiteAutoTextsGateLive() && coveredPhones ? { coveredPhones } : {}) });
 const gateAllowedForNotify = (adminOnSiteOnly) => (adminOnSiteOnly ? onsiteAutoTextsGateLive() : anyGateLive());
 
 /** The visit-only kind for a holder notice ('confirmation', '72h', '24h' in deliverAppointmentNotice), or null. */
@@ -742,6 +742,17 @@ async function queueDeferred({ contact, kind, body, result, promiseMeta = {}, re
 }
 
 /**
+ * Those of `otherIds` with an on-site contact visit `scheduledServiceId` does not have: only their own En route tells that
+ * person (the once-a-day rule, one-text-per-day.js, stands the rest of that visit's text down).
+ */
+async function visitsWithOwnOnSite(scheduledServiceId, otherIds, conn = db) {
+  if (!otherIds.length || !onsiteAutoTextsGateLive()) return [];
+  const rows = await conn(TABLE).whereIn('scheduled_service_id', [scheduledServiceId, ...otherIds]).select('scheduled_service_id', 'phone_key', 'source');
+  const told = new Set(rows.filter((row) => row.scheduled_service_id === scheduledServiceId).map((row) => row.phone_key));
+  return otherIds.filter((id) => rows.some((row) => row.scheduled_service_id === id && row.source === ADMIN_ONSITE_SOURCE && !told.has(row.phone_key)));
+}
+
+/**
  * Text the visit-only recipients of this visit for one kind of notice: the ONE function every sender calls.
  * `excludePhones`: the numbers the sender already texts. `context`: en route only, { techName, etaMinutes, trackUrlFor(token) }.
  * `dayOnly`: the holder's confirmation or 72 h reminder promised only the day, so this one does too.
@@ -1357,6 +1368,7 @@ module.exports = {
   recordForVisit,
   recordForCall,
   materializeForVisit,
+  visitsWithOwnOnSite,
   declinedByRecipient,
   contactsForVisit,
   informationalBody,

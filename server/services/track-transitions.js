@@ -411,7 +411,7 @@ async function syncOperationalStatus(svc, toStatus, actorId) {
  * Returns: { ok, state, enRouteAt, smsSent, alreadyEnRoute, reason? }
  */
 const EN_ROUTE_HANDLED_OUTCOMES = new Set(['sent', 'suppressed', 'gate_off', 'already_handled', 'covered']);
-const initEnRouteCoveredPhones = () => (require('./call-visit-recipient').anyGateLive() ? new Set() : null);
+const initEnRouteCoveredPhones = () => (require('./call-visit-recipient').onsiteAutoTextsGateLive() ? new Set() : null);
 const enRouteOnSiteOpt = (coveredPhones) => (coveredPhones ? { onSiteCoveredPhones: coveredPhones } : {});
 
 // 'covered': the text from an earlier home of the same run already told the customer (first-stop-run.js), so, as for a
@@ -422,13 +422,13 @@ function enRouteOutcome(result) {
   return result.success ? 'sent' : 'retry';
 }
 
-async function finalizeEnRouteOnSite(svc, { senderRan, coveredByRun, coveredPhones, techName, etaMinutes, noTrackLink }) {
+async function finalizeEnRouteOnSite(svc, { senderRan, coveredByRun, coveredPhones, techName, etaMinutes }) {
   if (coveredByRun) {
-    await TwilioService.dispatchVisitPeopleEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones, noTrackLink });
+    await TwilioService.dispatchVisitPeopleEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones });
   }
   if (!coveredPhones) return null;
   if (!senderRan) {
-    await TwilioService.dispatchAdminOnSiteEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones, noTrackLink });
+    await TwilioService.dispatchAdminOnSiteEnRoute?.({ scheduledServiceId: svc.id, customerId: svc.customer_id, techName, etaMinutes, coveredPhones });
   }
   return { techName, etaMinutes, coveredPhones };
 }
@@ -467,28 +467,10 @@ async function applyStopFanOutOrDrivewaySync(result, { row, kind, actorType, act
   if (!row || row.visit_id) return;
   // Only the tap that settled the text marks linked jobs En route; after any other, their own En route does it all.
   const textOpen = kind === 'en_route' && !['sent', 'covered', 'suppressed'].includes(smsOutcome);
-  const { siblingIds, linkedIds } = await syncSameDrivewaySiblings(row, kind, {
+  const { siblingIds } = await syncSameDrivewaySiblings(row, kind, {
     actorType, actorId, transition: { markEnRoute, markOnProperty }, linkedOnly: syncSameDriveway !== true, textOpen, onlyIds: onlySiblingIds,
   });
-  if (!siblingIds.length) return;
-  result.sameDrivewaySiblingsMoved = siblingIds.length;
-  if (kind === 'en_route') await settleQuietSiblings(row, linkedIds, result._enRouteCtx, smsOutcome);
-}
-
-// After siblings were marked En route quietly behind `row`.
-async function settleQuietSiblings(row, linkedIds, ctx, smsOutcome) {
-  // The text's tracker link shows the truck only while its own job is the current one, and each sibling took that place.
-  try {
-    await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
-  } catch (err) {
-    logger.error(`[track-transitions] current job not put back to ${row.id}: ${err.message}`);
-  }
-  if (!ctx) return;
-  // The people named for a linked job alone were not on the customer's one text: each still gets their own. When that text
-  // was stopped (settings, or nobody to text), only an on-site contact does, as for the first job. No tracker link: it
-  // would show the truck only while their own job is the current one.
-  const told = ['sent', 'covered'].includes(smsOutcome);
-  for (const id of linkedIds) await finalizeEnRouteOnSite({ id, customer_id: row.customer_id }, { ...ctx, senderRan: false, coveredByRun: told, noTrackLink: true });
+  if (siblingIds.length) result.sameDrivewaySiblingsMoved = siblingIds.length;
 }
 
 /**
@@ -708,6 +690,17 @@ function enRouteFlipQuery(trx, { serviceId, svc, opts, staleFlipClears, now }) {
   return fenceFlip(flip, opts).update({ ...staleFlipClears, track_state: 'en_route', en_route_at: now, updated_at: now });
 }
 
+// The technician's current job, which the tracker page shows the truck for. A job marked quietly behind the one tapped
+// (`keepCurrentJob`) never takes that place: the customer's one text links to the job tapped.
+async function makeCurrentJob(row, opts, label) {
+  if (!row.technician_id || opts.keepCurrentJob) return;
+  try {
+    await setTechJobStatus({ tech_id: row.technician_id, status: 'en_route', current_job_id: row.id });
+  } catch (err) {
+    logger.error(`[track-transitions] tech_status en_route ${label} failed: ${err.message}`);
+  }
+}
+
 async function markEnRouteCore(serviceId, opts = {}) {
   const svc = await loadService(serviceId);
   if (!svc) return { ok: false, reason: 'not_found' };
@@ -852,17 +845,7 @@ async function markEnRouteCore(serviceId, opts = {}) {
         logger.error(`[track-transitions] sync en_route status failed: ${err.message}`);
       }
     }
-    if (svc.technician_id && svc.track_state === 'en_route') {
-      try {
-        await setTechJobStatus({
-          tech_id: svc.technician_id,
-          status: 'en_route',
-          current_job_id: svc.id,
-        });
-      } catch (err) {
-        logger.error(`[track-transitions] tech_status en_route idempotent sync failed: ${err.message}`);
-      }
-    }
+    if (svc.track_state === 'en_route') await makeCurrentJob(svc, opts, 'idempotent sync');
     if (svc.track_state === 'en_route') {
       emitCustomerTrackRefresh(svc, 'en_route', svc.en_route_at || new Date());
     }
@@ -928,17 +911,7 @@ async function markEnRouteCore(serviceId, opts = {}) {
     if (fresh?.track_state === 'scheduled') {
       return { ok: false, reason: 'concurrent_update' };
     }
-    if (fresh?.technician_id && fresh.track_state === 'en_route') {
-      try {
-        await setTechJobStatus({
-          tech_id: fresh.technician_id,
-          status: 'en_route',
-          current_job_id: fresh.id,
-        });
-      } catch (err) {
-        logger.error(`[track-transitions] tech_status en_route race sync failed: ${err.message}`);
-      }
-    }
+    if (fresh?.track_state === 'en_route') await makeCurrentJob(fresh, opts, 'race sync');
     return {
       ok: true,
       state: fresh?.track_state || 'en_route',
@@ -957,17 +930,7 @@ async function markEnRouteCore(serviceId, opts = {}) {
     }
   }
 
-  if (svc.technician_id) {
-    try {
-      await setTechJobStatus({
-        tech_id: svc.technician_id,
-        status: 'en_route',
-        current_job_id: svc.id,
-      });
-    } catch (err) {
-      logger.error(`[track-transitions] tech_status en_route sync failed: ${err.message}`);
-    }
-  }
+  await makeCurrentJob(svc, opts, 'sync');
   emitCustomerTrackRefresh(svc, 'en_route', now);
 
   // SMS — guarded by track_sms_sent_at. A retap that won the UPDATE race

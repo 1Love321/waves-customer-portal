@@ -488,7 +488,7 @@ postgres('one text for a run of homes', () => {
         const rows = await pair();
         await enRoute(rows[0]);
         expect(await states(rows)).toEqual(['en_route', 'en_route']);
-        expect(setTechJobStatus).toHaveBeenLastCalledWith({ tech_id: tech, status: 'en_route', current_job_id: rows[0].id });
+        expect(setTechJobStatus.mock.calls.map(([c]) => c.current_job_id)).toEqual([rows[0].id]); // the text's link shows the truck
         expect(await truck(at(0), rows[0])).toMatchObject({ ok: true, serviceId: rows[0].id });
         const [a, b] = await Promise.all(rows.map(read));
         expect([a.track_state, b.track_state, a.status, b.status]).toEqual(['on_property', 'on_property', 'on_site', 'on_site']);
@@ -521,6 +521,12 @@ postgres('one text for a run of homes', () => {
       const BOB = '+19415550172';
       const name = (row, phone) => mockPg('visit_text_recipients').insert({ scheduled_service_id: row.id, customer_id: row.customer_id,
         first_name: phone === AMY ? 'Amy' : 'Bob', phone_key: phone.slice(-10), phone_e164: phone, consent_version: 'test' });
+      // Saved by the office on the visit, with "text them" on.
+      const onSiteContact = async (row, phone) => {
+        await mockPg('visit_onsite_contacts').insert({ scheduled_service_id: row.id, name: 'Bob', phone_e164: phone, phone_key: phone.slice(-10), role: 'tenant' });
+        await name(row, phone);
+        await mockPg('visit_text_recipients').where({ scheduled_service_id: row.id }).update({ source: 'admin_onsite_contact' });
+      };
       const toldOnTheWay = () => sendCustomerMessage.mock.calls.map(([m]) => m).filter((m) => /is on the way/.test(m.body)).map((m) => m.to);
       const withGates = async (names, run) => {
         names.forEach((g) => { process.env[g] = 'true'; });
@@ -528,16 +534,28 @@ postgres('one text for a run of homes', () => {
       };
 
       test.each([[['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS']], [['GATE_CALL_GIVEN_VISIT_TEXTS']]])(
-        'a person named for the other job alone still gets their own on-the-way text; one named for both gets one (%s)', async (names) => {
+        'a person named for both jobs gets one on-the-way text, and one tap marks both (%s)', async (names) => {
           const rows = await pair();
-          await name(rows[0], AMY); await name(rows[1], AMY); await name(rows[1], BOB);
+          await name(rows[0], AMY); await name(rows[1], AMY);
           await withGates(names, async () => { await enRoute(rows[0]); await enRoute(rows[1]); });
+          expect(await states(rows)).toEqual(['en_route', 'en_route']);
           expect(toldOnTheWay().filter((to) => to === AMY)).toHaveLength(1);
-          expect(toldOnTheWay().filter((to) => to === BOB)).toHaveLength(1);
-          expect(toldOnTheWay()).toHaveLength(3);
-          // Bob's tracker could not show the truck while the first job is the current one.
-          expect(sendCustomerMessage.mock.calls.map(([m]) => m).find((m) => m.to === BOB).body).not.toMatch(/Track live/);
+          expect(toldOnTheWay()).toHaveLength(2);
         });
+
+      test('a job with an on-site contact of its own keeps its own En route, which tells them; arrival marks both', async () => {
+        const rows = await pair();
+        await onSiteContact(rows[1], BOB);
+        await withGates(['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS'], async () => {
+          await enRoute(rows[0]);
+          expect([await states(rows), toldOnTheWay().includes(BOB)]).toEqual([['en_route', 'scheduled'], false]);
+          await enRoute(rows[1]);
+          expect([await states(rows), toldOnTheWay().filter((to) => to === BOB)]).toEqual([['en_route', 'en_route'], [BOB]]);
+          expect(toldOnTheWay()).toHaveLength(2);
+          await onSite(rows[0]);
+        });
+        expect(await states(rows)).toEqual(['on_property', 'on_property']);
+      });
 
       test('a person named for a job the office unlinked is not told by the first job\'s tap', async () => {
         const c = await perVisit(['own_home']);
@@ -574,7 +592,7 @@ postgres('one text for a run of homes', () => {
       test('a customer who turned the text off: nobody named on a call is told either', async () => {
         const rows = await pair();
         await mockPg('notification_prefs').insert({ customer_id: rows.customer.id, tech_en_route: false }).onConflict('customer_id').merge();
-        await name(rows[1], BOB);
+        await name(rows[0], BOB); await name(rows[1], BOB);
         await withGates(['GATE_CALL_GIVEN_VISIT_TEXTS', 'GATE_ONSITE_CONTACT_AUTO_TEXTS'], () => enRoute(rows[0]));
         expect(await states(rows)).toEqual(['en_route', 'en_route']);
         expect(toldOnTheWay()).toEqual([]);

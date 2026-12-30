@@ -104,6 +104,7 @@ describe('same-driveway-siblings (PR 1A)', () => {
         expectTechnicianId: 'tech-1',
         syncOperationalStatus: true,
         suppressCustomerSms: true,
+        keepCurrentJob: true,
         expect: { visitId: '', scheduledDate: '2026-12-04', status: 'confirmed', propertyId: 'prop-1' },
       });
 

@@ -133,14 +133,14 @@ async function resolveSiblingEnRouteInputs(row, ctx) {
   }
 }
 
-async function dispatchAdminOnSiteEnRoute({ scheduledServiceId, customerId, techName, etaMinutes, callbackNumberHoldActive, coveredPhones = null, noTrackLink = false }) {
+async function dispatchAdminOnSiteEnRoute({ scheduledServiceId, customerId, techName, etaMinutes, callbackNumberHoldActive, coveredPhones = null }) {
   const vr = require('./call-visit-recipient');
   if (!scheduledServiceId || !vr.onsiteAutoTextsGateLive()) return;
   const holdFn = callbackNumberHoldActive === undefined ? require('./appointment-reminders').callbackNumberHoldActiveForVisit : null;
   if (callbackNumberHoldActive === true || (typeof holdFn === 'function' && await holdFn(scheduledServiceId))) return;
   const origin = publicPortalUrl();
-  const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: noTrackLink ? null : (t) => buildVisitRecipientTrackUrl(origin, t) };
-  await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [...(coveredPhones || [])], adminOnSiteOnly: true, context, coveredPhones });
+  const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: (t) => buildVisitRecipientTrackUrl(origin, t) };
+  await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [], adminOnSiteOnly: true, context, coveredPhones });
 }
 
 // Who among the people named for one visit gets its on-the-way text. A quiet home that speaks for its run of homes
@@ -150,15 +150,15 @@ const visitPeopleMode = (prefs, accountContacts) => require('./call-visit-recipi
 // A visit whose on-the-way text an earlier home of the same run already sent (first-stop-run.js): the people named for
 // THIS visit alone were not on that text, so they still get their own, exactly when the home's own rules allow it.
 // notifyVisitRecipients sends once per visit and person, so the on-site dispatch that follows repeats nothing.
-async function dispatchVisitPeopleEnRoute({ scheduledServiceId, customerId, techName, etaMinutes, coveredPhones = null, noTrackLink = false }) {
+async function dispatchVisitPeopleEnRoute({ scheduledServiceId, customerId, techName, etaMinutes, coveredPhones = null }) {
   const vr = require('./call-visit-recipient');
   try {
     const prefs = await TwilioService._visitPrefsFor(customerId, scheduledServiceId, 'en_route');
     if (!prefs?.tech_en_route || visitPeopleMode(prefs, 1) !== 'all') return;
     if (await require('./appointment-reminders').callbackNumberHoldActiveForVisit?.(scheduledServiceId)) return;
     const origin = publicPortalUrl();
-    const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: noTrackLink ? null : (t) => buildVisitRecipientTrackUrl(origin, t) };
-    await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [...(coveredPhones || [])], context, coveredPhones });
+    const context = { techName: formatTechnicianForCustomer({ name: techName }), etaMinutes, trackUrlFor: (t) => buildVisitRecipientTrackUrl(origin, t) };
+    await vr.notifyVisitRecipients({ scheduledServiceId, kind: 'en_route', customerId, excludePhones: [], context, coveredPhones });
   } catch (err) {
     logger.error(`[twilio] on-the-way text to the people named for visit ${scheduledServiceId} failed: ${err.message}`);
   }
