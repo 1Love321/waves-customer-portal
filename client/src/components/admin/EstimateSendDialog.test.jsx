@@ -329,7 +329,7 @@ describe('saved estimate send confirmation',()=>{
   render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
   await sendBy('Email');
   fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not make the estimate PDF. Nothing was sent. Send again to go without it.');
+  expect(await screen.findByText('Could not make the estimate PDF. Nothing was sent.')).toBeInTheDocument();
   await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
   await waitFor(()=>expect(posts).toBe(2));
@@ -339,6 +339,31 @@ describe('saved estimate send confirmation',()=>{
   expect(bodies[1].messageVersion).toBe('message-v1');
  });
 
+
+ it('after a PDF failure keeps the channel, the assessment choice and the warning staff reviewed',async()=>{
+  let posts=0;
+  const offer={type:'lawn',id:'a1',label:'Lawn assessment'};
+  const fetcher=vi.fn((url,opts)=>{
+   if(opts?.method==='POST'){posts++;return posts===1?json({code:'ESTIMATE_PDF_FAILED',error:'Could not make the estimate PDF. Nothing was sent.'},422):json({sent:true,channels:{email:{ok:true,real:true}}});}
+   return String(url).includes('attachPdf=1')
+    ?json({...preview,canAttachPdf:true,smsBlockReason:'Texting is not available',photoAssessmentOffer:offer,availableServiceGuides:[{key:'pest_control',label:'Pest Protection'}]})
+    :json({...preview,canAttachPdf:true,messageVersion:'message-v2'});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<EstimateSendDialog request={{id:preview.id}} onClose={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('switch',{name:/Send with the photo assessment/}));
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await screen.findByText('Could not make the estimate PDF. Nothing was sent.');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Send',exact:true})).not.toBeDisabled());
+  fireEvent.change(screen.getByLabelText('CC'),{target:{value:'boss@example.com'}});
+  expect(screen.getByText('The email now goes without the estimate PDF.')).toBeInTheDocument();
+  expect(screen.getByRole('switch',{name:'Attach the Pest Protection Guide'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+  await waitFor(()=>expect(posts).toBe(2));
+  const body=JSON.parse(fetcher.mock.calls.filter(([,o])=>o?.method==='POST')[1][1].body);
+  expect(body).toMatchObject({sendMethod:'email',photoAssessment:false,messageVersion:'message-v2'});
+  expect(body).not.toHaveProperty('attachPdf');
+ });
 
  it('stops when the saved estimate changed while the PDF failure reloaded it',async()=>{
   let failed=false;
